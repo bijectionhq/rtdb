@@ -7,12 +7,13 @@ use logkeeper_contract::{
     RootBasis, RootFetch, Scope, Writer as _, chain_base, root_digest,
 };
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
-use rtdb_adapter_server::protocol::seal_evidence::{decode, verify};
+use crate::protocol::seal_evidence::{decode, verify};
 use rtdb_session::auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_columnar::MemoryBudget;
 use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
-use rtdb_store::directory::{FileStore, Pool};
-use rtdb_adapter_server::AdapterHeadsRoute;
+use rtdb_cell::Logs;
+use rtdb_store::directory::{Cell, Db, FileStore, Pool, Registers};
+use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, SeatWriter, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
 use rtdb_types::writer_seal::WriterSeal;
 use sha2::{Digest, Sha256};
@@ -105,6 +106,7 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
 struct Fixture {
     keepers: Arc<CountingPort>,
     head_registers: Arc<CountingRegisters>,
+    logs: Arc<dyn Logs>,
     log: Arc<Log>,
     changing: Arc<ChangingRegisters>,
     registers: Registers,
@@ -137,14 +139,15 @@ impl Fixture {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         scoped_heads.bind_log(&log, CutCodec { frame, root_time: |_| None });
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
-        let logs = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities(), feed });
-        let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
+        let logs: Arc<dyn Logs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities(), feed });
+        let heads = NodeHeads::new(HeadAccess::new(registers.clone(), Arc::clone(&logs), Cell::new("cell")));
         let due_keys = rtdb_keys::storage::crypt::due_signing::DueSigningKeys::new(
             "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         ).unwrap();
-        heads.attach_pool_watch(Pool::new("pool"), crate::process_runtime::process_clock(), due_keys);
-        Self { keepers, head_registers, log, changing, registers, heads, roots }
+        let source = rtdb_cell::grant_roots::GrantSource::new(registers.clone(), Pool::new("pool"), due_keys);
+        heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, source);
+        Self { keepers, head_registers, logs, log, changing, registers, heads, roots }
     }
 
     /// A database bound to `name` in the pool, born parked.
@@ -291,7 +294,7 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let segment = logkeeper_contract::SegmentRef::new(genesis.as_ref().clone());
     let seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let pool = Pool::new("pool");
-    let log = PoolWatchLog::open(fixture.heads.logs.as_ref(), &pool).unwrap().unwrap();
+    let log = PoolWatchLog::open(fixture.logs.as_ref(), &pool).unwrap().unwrap();
     let observed = log.current_head(&address).await.unwrap();
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
@@ -317,7 +320,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let db_address = address(db);
     let pool = Pool::new("pool");
     let store = Arc::new(MemoryStore::default());
-    fixture.heads.attach_seal_history(store.clone(), "domain".into());
+    fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let archive = Archive::new(store.as_ref(), "domain", db.0);
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
@@ -337,7 +340,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 
     let packed = rtdb_types::seal_pack::encode(&first.genesis, &old, &[0; 64]).unwrap();
     archive.keep(store.as_ref(), SegmentRange { first: 1, last: 2, segment: first.id.0 }, packed).await.unwrap();
-    let log = fixture.heads.logs.of(&pool).unwrap().database(db.0);
+    let log = fixture.logs.of(&pool).unwrap().database(db.0);
     let history = SealHistory::new(store.clone(), "domain".into());
     let anchor = WriterSeal { genesis: first.genesis, seal: Some(old[0]) };
     let page = history.page(&log, HistoryStart::After(anchor.clone()), Lsn(4), 2).await.unwrap();
@@ -568,7 +571,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let end = writer.append(Lsn(1), vec![Record::plain(Bytes::copy_from_slice(&bytes))]).await.unwrap();
     let seal = writer.committed_seal(Lsn(1)).unwrap();
     let root = Bytes::from_static(b"root at 1");
-    let log = fixture.heads.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
     let digest: [u8; 32] = Sha256::digest(bytes).into();
     let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain, last_masking: Lsn(0) },
         RecordedCut::parked(Some(9), digest)).await.unwrap();
@@ -598,7 +601,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
 
 #[tokio::test]
 async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
-    use rtdb_adapter_server::protocol::seal_evidence::{verify_parked_exact, verify_parked_fence};
+    use crate::protocol::seal_evidence::{verify_parked_exact, verify_parked_fence};
 
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
@@ -617,7 +620,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let Some(Kind::Parked(head)) = &heads[0].head else { panic!("expected a parked head: {heads:?}") };
     assert!(matches!(&head.evidence, Some(proto::parked_head::Evidence::FenceBacked(_))));
     assert_eq!(head.through, at.0);
-    let log = fixture.heads.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
     let checkpoint = verify_parked_fence(&heads[0], log.verifier.as_ref()).unwrap();
     assert_eq!(Some(&checkpoint), parked.value.checkpoint());
     assert!(verify_parked_exact(&heads[0]).is_err());

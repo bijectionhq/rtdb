@@ -81,7 +81,7 @@ pub struct NodeSettings {
     pub registers: rtdb_store::directory::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     pub logs: Arc<dyn rtdb_cell::Logs>,
-    pub heads: Arc<crate::heads::NodeHeads>,
+    pub heads: Arc<rtdb_adapter_server::heads::route::NodeHeads>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -217,8 +217,9 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         let due_keys = crate::resources::domain_due_signing_keys(
             domain, settings.identity.scope().cell.as_str(), pool.as_str(),
         ).await?;
-        settings.heads.attach_pool_watch(pool.clone(), settings.runtime_clock, due_keys);
-        settings.heads.attach_seal_history(storage.buffers().object_store().clone(), storage.domain_name().into());
+        let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.clone(), pool.clone(), due_keys);
+        settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, grants);
+        settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(storage.buffers().object_store().clone(), storage.domain_name().into()));
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, Arc::clone(&membership),

@@ -3,7 +3,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{DbRef, Head, Lsn, Predecessor, Scope, SegmentGenesis, SegmentRef};
-use rtdb_log::{head_feed::HeadFeed, scoped_head::{FrameTime, HeadObservation}};
+use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime};
+pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
 use rtdb_store::directory::Pool;
 use rtdb_types::{Result, feed_key::FeedInterval};

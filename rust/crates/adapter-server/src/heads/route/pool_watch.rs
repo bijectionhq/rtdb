@@ -1,18 +1,17 @@
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use logkeeper_contract::{
-    BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
+    BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
     Versioned, chain_base, root_digest,
 };
-use rtdb_adapter_server::protocol::seal_evidence::{continues, decode, verify};
-use rtdb_log::scoped_head::HeadObservation;
+use crate::protocol::seal_evidence::{continues, decode, verify};
 use rtdb_cell::pool_watch::{
-    ChangeKind, DeadlineDue, HeadChange, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
+    ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
     PoolKeeperId, PoolWatchLog, WatchTime,
     page::{self, Entry, PageSource, Position},
 };
 use rtdb_session::auth::{Clock, VerifiedWorkloadGrant};
-use rtdb_store::directory::registers::suspension::{SuspensionRecord, SuspensionRegisters};
+use rtdb_cell::head_access::{SuspensionChange, suspension_change};
 use rtdb_types::{capability::Target, feed_key::FeedInterval};
 use rtdb_session::auth::CapabilityAdmission;
 
@@ -23,17 +22,16 @@ use super::*;
 const PER_SOURCE: usize = 8;
 
 pub(super) struct PoolWatch {
-    pub(super) pool: Pool,
+    pub(super) pool: String,
     pub(super) clock: &'static dyn rtdb_types::HostClock,
     pub(super) roots: rtdb_session::auth::grant_follower::RootFollower,
 }
 
 impl NodeHeads {
-    pub(crate) fn attach_pool_watch(
-        &self, pool: Pool, clock: &'static dyn rtdb_types::HostClock,
-        due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys,
+    pub fn attach_pool_watch(
+        &self, pool: String, clock: &'static dyn rtdb_types::HostClock,
+        source: rtdb_cell::grant_roots::GrantSource,
     ) {
-        let source = rtdb_cell::grant_roots::GrantSource::new(self.registers.clone(), pool.clone(), due_keys);
         let roots = rtdb_session::auth::grant_follower::RootFollower::new(clock, source);
         let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
     }
@@ -46,7 +44,7 @@ impl PoolWatch {
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
-        let log = PoolWatchLog::open(node.logs.as_ref(), &self.pool).map_err(|error| refusal(&error))?
+        let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let heads = log.head_tails(&ranges).await.map_err(head_feed_refusal)?;
         let keepers = self.keepers(node).await?;
@@ -54,8 +52,8 @@ impl PoolWatch {
             .map(|keeper| {
                 let scope = log.scope();
                 async move {
-                    let cursor = node.logs.watch_keeper_tail(scope, PoolKeeperId(keeper)).await
-                        .map_err(|error| refusal(&log_error(error)))?;
+                    let cursor = node.access.watch_keeper_tail(scope, PoolKeeperId(keeper)).await
+                        .map_err(|error| refusal(&error))?;
                     Ok((Bytes::copy_from_slice(&keeper.to_be_bytes()), cursor))
                 }
             }).buffered(IN_FLIGHT).collect::<Vec<Reply<_>>>().await;
@@ -66,7 +64,7 @@ impl PoolWatch {
         }
         capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
         Ok(proto::PoolWatchPosition {
-            cell: node.cell.as_str().into(), pool: request.pool, intervals: request.intervals,
+            cell: node.access.cell().into(), pool: request.pool, intervals: request.intervals,
             root_set_version: self.roots.version(), next_source: 0, keeper_streams,
             head_shards: heads.into_iter().map(|(shard, sequence)| proto::HeadFeedCursor { shard, sequence, through: sequence }).collect(),
         })
@@ -78,14 +76,14 @@ impl PoolWatch {
         if pool != self.pool.as_str() {
             return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch on another pool".into() }));
         }
-        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), ranges, (&self.clock).now())
+        grant.admit_feed(node.access.cell(), self.pool.as_str(), ranges, (&self.clock).now())
             .map_err(|_| Reason::Forbidden(Empty {}))?;
         grant.admit_capability(node, self.pool.as_str(), target, &self.clock).await.map_err(|error| refusal(&error))
     }
 
     async fn keepers(&self, node: &NodeHeads) -> Reply<BTreeSet<u128>> {
         let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
-        Ok(node.logs.watch_keepers(now).await.map_err(|error| refusal(&error))?
+        Ok(node.access.watch_keepers(now).await.map_err(|error| refusal(&error))?
             .into_iter().map(|keeper| keeper.0).collect())
     }
 
@@ -96,9 +94,9 @@ impl PoolWatch {
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
         let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
-        let feed = node.logs.pool_head_feed(&self.pool).ok_or(Reason::Unavailable(Empty {}))?;
+        let feed = node.access.feed_signal(&self.pool).ok_or(Reason::Unavailable(Empty {}))?;
         let page = page::wait_for_change(
-            feed.change_signal(), request.wait_millis, request.position.clone(),
+            feed.changes(), request.wait_millis, request.position.clone(),
             |position| {
                 let request = proto::PoolWatchRequest { position, ..request.clone() };
                 self.poll_interval(node, principal, request, None)
@@ -107,23 +105,23 @@ impl PoolWatch {
             |page| page.position.clone(),
         ).await?.ok_or(Reason::Unavailable(Empty {}))?;
         let now = (&self.clock).now();
-        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), &ranges, now).map_err(|error| refusal(&error))?;
+        grant.admit_feed(node.access.cell(), self.pool.as_str(), &ranges, now).map_err(|error| refusal(&error))?;
         capability.check(now).map_err(|error| refusal(&error))?;
         Ok(page)
     }
 
     async fn poll_interval(
-        &self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest, database: Option<Db>,
+        &self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest, database: Option<uuid::Uuid>,
     ) -> Reply<proto::PoolWatchPage> {
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-        let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.0.as_bytes(), &ranges[0].start));
+        let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
         let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
-        let log = PoolWatchLog::open(node.logs.as_ref(), &self.pool).map_err(|error| refusal(&error))?
+        let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let prior = match request.position {
             Some(prior) => {
-                if prior.cell != node.cell.as_str() || prior.pool != self.pool.as_str()
+                if prior.cell != node.access.cell() || prior.pool != self.pool.as_str()
                     || !ranges.iter().all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
                 {
                     return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch cursor does not cover the requested scope and intervals".into() }));
@@ -134,20 +132,20 @@ impl PoolWatch {
         };
         let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
         let selection = database.map(|db| {
-            let state = states.get(db.0.as_bytes().as_slice());
+            let state = states.get(db.as_bytes().as_slice());
             (db, state)
         });
         let mut sources = self.sources(node, &log, &ranges, &prior, selection).await?;
         let mut changes = BTreeMap::new();
         let offset = page::drain(&mut sources, prior.next_source, async |entry| {
-            if database.is_some_and(|db| db.0 != rtdb_types::log_address::database(entry.address())) {
+            if database.is_some_and(|db| db != rtdb_types::log_address::database(entry.address())) {
                 Ok(true)
             } else {
                 self.apply(node, &log, grant, &capability, &ranges, entry, &mut states, &mut changes).await
             }
         }).await?.ok_or_else(incomplete)?;
         let mut position = proto::PoolWatchPosition {
-            cell: node.cell.as_str().into(), pool: self.pool.as_str().into(),
+            cell: node.access.cell().into(), pool: self.pool.as_str().into(),
             intervals: request.intervals, next_source: offset, ..Default::default()
         };
         for source in sources {
@@ -175,13 +173,13 @@ impl PoolWatch {
 
     async fn sources(
         &self, node: &NodeHeads, log: &PoolWatchLog, ranges: &[FeedInterval], prior: &proto::PoolWatchPosition,
-        selection: Option<(Db, Option<&proto::PoolWatchDatabaseCursor>)>,
+        selection: Option<(uuid::Uuid, Option<&proto::PoolWatchDatabaseCursor>)>,
     ) -> Reply<Vec<PageSource>> {
         let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
         let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(head_feed_refusal)?;
         let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
             let mut keepers = BTreeSet::new();
-            let address = rtdb_types::log_address::db_ref(log.scope(), db.0);
+            let address = rtdb_types::log_address::db_ref(log.scope(), db);
             if let Some(cursor) = cursor && let Some(Head::Hot { genesis, .. }) = cursor_head(log, &address, cursor)? {
                 keepers.extend(genesis.members.iter().map(|member| member.keeper.0));
             }
@@ -214,10 +212,10 @@ impl PoolWatch {
                     }).max_by_key(|(_, cursor)| cursor.sequence);
                     KeeperWatchInterval { range: range.clone(), cursor }
                 }).collect();
-                let pages = node.logs.watch_advances(log.scope(), PoolKeeperId(keeper), &intervals, PER_SOURCE)
+                let pages = node.access.watch_advances(log.scope(), PoolKeeperId(keeper), &intervals, PER_SOURCE)
                     .await.map_err(|error| match error {
                         KeeperWatchError::Retired => expired(),
-                        KeeperWatchError::Refused(error) => refusal(&log_error(error)),
+                        KeeperWatchError::Refused(error) => refusal(&keeper_refusal(error)),
                     })?;
                 if pages.len() != intervals.len() { return Err(incomplete()); }
                 Ok(pages.into_iter().zip(intervals).map(|(page, interval)| {
@@ -246,7 +244,7 @@ impl PoolWatch {
                 let (mut event, latest) = self.lifecycle(log, change, &id)?;
                 if let Some(proto::pool_watch_lifecycle::Detail::Due(due)) = &mut event.detail {
                     let certificate = grant.client_certificate().ok_or(Reason::Forbidden(Empty {}))?;
-                    let chain = self.roots.issue_due(node.cell.as_str(), self.pool.as_str(), change.db.db.0.to_be_bytes(), certificate, now)
+                    let chain = self.roots.issue_due(node.access.cell(), self.pool.as_str(), change.db.db.0.to_be_bytes(), certificate, now)
                         .await.map_err(|error| refusal(&error))?;
                     due.ticket = serde_json::to_vec(&chain).map_err(|_| incomplete())?.into();
                 }
@@ -331,8 +329,7 @@ impl PoolWatch {
             }
             wire_head(observed, &change.db, id)
         }).transpose()?;
-        let db = Db(rtdb_types::log_address::database(&change.db));
-        let cell = Cell::new(change.db.cell.as_str());
+        let cell = change.db.cell.as_str();
         let detail = match change.kind {
             ChangeKind::Restored => {
                 let restored = log.restore_seal(&change.db, change.head.as_ref().ok_or_else(incomplete)?, &change.detail)
@@ -346,26 +343,23 @@ impl PoolWatch {
                 Some(Detail::Restored(change.detail.clone()))
             }
             ChangeKind::Suspended | ChangeKind::Resumed => {
-                let observed = SuspensionRegisters::decode_feed_change(&change.detail).map_err(|error| refusal(&error))?;
+                let observed = suspension_change(change).map_err(|error| refusal(&error))?.ok_or_else(incomplete)?;
                 Some(match observed {
-                    SuspensionRecord::Suspended { suspension, .. }
-                        if change.kind == ChangeKind::Suspended && suspension.scope.database_id == db =>
+                    SuspensionChange::Suspended(suspension) =>
                     {
-                        let mut receipt = crate::lifecycle_api::suspension_receipt(&suspension, &self.pool, &cell).map_err(|error| refusal(&error))?;
+                        let mut receipt = crate::lifecycle::suspension_receipt((&suspension).into(), &self.pool, cell).map_err(|error| refusal(&error))?;
                         receipt.retry_key = Bytes::new();
                         verify_suspension_seal(receipt.sealed.as_ref(), receipt.fence_cut.as_ref(), &change.db)?;
                         Detail::Suspension(receipt)
                     }
-                    SuspensionRecord::Resumed { resume, successor_epoch, .. }
-                        if change.kind == ChangeKind::Resumed && resume.suspension.scope.database_id == db =>
+                    SuspensionChange::Resumed { resume, successor_epoch } =>
                     {
-                        let mut receipt = crate::lifecycle_api::resumption_receipt(&resume, successor_epoch, &self.pool, &cell).map_err(|error| refusal(&error))?;
+                        let mut receipt = crate::lifecycle::resumption_receipt((&resume).into(), successor_epoch, &self.pool, cell).map_err(|error| refusal(&error))?;
                         receipt.retry_key = Bytes::new();
                         if let Some(suspension) = &mut receipt.suspension { suspension.retry_key = Bytes::new(); }
                         verify_suspension_seal(receipt.sealed.as_ref(), receipt.resumed_cut.as_ref(), &change.db)?;
                         Detail::Resumption(receipt)
                     }
-                    _ => return Err(incomplete()),
                 })
             }
             ChangeKind::Due => {
@@ -635,7 +629,7 @@ fn incomplete() -> Reason { Reason::IncompleteHistory(Empty {}) }
 fn head_feed_refusal(error: HeadFeedError) -> Reason {
     match error {
         HeadFeedError::Retired => expired(),
-        HeadFeedError::Refused(error) => refusal(&log_error(error)),
+        HeadFeedError::Refused(error) => refusal(&keeper_refusal(error)),
     }
 }
 

@@ -1249,7 +1249,7 @@ rule DisposeNativeApplication {
 -- A pending wait owns its read position in memory and leaves database residency to the normal rules.
 -- The head range retains its last 8,192 entries. A gap in any source produces CursorExpired for the page.
 -- Idle databases require no register, directory-name or keeper-segment reads during a pass.
--- See: multi/src/heads/pool_watch.rs and dev/doc/adapter-pool-watch.md.
+-- See: adapter-server/src/heads/route/pool_watch.rs and dev/doc/adapter-pool-watch.md.
 
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.
@@ -1356,7 +1356,7 @@ rule HeadsReadNeverWakes {
     -- An ended head receives CutRetired.
     -- The read leaves every database's head, residency and attachments unchanged.
     -- Each database is authorized as a read of its name, and a refusal is reported in that database's own entry.
-    -- See: cell/src/head_evidence.rs, multi/src/heads.rs (NodeHeads), adapter-server/src/protocol/flight.rs (heads_exchange)
+    -- See: cell/src/head_evidence.rs, adapter-server/src/heads/route.rs (NodeHeads), adapter-server/src/protocol/flight.rs (heads_exchange)
     when: HeadsRead(principal, databases)
 
     for database in databases:

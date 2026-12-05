@@ -1,8 +1,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use prost::Message;
-use rtdb_adapter_server::protocol::Subscription;
-use rtdb_types::feed_key::{self, MAX_FEED_KEY};
+use crate::protocol::Subscription;
+use rtdb_types::feed_key::MAX_FEED_KEY;
 use rtdb_types::AnomalyCategory;
 
 use super::*;
@@ -20,7 +20,7 @@ struct Resume {
 struct Subscriber {
     node: Arc<NodeHeads>,
     principal: Arc<Principal>,
-    database: Db,
+    database: uuid::Uuid,
     database_id: Bytes,
     interval: proto::FeedKeyInterval,
     from: u64,
@@ -31,30 +31,28 @@ struct Subscriber {
 }
 
 impl PoolWatch {
-    pub(in crate::heads) fn serving_pool(&self) -> &Pool { &self.pool }
+    pub(in crate::heads::route) fn serving_pool(&self) -> &str { &self.pool }
 
-    pub(in crate::heads) async fn confirm_interval(
-        &self, node: &NodeHeads, principal: &Principal, db: Db,
+    pub(in crate::heads::route) async fn confirm_interval(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<FeedInterval> {
         let forbidden = || denied("The feed grant does not admit this database");
         let grant = principal.workload_grant().ok_or_else(forbidden)?;
-        let named = node.registers.named_records().named(&node.cell, db).await?
-            .ok_or_else(forbidden)?;
-        let key = feed_key::at_birth(&named.value.feed_key, db.0);
+        let key = node.access.birth_feed_key(db).await?.ok_or_else(forbidden)?;
         let interval = database_interval(key);
-        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), std::slice::from_ref(&interval), (&self.clock).now())?;
-        grant.admit_capability(node, self.pool.as_str(), Target::Database(*db.0.as_bytes(), &interval.start), &self.clock).await?;
+        grant.admit_feed(node.access.cell(), self.pool.as_str(), std::slice::from_ref(&interval), (&self.clock).now())?;
+        grant.admit_capability(node, self.pool.as_str(), Target::Database(*db.as_bytes(), &interval.start), &self.clock).await?;
         Ok(interval)
     }
 
-    pub(in crate::heads) async fn subscribe(
+    pub(in crate::heads::route) async fn subscribe(
         &self, node: Arc<NodeHeads>, principal: Arc<Principal>, request: proto::SubscribeRequest,
     ) -> Result<Subscription> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| invalid("Invalid subscription database id"))?;
         let from = request.from.as_ref().map(|cut| cut.position)
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
-        let interval = self.confirm_interval(&node, &principal, Db(id)).await?;
+        let interval = self.confirm_interval(&node, &principal, id).await?;
         let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
             || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
@@ -63,7 +61,7 @@ impl PoolWatch {
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
-            node, principal, database: Db(id), database_id: request.database_id, interval: store_interval(interval), from, resume, scope,
+            node, principal, database: id, database_id: request.database_id, interval: store_interval(interval), from, resume, scope,
             pending: VecDeque::new(), ended: false,
         };
         Ok(futures::stream::try_unfold(subscriber, |mut subscriber| async move {
@@ -100,7 +98,7 @@ impl Subscriber {
             grant.admit_feed_change(&self.interval.start, (&watch.clock).now())?;
             if let Some(event) = self.pending.pop_front() {
                 grant.admit_capability(node.as_ref(), watch.pool.as_str(),
-                    Target::Database(*self.database.0.as_bytes(), &self.interval.start), &watch.clock).await?;
+                    Target::Database(*self.database.as_bytes(), &self.interval.start), &watch.clock).await?;
                 return Ok(Some(event));
             }
             if self.ended {
@@ -232,6 +230,9 @@ mod tests {
         use rtdb_cell::decide::Outcome;
         use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
 
+        use rtdb_cell::Logs;
+        use rtdb_store::directory::Pool;
+
         struct TestLogs(rtdb_log::PoolLog);
         impl Logs for TestLogs {
             fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
@@ -251,9 +252,9 @@ mod tests {
             pool.as_str(), host.lifecycle.cell().as_str(),
         );
         let mut subscriber = Subscriber {
-            node: NodeHeads::new(registers, Arc::new(TestLogs(host.log.clone())), host.lifecycle.cell().clone()),
-            principal: crate::heads::tests::reader(&["orders"]).await,
-            database: db, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
+            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), host.lifecycle.cell().clone())),
+            principal: crate::heads::route::tests::reader(&["orders"]).await,
+            database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
         };
 

@@ -25,6 +25,8 @@ rtdb-native-api.workspace = true
 rtdb-session.workspace = true
 rtdb-types.workspace = true
 sha2.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
 tokio-util.workspace = true
 tonic = "=0.14.5"
 hyper-util = { version = "=0.1.18", features = ["tokio"] }
@@ -35,6 +37,14 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+keyhome.workspace = true
+logkeeper.workspace = true
+logkeeper-testkit.workspace = true
+rtdb-fold.workspace = true
+rtdb-keys.workspace = true
+rtdb-log.workspace = true
+rtdb-store.workspace = true
+rtdb-testkit.workspace = true
 rtdb-tx.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

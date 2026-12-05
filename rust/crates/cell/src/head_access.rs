@@ -1,0 +1,183 @@
+use std::sync::Arc;
+
+use logkeeper_contract::{DbRef, Head, Lsn, Refusal, Scope};
+use rtdb_log::{DatabaseLog, head_feed::HeadFeed};
+use rtdb_store::directory::{Cell, Db, Pool, Registers};
+use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
+use rtdb_types::{Anomaly, Result, writer_seal::WriterSeal};
+use tokio::sync::Notify;
+use uuid::Uuid;
+
+use crate::Logs;
+use crate::grant_roots::{GrantRotations, rotations};
+use crate::head_evidence::{self, BindingRefusal, ConfirmedHead};
+use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatchCursor, KeeperWatchError, KeeperWatchInterval, KeeperWatchPage, PoolKeeperId, PoolWatchLog};
+use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
+
+pub struct HeadAccess {
+    registers: Registers,
+    logs: Arc<dyn Logs>,
+    cell: Cell,
+}
+
+pub struct Binding {
+    pub database: Uuid,
+    pub pool: String,
+    pub feed_key: Vec<u8>,
+}
+
+pub enum ServingEpoch {
+    Current(u64),
+    Retired,
+    Absent,
+    Ended,
+}
+
+impl HeadAccess {
+    pub fn new(registers: Registers, logs: Arc<dyn Logs>, cell: Cell) -> Self {
+        Self { registers, logs, cell }
+    }
+
+    pub fn cell(&self) -> &str { self.cell.as_str() }
+
+    pub async fn binding(
+        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
+    ) -> Result<std::result::Result<Binding, BindingRefusal>> {
+        Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read)
+            .await?.map(|binding| Binding { database: binding.db.0, pool: binding.pool.to_string(), feed_key: binding.feed_key }))
+    }
+
+    pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {
+        let Some(route) = self.registers.routes().route(&self.cell, name).await? else { return Ok(None) };
+        let observed = self.registers.names().name(&route.value.pool, name).await?;
+        Ok(observed.and_then(|held| held.value.serving()).map(|db| db.0))
+    }
+
+    pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>) -> Result<ConfirmedHead> {
+        head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &Pool::new(pool), Db(database), writer_epoch).await
+    }
+
+    pub async fn serving_epoch(&self, pool: &str, database: Uuid) -> Result<ServingEpoch> {
+        let log = self.logs.of(&Pool::new(pool))?.database(database);
+        let (head, epoch) = match log.head_with_epoch().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok(ServingEpoch::Absent),
+            Err(error) => return Err(keeper_refusal(error)),
+        };
+        Ok(match head.value {
+            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
+            Head::End { .. } => ServingEpoch::Retired,
+            _ => ServingEpoch::Current(epoch),
+        })
+    }
+
+    pub fn watch_log(&self, pool: &str) -> Result<Option<PoolWatchLog>> {
+        PoolWatchLog::open(self.logs.as_ref(), &Pool::new(pool))
+    }
+
+    pub fn feed_signal(&self, pool: &str) -> Option<FeedSignal> {
+        self.logs.pool_head_feed(&Pool::new(pool)).map(FeedSignal)
+    }
+
+    pub fn grant_rotations(&self, pool: &str) -> Option<GrantRotations> {
+        rotations(self.logs.as_ref(), &Pool::new(pool))
+    }
+
+    pub async fn watch_keepers(&self, now: u64) -> Result<Vec<PoolKeeperId>> {
+        self.logs.watch_keepers(now).await
+    }
+
+    pub async fn watch_keeper_tail(&self, scope: &Scope, keeper: PoolKeeperId) -> Result<KeeperWatchCursor> {
+        self.logs.watch_keeper_tail(scope, keeper).await.map_err(keeper_refusal)
+    }
+
+    pub async fn watch_advances(
+        &self, scope: &Scope, keeper: PoolKeeperId, intervals: &[KeeperWatchInterval], limit: usize,
+    ) -> std::result::Result<Vec<KeeperWatchPage>, KeeperWatchError> {
+        self.logs.watch_advances(scope, keeper, intervals, limit).await
+    }
+
+    pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
+        let named = self.registers.named_records().named(&self.cell, Db(database)).await?;
+        Ok(named.map(|record| rtdb_types::feed_key::at_birth(&record.value.feed_key, database)))
+    }
+
+    pub fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {
+        Ok(SealHistoryRead(self.logs.of(&Pool::new(pool))?.database(database)))
+    }
+}
+
+pub struct FeedSignal(Arc<HeadFeed>);
+
+impl FeedSignal {
+    pub fn changes(&self) -> &Notify { self.0.change_signal() }
+}
+
+pub struct SealHistoryRead(DatabaseLog);
+
+impl SealHistoryRead {
+    pub fn address(&self) -> &DbRef { &self.0.db }
+
+    pub async fn page(
+        &self, history: &SealHistory, start: HistoryStart, through: Lsn, limit: usize,
+    ) -> std::result::Result<Vec<WriterSeal>, HistoryError> {
+        history.page(&self.0, start, through, limit).await
+    }
+}
+
+pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }
+
+pub struct SuspensionEvidence<'a> {
+    pub database: [u8; 16],
+    pub writer_epoch: u64,
+    pub retry_key: &'a [u8],
+    pub position: u64,
+    pub time_micros: Option<i64>,
+    pub frame_digest: Option<[u8; 32]>,
+    pub sealed: Option<&'a [u8]>,
+}
+
+impl<'a> From<&'a Suspension> for SuspensionEvidence<'a> {
+    fn from(suspension: &'a Suspension) -> Self {
+        Self {
+            database: *suspension.scope.database_id.0.as_bytes(), writer_epoch: suspension.scope.writer_epoch,
+            retry_key: &suspension.retry_key, position: suspension.fence.position, time_micros: suspension.fence.time_micros,
+            frame_digest: suspension.frame_digest, sealed: suspension.sealed.as_deref(),
+        }
+    }
+}
+
+pub struct ResumptionEvidence<'a> {
+    pub suspension: SuspensionEvidence<'a>,
+    pub retry_key: &'a [u8],
+    pub position: u64,
+    pub time_micros: Option<i64>,
+    pub sealed: Option<&'a [u8]>,
+}
+
+impl<'a> From<&'a Resume> for ResumptionEvidence<'a> {
+    fn from(resume: &'a Resume) -> Self {
+        Self {
+            suspension: (&resume.suspension).into(), retry_key: &resume.retry_key,
+            position: resume.resumed.position, time_micros: resume.resumed.time_micros, sealed: resume.sealed.as_deref(),
+        }
+    }
+}
+
+pub enum SuspensionChange {
+    Suspended(Suspension),
+    Resumed { resume: Resume, successor_epoch: u64 },
+}
+
+pub fn suspension_change(change: &HeadChange) -> Result<Option<SuspensionChange>> {
+    let database = Db(rtdb_types::log_address::database(&change.db));
+    Ok(match SuspensionRegisters::decode_feed_change(&change.detail)? {
+        SuspensionRecord::Suspended { suspension, .. }
+            if change.kind == ChangeKind::Suspended && suspension.scope.database_id == database =>
+            Some(SuspensionChange::Suspended(suspension)),
+        SuspensionRecord::Resumed { resume, successor_epoch, .. }
+            if change.kind == ChangeKind::Resumed && resume.suspension.scope.database_id == database =>
+            Some(SuspensionChange::Resumed { resume, successor_epoch }),
+        _ => None,
+    })
+}

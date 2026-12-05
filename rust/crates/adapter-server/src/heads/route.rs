@@ -7,37 +7,34 @@ use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
-use logkeeper_contract::{Head, Refusal};
-use rtdb_adapter_server::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
-use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::{fence_backed, seal_evidence}};
-use rtdb_adapter_server::heads::basis_bytes;
+use logkeeper_contract::Refusal;
+use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
+use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_session::auth::{CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
-use rtdb_cell::{Logs, head_evidence::{self, Binding, BindingRefusal}};
-use rtdb_store::directory::{Cell, Db, Pool, Registers};
-use rtdb_log::log_error;
+use rtdb_cell::head_access::{Binding, HeadAccess, ServingEpoch, keeper_refusal};
+use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_types::{Anomaly, Result};
 
-use rtdb_adapter_server::lifecycle::refusal;
+use crate::lifecycle::refusal;
+
+use super::basis_bytes;
 
 mod pool_watch;
 mod seal_history;
-mod grant_roots;
 
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
 
 /// The node's route for the heads read.
 pub struct NodeHeads {
-    registers: Registers,
-    logs: Arc<dyn Logs>,
-    cell: Cell,
+    access: HeadAccess,
     pool_watch: OnceLock<pool_watch::PoolWatch>,
     seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
 }
 
 impl NodeHeads {
-    pub fn new(registers: Registers, logs: Arc<dyn Logs>, cell: Cell) -> Arc<Self> {
-        Arc::new(Self { registers, logs, cell, pool_watch: OnceLock::new(), seal_history: OnceLock::new() })
+    pub fn new(access: HeadAccess) -> Arc<Self> {
+        Arc::new(Self { access, pool_watch: OnceLock::new(), seal_history: OnceLock::new() })
     }
 
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
@@ -54,20 +51,20 @@ impl NodeHeads {
     }
 
     async fn answer_one(&self, principal: &Principal, query: &proto::HeadQuery, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
-        let Binding { db, pool, .. } = self.resolve(principal, &query.database_id, None).await.map_err(|error| refusal(&error))??;
-        let confirmed = head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &pool, db, writer_epoch)
+        let Binding { database: db, pool, .. } = self.resolve(principal, &query.database_id, None).await.map_err(|error| refusal(&error))??;
+        let confirmed = self.access.read(&pool, db, writer_epoch)
             .await.map_err(|error| refusal(&error))?;
-        rtdb_adapter_server::heads::confirmed(query.database_id.clone(), pool.as_str(), self.cell.as_str(), confirmed)
+        super::confirmed(query.database_id.clone(), &pool, self.access.cell(), confirmed)
     }
 
     async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<Reply<Binding>> {
-        let db = Db(uuid::Uuid::from_slice(database_id)
-            .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
-        Ok(head_evidence::binding(&self.registers, &self.cell, db, principal.user_id(), |name| match expected_name {
+        let db = uuid::Uuid::from_slice(database_id)
+            .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?;
+        Ok(self.access.binding(db, principal.user_id(), |name| match expected_name {
             Some(expected) => expected == name,
             None => principal.authorize_database(name, DatabaseAccess::Read).is_ok(),
         }).await?.map_err(|failure| match failure {
-            BindingRefusal::Gone(gone) => rtdb_adapter_server::heads::name_gone(gone),
+            BindingRefusal::Gone(gone) => super::name_gone(gone),
             BindingRefusal::Unauthorized => Reason::Unauthorized(Empty {}),
         }))
     }
@@ -110,7 +107,7 @@ impl HeadsBackend for BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
-    async fn subscribe(&self, request: proto::SubscribeRequest) -> Result<rtdb_adapter_server::protocol::Subscription> {
+    async fn subscribe(&self, request: proto::SubscribeRequest) -> Result<crate::protocol::Subscription> {
         if self.writer_epoch.is_some() {
             return Err(Anomaly::incorrect("rtdb.adapter/subscription-epoch", "Subscriptions bind a feed grant"));
         }
@@ -123,34 +120,29 @@ impl HeadsBackend for BoundHeads {
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
         let grant = self.principal.workload_grant();
         let (db, pool) = if grant.is_some_and(|grant| grant.is_feed_grant()) {
-            let db = Db(uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?);
+            let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?;
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
             watch.confirm_interval(&self.heads, &self.principal, db).await.map_err(|error| refusal(&error))?;
-            (db, watch.serving_pool().clone())
+            (db, watch.serving_pool().to_owned())
         } else {
             let name = grant.map(|grant| grant.database());
-            let Binding { db, pool, feed_key } = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
+            let Binding { database: db, pool, feed_key } = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
             if let Some(grant) = grant {
                 if !grant.admits_scope_confirmation(&database_id, pool.as_str()) { return Err(Reason::Unauthorized(Empty {})); }
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 grant.admit_capability(self.heads.as_ref(), pool.as_str(),
-                    rtdb_types::capability::Target::Database(*db.0.as_bytes(), &feed_key), &watch.clock)
+                    rtdb_types::capability::Target::Database(*db.as_bytes(), &feed_key), &watch.clock)
                     .await.map_err(|error| refusal(&error))?;
             }
             (db, pool)
         };
-        let log = self.heads.logs.of(&pool).map_err(|error| refusal(&error))?.database(db.0);
-        let (head, epoch) = match log.head_with_epoch().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Err(gone(GoneCause::Unspecified)),
-            Err(error) => return Err(refusal(&log_error(error))),
+        let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {
+            ServingEpoch::Current(epoch) => epoch,
+            ServingEpoch::Ended => return Err(gone(GoneCause::Ended)),
+            ServingEpoch::Absent | ServingEpoch::Retired => return Err(gone(GoneCause::Unspecified)),
         };
-        if matches!(head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
-            return Err(gone(GoneCause::Ended));
-        }
-        if matches!(head.value, Head::End { .. }) { return Err(gone(GoneCause::Unspecified)); }
         Ok(proto::ServingScope::placed(
-            proto::ScopeRef { database_id, writer_epoch: epoch }, pool.as_str(), self.heads.cell.as_str(),
+            proto::ScopeRef { database_id, writer_epoch: epoch }, pool.as_str(), self.heads.access.cell(),
         ))
     }
 }
@@ -158,25 +150,22 @@ impl HeadsBackend for BoundHeads {
 #[async_trait::async_trait]
 impl WorkloadScopeLookup for NodeHeads {
     async fn current_named(&self, principal: &Principal, database: &str) -> Result<CurrentWorkloadScope> {
-        let route = self.registers.routes().route(&self.cell, database).await?.ok_or_else(no_binding)?;
-        let db = self.registers.names().name(&route.value.pool, database).await?
-            .and_then(|held| held.value.serving()).ok_or_else(no_binding)?;
-        self.current(principal, database, *db.0.as_bytes()).await
+        let db = self.access.bound_database(database).await?.ok_or_else(no_binding)?;
+        self.current(principal, database, *db.as_bytes()).await
     }
 
     async fn current(&self, principal: &Principal, database: &str, database_id: [u8; 16]) -> Result<CurrentWorkloadScope> {
-        let Binding { db, pool, feed_key } = self.resolve(principal, &database_id, Some(database)).await?
+        let Binding { database: db, pool, feed_key } = self.resolve(principal, &database_id, Some(database)).await?
             .map_err(|_| no_binding())?;
-        let log = self.logs.of(&pool)?.database(db.0);
-        let (head, writer_epoch) = log.head_with_epoch().await.map_err(log_error)?;
-        if matches!(head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
-            return Err(Anomaly::ended());
-        }
-        if matches!(head.value, Head::End { .. }) { return Err(log_error(Refusal::NotFound)); }
-        Ok(CurrentWorkloadScope { pool: pool.to_string(), database_id: *db.0.as_bytes(), writer_epoch, feed_key })
+        let writer_epoch = match self.access.serving_epoch(&pool, db).await? {
+            ServingEpoch::Current(epoch) => epoch,
+            ServingEpoch::Ended => return Err(Anomaly::ended()),
+            ServingEpoch::Absent | ServingEpoch::Retired => return Err(keeper_refusal(Refusal::NotFound)),
+        };
+        Ok(CurrentWorkloadScope { pool: pool.to_string(), database_id: *db.as_bytes(), writer_epoch, feed_key })
     }
     async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_session::auth::CapabilityRoots>> {
-        let watch = self.pool_watch.get().filter(|watch| cell == self.cell.as_str() && pool == watch.pool.as_str())
+        let watch = self.pool_watch.get().filter(|watch| cell == self.access.cell() && pool == watch.pool.as_str())
             .ok_or_else(rtdb_session::auth::grant_follower::unavailable)?;
         watch.roots.for_version(version).await
     }
@@ -190,7 +179,7 @@ fn no_binding() -> Anomaly {
 
 impl std::fmt::Debug for NodeHeads {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("NodeHeads").field("cell", &self.cell).finish_non_exhaustive()
+        formatter.debug_struct("NodeHeads").field("cell", &self.access.cell()).finish_non_exhaustive()
     }
 }
 
@@ -198,7 +187,7 @@ impl std::fmt::Debug for NodeHeads {
 #[derive(Debug)]
 pub struct HeadsRoute(pub Arc<NodeHeads>);
 
-impl rtdb_adapter_server::AdapterHeadsRoute for HeadsRoute {
+impl crate::AdapterHeadsRoute for HeadsRoute {
     fn bind(&self, principal: Arc<Principal>, writer_epoch: Option<u64>) -> Box<dyn HeadsBackend> {
         Box::new(BoundHeads { heads: Arc::clone(&self.0), principal, writer_epoch })
     }
@@ -206,3 +195,17 @@ impl rtdb_adapter_server::AdapterHeadsRoute for HeadsRoute {
 
 #[cfg(test)]
 mod tests;
+
+impl NodeHeads {
+    pub fn roots_rotated(&self, version: u64) {
+        if let Some(watch) = self.pool_watch.get() {
+            watch.roots.roots_rotated(version);
+        }
+    }
+
+    pub async fn follow_grant_roots(&self, cancellation: tokio_util::sync::CancellationToken) {
+        let Some(watch) = self.pool_watch.get() else { return };
+        let Some(rotations) = self.access.grant_rotations(&watch.pool) else { return };
+        watch.roots.follow(rotations, cancellation).await;
+    }
+}

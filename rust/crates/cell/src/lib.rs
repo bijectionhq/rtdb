@@ -51,6 +51,7 @@ pub mod fresh;
 pub mod history;
 pub mod managed_workload;
 pub mod ordered_reads;
+pub mod head_access;
 pub mod head_evidence;
 pub mod handoff;
 pub mod pool_watch;

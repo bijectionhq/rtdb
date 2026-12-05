@@ -762,3 +762,48 @@ mod tests {
         assert!(decided(&Err(gone(GoneCause::Dropped))));
     }
 }
+
+pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
+    let Some(sealed) = sealed else { return Ok(None) };
+    let seal = rtdb_types::writer_seal::WriterSeal::decode(sealed)
+        .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
+    Ok(Some(crate::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
+}
+
+
+pub fn suspension_receipt(
+    suspension: rtdb_cell::head_access::SuspensionEvidence<'_>, pool: &str, cell: &str,
+) -> Result<proto::SuspensionReceipt> {
+    use proto::read_cut_evidence::{Anchor, Record};
+    let sealed = custody_seal(suspension.sealed)?;
+    let anchor = match (suspension.position, suspension.frame_digest) {
+        (0, _) => Some(Anchor::Genesis(Empty {})),
+        (_, Some(digest)) => Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&digest) })),
+        (_, None) => None,
+    };
+    let database_id = Bytes::copy_from_slice(&suspension.database);
+    Ok(proto::SuspensionReceipt {
+        scope: Some(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: suspension.writer_epoch }, pool, cell,
+        )),
+        retry_key: Bytes::copy_from_slice(suspension.retry_key),
+        fence_cut: Some(proto::Cut { database_id, position: suspension.position, time_micros: suspension.time_micros }),
+        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { anchor: Some(anchor), sealed: sealed.clone() }),
+        sealed,
+    })
+}
+
+pub fn resumption_receipt(
+    resume: rtdb_cell::head_access::ResumptionEvidence<'_>, successor_epoch: u64, pool: &str, cell: &str,
+) -> Result<proto::ResumptionReceipt> {
+    let database_id = Bytes::copy_from_slice(&resume.suspension.database);
+    Ok(proto::ResumptionReceipt {
+        suspension: Some(suspension_receipt(resume.suspension, pool, cell)?),
+        successor: Some(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: successor_epoch }, pool, cell,
+        )),
+        retry_key: Bytes::copy_from_slice(resume.retry_key),
+        resumed_cut: Some(proto::Cut { database_id, position: resume.position, time_micros: resume.time_micros }),
+        sealed: custody_seal(resume.sealed)?,
+    })
+}
