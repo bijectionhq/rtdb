@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "s3", "backup-object-holds", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store"]
+hosted = ["multi", "s3", "backup-object-holds", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-net", "dep:logkeeper-proto"]
 registers-s3 = ["hosted"]
 aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
@@ -26,6 +26,10 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
 [dependencies]
+logkeeper = { workspace = true, optional = true }
+logkeeper-contract = { workspace = true, optional = true }
+logkeeper-net = { workspace = true, optional = true }
+logkeeper-proto = { workspace = true, optional = true }
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-ordered-index.workspace = true
@@ -102,6 +106,7 @@ fs2.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+logkeeper-testkit.workspace = true
 ring = "0.17"
 rtdb-store.workspace = true
 rtdb-testkit.workspace = true

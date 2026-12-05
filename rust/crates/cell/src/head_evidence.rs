@@ -1,13 +1,12 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
-use rtdb_fold_persisted::placed_roots::ColdRoot;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::{named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
 use crate::registers::{name::NameRecord};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal};
 
 use crate::seal_history::SealHistory;
 
@@ -156,15 +155,6 @@ pub async fn parked(
     }
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
         "The observed checkpoint's exact seal is unavailable"))
-}
-
-pub(crate) fn cold_root_time(bytes: &[u8]) -> Option<i64> {
-    let time = match ColdRoot::decode(bytes).ok()? {
-        ColdRoot::Root(root) => Some(root.root_publish.t_through),
-        ColdRoot::Fork(root) => root.as_of(),
-        ColdRoot::Empty { .. } => None,
-    };
-    time.filter(|time| *time != Timestamp::MIN).map(|time| time.0)
 }
 
 pub struct Binding {

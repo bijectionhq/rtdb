@@ -1264,7 +1264,7 @@ rule DisposeNativeApplication {
 -- A stale hint costs a failed genesis, never safety; a failed read keeps the hints last read.
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
--- See: cell/src/lib.rs (LogkeeperLogs::connect, HeadRegisters, HintRegisters), log/src/keeper/tier.rs (Placement, LogTier::refresh_keepers)
+-- See: multi/src/logkeeper_logs.rs (LogkeeperLogs::connect), cell/src/registers/log.rs (LogRegisters), log/src/keeper/tier.rs (Placement, LogTier::refresh_keepers)
 -- Pool clients expose separate head and segment read ports.
 -- Each birth fixes a feed key in the birth register and Logkeeper copies it into every segment genesis.
 -- Pool adoption carries the source head's feed key and publishes at its next version.
@@ -1350,7 +1350,7 @@ rule DisposeNativeApplication {
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.
     -- A node whose two differ would never recognise a head it won, so it refuses to start with `rtdb.multi/writer-key-mismatch`.
-    -- See: cell/src/lib.rs (LogkeeperLogs::connect)
+    -- See: multi/src/logkeeper_logs.rs (LogkeeperLogs::connect)
     when: NodeStarted(node)
 
     requires: node.keeper_transport.key_digest = node.certificate.spki_digest

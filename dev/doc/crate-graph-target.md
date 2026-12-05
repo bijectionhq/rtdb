@@ -217,6 +217,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-ffi` starts an embedded node and binds its runtime to the C ABI.
 - `rtdb-filesystem-observer` connects the filesystem source to the observer runtime and its serving session.
 - `rtdb-host` parses process configuration, selects concrete providers, connects cell and session ports to listeners, and manages startup, exporters and teardown.
+  It assembles the node’s Logkeeper clients and schedules the keeper hint refresh.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers.
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-multi` dispatches the node, worker, ingress and control modes.

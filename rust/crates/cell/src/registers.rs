@@ -53,6 +53,7 @@ use rtdb_store::directory::registers::{cas, cas_at, component, decode_at, encode
 use sha2::{Digest, Sha256};
 
 pub mod due;
+pub mod log;
 pub mod member;
 pub mod name;
 pub mod retry;

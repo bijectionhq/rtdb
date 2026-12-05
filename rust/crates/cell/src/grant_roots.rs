@@ -13,7 +13,7 @@ pub struct GrantRoots {
 
 impl GrantRoots {
     pub fn new(store: Arc<dyn ObjectStore>) -> Self {
-        Self { registers: Registers::new(store.clone()), feed: HeadFeed::new(Arc::new(crate::HeadRegisters(RegisterObjects::new(store)))) }
+        Self { registers: Registers::new(store.clone()), feed: HeadFeed::new(Arc::new(crate::registers::log::LogRegisters::new(RegisterObjects::new(store)))) }
     }
 
     pub async fn replace(&self, pool: &Pool, version: u64, roots: BTreeMap<String, RootDefinition>) -> Result<()> {

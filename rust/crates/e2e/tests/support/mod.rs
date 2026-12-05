@@ -500,7 +500,7 @@ impl PoolLogs for TierLogs {
 }
 
 /// Logkeeper's head registers, `head/<pool>/<hh>/<db>`, beside the directory's own registers on the cell's registers
-/// store, as `rtdb_cell::LogkeeperLogs` keeps them.
+/// store, as the host keeps them.
 struct HeadRegisters {
     store: RegisterObjects,
     cases: Arc<std::sync::Mutex<HeadCases>>,

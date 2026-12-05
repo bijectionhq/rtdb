@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
+use crate::logkeeper_logs::{self, LogkeeperLogs};
 use rtdb_log::keeper::{Scale, Zones};
 use rtdb_cell::zone_peers;
 use rtdb_cell::registers::Registers;
@@ -105,7 +105,10 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
     let credentials: Arc<dyn rtdb_unit_store::crypt::source_credentials::SourceCredentials> = Arc::new(crate::domain_source_credentials(settings).await?);
     let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?, crate::domain_segment_keys(settings).await?).await?;
-    tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
+    {
+        let logs = Arc::clone(&logs);
+        tokio::spawn(async move { logs.run_keepers(CancellationToken::new()).await });
+    }
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Some(renewal) = &renewal {
@@ -120,12 +123,9 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let head_feed = logs.head_feed();
     let heads = rtdb_adapter_server::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(),
-        head_feed.clone().map(|feed| (rtdb_store::directory::Pool::new(identity.scope().pool.to_string()), feed)),
+        head_feed.map(|feed| (rtdb_store::directory::Pool::new(identity.scope().pool.to_string()), feed)),
         Some(logs.clone()), rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     ));
-    let logs = rtdb_cell::lifecycle::LifecycleLogs {
-        pools: logs.clone(), head_feed, parent_roots: Some(logs.parent_roots()),
-    };
     let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_adapter_server::heads::route::HeadsRoute(Arc::clone(&heads))));
     configuration.workload_scope = Some(heads.clone());
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
@@ -161,7 +161,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let sources = crate::source_factories(&credentials, &memory, runtime_clock);
     let running = process::start_node(NodeSettings {
         runtime_clock,
-        identity, registers: registers.clone(), logs, heads, standing, configuration,
+        identity, registers: registers.clone(), logs: logs.lifecycle_logs(), heads, standing, configuration,
         allocation_limit_bytes, memory,
         peer, client, client_tls,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
@@ -401,7 +401,7 @@ fn scale(arguments: &Arguments) -> Result<Scale> {
 
 /// `--zones`: the cell's keeper zones, comma-separated. A node always places on keeper hints, so it needs them.
 fn keeper_zones(arguments: &Arguments) -> Result<Zones> {
-    rtdb_cell::keeper_zones(arguments.optional("zones").unwrap_or_default().split(',').map(str::to_owned))
+    logkeeper_logs::keeper_zones(arguments.optional("zones").unwrap_or_default().split(',').map(str::to_owned))
 }
 
 pub fn usage(message: String) -> Anomaly { Anomaly::incorrect("rtdb.multi/usage", format!("{message}\n\n{HELP}")) }
@@ -447,8 +447,8 @@ mod tests {
         }
 
         assert_eq!(parsed(&["--zones", "use1-az2,use1-az1,use1-az4"]).unwrap().names().iter().map(|zone| zone.as_str()).collect::<Vec<_>>(), ["use1-az1", "use1-az2", "use1-az4"]);
-        assert_eq!(parsed(&[]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES);
-        assert_eq!(parsed(&["--zones"]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES, "a flag with no value");
-        assert_eq!(parsed(&["--zones", "use1-az1,,use1-az2"]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES, "an unnamed zone");
+        assert_eq!(parsed(&[]).unwrap_err().code, logkeeper_logs::NO_KEEPER_ZONES);
+        assert_eq!(parsed(&["--zones"]).unwrap_err().code, logkeeper_logs::NO_KEEPER_ZONES, "a flag with no value");
+        assert_eq!(parsed(&["--zones", "use1-az1,,use1-az2"]).unwrap_err().code, logkeeper_logs::NO_KEEPER_ZONES, "an unnamed zone");
     }
 }

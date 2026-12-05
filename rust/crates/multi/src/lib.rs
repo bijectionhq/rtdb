@@ -19,6 +19,8 @@ pub mod embedded;
 pub mod process;
 #[cfg(feature = "hosted")]
 pub mod worker;
+#[cfg(feature = "hosted")]
+mod logkeeper_logs;
 
 pub mod health;
 pub mod prometheus;

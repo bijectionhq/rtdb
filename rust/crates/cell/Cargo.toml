@@ -17,8 +17,6 @@ rtdb-reclaim = { path = "../reclaim" }
 rtdb-unit-store.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-net.workspace = true
-logkeeper-proto.workspace = true
 rtdb-writer.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
