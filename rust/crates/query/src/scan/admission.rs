@@ -88,7 +88,7 @@ impl<'a> ScanAdmission<'a> {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::cache::BufferPool;
     use rtdb_testkit::{TestHostClock, memory_store::MemoryStore};
 
     use super::*;

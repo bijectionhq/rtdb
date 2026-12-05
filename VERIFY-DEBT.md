@@ -1912,3 +1912,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query): split scan selection from opening` (eg-s8/w4c). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query --lib scan::`, `cargo test --locked -p rtdb-query --test scan`, and `cargo test --locked -p rtdb-node --test search`.
 - `refactor(cell): give member publication its own owner` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib agent::member` and `cargo test --locked -p rtdb-cell --lib membership`.
+
+- `fix(query): use the unit-store buffer pool in scan opening` (eg-s8/w4c). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query --lib scan::`.
