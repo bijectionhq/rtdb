@@ -1,60 +1,191 @@
-//! The node's member record (`member/<pool>/<ring>/<node>`, SPEC r4 §5.1). It is a hint for `rank`: readers filter on
-//! `draining` and on `expires_at` by their own clock, so a node that stops refreshing drops out of every candidate list
-//! without anyone marking it dead.
-
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
-use rtdb_store::directory::Domain;
-use rtdb_types::AnomalyCategory;
+use logkeeper_contract::KeyDigest;
+use rtdb_identity::Clock as _;
+use rtdb_store::directory::{Domain, NodeId, Pool};
+use rtdb_types::{AnomalyCategory, HostClock, Result};
 use tokio_util::sync::CancellationToken;
 
-use super::Agent;
+use crate::{
+    edge::writer_digest,
+    membership::Membership,
+    peer::NodeRef,
+    registers::{Registers, member::{MemberKey, MemberRecord, MemberRole}, ring_position},
+    wire::parse_writer,
+};
 
-impl Agent {
-    pub(super) async fn refresh_membership(&self) -> rtdb_types::Result<()> {
-        let heartbeat = (self.options.member_ttl / 3).max(Duration::from_millis(100));
-        self.membership.publish(&self.registers, &self.pool, &self.member, self.clock, heartbeat).await
+use super::AgentOptions;
+
+pub(super) struct MemberPresence {
+    clock: &'static dyn HostClock,
+    pool: Pool,
+    node: NodeId,
+    membership: Arc<Membership>,
+    registers: Registers,
+    domain: Domain,
+    advertisement: MemberRecord,
+    ttl: Duration,
+    max_open: usize,
+    draining: AtomicBool,
+}
+
+impl MemberPresence {
+    pub(super) fn new(
+        clock: &'static dyn HostClock, pool: Pool, node: NodeId, membership: Arc<Membership>,
+        registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
+    ) -> Self {
+        Self {
+            clock, pool, node, membership, registers, domain,
+            ttl: options.member_ttl,
+            max_open: options.admission.max_open,
+            draining: AtomicBool::new(false),
+            advertisement: MemberRecord {
+                role: MemberRole::Node,
+                zone: options.zone.clone(),
+                addr,
+                key_digest: writer_digest(writer),
+                peer_cache: options.peer_cache.clone(),
+                cache: options.cache.clone(),
+                reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32,
+                draining: false,
+                utilization: 0.0,
+                expires_at: 0,
+            },
+        }
     }
 
+    pub(super) fn node(&self) -> &NodeId { &self.node }
+    pub(super) fn membership(&self) -> &Membership { &self.membership }
+    pub(super) fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
 
-    /// Writes the member record and refreshes its `expires_at` every third of the TTL. A failed write only lets the
-    /// record expire sooner; it never stops serving (R4).
-    /// The node first binds its pool to the storage domain it serves, and advertises only once it has: a node whose
-    /// pool another domain's nodes bound first exits rather than join it.
-    pub(crate) async fn run_member(self: Arc<Self>, cancellation: CancellationToken) {
-        let refresh = (self.options.member_ttl / 3).max(Duration::from_millis(100));
-        let domain = Domain::new(self.databases.storage().domain().as_str());
-        let mut bound = false;
-        loop {
-            // A draining node's record is written by the drain and then withdrawn; refreshing it would resurrect it.
-            if self.exit.is_cancelled() || self.is_draining() { return; }
-            if !bound {
-                match self.registers.shared().pool_domains().bind_pool_domain(&self.pool, &domain).await {
-                    Ok(()) => bound = true,
-                    Err(error) if error.category == AnomalyCategory::Incorrect => {
-                        tracing::error!(code = %error.code, message = ?error.message, "This node serves another storage domain than its pool; exiting");
-                        self.exit.cancel();
-                        return;
-                    }
-                    Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
-                }
+    pub(super) fn key(&self) -> MemberKey {
+        MemberKey { ring: ring_position(self.advertisement.rank_id(&self.node)), node: self.node.clone() }
+    }
+
+    fn heartbeat(&self) -> Duration { (self.ttl / 3).max(Duration::from_millis(100)) }
+
+    fn record(&self, held: usize) -> MemberRecord {
+        MemberRecord {
+            draining: self.is_draining(),
+            utilization: (held as f64 / self.max_open.max(1) as f64).min(1.0),
+            expires_at: self.clock.unix_millis() + self.ttl.as_millis() as i64,
+            ..self.advertisement.clone()
+        }
+    }
+
+    async fn publish(&self, held: usize) -> Result<MemberKey> {
+        self.registers.members().advertise_member(&self.pool, &self.node, &self.record(held)).await
+    }
+
+    async fn refresh(&self) -> Result<()> {
+        self.membership.publish(&self.registers, &self.pool, &self.node, self.clock, self.heartbeat()).await
+    }
+
+    pub(super) async fn begin_drain(&self, held: usize) -> Option<MemberKey> {
+        self.draining.store(true, Ordering::Release);
+        let key = match self.publish(held).await {
+            Ok(key) => Some(key),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "Could not mark the member draining; moving anyway");
+                None
             }
-            if bound {
-                match self.registers.members().advertise_member(&self.pool, &self.member, &self.member_record()).await {
-                    Ok(_) => {
-                        if let Err(error) = self.refresh_membership().await {
-                            tracing::warn!(code = %error.code, "Could not refresh pool membership");
-                        }
-                    }
-                    Err(error) => tracing::warn!(code = %error.code, "Could not refresh the member record"),
+        };
+        if let Err(error) = self.refresh().await {
+            tracing::warn!(code = %error.code, "Could not publish changed pool membership");
+        }
+        key
+    }
+
+    pub(super) async fn withdraw(&self, key: Option<MemberKey>) {
+        if let Some(key) = key
+            && let Err(error) = self.registers.members().withdraw_member(&self.pool, &key).await
+        {
+            tracing::warn!(code = %error.code, "Could not delete the member record; it expires on its own");
+        }
+    }
+
+    pub(super) async fn writer_advertised(&self, writer: KeyDigest) -> bool {
+        let now = self.clock.unix_millis();
+        self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten()
+            .is_some_and(|(_, record)| record.expires_at > now)
+    }
+
+    /// The member advertising writer key `writer`, as a redirect names it.
+    pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
+        let (key, record) = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
+        (record.role == crate::registers::member::MemberRole::Node && record.expires_at > self.clock.unix_millis())
+            .then(|| NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
+    }
+
+    /// The writer key and address of the member whose node id is `node`.
+    pub(super) async fn member_named(&self, node: &str) -> Option<(KeyDigest, String)> {
+        let (_, record) = self.registers.members().member_by_node(&self.pool, &NodeId::new(node)).await.ok()??;
+        Some((parse_writer(&record.key_digest)?, record.addr))
+    }
+
+}
+
+pub(super) async fn run_heartbeat(
+    presence: &MemberPresence, held: impl Fn() -> usize, exit: &CancellationToken, cancellation: CancellationToken,
+) {
+    let refresh = presence.heartbeat();
+    let mut bound = false;
+    loop {
+        if exit.is_cancelled() || presence.is_draining() { return; }
+        if !bound {
+            match presence.registers.shared().pool_domains().bind_pool_domain(&presence.pool, &presence.domain).await {
+                Ok(()) => bound = true,
+                Err(error) if error.category == AnomalyCategory::Incorrect => {
+                    tracing::error!(code = %error.code, message = ?error.message, "This node serves another storage domain than its pool; exiting");
+                    exit.cancel();
+                    return;
                 }
-            }
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(refresh) => {}
+                Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
             }
         }
+        if bound {
+            match presence.publish(held()).await {
+                Ok(_) => {
+                    if let Err(error) = presence.refresh().await {
+                        tracing::warn!(code = %error.code, "Could not refresh pool membership");
+                    }
+                }
+                Err(error) => tracing::warn!(code = %error.code, "Could not refresh the member record"),
+            }
+        }
+        tokio::select! {
+            _ = cancellation.cancelled() => return,
+            _ = exit.cancelled() => return,
+            _ = tokio::time::sleep(refresh) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_identity::SystemClock;
+    use rtdb_testkit::memory_store::MemoryStore;
+
+    #[test]
+    fn member_identity_stays_on_its_cache_ring_as_utilization_and_draining_change() {
+        let mut options = AgentOptions::default();
+        options.cache = Some("cache-life".into());
+        options.admission.max_open = 4;
+        let presence = MemberPresence::new(
+            &SystemClock, Pool::new("p"), NodeId::new("n"), Arc::default(),
+            Registers::new(Arc::new(MemoryStore::default())), Domain::new("d"),
+            [1; 32], "localhost:1".into(), &options,
+        );
+        let before = presence.record(2);
+        assert_eq!(before.utilization, 0.5);
+        assert!(!before.draining);
+        presence.draining.store(true, Ordering::Release);
+        let after = presence.record(5);
+        assert_eq!(after.utilization, 1.0);
+        assert!(after.draining);
+        assert_eq!(before.rank_id(presence.node()), after.rank_id(presence.node()));
+        assert_eq!(presence.key().ring, ring_position("cache-life"));
     }
 }

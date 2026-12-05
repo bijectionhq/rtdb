@@ -20,7 +20,7 @@ mod watch;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
@@ -34,16 +34,14 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::{JobDispatcher, JobPacing, RecordedRestore, Roll};
 use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::{SourceBinding, SourceCursor};
-use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool};
+use rtdb_store::directory::{Db, Domain, Millis, NodeId as MemberNode, Pool};
 use crate::registers::Registers;
 use rtdb_identity::Clock as _;
 use rtdb_erasure::Reclamation;
 use rtdb_tx::external_source::SourceFactories;
-use crate::registers::member::{MemberKey, MemberRecord};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
-use crate::registers::ring_position;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Versioned, Writer as LogWriter};
@@ -56,7 +54,6 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
-use crate::edge::writer_digest;
 use crate::decide::{Outcome, loss_undeclared};
 use crate::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
 use crate::seam::{
@@ -71,6 +68,7 @@ use crate::timers::{Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
 use deadlines::Deadlines;
 use disposal::{DisposalRunner, drop_deadline_retained_through, lost_end};
+use member::MemberPresence;
 use crate::fresh::FreshProbes;
 use crate::rank;
 use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict, catalog_name};
@@ -299,11 +297,8 @@ impl Drop for InUse {
 pub struct Agent {
     clock: &'static dyn rtdb_types::HostClock,
     me: Weak<Agent>,
-    /// This node's id as its certificate names it.
-    node_id: String,
     pool: Pool,
-    member: MemberNode,
-    membership: Arc<crate::membership::Membership>,
+    presence: Arc<MemberPresence>,
     registers: Registers,
     /// Dials the node a planned move hands a database to, so that it seals the head to itself.
     dialer: Dialer,
@@ -319,8 +314,6 @@ pub struct Agent {
     cell: Arc<CellLifecycle>,
     /// The key a `Hot` head names this node by.
     writer_key: KeyDigest,
-    /// The peer address this node advertises on its member record.
-    addr: String,
     options: AgentOptions,
     /// The certificate's renewal standing (P6): `Expiring` moves everything away and refuses wakes until `Serving`.
     standing: Receiver<Standing>,
@@ -328,7 +321,6 @@ pub struct Agent {
     /// Woken when a database's next visit becomes the writer tick's earliest deadline.
     rescheduled: Notify,
     admission: Admission,
-    draining: AtomicBool,
     /// Eager flushes after an open (`Agent::cover_rolled`) that failed; each leaves its drop to the next flush.
     cover_failures: AtomicU64,
     /// Cancelled when the node must exit: drained, or certificate expired.
@@ -368,7 +360,7 @@ impl crate::control::Acts for PoolActs {
             let mut answer = crate::wire::run(agent.cell(), act.clone()).await?;
             for _ in 0..3 {
                 let Outcome::Redirect { writer } = answer.outcome.outcome()? else { return Ok(answer); };
-                let addr = agent.node_of(writer).await.and_then(|member| member.addr)
+                let addr = agent.presence.node_of(writer).await.and_then(|member| member.addr)
                     .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-unlisted", "The writing member has no address"))?;
                 let (reply, _, peer) = self.dialer.request(&addr, &Request::Act(act.clone())).await?;
                 if peer.scope.pool() != pool.as_str() || peer.key != writer {
@@ -385,7 +377,7 @@ impl crate::control::Acts for PoolActs {
     }
 
     fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>> {
-        Box::pin(async move { Ok(self.agent(pool)?.node_of(writer).await) })
+        Box::pin(async move { Ok(self.agent(pool)?.presence.node_of(writer).await) })
     }
 }
 
@@ -457,20 +449,22 @@ impl Agent {
         let log = cell.log().clone();
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN, Arc::new(clock))?;
         let admission = Admission::new(options.admission, clock);
+        let domain = Domain::new(databases.storage().domain().as_str());
+        let presence = Arc::new(MemberPresence::new(clock, pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
         let agent = Arc::new_cyclic(|me| Self {
-            me: me.clone(), node_id, pool, member, membership, registers, dialer, databases, jobs, sources, node,
+            me: me.clone(), pool, presence, registers, dialer, databases, jobs, sources, node,
             fresh: FreshProbes::new(log.clone()), log, cell,
             clock, writer_key, addr, options, standing, holdings: Default::default(), rescheduled: Notify::new(), admission,
-            draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
+            cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
         });
         let _ = storage.agent.set(Arc::downgrade(&agent));
         Ok(agent)
     }
 
-    pub fn node_id(&self) -> &str { &self.node_id }
+    pub fn node_id(&self) -> &str { self.presence.node().as_str() }
     pub fn pool(&self) -> &Pool { &self.pool }
     pub fn exit(&self) -> CancellationToken { self.exit.clone() }
-    pub fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
+    pub fn is_draining(&self) -> bool { self.presence.is_draining() }
 
     /// How many eager flushes after an open (`Agent::cover_rolled`) failed. None withdrew its writer.
     pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
@@ -495,7 +489,7 @@ impl Agent {
     /// databases too.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
-            Arc::clone(&self).run_member(cancellation.clone()),
+            member::run_heartbeat(&self.presence, || self.holdings.lock().len(), &self.exit, cancellation.clone()),
             Arc::clone(&self).run_standing(cancellation.clone()),
             Arc::clone(&self).run_timers(cancellation.clone()),
             Arc::clone(&self).run_writer_tick(cancellation.clone()),
@@ -505,10 +499,10 @@ impl Agent {
 
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
-            self.timer_runner().run(self.options.timers_every, self.clock, &self.membership, cancellation.clone()),
+            self.timer_runner().run(self.options.timers_every, self.clock, self.presence.membership(), cancellation.clone()),
             self.restore_drop_timers(cancellation.clone()),
             crate::source_watch::run(self.registers.clone(), self.cell.cell().clone(), self.pool.clone(), self.timer_runner().me.clone(),
-                self.sources.clone(), self.clock, &self.membership, cancellation),
+                self.sources.clone(), self.clock, self.presence.membership(), cancellation),
         );
     }
 
@@ -519,7 +513,7 @@ impl Agent {
             let restored = tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
-                result = restore_drop_timer_page(&self.registers, &self.pool, self.member.as_str(), after, 64) => result,
+                result = restore_drop_timer_page(&self.registers, &self.pool, self.presence.node().as_str(), after, 64) => result,
             };
             match restored {
                 Ok(Some(last)) => after = Some(last),
@@ -539,7 +533,7 @@ impl Agent {
     pub fn timer_runner(&self) -> Arc<Runner> {
         Arc::new(Runner {
             registers: self.registers.clone(), pool: self.pool.clone(),
-            me: MemberKey { ring: ring_position(self.member_record().rank_id(&self.member)), node: self.member.clone() },
+            me: self.presence.key(),
             log: self.log.clone(),
             requests: Arc::new(self.cell.timer_requests()),
             awake: self.options.timing.awake, batch: 64,
@@ -579,7 +573,7 @@ impl Agent {
         if let Some(target) = local() { return Ok(target); }
         if relayed { return Err(not_held()); }
         let verdict = if let Some(writer) = self.cell.remote_writer(Db(db_id.0)).await?
-            && let Some(to) = self.node_of(writer).await
+            && let Some(to) = self.presence.node_of(writer).await
         {
             Verdict::Redirect { to: Some(to) }
         } else {
@@ -677,7 +671,7 @@ impl Agent {
             return Some(self.writing_verdict(Db(db_id.0)).await);
         }
         Some(match handed_off_writer(&self.log, Db(db_id.0), self.writer_key).await {
-            Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.node_of(writer).await }),
+            Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.presence.node_of(writer).await }),
             Ok(None) => Err(not_held()),
             Err(error) => Err(error),
         })
@@ -687,7 +681,7 @@ impl Agent {
     async fn verdict(&self, db: Db, outcome: Result<Outcome>) -> Result<Verdict> {
         match outcome {
             Ok(Outcome::Writing { .. }) => self.writing_verdict(db).await,
-            Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.node_of(writer).await }),
+            Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.presence.node_of(writer).await }),
             Ok(Outcome::Elsewhere { pool }) => Ok(Verdict::Gone { rescope: Some(pool.to_string()) }),
             Ok(Outcome::Gone) => Ok(Verdict::Gone { rescope: None }),
             Ok(_) => Ok(Verdict::Redirect { to: None }),
@@ -710,22 +704,7 @@ impl Agent {
             Ok(Versioned { value: Head::Hot { writer, .. }, .. }) if writer != self.writer_key => writer,
             _ => return Ok(false),
         };
-        let now = self.clock.unix_millis();
-        let advertised = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten();
-        Ok(!advertised.is_some_and(|(_, record)| record.expires_at > now))
-    }
-
-    /// The member advertising writer key `writer`, as a redirect names it.
-    async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
-        let (key, record) = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
-        (record.role == crate::registers::member::MemberRole::Node && record.expires_at > self.clock.unix_millis())
-            .then(|| NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
-    }
-
-    /// The writer key and address of the member whose node id is `node`.
-    async fn member_named(&self, node: &str) -> Option<(KeyDigest, String)> {
-        let (_, record) = self.registers.members().member_by_node(&self.pool, &MemberNode::new(node)).await.ok()??;
-        Some((parse_writer(&record.key_digest)?, record.addr))
+        Ok(!self.presence.writer_advertised(writer).await)
     }
 
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.
@@ -942,7 +921,7 @@ impl Agent {
         let db = Db(db_id.0);
         match to {
             Some(to) => {
-                let (key, addr) = self.member_named(&to).await.ok_or_else(|| {
+                let (key, addr) = self.presence.member_named(&to).await.ok_or_else(|| {
                     Anomaly::incorrect("rtdb.multi/move-to", format!("{to} advertises no member record"))
                 })?;
                 self.hand_over(db, key, &addr).await
@@ -978,31 +957,18 @@ impl Agent {
     /// Drain: member `draining`, then each database moves to its `rank` successor, most unflushed bytes first, at the
     /// drain rate; then the member record goes. Databases left at the stop timeout fail over after `q`.
     pub async fn drain(&self) -> Result<()> {
-        self.draining.store(true, Ordering::Release);
-        let key = match self.registers.members().advertise_member(&self.pool, &self.member, &self.member_record()).await {
-            Ok(key) => Some(key),
-            Err(error) => {
-                tracing::warn!(code = %error.code, "Could not mark the member draining; moving anyway");
-                None
-            }
-        };
-        if let Err(error) = self.refresh_membership().await {
-            tracing::warn!(code = %error.code, "Could not publish changed pool membership");
-        }
+        let held = self.holdings.lock().len();
+        let key = self.presence.begin_drain(held).await;
         self.move_all().await;
-        if let Some(key) = key
-            && let Err(error) = self.registers.members().withdraw_member(&self.pool, &key).await
-        {
-            tracing::warn!(code = %error.code, "Could not delete the member record; it expires on its own");
-        }
+        self.presence.withdraw(key).await;
         self.exit.cancel();
         Ok(())
     }
 
     fn ranked_successors(&self, db: Db, now: Millis) -> Vec<rank::Candidate> {
-        self.membership.pool(&self.pool).into_iter()
+        self.presence.membership().pool(&self.pool).into_iter()
             .flat_map(|snapshot| snapshot.rank(&db.to_string(), now, None))
-            .filter(|candidate| candidate.key.node != self.member).collect()
+            .filter(|candidate| &candidate.key.node != self.presence.node()).collect()
     }
 
     /// Moves every written database to its `rank` successor, most unflushed bytes first (§9 Q7), paced by the drain
@@ -1025,21 +991,6 @@ impl Agent {
         }
     }
 
-    pub(crate) fn member_record(&self) -> MemberRecord {
-        let held = self.holdings.lock().len();
-        MemberRecord {
-            role: crate::registers::member::MemberRole::Node,
-            zone: self.options.zone.clone(),
-            addr: self.addr.clone(),
-            key_digest: writer_digest(self.writer_key),
-            peer_cache: self.options.peer_cache.clone(),
-            cache: self.options.cache.clone(),
-            reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32,
-            draining: self.is_draining(),
-            utilization: (held as f64 / self.options.admission.max_open.max(1) as f64).min(1.0),
-            expires_at: self.clock.unix_millis() + self.options.member_ttl.as_millis() as i64,
-        }
-    }
 }
 
 async fn restore_drop_timer_page(
