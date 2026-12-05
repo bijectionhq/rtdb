@@ -310,7 +310,7 @@ fn append_only_file_writer_emits_reference_bytes_and_releases_its_reservation() 
     let batch = page();
     let schema = batch.schema();
     let expected = write_file(&schema, std::slice::from_ref(&batch)).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let mut writer = ArrowFileWriter::new_reserved_sink(Vec::new(), &schema, &memory).unwrap();
     writer.write(&batch).unwrap();
     assert_eq!(writer.finish().unwrap(), expected);
