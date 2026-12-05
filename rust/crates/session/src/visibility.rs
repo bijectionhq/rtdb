@@ -1,12 +1,12 @@
-use rtdb_cell::retained_batches::FeedHistory;
+use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_cell::read_capture::{CapturedHead, DatabaseRead};
+use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::scoped_hold::ScopedHold;
-use rtdb_cell::visibility::{check_hold, event_visible, label_columns, open_hold, require_custody};
-use rtdb_cell::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::visibility::{check_hold, event_visible, label_columns, open_hold, require_custody};
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::LabelFilter;
 use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
 
@@ -62,7 +62,7 @@ impl ServingScope {
                 head.cut()
             }
             At::Exactly(projected) => storage.source_cut(head, memory, &self.labels, projected).await?,
-            At::AsOf(_) => rtdb_cell::read_capture::resolve(head, storage, source.at).await?,
+            At::AsOf(_) => rtdb_cell::database_handle::read_capture::resolve(head, storage, source.at).await?,
         };
         let basis = storage.projected(head, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {

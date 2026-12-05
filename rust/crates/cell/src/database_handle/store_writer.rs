@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::transaction::{OrderedReceipt, OrderedTransaction};
+use super::transaction::{OrderedReceipt, OrderedTransaction};
 use rtdb_tx::transact::{Receipt, Transact};
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{

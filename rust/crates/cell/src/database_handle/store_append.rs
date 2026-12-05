@@ -7,7 +7,7 @@ use rtdb_types::{
     store::append::{AppendDecision, AppendError, AppendOutcome, AppendReceipt, AppendRefusal},
 };
 
-use crate::transaction::OrderedReceipt;
+use super::transaction::OrderedReceipt;
 
 pub fn append_decision(result: Result<OrderedReceipt>) -> AppendDecision {
     result.map(|receipt| append_receipt(receipt.into_kernel_receipt())).map_err(|error| {

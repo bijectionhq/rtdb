@@ -5,7 +5,7 @@ use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, TypedRange, applied_cut::Cut, rtdb_v1::Basis};
 
-use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
+use super::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 
 /// One ordered range of entity ids to seek at the captured cut.
 pub struct OrderedSeek<'a> {

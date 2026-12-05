@@ -1,9 +1,9 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-use rtdb_cell::read_capture::DatabaseRead;
+use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_types::MemoryBudget;
 use crate::connection::placed_receipts::AwaitAuthority;
-use rtdb_cell::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -48,7 +48,7 @@ impl Database {
 
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.database_id()) }
 
-    pub fn read_tokens(&self) -> rtdb_cell::read_tokens::ReadTokens { self.serving.read_tokens() }
+    pub fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens { self.serving.read_tokens() }
 
     pub fn query_files(&self) -> crate::QueryFiles {
         self.storage().clone().into()
@@ -102,7 +102,7 @@ impl ServingAttachment for Database {
 impl CustodyAttachment for Database {
     fn custody_provider(&self) -> &CustodyProviderSlot { &self.custody_provider }
     fn custody_cancellation(&self) -> &CancellationToken { &self.cancellation }
-    fn custody_read_keys(&self) -> Result<rtdb_cell::custody_reads::CustodyReadKeys> {
+    fn custody_read_keys(&self) -> Result<rtdb_cell::database_handle::custody_reads::CustodyReadKeys> {
         Ok(self.read_tokens().custody_keys())
     }
 }
@@ -144,13 +144,13 @@ impl crate::connection::PlacedWriteHost for Database {
     fn batch_read(batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {
         Ok(crate::connection::PlacedBatchRead {
             read: batch.read()?.into(),
-            inflight: rtdb_cell::read_progress::InflightBasis::of(batch.base()),
+            inflight: rtdb_cell::database_handle::read_progress::InflightBasis::of(batch.base()),
             current_time: batch.system_time()?,
             claim_reads: Arc::clone(batch.claim_reads()),
         })
     }
 
-    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(rtdb_cell::transaction::ResolvedEffects, rtdb_types::rtdb_v1::ClaimEvidence)> {
+    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(rtdb_cell::database_handle::transaction::ResolvedEffects, rtdb_types::rtdb_v1::ClaimEvidence)> {
         batch.materialize(self.storage.engine_files(), &self.memory).await.map(|(ops, evidence)| (ops.into(), evidence))
     }
 }

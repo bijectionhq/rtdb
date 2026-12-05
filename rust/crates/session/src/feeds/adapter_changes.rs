@@ -14,10 +14,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_cell::read_capture::CapturedHead;
-use rtdb_cell::retained_batches::FeedHistory;
-use rtdb_cell::ordered_reads::{RangeErasures, SeenRangeErase};
-use rtdb_cell::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::read_capture::CapturedHead;
+use rtdb_cell::database_handle::retained_batches::FeedHistory;
+use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
 
@@ -242,7 +242,7 @@ pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, 
 
 /// Whether `labels` reads the version: the table declares a label column at its time and the label is in scope.
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
-    rtdb_cell::visibility::event_visible(head, table, event.system_from, event, labels)
+    rtdb_cell::database_handle::visibility::event_visible(head, table, event.system_from, event, labels)
 }
 
 /// Whether `labels` read any put of the newest-first history before `time`, so that its end is theirs to see.

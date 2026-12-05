@@ -1,4 +1,4 @@
-use crate::read_capture::CapturedHead;
+use super::read_capture::CapturedHead;
 
 use std::{collections::BTreeSet, sync::Arc};
 

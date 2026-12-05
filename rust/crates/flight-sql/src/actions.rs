@@ -122,7 +122,7 @@ impl Service {
                 _ => Err(unsupported()),
             }
         });
-        let plaintext = rtdb_cell::delivery::AnswerRead::new(Arc::clone(call.memory()), call.runtime_clock());
+        let plaintext = rtdb_cell::database_handle::delivery::AnswerRead::new(Arc::clone(call.memory()), call.runtime_clock());
         let replies = call.cancellation.run_until_cancelled(plaintext.reading(work)).await
             .ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
         self.publish();

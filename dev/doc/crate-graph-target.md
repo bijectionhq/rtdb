@@ -157,6 +157,8 @@ The cell owns the route, name, membership and due register records and the lifec
 These registers use the byte-store CAS and tagged-read operations through the same register envelope used by the writer and fold.
 The cell confirms database heads and owns the pool change feed’s source positions, scheduling and continuity checks.
 `rtdb-cell` is the only crate that hands out database handles.
+Its `database_handle` module owns capture, file reads, ordered reads, transactions, Store operations and delivery.
+The cell’s lifecycle and agent modules drive placement, ranking, source scheduling and due work.
 Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold-persisted` and `rtdb-keys` only through those handles.
 A placed handle owns confirmed heads, ordered writes, applied progress, retention turns and the placement’s source and maintenance loops.
 The cell supplies file reads, token and custody key checks, and protected delivery grants to the session.

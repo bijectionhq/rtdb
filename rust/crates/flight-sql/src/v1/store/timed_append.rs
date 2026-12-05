@@ -6,9 +6,9 @@ use arrow_flight::FlightData;
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_session::node_runtime::Database;
-use rtdb_cell::timed_store::{TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt, TimedStoreRequest, WitnessedInterval};
+use rtdb_cell::database_handle::timed_store::{TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt, TimedStoreRequest, WitnessedInterval};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
-use rtdb_cell::timed_store::clock::CertifiedDecisionClock;
+use rtdb_cell::database_handle::timed_store::clock::CertifiedDecisionClock;
 use rtdb_types::{Anomaly, AnomalyCategory, TimedLogCutoff, Timestamp};
 use tokio::sync::oneshot;
 use tonic::{Response, Status, Streaming, metadata::MetadataMap};
@@ -169,8 +169,8 @@ impl Service {
             return Err(error::incorrect("The timed Store pair needs matching writer fences and different keys"));
         }
         let shape = companion_shape(preview.clone());
-        let (preview, validation) = StoreAppendInput::<rtdb_cell::store_append::PlacedStoreAppend>::parse(preview)?.transaction(database_id, None, true, false, Arc::clone(&memory))?;
-        let (effect, effect_validation) = StoreAppendInput::<rtdb_cell::store_append::PlacedStoreAppend>::parse(effect)?.transaction(database_id, None, true, false, memory)?;
+        let (preview, validation) = StoreAppendInput::<rtdb_cell::database_handle::store_append::PlacedStoreAppend>::parse(preview)?.transaction(database_id, None, true, false, Arc::clone(&memory))?;
+        let (effect, effect_validation) = StoreAppendInput::<rtdb_cell::database_handle::store_append::PlacedStoreAppend>::parse(effect)?.transaction(database_id, None, true, false, memory)?;
         if validation || effect_validation {
             return Err(error::incorrect("The timed Store pair requires two appends with effects"));
         }
@@ -207,7 +207,7 @@ impl Service {
                     {
                         return Err(protocol_error(error::incorrect("The Kernel confirmation changed its prepared append shape")));
                     }
-                    let (confirmed, _) = StoreAppendInput::<rtdb_cell::store_append::PlacedStoreAppend>::parse(confirmed).map_err(protocol_error)?
+                    let (confirmed, _) = StoreAppendInput::<rtdb_cell::database_handle::store_append::PlacedStoreAppend>::parse(confirmed).map_err(protocol_error)?
                         .transaction(database_id, None, true, false, memory).map_err(protocol_error)?;
                     input.end().await.map_err(protocol_error)?;
                     call.session.caller.principal.revalidate(service.0.node.now()).await?;

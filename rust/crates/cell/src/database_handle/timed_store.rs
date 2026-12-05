@@ -66,7 +66,7 @@ pub struct WitnessedInterval {
 impl From<rtdb_writer::TimedStoreReceipt> for TimedStoreReceipt {
     fn from(result: rtdb_writer::TimedStoreReceipt) -> Self {
         Self {
-            receipt: crate::store_append::append_receipt(result.receipt),
+            receipt: super::store_append::append_receipt(result.receipt),
             admitted: WitnessedInterval { lower: result.admitted.lower, upper: result.admitted.upper },
             durable_by: WitnessedInterval { lower: result.durable_by.lower, upper: result.durable_by.upper },
         }

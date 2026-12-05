@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, future::Future, sync::{Arc, Weak}};
 
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_cell::read_progress::InflightBasis;
-use rtdb_cell::read_capture::DatabaseRead;
+use rtdb_cell::database_handle::read_progress::InflightBasis;
+use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
 use rtdb_types::{Anomaly, Instant, Result, Timestamp, rtdb_v1::At};
 

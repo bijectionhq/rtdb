@@ -13,7 +13,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
-use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
+use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
 use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, FlightNode, Prepared, PreparedScope, TimedStoreSession, Transaction}};
@@ -836,7 +836,7 @@ pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T,
 
 pub(crate) async fn action_result_stream(
     call: Call, values: Vec<Result<flight::Result, Status>>,
-    plaintext: rtdb_cell::delivery::AnswerRead,
+    plaintext: rtdb_cell::database_handle::delivery::AnswerRead,
 ) -> Result<Response<Output<flight::Result>>, Status> {
     if !values.iter().any(Result::is_ok) { return result_stream(call, values); }
     let first = call.cancellation.run_until_cancelled(plaintext.grant()).await.ok_or_else(cancelled)?.map_err(status)?;

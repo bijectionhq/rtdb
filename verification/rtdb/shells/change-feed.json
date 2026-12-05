@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/retained_batches.rs"
+        "rust/crates/cell/src/database_handle/retained_batches.rs"
       ],
       "require": {
         "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read_applied_batches\\b(?:(?!\\n\\}).)*?let current = head\\.cut\\(\\);(?:(?!\\n\\}).)*?upper\\.min\\(current\\.basis\\.position\\(\\)\\)(?:(?!\\n\\}).)*?read_capture::require_erasures_masked\\(head\\.fold\\(\\), from, tables\\.iter\\(\\)\\.cloned\\(\\)\\)\\.await\\?;\\s*let snapshot = read_capture::read\\(head\\.fold\\(\\), current, &tables\\)\\.await\\?",

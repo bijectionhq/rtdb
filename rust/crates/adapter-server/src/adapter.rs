@@ -21,7 +21,7 @@ use rtdb_auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedW
 use rtdb_types::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
-use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
+use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::feeds::{AdapterRow, AdapterWork};

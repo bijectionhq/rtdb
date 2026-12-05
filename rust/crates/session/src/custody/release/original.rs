@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_cell::transaction::OrderedReceipt;
+use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::custody_retirement::{
     CarrierObservation, OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
     original_writer_commitment,

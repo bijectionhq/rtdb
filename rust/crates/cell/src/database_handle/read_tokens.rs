@@ -28,7 +28,7 @@ impl ReadTokens {
         self.0.issuer().await?.seal_scoped_claim(basis, scope).await
     }
 
-    pub fn custody_keys(&self) -> crate::custody_reads::CustodyReadKeys {
+    pub fn custody_keys(&self) -> super::custody_reads::CustodyReadKeys {
         self.0.custody_vault().into()
     }
 

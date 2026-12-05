@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rtdb_cell::history::{ReadFloorRefusal, check_read_floor};
+use rtdb_cell::database_handle::history::{ReadFloorRefusal, check_read_floor};
 use rtdb_types::{
     TableRef, Timestamp,
     kernel::{Digest, HistoryFloor, Hold, HoldId, HoldTarget, Pos, Time},

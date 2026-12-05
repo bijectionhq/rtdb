@@ -12,7 +12,7 @@ use rtdb_types::{
 };
 
 use super::DatabaseHandle;
-use crate::{history::StoreReadTurn, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
+use super::{history::StoreReadTurn, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
 
 impl DatabaseHandle {
     pub async fn admits_timed_append(&self) -> bool {

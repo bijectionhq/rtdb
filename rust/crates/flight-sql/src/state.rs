@@ -60,7 +60,7 @@ impl Drop for ConnectionResource { fn drop(&mut self) { self.native.get_mut().st
 pub(crate) struct TimedStoreSession {
     pub(crate) database_id: [u8; 16],
     #[cfg(feature = "multi")]
-    pub(crate) clock: Arc<rtdb_cell::timed_store::clock::CertifiedDecisionClock>,
+    pub(crate) clock: Arc<rtdb_cell::database_handle::timed_store::clock::CertifiedDecisionClock>,
 }
 
 pub(crate) fn placement_changed() -> Status { Status::unavailable("This node no longer holds the Flight SQL session's deployment") }

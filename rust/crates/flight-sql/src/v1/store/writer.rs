@@ -5,7 +5,7 @@ use rtdb_types::store::writer::{StoreWriterFence, StoreWriterHandoff};
 use rtdb_auth::{PlacementFence, WorkloadScopeLookup};
 use rtdb_types::capability::Target;
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
-use rtdb_cell::store_writer::{StoreWriterCommand, StoreWriterOutcome, StoreWriterSettlement};
+use rtdb_cell::database_handle::store_writer::{StoreWriterCommand, StoreWriterOutcome, StoreWriterSettlement};
 use tonic::Status;
 
 use rtdb_store_api::{database_id, fence, ordered_claim};

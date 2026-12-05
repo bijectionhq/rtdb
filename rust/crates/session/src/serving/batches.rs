@@ -4,14 +4,14 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_types::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_cell::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{feeds::{ChangeSource, change_page}};
-    use rtdb_cell::retained_batches::read_applied_batches;
+    use rtdb_cell::database_handle::retained_batches::read_applied_batches;
     use rtdb_store::ObjectStore as _;
 
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
@@ -73,7 +73,7 @@ mod tests {
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
-        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(meta), ..head });
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(meta), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None };
         let request = Changes {
@@ -101,7 +101,7 @@ mod tests {
         use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
-        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
         let database_id = head.cut().basis.database_id();
@@ -123,7 +123,7 @@ mod tests {
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
-        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
         let tip = head.cut();
@@ -137,11 +137,11 @@ mod tests {
     #[tokio::test]
     async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
         use crate::feeds::changed_store_keys;
-        use rtdb_cell::store_reads::store_touches;
+        use rtdb_cell::database_handle::store_reads::store_touches;
         use crate::feeds::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
-        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let mark = rtdb_types::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
         let tip = head.cut().basis;

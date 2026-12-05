@@ -1,11 +1,11 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
-use crate::read_capture::CapturedHead;
+use super::read_capture::CapturedHead;
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis, store::read::KeyRange};
 
 use super::DatabaseHandle;
-use crate::read_progress::{self, InflightBasis};
+use super::read_progress::{self, InflightBasis};
 
 impl DatabaseHandle {
     pub async fn assign_follower(&self, owner: &Arc<()>) -> Result<()> {

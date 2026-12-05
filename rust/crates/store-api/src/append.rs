@@ -348,7 +348,7 @@ pub fn append_reply(
 mod close_decode_tests {
     use super::*;
     use prost::Message;
-    use rtdb_cell::store_append::PlacedStoreAppend;
+    use rtdb_cell::database_handle::store_append::PlacedStoreAppend;
     use rtdb_tx::transact::StoreClose;
     use rtdb_types::{Anomaly, AnomalyCategory};
 

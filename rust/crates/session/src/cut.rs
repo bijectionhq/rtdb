@@ -1,6 +1,6 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
-use rtdb_cell::read_capture::{CapturedHead, DatabaseRead};
+use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_types::applied_cut::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_types::{Anomaly, Result, TableRef, rtdb_v1::{At, Basis}};

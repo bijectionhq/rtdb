@@ -11,11 +11,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
 use rtdb_format::data::StoredOperation;
-use rtdb_cell::read_capture::CapturedHead;
+use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_types::applied_cut::Cut;
-use rtdb_cell::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};
-use rtdb_cell::delivery::{AnswerRead, DeliveryGrant};
-use rtdb_cell::read_files::{DatabaseFiles, ReadBudget};
+use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};
+use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
+use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_types::adapter::Value as AdapterValue;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, EntityId, Result, TableRef, TypedRange, Value, rtdb_v1::Basis};
@@ -244,18 +244,18 @@ pub trait AdapterReader: Send + Sync {
 }
 
 /// The session's custody grant for handing one adapter response frame to the transport.
-pub struct AdapterReadGrant(rtdb_cell::delivery::DeliveryGrant);
+pub struct AdapterReadGrant(rtdb_cell::database_handle::delivery::DeliveryGrant);
 
 impl AdapterReadGrant {
     pub fn is_bounded(&self) -> bool {
         self.0.is_bounded()
     }
 
-    pub fn transport(&self) -> &rtdb_cell::delivery::DeliveryGrant {
+    pub fn transport(&self) -> &rtdb_cell::database_handle::delivery::DeliveryGrant {
         &self.0
     }
 
-    pub fn into_transport(self) -> rtdb_cell::delivery::DeliveryGrant {
+    pub fn into_transport(self) -> rtdb_cell::database_handle::delivery::DeliveryGrant {
         self.0
     }
 }

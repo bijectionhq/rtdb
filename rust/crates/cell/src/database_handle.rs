@@ -1,15 +1,33 @@
+//! Serving ports for a placed database and its captured reads.
+
+pub mod custody_reads;
+pub mod decision_clock;
+pub mod delivery;
+pub mod history;
+pub mod maintenance;
+pub mod managed_workload;
+pub mod ordered_reads;
+pub mod read_capture;
+pub mod read_files;
+pub mod read_progress;
+pub mod read_tokens;
+pub mod retained_batches;
+pub mod store_append;
+pub mod store_reads;
+pub mod store_writer;
+pub mod timed_store;
+pub mod transaction;
+pub mod visibility;
+
 mod adapter;
-mod maintenance;
-pub use maintenance::DatabaseMaintenance;
 mod read;
 mod store;
-mod managed_workload;
+mod view_cache;
 mod writes;
 
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
-use crate::read_capture::CapturedHead;
 use rtdb_unit_store::{cache::BufferPool, crypt::tokens::TokenAuthority};
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_tx::{
@@ -23,7 +41,12 @@ use rtdb_writer::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{read_progress::{AppliedProgress, MirrorEvidence}, view_cache::FreshViewCoalescer};
+use self::{
+    maintenance::DatabaseMaintenance,
+    read_capture::CapturedHead,
+    read_progress::{AppliedProgress, MirrorEvidence},
+    view_cache::FreshViewCoalescer,
+};
 
 /// A local database's monitor. The log-confirmed head and write pipeline refer to the same placement.
 pub struct DatabaseHandle {
@@ -76,10 +99,10 @@ impl DatabaseHandle {
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn runtime_clock(&self) -> &'static dyn HostClock { self.clock }
-    pub fn files(&self) -> crate::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
+    pub fn files(&self) -> self::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
 
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
-    pub fn read_tokens(&self) -> crate::read_tokens::ReadTokens { self.tokens.clone().into() }
+    pub fn read_tokens(&self) -> self::read_tokens::ReadTokens { self.tokens.clone().into() }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn supports_row_custody(&self) -> bool { self.row_custody }
     pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
@@ -205,17 +228,17 @@ impl DatabaseHandle {
         Ok(())
     }
 
-    pub async fn source_at_head(&self) -> Option<(SourceBinding, Option<SourceCursor>)> {
+    pub(crate) async fn source_at_head(&self) -> Option<(SourceBinding, Option<SourceCursor>)> {
         self.writes.source_start().await.ok().flatten().map(|(binding, start)| (binding, start.cursor))
     }
 
-    pub async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, Option<SourceCursor>)>> {
+    pub(crate) async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, Option<SourceCursor>)>> {
         Ok(self.writes.source_at_newest_root().await?.map(|(binding, start)| (binding, start.cursor)))
     }
 
     /// Starts ingesting the database's running source, if it runs one, with its kind from `kinds`. A later call replaces
     /// the running ingest. Refuses `rtdb/source-kind` when this node does not register the binding's kind.
-    pub async fn run_source(&self, kinds: &SourceFactories) -> Result<bool> {
+    pub(crate) async fn run_source(&self, kinds: &SourceFactories) -> Result<bool> {
         let Some((binding, _)) = self.writes.writer_source_start().await? else {
             self.stop_source();
             return Ok(false);
@@ -234,7 +257,7 @@ impl DatabaseHandle {
 
     /// Whether the database's source committed no batch in the last `after`; true when it runs none. Idle parking
     /// waits for it, so a database parks only once upstream has gone quiet.
-    pub fn source_quiet_for(&self, after: Duration) -> bool {
+    pub(crate) fn source_quiet_for(&self, after: Duration) -> bool {
         self.source.lock().expect("source lock").as_ref().is_none_or(|running| running.activity.quiet_for(after))
     }
 
@@ -243,7 +266,7 @@ impl DatabaseHandle {
     /// settings are checked by its kind before anything is folded, and a binding from upstream's start records the
     /// high-water mark its kind reads, below which it reads a snapshot. Answers the position of the record that bound
     /// it; a repeat under `retry_key` answers from its receipt, and a refused command is the error.
-    pub async fn bind_source(
+    pub(crate) async fn bind_source(
         &self, kinds: &SourceFactories, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
     ) -> Result<u64> {
         let kind = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
@@ -259,7 +282,7 @@ impl DatabaseHandle {
     }
 
     /// Stops the database's external source and its ingest; a refused command is the error.
-    pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<()> {
+    pub(crate) async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<()> {
         let receipt = self.writes.unbind_source(retry_key).await?;
         source_settled(&receipt)?;
         self.stop_source();
@@ -344,5 +367,7 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     assert_eq!(handle.local_writer_epoch().await, Some(expected_epoch));
     assert_eq!(handle.written_stream().await, Some(expected_stream));
     assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
-    assert_eq!(handle.linearizable_head().await.unwrap().cut().basis.database_id(), *id.as_bytes());
+    let confirmed = handle.linearizable_head().await.unwrap();
+    assert_eq!(confirmed.cut().basis.database_id(), *id.as_bytes());
+    assert_eq!(read_capture::resolve(&confirmed, &files, At::Latest).await.unwrap(), confirmed.cut());
 }

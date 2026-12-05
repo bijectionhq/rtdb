@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Instant};
 
-use rtdb_cell::read_capture::DatabaseRead;
-use rtdb_cell::delivery::DeliveryGrant;
+use rtdb_cell::database_handle::read_capture::DatabaseRead;
+use rtdb_cell::database_handle::delivery::DeliveryGrant;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};

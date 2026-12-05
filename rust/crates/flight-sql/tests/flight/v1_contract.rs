@@ -768,10 +768,10 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     #[async_trait]
     impl rtdb_flight_sql::ExactReplicaRead for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
-        fn read_tokens(&self) -> rtdb_cell::read_tokens::ReadTokens { self.tokens.clone().into() }
+        fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens { self.tokens.clone().into() }
 
         async fn check_erased_since(
-            &self, basis: &rtdb_cell::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
+            &self, basis: &rtdb_cell::database_handle::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
         ) -> Result<()> {
             self.inner.query().check_erased_since(basis, cancellation).await
         }

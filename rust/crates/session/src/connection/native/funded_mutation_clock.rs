@@ -89,7 +89,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             if !current.same_history(original) || original.writer_epoch() > current.writer_epoch()
                 || self.state.user() != Some(owner) || *fingerprint == [0; 32]
                 || !valid_receipt(receipt) || through.0 < 0
-                || !rtdb_cell::decision_clock::matches_funded_reading(issued, reading)
+                || !rtdb_cell::database_handle::decision_clock::matches_funded_reading(issued, reading)
             {
                 return Err(invalid());
             }

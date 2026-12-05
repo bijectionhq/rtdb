@@ -3,8 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_cell::read_capture::{CapturedHead, DatabaseRead};
-use rtdb_cell::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_types::{Instant, Result, TableRef, Timestamp, rtdb_v1::{Basis, Claim}};
 

@@ -2,7 +2,7 @@ use rtdb_fold_persisted::{meta::{FoldMetaView, Visibility, scoped_publication_ve
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, applied_cut::Cut, rtdb_v1::{Basis, LabelScope}, scoped_hold::ScopedHold};
 
-use crate::{read_capture::CapturedHead, read_files::DatabaseFiles};
+use super::{read_capture::CapturedHead, read_files::DatabaseFiles};
 
 pub async fn open_hold(
     captured: &CapturedHead, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],

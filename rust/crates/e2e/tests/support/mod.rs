@@ -845,7 +845,7 @@ impl Node {
             otherwise: vec![],
             requires: vec![],
         };
-        writer.transact(request.into(), &CancellationToken::new()).await.map(rtdb_cell::transaction::OrderedReceipt::into_kernel_receipt)
+        writer.transact(request.into(), &CancellationToken::new()).await.map(rtdb_cell::database_handle::transaction::OrderedReceipt::into_kernel_receipt)
     }
 
     /// Declares the search index `name` over `docs.v`.

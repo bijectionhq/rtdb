@@ -6,7 +6,7 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_types::custody_release::erased_under_view;
-use crate::read_capture::CapturedHead;
+use super::read_capture::CapturedHead;
 use rtdb_fold_persisted::{meta::FoldMeta, snapshot::Snapshot};
 use rtdb_format::protected_row::CustodyPayload;
 use rtdb_unit_store::crypt::CustodyVault;

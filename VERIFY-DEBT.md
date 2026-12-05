@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): serving ports live under the database handle` (w5e). Built: no. Run `cargo test --locked -p rtdb-cell --lib database_handle` and `cargo check --locked -p rtdb-session -p rtdb-store-api -p rtdb-adapter-server -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-e2e --tests`.
+
 - `refactor(host): node assembly owns the Logkeeper clients` (w5e). Built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib logkeeper_logs`, `cargo test --locked -p rtdb-host --features hosted --lib a_node_without_its_cells_keeper_zones` and `cargo test --locked -p rtdb-cell --lib grant_roots`.
 - `fix(writer): seal evidence in incremental packs` (s11). Built: no. From `rust/`, run `cargo test --locked -p rtdb-types seal_pack`, `cargo test --locked -p rtdb-unit-store retiring_an_unindexed_pack_upload`, `cargo test --locked -p rtdb-writer park_archives_only_the_tail`, `cargo test --locked -p rtdb-writer a_writer_whose_member_is_lost_rolls_in_place`, `cargo test --locked -p rtdb-writer archived_birth_evidence_is_collected` and `cargo test --locked -p rtdb-format format_159_predates_incremental_evidence_packs`.
 

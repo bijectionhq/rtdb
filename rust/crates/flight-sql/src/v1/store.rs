@@ -65,7 +65,7 @@ struct StoreBatch {
     pages: Vec<StorePage>,
     #[cfg(feature = "multi")]
     delivery: Option<rtdb_session::feeds::FollowerStoreDelivery>,
-    hold: Option<rtdb_cell::history::StoreReadTurn>,
+    hold: Option<rtdb_cell::database_handle::history::StoreReadTurn>,
 }
 
 /// Retain the selected cut until the action response is handed to Flight.
@@ -75,7 +75,7 @@ pub(crate) struct StoreReplyGuard {
     ranges: Vec<KeyRange>,
     #[cfg(feature = "multi")]
     pub(crate) delivery: Option<rtdb_session::feeds::FollowerStoreDelivery>,
-    pub(crate) hold: Option<rtdb_cell::history::StoreReadTurn>,
+    pub(crate) hold: Option<rtdb_cell::database_handle::history::StoreReadTurn>,
 }
 
 struct RetainedStoreReply {
@@ -98,7 +98,7 @@ struct StoreRanges<'a> {
     retained_basis: Option<Basis>,
     #[cfg(feature = "multi")]
     delivery: std::sync::Mutex<Option<rtdb_session::feeds::FollowerStoreDelivery>>,
-    hold: std::sync::Mutex<Option<rtdb_cell::history::StoreReadTurn>>,
+    hold: std::sync::Mutex<Option<rtdb_cell::database_handle::history::StoreReadTurn>>,
 }
 
 struct RankObservation {
@@ -144,7 +144,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                     }
                 }
                 observation.oldest = Some(observation.oldest.map_or(batch.basis, |prior| prior.min(batch.basis)));
-                for range in rtdb_cell::store_reads::closure_sensitive_store_ranges(read_ranges) {
+                for range in rtdb_cell::database_handle::store_reads::closure_sensitive_store_ranges(read_ranges) {
                     if !observation.ranges.contains(&range) { observation.ranges.push(range); }
                 }
             }
@@ -301,7 +301,7 @@ impl Service {
         &self, surface: StorePort<'_>,
         reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send), at: At, database_id: [u8; 16], now: Timestamp,
         cancellation: &tokio_util::sync::CancellationToken,
-        retained: Option<rtdb_cell::history::StoreReadTurn>,
+        retained: Option<rtdb_cell::database_handle::history::StoreReadTurn>,
     ) -> Result<StoreBatch, Status> {
         let expected_pages = reads.len();
         #[cfg(feature = "multi")]
@@ -380,7 +380,7 @@ impl Service {
     async fn check_local_store_reply(
         &self, surface: StorePort<'_>, basis: Basis, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
-        turn: Option<&rtdb_cell::history::StoreReadTurn>,
+        turn: Option<&rtdb_cell::database_handle::history::StoreReadTurn>,
     ) -> Result<(), Status> {
         #[cfg(feature = "multi")]
         if self.follower().is_some() {
@@ -468,7 +468,7 @@ impl Service {
     async fn enter_retained_snapshot(
         &self, call: &Call, surface: StorePort<'_>,
         database_id: [u8; 16], at: At, retention_window: bool, key: proto::HeldVersionKey,
-    ) -> Result<(rtdb_cell::history::StoreReadTurn, proto::HeldVersionKey), Status> {
+    ) -> Result<(rtdb_cell::database_handle::history::StoreReadTurn, proto::HeldVersionKey), Status> {
         if self.follower_only() || self.follower().is_some() || call.session.fresh_replica {
             return Err(error::unsupported("An exact retained Store snapshot requires its writer"));
         }
@@ -496,7 +496,7 @@ impl Service {
     }
 
     async fn store_append(&self, call: &Call, request: proto::AppendRequest) -> Result<Vec<u8>, Status> {
-        let input = StoreAppendInput::<rtdb_cell::store_append::PlacedStoreAppend>::parse(request)?;
+        let input = StoreAppendInput::<rtdb_cell::database_handle::store_append::PlacedStoreAppend>::parse(request)?;
         let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Write, Some(input.database_id())).await?;
         let admits_retained_basis = call.session.caller.verified_credential
             && scope.is_none() && !call.session.fresh_replica && !self.follower_only();
@@ -528,7 +528,7 @@ impl Service {
             if decided.is_ok() {
                 self.check_attachment(call, &database)?;
             }
-            append_reply(database_id, rtdb_cell::store_append::append_decision(decided), validation)
+            append_reply(database_id, rtdb_cell::database_handle::store_append::append_decision(decided), validation)
         })().inspect_err(|status| {
             if let Some((trace, key_sha256)) = &append_trace {
                 let detail = status.metadata().get_bin("rtdb-error-bin")
@@ -564,7 +564,7 @@ impl Service {
     async fn store_change_turn(
         &self, call: &Call, surface: StorePort<'_>, basis: Basis,
         #[cfg(feature = "multi")] retention: Option<proto::HeldVersionKey>,
-    ) -> Result<(Option<rtdb_cell::history::StoreReadTurn>, Option<proto::HeldVersionKey>), Status> {
+    ) -> Result<(Option<rtdb_cell::database_handle::history::StoreReadTurn>, Option<proto::HeldVersionKey>), Status> {
         #[cfg(feature = "multi")]
         if let Some(retention) = retention {
             if self.follower_only() || call.session.fresh_replica {

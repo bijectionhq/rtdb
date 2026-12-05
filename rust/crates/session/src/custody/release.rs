@@ -1,8 +1,8 @@
 use crate::feeds::CustodyContributors;
 use async_trait::async_trait;
-use rtdb_cell::transaction::OrderedReceipt;
-use rtdb_cell::read_capture::CapturedHead;
-use rtdb_cell::custody_reads::settlement::SettlementRead;
+use rtdb_cell::database_handle::transaction::OrderedReceipt;
+use rtdb_cell::database_handle::read_capture::CapturedHead;
+use rtdb_cell::database_handle::custody_reads::settlement::SettlementRead;
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_types::transaction_api::settlement::Outcome;
@@ -10,7 +10,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use std::sync::Arc;
 
 #[async_trait]
@@ -359,7 +359,7 @@ pub(crate) async fn check_release_cut(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell::transaction::OrderedTransaction;
+    use rtdb_cell::database_handle::transaction::OrderedTransaction;
     use rtdb_fold_persisted::{HeadState, meta::{FoldMeta, FoldMetaView}};
     use rtdb_cell::custody_retirement::{
         OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
@@ -375,7 +375,7 @@ mod tests {
     };
 
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_cell::read_files::DatabaseFiles;
+    use rtdb_cell::database_handle::read_files::DatabaseFiles;
     use rtdb_tx::transact::{Cell, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact, TransactState, ValidTime, Window};
     use rtdb_format::protected_row::CustodyPayload;
     use rtdb_types::{
@@ -455,7 +455,7 @@ mod tests {
             command: TrustedCustodyCommand,
             cancellation: &CancellationToken,
         ) -> Result<OrderedReceipt> {
-            self.transact(rtdb_cell::transaction::custody_command(command)?, cancellation).await
+            self.transact(rtdb_cell::database_handle::transaction::custody_command(command)?, cancellation).await
         }
 
         async fn check_custody_release_delivery(

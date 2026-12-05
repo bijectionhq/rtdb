@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_cell::transaction::native_appointment_status;
-use rtdb_cell::managed_workload::{self, ManagedAppointment, Operation};
+use rtdb_cell::database_handle::transaction::native_appointment_status;
+use rtdb_cell::database_handle::managed_workload::{self, ManagedAppointment, Operation};
 use rtdb_types::{Anomaly, MemoryReservation, Result, Timestamp};
 use rtdb_types::transaction_api::{
     NativeReceipt, NativeTxStatus, request,

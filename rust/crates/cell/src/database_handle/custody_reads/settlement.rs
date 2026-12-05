@@ -7,7 +7,7 @@ use rtdb_tx::transact::{
 use rtdb_types::{MemoryBudget, Result, Timestamp, custody_release::CustodyWriterFence};
 use tokio_util::sync::CancellationToken;
 
-use crate::{custody_retirement::{release_unavailable, AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal, ClosureReadiness, EpochRetirementProposal, FactRetirementProposal, NativeCoverage}, read_capture::CapturedHead, read_files::DatabaseFiles};
+use crate::{custody_retirement::{release_unavailable, AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal, ClosureReadiness, EpochRetirementProposal, FactRetirementProposal, NativeCoverage}, database_handle::{read_capture::CapturedHead, read_files::DatabaseFiles}};
 
 /// Reads original custody settlements from the admitted head and its file capability.
 pub struct SettlementRead<'a> {

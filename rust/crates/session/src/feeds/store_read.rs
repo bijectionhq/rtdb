@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use rtdb_cell::{read_files::DatabaseFiles, store_reads::{read_store_changes, require_store_closure_ready}};
-use rtdb_cell::read_capture::CapturedHead;
+use rtdb_cell::database_handle::{read_files::DatabaseFiles, store_reads::{read_store_changes, require_store_closure_ready}};
+use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_types::{MemoryBudget, Result, rtdb_v1::Basis};
 
 use crate::{feeds::{StoreChangedKeys, StoreChanges}};

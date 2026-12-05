@@ -1,6 +1,6 @@
 //! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
 
-use crate::read_capture::CapturedHead;
+use super::read_capture::CapturedHead;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -11,7 +11,7 @@ use rtdb_fold_persisted::store::watch::StoreWatchIndex;
 use rtdb_types::applied_cut::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
-use crate::{read_capture, read_files::DatabaseFiles};
+use super::{read_capture, read_files::DatabaseFiles};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
@@ -258,7 +258,7 @@ async fn an_applied_batch_read_stops_at_its_captured_head() {
     let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
-    let database = crate::database_handle::DatabaseHandle::open(cell.writer(id, 1).await);
+    let database = super::DatabaseHandle::open(cell.writer(id, 1).await);
     let head = database.current_head().await.unwrap();
     let after = head.cut().basis.position();
     let files = database.files();

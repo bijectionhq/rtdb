@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_cell::read_files::ReadBudget;
+use rtdb_cell::database_handle::read_files::ReadBudget;
 use rtdb_format::protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN};
 use rtdb_format::CUSTODY_GROUP_COLUMN;
-use rtdb_cell::read_capture::CapturedHead;
+use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_cell::custody_reads::{CustodyReadKeys, ProtectedRows};
+use rtdb_cell::database_handle::custody_reads::{CustodyReadKeys, ProtectedRows};
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
 use rtdb_types::{Anomaly, Result, StructFields, Value};
@@ -399,7 +399,7 @@ mod tests {
         let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
         commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
         let memory = MemoryBudget::new(1 << 24);
-        let files = rtdb_cell::read_files::DatabaseFiles::from(storage);
+        let files = rtdb_cell::database_handle::read_files::DatabaseFiles::from(storage);
         let source = ChangeSource { head: state.head(), storage: &files, memory: &memory, floor: 0, generation: None };
         let request = Changes {
             tables: BTreeSet::from([documents()]), after: None, until: None,

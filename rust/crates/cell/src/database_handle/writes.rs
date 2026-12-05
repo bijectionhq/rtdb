@@ -6,8 +6,8 @@ use rtdb_types::{
 };
 
 use super::DatabaseHandle;
-use crate::transaction::{OrderedReceipt, OrderedTransaction};
-use crate::store_writer::StoreWriterSettlement;
+use super::transaction::{OrderedReceipt, OrderedTransaction};
+use super::store_writer::StoreWriterSettlement;
 
 impl DatabaseHandle {
     pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {

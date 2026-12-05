@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/view_cache.rs"
+        "rust/crates/cell/src/database_handle/view_cache.rs"
       ],
       "require": {
         "a waiting round leaves the monitor before its refresh result is published": "(?s)state\\.waiting\\.take\\(\\).*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.tx\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
@@ -19,7 +19,7 @@
         "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(handle: impl Into<Arc<DatabaseHandle>>, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let handle = handle\\.into\\(\\);\\s*let clock = handle\\.runtime_clock\\(\\);\\s*let buffers = handle\\.files\\(\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*handle,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn linearizable_head\\(&self\\) -> Result<CapturedHead> \\{\\s*self\\.handle\\.linearizable_head\\(\\)\\.await\\s*\\}",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.handle\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
-        "read admission selects the cut and checks erasure on the same head": "async fn admit_read\\(&self, head: &CapturedHead, source: &QuerySource\\) -> Result<AdmittedRead> \\{\\s*let selected = rtdb_cell::read_capture::resolve\\(head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*cut::require_erasures_masked\\(head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head,",
+        "read admission selects the cut and checks erasure on the same head": "async fn admit_read\\(&self, head: &CapturedHead, source: &QuerySource\\) -> Result<AdmittedRead> \\{\\s*let selected = rtdb_cell::database_handle::read_capture::resolve\\(head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*cut::require_erasures_masked\\(head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head,",
         "a query head carries the captured head and its admitted cut": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(head, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\).await\\?;\\s*Ok\\(QueryHead \\{\\s*head: head\\.as_ref\\(\\)\\.clone\\(\\), cut: selected,",
         "an active query carries the captured head and its admission into the view": "(?s)async fn open_query_view\\b(?:(?!\\n    \\}).)*?let \\(reply, admitted\\) = self\\.admitted_reply\\(&source\\)\\.await\\?;\\s*self\\.open_admitted\\(reply, admitted, &source, track\\)\\.await",
         "the active query view opens the read at the admitted head and cut": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, custody_scan \\} = admitted;\\s*let snapshot = cut::read\\(&reply, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?Ok\\(QueryView \\{\\s*snapshot, cut: selected,"
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/read_capture.rs"
+        "rust/crates/cell/src/database_handle/read_capture.rs"
       ],
       "require": {
         "statement residency retains a typed read at the captured cut": "(?s)async fn resident\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*let resident = self::read\\(head, cut, tables\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
@@ -144,7 +144,7 @@
       ],
       "require": {
         "custody uses the attachment head under the writer gate and cancellation": "(?s)async fn custody_head\\(&self, cancellation: &CancellationToken\\) -> Result<CapturedHead> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.current_head\\(\\)\\.await\\s*\\}\\).await.ok_or_else\\(interrupted\\)\\?",
-        "protected delivery checks each custody group against the attachment before releasing the guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.0\\.writer_gate\\.enter\\(\\)\\?;.*?if !groups\\.is_empty\\(\\) \\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*self\\.0\\.tokens\\.custody_keys\\(\\)\\.check_delivery\\(&head, groups\\)\\.await\\?;\\s*\\}\\s*Ok\\(admitted\\.map\\(\\|hold\\| rtdb_cell::delivery::release_permit"
+        "protected delivery checks each custody group against the attachment before releasing the guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.0\\.writer_gate\\.enter\\(\\)\\?;.*?if !groups\\.is_empty\\(\\) \\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*self\\.0\\.tokens\\.custody_keys\\(\\)\\.check_delivery\\(&head, groups\\)\\.await\\?;\\s*\\}\\s*Ok\\(admitted\\.map\\(\\|hold\\| rtdb_cell::database_handle::delivery::release_permit"
       }
     },
     {

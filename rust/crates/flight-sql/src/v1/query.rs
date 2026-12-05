@@ -6,9 +6,9 @@ use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 use prost::Message;
 use rtdb_columnar::OwnedBatch;
-use rtdb_cell::read_tokens::ReadTokenIssuer;
+use rtdb_cell::database_handle::read_tokens::ReadTokenIssuer;
 use rtdb_types::read_tokens::PageToken;
-use rtdb_cell::read_progress::InflightBasis;
+use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::Verb;
 use rtdb_session::Admitted;
@@ -782,7 +782,7 @@ mod tests {
             let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
             let view = rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot());
             let context = StatementRead::from_view(
-                "xtdb", &QueryFiles::from(rtdb_cell::read_files::DatabaseFiles::from(storage)), Some(view.into()), memory, Timestamp(3), &CancellationToken::new(),
+                "xtdb", &QueryFiles::from(rtdb_cell::database_handle::read_files::DatabaseFiles::from(storage)), Some(view.into()), memory, Timestamp(3), &CancellationToken::new(),
             ).unwrap().with_scoped_rows("xtdb", labels, None).unwrap();
             let prepared = prepare_read("SELECT _id FROM docs ORDER BY _id", &context, &[], None).unwrap();
             let (mut cursor, _) = context.execute_query(&prepared, None, false).await.unwrap();

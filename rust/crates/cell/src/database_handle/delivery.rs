@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc};
 
-use crate::read_capture::CapturedHead;
+use super::read_capture::CapturedHead;
 use rtdb_unit_store::{
     HeldView, IoRegion, ReadLease,
     sealing::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView},
@@ -113,7 +113,7 @@ impl AnswerRead {
 }
 
 
-impl crate::database_handle::DatabaseHandle {
+impl super::DatabaseHandle {
     /// Captures the held files and their delivery lease from the same head.
     pub fn protected_answer<T, F>(
         &self, memory: Arc<MemoryBudget>, read: impl FnOnce(Arc<CapturedHead>) -> F,

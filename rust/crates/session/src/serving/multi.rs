@@ -11,18 +11,21 @@ use crate::feeds::{
     AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FollowerStoreDelivery, MultiFollowerProgress,
     StoreChangedKeys, StoreChanges, StoreWatch, WorkloadReadCut, change_page,
 };
-use rtdb_cell::transaction::OrderedReceipt;
-use rtdb_cell::managed_workload;
-use rtdb_cell::store_reads::StoreWatchResult;
-use rtdb_cell::read_tokens::ReadTokens;
-use rtdb_cell::read_files::DatabaseFiles;
-use rtdb_cell::{
-    database_handle::{AttachmentHealth, DatabaseHandle, DatabaseMaintenance}, read_progress::InflightBasis,
+use rtdb_cell::database_handle::transaction::OrderedReceipt;
+use rtdb_cell::database_handle::managed_workload;
+use rtdb_cell::database_handle::store_reads::StoreWatchResult;
+use rtdb_cell::database_handle::read_tokens::ReadTokens;
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::{
+    AttachmentHealth,
+    DatabaseHandle,
+    maintenance::DatabaseMaintenance,
+    read_progress::InflightBasis,
 };
-use rtdb_cell::{read_capture::CapturedHead, transaction::OrderedTransaction};
+use rtdb_cell::database_handle::{read_capture::CapturedHead, transaction::OrderedTransaction};
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
-use rtdb_cell::store_reads::StoreSizes;
+use rtdb_cell::database_handle::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_types::custody_release::CustodyGroupId;
@@ -35,8 +38,8 @@ use tokio_util::sync::CancellationToken;
 use work_gate::WriterWorkGate;
 
 use crate::custody::release::CustodyOrdering;
-use rtdb_cell::{history::StoreReadTurn, store_reads::{require_unlabelled_store, store_page, store_size_snapshot}};
-use rtdb_cell::{read_progress::AppliedProgress, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
+use rtdb_cell::database_handle::{history::StoreReadTurn, store_reads::{require_unlabelled_store, store_page, store_size_snapshot}};
+use rtdb_cell::database_handle::{read_progress::AppliedProgress, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, custody::CustodyScan, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
 
@@ -87,7 +90,7 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let at = self.confirmed(at).await?;
                 let head = self.follower_head().await?;
-                let selected = rtdb_cell::read_capture::resolve(&head, &self.serving.storage, at).await?;
+                let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
                 let page = store_page(&head, &self.serving.storage, selected, &read).await?;
                 self.serving.handle.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
@@ -196,7 +199,7 @@ impl MultiFollower {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
         let head = self.follower_head().await?;
-        let selected = rtdb_cell::read_capture::resolve(&head, &self.serving.storage, at).await?;
+        let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
         Ok((head, selected))
     }
 
@@ -204,7 +207,7 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.follower_head().await?;
-                rtdb_cell::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
+                rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -350,7 +353,7 @@ impl Attachment {
 
     /// The gates of an unscoped read, whichever path produced `head`.
     async fn admit_read(&self, head: &CapturedHead, source: &QuerySource) -> Result<AdmittedRead> {
-        let selected = rtdb_cell::read_capture::resolve(head, &self.storage, source.at).await?;
+        let selected = rtdb_cell::database_handle::read_capture::resolve(head, &self.storage, source.at).await?;
         cut::require_erasures_masked(head, selected, &source.reads).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()) })
     }
@@ -523,7 +526,7 @@ impl QueryPort<'_> {
                 let head = self.0.current_head().await?;
                 self.0.tokens.custody_keys().check_delivery(&head, groups).await?;
             }
-            Ok(admitted.map(|hold| rtdb_cell::delivery::release_permit(started, hold, self.0.clock)))
+            Ok(admitted.map(|hold| rtdb_cell::database_handle::delivery::release_permit(started, hold, self.0.clock)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -599,9 +602,9 @@ impl WritePort<'_> {
     pub fn features(&self) -> &'static [&'static str] { self.0.handle.write_features() }
 
     pub async fn order_store_writer(
-        &self, command: rtdb_cell::store_writer::StoreWriterCommand, database: [u8; 16],
+        &self, command: rtdb_cell::database_handle::store_writer::StoreWriterCommand, database: [u8; 16],
         memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
-    ) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
+    ) -> Result<rtdb_cell::database_handle::store_writer::StoreWriterSettlement> {
         self.transact(command.transaction(database, memory), cancellation).await.map(Into::into)
     }
 }
@@ -657,7 +660,7 @@ impl QueryPort<'_> {
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
-                let selected = rtdb_cell::read_capture::exact(&head, &self.0.storage, basis).await?;
+                let selected = rtdb_cell::database_handle::read_capture::exact(&head, &self.0.storage, basis).await?;
                 let snapshot = cut::read(&head, selected, &source.reads).await?;
                 Ok(QueryView {
                     snapshot,
@@ -713,7 +716,7 @@ impl AdapterReader for Attachment {
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(
                 self.handle.protected_answer(Arc::clone(&self.memory), |head| async move {
-                    let cut = rtdb_cell::ordered_reads::adapter_read_cut(&head, &self.storage, at).await?;
+                    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(&head, &self.storage, at).await?;
                     let position = cut.basis.position();
                     let (frame_digest, exact_seal) = if position == 0 {
                         (None, None)
@@ -862,7 +865,7 @@ impl StorePort<'_> {
             cancellation.run_until_cancelled(async {
                 let head = self.0.head_for(at).await?;
                 require_unlabelled_store(&head)?;
-                let selected = rtdb_cell::read_capture::resolve(&head, &self.0.storage, at).await?;
+                let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.0.storage, at).await?;
                 self.0.handle.require_store_basis_retained(selected.basis).await?;
                 store_page(&head, &self.0.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
@@ -975,7 +978,7 @@ impl CustodyOrdering for Attachment {
 
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
-            let request = rtdb_cell::transaction::custody_command(command)?;
+            let request = rtdb_cell::database_handle::transaction::custody_command(command)?;
             cancellation.run_until_cancelled(self.handle.submit_response(request)).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1019,7 +1022,7 @@ impl<'a> CustodyPort<'a> {
 }
 
 impl StorePort<'_> {
-    pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
+    pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<rtdb_cell::database_handle::store_writer::StoreWriterSettlement> {
         self.0.serve(async {
             cancellation.run_until_cancelled(async {
                 self.0.handle.store_writer_handoff_receipt(handoff).await
@@ -1661,7 +1664,7 @@ mod tests {
         assert_eq!(scope.cut.basis, first.basis);
         reader.check_retained_delivery(&cancellation).await.unwrap();
         let storage = Arc::clone(&buffers);
-        let context = |snapshot: rtdb_cell::read_capture::DatabaseRead, residency: Option<cut::HeadResidency<QueryHead>>| {
+        let context = |snapshot: rtdb_cell::database_handle::read_capture::DatabaseRead, residency: Option<cut::HeadResidency<QueryHead>>| {
             let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot.into_engine_read()], Arc::clone(&storage), rtdb_query::open_source))]), false).unwrap();
             let catalog = match residency {
                 Some(residency) => catalog.with_statement_residency(Arc::new(residency)),
@@ -2193,7 +2196,7 @@ mod tests {
         let (_cell, _, writer, written, _) = erased_in_a_flushed_file().await;
         let head = writer.handle.coalesced_head().await.unwrap();
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let below = rtdb_cell::read_capture::exact(&head, &writer.storage, written).await.unwrap();
+        let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         cut::require_erasures_masked(&head, below, &reads).await.unwrap();
         let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erase_mask::LineageErasures::none());
         assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");

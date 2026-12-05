@@ -352,7 +352,7 @@ impl Service {
         &self,
         call: &Call,
         database: &Arc<Database>,
-        issuer: &rtdb_cell::read_tokens::ReadTokenIssuer,
+        issuer: &rtdb_cell::database_handle::read_tokens::ReadTokenIssuer,
         basis: Basis,
         generation: Option<u64>,
         contributors: CustodyContributors,

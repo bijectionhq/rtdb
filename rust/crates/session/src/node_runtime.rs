@@ -1,4 +1,4 @@
-use rtdb_cell::read_capture::DatabaseRead;
+use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -344,7 +344,7 @@ impl PlacedSessionHost for Node {
     fn receipt_authority(attachment: &Database) -> &AwaitAuthority { &attachment.await_authority }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
     async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
-    fn attachment_storage(attachment: &Database) -> &rtdb_cell::read_files::DatabaseFiles {
+    fn attachment_storage(attachment: &Database) -> &rtdb_cell::database_handle::read_files::DatabaseFiles {
         attachment.storage()
     }
 

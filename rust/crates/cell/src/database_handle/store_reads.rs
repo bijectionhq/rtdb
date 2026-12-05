@@ -19,7 +19,7 @@ use rtdb_types::{
     store::read::{KeyRange, StorePage, StoreRead},
 };
 
-use crate::{
+use super::{
     read_capture::CapturedHead,
     read_files::DatabaseFiles,
     retained_batches::{AppliedBatch, batch_store_touches, read_applied_batches},
@@ -209,7 +209,7 @@ fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
     let watches = store_touches_from_batches(&[
         AppliedBatch {
             cut, previous: cut,
-            writes: vec![crate::retained_batches::BatchWrite {
+            writes: vec![super::retained_batches::BatchWrite {
                 table: rtdb_fold_persisted::meta::store_rows::store_table(),
                 id: rtdb_types::EntityId::Binary(b"a".to_vec()),
                 event: rtdb_format::data::StoredEvent {

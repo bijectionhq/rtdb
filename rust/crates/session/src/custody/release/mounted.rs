@@ -6,8 +6,8 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_types::MemoryBudget;
-use rtdb_cell::transaction::OrderedReceipt;
-use rtdb_cell::delivery::DeliveryCutoff;
+use rtdb_cell::database_handle::transaction::OrderedReceipt;
+use rtdb_cell::database_handle::delivery::DeliveryCutoff;
 use rtdb_cell::custody_retirement::{AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal,
     EpochRetirementProposal, FactRetirementProposal, NativeCoverage, RetirementRoutes};
 use rtdb_types::{Timestamp, custody_release::TrustedCustodyAdmission};
@@ -24,7 +24,7 @@ use rtdb_cell::custody_retirement::{
 };
 use rtdb_cell::LocalCatalog;
 use crate::serving::ServingAttachment;
-use rtdb_cell::custody_reads::CustodyReadKeys;
+use rtdb_cell::database_handle::custody_reads::CustodyReadKeys;
 
 mod inherited;
 

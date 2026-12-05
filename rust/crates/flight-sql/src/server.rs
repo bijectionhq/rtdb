@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::Authenticator;
 use rtdb_session::node_runtime::Node;
 use rtdb_auth::Clock;
-use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
+use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_types::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::{mpsc, watch}};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};

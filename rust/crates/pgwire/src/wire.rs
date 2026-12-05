@@ -80,7 +80,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     async fn send_header(&mut self, tag: u8, body_len: usize) -> Result<()> {
         let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
-        if self.gateway && let Some(deadline) = rtdb_cell::delivery::current_answer_cutoff() {
+        if self.gateway && let Some(deadline) = rtdb_cell::database_handle::delivery::current_answer_cutoff() {
             let cutoff = deadline.wire_nanos().ok_or_else(|| network("The answer deadline cannot be relayed"))?;
             let mut stamp = [0; 9];
             stamp[0] = crate::GATEWAY_ANSWER_DEADLINE_KIND;
