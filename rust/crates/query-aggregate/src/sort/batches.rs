@@ -722,7 +722,7 @@ fn gather<'a>(
     if let Some((source, start)) = positions.clone().next()
         && let Some(end) = start.checked_add(positions.len())
         && positions.clone().zip(start..end).all(|(position, row)| position == (source, row))
-        && let Some(page) = batch(source).take_sorted_span(start..end, columns, memory)?
+        && let Some(page) = rtdb_query_columnar::gather::retain_scalar_span(batch(source), start..end, columns, memory)?
     {
         return Ok(page);
     }
@@ -1010,7 +1010,7 @@ fn read_semantic_page(
         spans.push(offset..offset + count);
         rows += count;
     }
-    ColumnBatch::take_ranges(sources, &spans, rows, context.memory())
+    rtdb_query_columnar::gather::gather_batch_spans(sources, &spans, rows, context.memory())
 }
 
 #[test]

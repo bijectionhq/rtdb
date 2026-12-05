@@ -1,0 +1,74 @@
+use std::{ops::Range, sync::Arc};
+
+use arrow_schema::DataType;
+use rtdb_types::{LogicalType, MemoryBudget, MemoryReservation, Result};
+
+use crate::{Column, ColumnBatch, compact_arrow_rows, distinct_charges, flat_copy_bytes, invalid, scalar_layout, size_error};
+
+pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    use std::mem::size_of;
+
+    if rows.is_empty() || rows.end > batch.len { return Ok(None); }
+    let mut metadata = positions.len().checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
+        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    for &position in positions {
+        let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
+        if rows.end > array.len() || array.data_type() != field.data_type()
+            || !scalar_layout(array.data_type()) || array.data_type() == &DataType::Null
+        {
+            return Ok(None);
+        }
+        if array.null_count() != 0 && matches!(array.data_type(), DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary) {
+            for row in rows.clone() {
+                if array.is_null(row) && flat_copy_bytes(field, array.as_ref(), row)? != 0 { return Ok(None); }
+            }
+        }
+        let descriptor = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
+        let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+        metadata = metadata.checked_add(descriptor).and_then(|bytes| bytes.checked_add(logical)).ok_or_else(size_error)?;
+    }
+    let reservation = memory.reserve(metadata)?;
+    let scratch = positions.len().checked_mul(256).ok_or_else(size_error)?;
+    let _scratch = memory.reserve(scratch)?;
+    let mut columns = Vec::with_capacity(positions.len());
+    let mut appended = Vec::with_capacity(positions.len());
+    let mut views = Vec::with_capacity(positions.len());
+    for &position in positions {
+        let Column::Arrow { array, .. } = &batch.columns[position] else { unreachable!("The scalar projection was admitted") };
+        let view = if rows.len() == array.len() { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
+        views.push(view);
+        appended.push(Arc::clone(batch.column_reservation(position)));
+    }
+    let visible = rtdb_columnar::visible_buffer_bytes(&views).unwrap_or(0);
+    // A row can be small even when its view pins a large variable-width or shared page allocation.
+    let backing = distinct_charges(&appended, memory)?
+        .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
+    let compact = backing > visible.saturating_mul(2).saturating_add(4096);
+    for (index, (&position, view)) in positions.iter().zip(views).enumerate() {
+        let Column::Arrow { array, field, logical } = &batch.columns[position] else { unreachable!("The scalar projection was admitted") };
+        let array = if compact {
+            let (array, owner) = compact_arrow_rows(array.as_ref(), field, rows.clone(), memory)?;
+            appended[index] = owner;
+            array
+        } else {
+            view
+        };
+        columns.push(Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() });
+    }
+    Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
+}
+
+pub fn gather_batch_spans(mut sources: Vec<Arc<ColumnBatch>>, spans: &[Range<usize>], rows: usize, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    if sources.is_empty() { return Ok(None); }
+    if sources.len() == 1 && spans[0] == (0..sources[0].len) {
+        let batch = sources.pop().expect("The output holds one batch");
+        return Arc::try_unwrap(batch).map(Some).map_err(|_| invalid("batch-state", "A complete output batch remains shared"));
+    }
+    let width = sources[0].columns.len();
+    let bytes = rows.checked_mul(std::mem::size_of::<(usize, usize)>())
+        .and_then(|bytes| bytes.checked_add(width.checked_mul(std::mem::size_of::<usize>())?)).ok_or_else(size_error)?;
+    let _selection = memory.reserve(bytes)?;
+    let picks = spans.iter().cloned().enumerate().flat_map(|(index, span)| span.map(move |row| (index, row))).collect::<Vec<_>>();
+    let positions = (0..width).collect::<Vec<_>>();
+    ColumnBatch::take_rows(&sources, &picks, &positions, memory).map(Some)
+}

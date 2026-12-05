@@ -13,7 +13,7 @@ use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 use crate::{
     BatchWork, PackedFloatColumn, PredicateSelection, ProbeRuns, ProbeRunSpans, apply,
     can_interleave_layout, compact_arrow_rows, flat, float_vector_kind, invalid, nested_layout,
-    pack_float_vectors, readable_numeric_union, scalar_layout, size_error, window,
+    pack_float_vectors, readable_numeric_union, scalar_layout, size_error, spans,
 };
 
 /// One output field of a page.
@@ -86,7 +86,7 @@ pub enum RowExpansion {
     RepeatPage(usize),
     JoinProbe(Arc<ProbeRuns>),
     PageSpans(Arc<PageSpans>),
-    WindowSpans(Arc<window::WindowSpans>),
+    NullableSpans(Arc<spans::NullableSpans>),
     UnnestParents(Arc<UnnestRows>),
     UnnestGroups(Arc<UnnestRows>),
     UnnestChildren(Arc<UnnestRows>),
@@ -100,7 +100,7 @@ impl RowExpansion {
             Self::RepeatPage(width) => (0, row % width),
             Self::JoinProbe(runs) => (0, runs.input_row(row)),
             Self::PageSpans(spans) => spans.position(row),
-            Self::WindowSpans(spans) => spans.position(row),
+            Self::NullableSpans(spans) => spans.position(row),
             Self::UnnestParents(runs) => (0, runs.groups[runs.group_at(row)].parent),
             Self::UnnestGroups(runs) => (0, runs.group_at(row)),
             Self::UnnestChildren(runs) => {
@@ -120,7 +120,7 @@ impl RowExpansion {
             Self::RepeatPage(width) if rows.len() <= width - start => {}
             Self::JoinProbe(runs) if runs.contiguous(&rows) => {}
             Self::PageSpans(spans) if rows.end <= spans.ends[source] => {}
-            Self::WindowSpans(spans) if spans.contains(source, rows.end) => {}
+            Self::NullableSpans(spans) if spans.contains(source, rows.end) => {}
             Self::UnnestChildren(runs) if source != 0 => {
                 let first = runs.group_at(rows.start);
                 let last = runs.group_at(rows.end - 1);
@@ -139,7 +139,7 @@ impl RowExpansion {
         match self {
             Self::ApplyOuter(spans) => Some(spans.reservation()),
             Self::PageSpans(spans) => Some(&spans.reservation),
-            Self::WindowSpans(spans) => Some(spans.reservation()),
+            Self::NullableSpans(spans) => Some(spans.reservation()),
             Self::UnnestParents(runs) | Self::UnnestGroups(runs) | Self::UnnestChildren(runs) => Some(&runs.reservation),
             Self::JoinProbe(runs) => runs.owner(),
             Self::RepeatEach(_) | Self::RepeatPage(_) => None,
@@ -319,7 +319,7 @@ impl SelectedRows {
         let (picks, span, expanded, apply, window) = match self {
             Self::Picks(cells) => (cells.as_slice(), 0..0, 0..0, None, None),
             Self::Span(rows) => (&[][..], rows.clone(), 0..0, None, None),
-            Self::Expanded { expansion: RowExpansion::WindowSpans(spans), rows, input: None } => {
+            Self::Expanded { expansion: RowExpansion::NullableSpans(spans), rows, input: None } => {
                 (&[][..], 0..0, 0..0, None, Some((spans, rows)))
             }
             Self::Expanded { expansion: RowExpansion::JoinProbe(_), .. } => (&[][..], 0..0, 0..0, None, None),
@@ -759,6 +759,11 @@ impl ColumnBatch {
 
     pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.reservation }
 
+    pub fn remove_column(&mut self, position: usize) -> (Column, Option<Arc<MemoryReservation>>) {
+        let appended = position.checked_sub(self.columns.len() - self.appended.len());
+        (self.columns.remove(position), appended.map(|index| self.appended.remove(index)))
+    }
+
     pub fn from_funded_parts(
         columns: Vec<Column>, len: usize, reservation: Arc<MemoryReservation>, appended: Vec<Arc<MemoryReservation>>,
     ) -> Self {
@@ -769,23 +774,6 @@ impl ColumnBatch {
     pub fn column_reservation(&self, position: usize) -> &Arc<MemoryReservation> {
         let offset = self.columns.len() - self.appended.len();
         position.checked_sub(offset).map_or(&self.reservation, |position| &self.appended[position])
-    }
-
-    pub fn remove_window_partition(&mut self, position: usize) -> (Column, Option<Arc<MemoryReservation>>) {
-        let appended = position.checked_sub(self.columns.len() - self.appended.len());
-        (self.columns.remove(position), appended.map(|index| self.appended.remove(index)))
-    }
-
-    pub fn lend_window_span(&self, position: usize, rows: Range<usize>, memory: &Arc<MemoryBudget>)
-        -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-        let Some(((array, field, logical, owner), rows)) = self.window_span_source(position, rows) else {
-            return Ok(None);
-        };
-        let bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?
-            .checked_add(512).ok_or_else(size_error)?;
-        let reservation = memory.reserve(bytes)?;
-        let sources = Arc::new(vec![Some((Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner))))]);
-        Ok(Some((Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(rows) }), reservation)))
     }
 
     pub fn sharing(columns: Vec<Column>, len: usize, reservation: Arc<MemoryReservation>) -> Self {
@@ -946,59 +934,6 @@ impl ColumnBatch {
         sources: &[impl std::borrow::Borrow<Self>], rows: &[(usize, usize)], positions: &[usize], memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         Self::take_rows_with_custody(sources, rows, positions, false, memory)
-    }
-
-    pub fn take_sorted_span(&self, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        use std::mem::size_of;
-
-        if rows.is_empty() || rows.end > self.len { return Ok(None); }
-        let mut metadata = positions.len().checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-        for &position in positions {
-            let Some(Column::Arrow { array, field, logical }) = self.columns.get(position) else { return Ok(None); };
-            if rows.end > array.len() || array.data_type() != field.data_type()
-                || !scalar_layout(array.data_type()) || array.data_type() == &DataType::Null
-            {
-                return Ok(None);
-            }
-            if array.null_count() != 0 && matches!(array.data_type(), DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary) {
-                for row in rows.clone() {
-                    if array.is_null(row) && flat_copy_bytes(field, array.as_ref(), row)? != 0 { return Ok(None); }
-                }
-            }
-            let descriptor = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
-            let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-            metadata = metadata.checked_add(descriptor).and_then(|bytes| bytes.checked_add(logical)).ok_or_else(size_error)?;
-        }
-        let reservation = memory.reserve(metadata)?;
-        let scratch = positions.len().checked_mul(256).ok_or_else(size_error)?;
-        let _scratch = memory.reserve(scratch)?;
-        let mut columns = Vec::with_capacity(positions.len());
-        let mut appended = Vec::with_capacity(positions.len());
-        let mut views = Vec::with_capacity(positions.len());
-        for &position in positions {
-            let Column::Arrow { array, .. } = &self.columns[position] else { unreachable!("The sort projection was admitted") };
-            let view = if rows.len() == array.len() { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
-            views.push(view);
-            appended.push(Arc::clone(self.column_reservation(position)));
-        }
-        let visible = rtdb_columnar::visible_buffer_bytes(&views).unwrap_or(0);
-        // A row can be small even when its view pins a large variable-width or shared page allocation.
-        let backing = distinct_charges(&appended, memory)?
-            .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
-        let compact = backing > visible.saturating_mul(2).saturating_add(4096);
-        for (index, (&position, view)) in positions.iter().zip(views).enumerate() {
-            let Column::Arrow { array, field, logical } = &self.columns[position] else { unreachable!("The sort projection was admitted") };
-            let array = if compact {
-                let (array, owner) = compact_arrow_rows(array.as_ref(), field, rows.clone(), memory)?;
-                appended[index] = owner;
-                array
-            } else {
-                view
-            };
-            columns.push(Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() });
-        }
-        Ok(Some(Self { columns, len: rows.len(), reservation, appended }))
     }
 
     pub fn select_keys(&self, rows: &[(usize, usize)], memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -1207,21 +1142,6 @@ impl ColumnBatch {
             }
         }
         Self::settled(columns, self.len, reservation)
-    }
-
-    pub fn take_ranges(mut sources: Vec<Arc<Self>>, spans: &[Range<usize>], rows: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        if sources.is_empty() { return Ok(None); }
-        if sources.len() == 1 && spans[0] == (0..sources[0].len) {
-            let batch = sources.pop().expect("The output holds one batch");
-            return Arc::try_unwrap(batch).map(Some).map_err(|_| invalid("batch-state", "A complete output batch remains shared"));
-        }
-        let width = sources[0].columns.len();
-        let bytes = rows.checked_mul(std::mem::size_of::<(usize, usize)>())
-            .and_then(|bytes| bytes.checked_add(width.checked_mul(std::mem::size_of::<usize>())?)).ok_or_else(size_error)?;
-        let _selection = memory.reserve(bytes)?;
-        let picks = spans.iter().cloned().enumerate().flat_map(|(index, span)| span.map(move |row| (index, row))).collect::<Vec<_>>();
-        let positions = (0..width).collect::<Vec<_>>();
-        Self::take_rows(&sources, &picks, &positions, memory).map(Some)
     }
 
     pub fn take_rows_with_custody(

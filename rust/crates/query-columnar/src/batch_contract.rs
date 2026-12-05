@@ -23,7 +23,7 @@ fn window_spans_keep_one_source_lease_without_cell_picks() {
     let column = Column::Arrow { array, field, logical: Some(LogicalType::Scalar(ScalarType::I64)) };
     batch.append_column(column, memory.reserve(1024).unwrap(), &memory).unwrap();
     let owner = Arc::downgrade(batch.column_reservation(0));
-    let (column, charge) = batch.lend_window_span(0, 1..3, &memory).unwrap().unwrap();
+    let (column, charge) = crate::spans::lend_column_span(&batch, 0, 1..3, &memory).unwrap().unwrap();
     let Column::Selected(selection) = &column else { panic!("Expected a funded span") };
     assert!(matches!(&selection.cells, SelectedRows::Span(rows) if *rows == (1..3)));
     drop(batch);

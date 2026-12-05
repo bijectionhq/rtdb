@@ -19,13 +19,12 @@ pub fn size_error() -> rtdb_types::Anomaly {
 mod apply;
 mod batch;
 mod join_positions;
-mod window;
+pub mod spans;
 
 pub use apply::ApplyPages;
 pub use batch::*;
 pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
 pub use layout::{captured_list_child, primitive_numeric, readable_numeric_union};
-pub use window::{WindowSpan, lend_window_spans};
 
 pub trait BatchWork: Sync {
     fn memory(&self) -> &std::sync::Arc<rtdb_types::MemoryBudget>;
@@ -53,6 +52,7 @@ pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_types::Resul
     std::future::poll_fn(|context| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || pull.as_mut().poll(context))).await
 }
 
+pub mod gather;
 mod cursors;
 pub use cursors::{BatchProject, coalesce_pages, single_batch};
 

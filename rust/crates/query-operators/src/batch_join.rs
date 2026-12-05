@@ -781,7 +781,7 @@ impl Spec {
         let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
         let columns = (0..width).collect::<Vec<_>>();
         if selected.rows.is_empty() {
-            if let Some(output) = probe.take_sorted_span(span.clone(), &columns, memory)? { return Ok(Some(output)); }
+            if let Some(output) = rtdb_query_columnar::gather::retain_scalar_span(&probe, span.clone(), &columns, memory)? { return Ok(Some(output)); }
             for row in span {
                 context.check_cancelled_at(row)?;
                 selected.push((0, row), memory)?;

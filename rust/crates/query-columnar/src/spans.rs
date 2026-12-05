@@ -3,13 +3,13 @@ use std::{mem::size_of, ops::Range, sync::Arc};
 use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_types::MemoryReservation;
-use rtdb_types::{LogicalType, Result};
+use rtdb_types::{LogicalType, MemoryBudget, MemoryReservation, Result};
 
 use crate::batch::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
 use crate::{BatchWork, size_error};
 
 #[derive(Clone)]
-pub enum WindowSpan<'a> {
+pub enum ColumnSpan<'a> {
     Null(usize),
     Source(&'a ColumnBatch, Range<usize>),
 }
@@ -19,12 +19,12 @@ struct Run {
     source_start: Option<usize>,
 }
 
-pub(super) struct WindowSpans {
+pub(super) struct NullableSpans {
     runs: Vec<Run>,
     reservation: Arc<MemoryReservation>,
 }
 
-impl WindowSpans {
+impl NullableSpans {
     pub(super) fn reservation(&self) -> &Arc<MemoryReservation> {
         &self.reservation
     }
@@ -59,42 +59,51 @@ impl WindowSpans {
     }
 }
 
-pub(super) type WindowVector<'a> = (
+pub(super) type SpanVector<'a> = (
     &'a ArrayRef, &'a Arc<ArrowField>, &'a Option<LogicalType>, &'a Arc<MemoryReservation>,
 );
 
-impl ColumnBatch {
-    pub(super) fn window_span_source(
-        &self, position: usize, rows: Range<usize>,
-    ) -> Option<(WindowVector<'_>, Range<usize>)> {
-        let owner = self.column_reservation(position);
-        let (array, field, logical, owner, rows) = match &self.columns[position] {
-            Column::Arrow { array, field, logical } if rows.end <= array.len() => (array, field, logical, owner, rows),
-            Column::Selected(selection) => {
-                let ((array, field, logical, custody), rows) = selection.contiguous_source(rows)?;
-                (array, field, logical, custody.as_ref().unwrap_or(owner), rows)
-            }
-            _ => return None,
-        };
-        (array.data_type() != &DataType::Null).then_some(((array, field, logical, owner), rows))
-    }
-
+fn span_source(
+    batch: &ColumnBatch, position: usize, rows: Range<usize>,
+) -> Option<(SpanVector<'_>, Range<usize>)> {
+    let owner = batch.column_reservation(position);
+    let (array, field, logical, owner, rows) = match &batch.columns[position] {
+        Column::Arrow { array, field, logical } if rows.end <= array.len() => (array, field, logical, owner, rows),
+        Column::Selected(selection) => {
+            let ((array, field, logical, custody), rows) = selection.contiguous_source(rows)?;
+            (array, field, logical, custody.as_ref().unwrap_or(owner), rows)
+        }
+        _ => return None,
+    };
+    (array.data_type() != &DataType::Null).then_some(((array, field, logical, owner), rows))
 }
 
-pub fn lend_window_spans<'a>(
-    spans: impl Iterator<Item = WindowSpan<'a>> + Clone, position: usize, rows: usize, context: &dyn BatchWork,
+pub fn lend_column_span(batch: &ColumnBatch, position: usize, rows: Range<usize>, memory: &Arc<MemoryBudget>)
+    -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    let Some(((array, field, logical, owner), rows)) = span_source(batch, position, rows) else {
+        return Ok(None);
+    };
+    let bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?
+        .checked_add(512).ok_or_else(size_error)?;
+    let reservation = memory.reserve(bytes)?;
+    let sources = Arc::new(vec![Some((Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner))))]);
+    Ok(Some((Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(rows) }), reservation)))
+}
+
+pub fn lend_column_spans<'a>(
+    spans: impl Iterator<Item = ColumnSpan<'a>> + Clone, position: usize, rows: usize, context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let mut vectors = 0usize;
     let mut null_runs = 0usize;
     let mut in_null_run = false;
     let mut layout = None;
     for span in spans.clone() {
-        let WindowSpan::Source(batch, rows) = span else {
+        let ColumnSpan::Source(batch, rows) = span else {
             null_runs += usize::from(!in_null_run);
             in_null_run = true;
             continue;
         };
-        let Some(((array, field, logical, _), _)) = batch.window_span_source(position, rows) else {
+        let Some(((array, field, logical, _), _)) = span_source(batch, position, rows) else {
             return Ok(None);
         };
         if array.data_type() != field.data_type() || *layout.get_or_insert((field, logical)) != (field, logical) {
@@ -114,15 +123,15 @@ pub fn lend_window_spans<'a>(
         .and_then(|bytes| bytes.checked_add(vectors.checked_mul(logical_bytes)?))
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let mut charge = context.memory().reserve(run_bytes.checked_add(vector_bytes).ok_or_else(size_error)?)?;
-    let reservation = Arc::get_mut(&mut charge).expect("Window owns the span reservation").split_off(run_bytes)?;
+    let reservation = Arc::get_mut(&mut charge).expect("The span layout owns its reservation").split_off(run_bytes)?;
     let mut runs: Vec<Run> = Vec::with_capacity(count);
     let mut sources = Vec::with_capacity(count);
     let mut end = 0;
     for span in spans {
         let (len, start, source) = match span {
-            WindowSpan::Null(len) => (len, None, None),
-            WindowSpan::Source(batch, rows) => {
-                let ((array, field, logical, owner), rows) = batch.window_span_source(position, rows)
+            ColumnSpan::Null(len) => (len, None, None),
+            ColumnSpan::Source(batch, rows) => {
+                let ((array, field, logical, owner), rows) = span_source(batch, position, rows)
                     .expect("The window admitted this source span");
                 let source = (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)));
                 (rows.len(), Some(rows.start), Some(source))
@@ -136,7 +145,7 @@ pub fn lend_window_spans<'a>(
         runs.push(Run { end, source_start: start });
         sources.push(source);
     }
-    let expansion = RowExpansion::WindowSpans(Arc::new(WindowSpans { runs, reservation }));
+    let expansion = RowExpansion::NullableSpans(Arc::new(NullableSpans { runs, reservation }));
     let cells = SelectedRows::Expanded { expansion, rows: 0..end, input: None };
     Ok(Some((Column::Selected(SelectedColumn { sources: Arc::new(sources), cells }), charge)))
 }

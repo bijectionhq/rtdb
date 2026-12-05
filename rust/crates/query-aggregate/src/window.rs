@@ -6,7 +6,7 @@ use rtdb_types::{LogicalType, Result, ScalarType};
 use crate::{invalid, sort::{BatchSort, SortWork}};
 use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column}, rtdb_query_columnar::poll_nested_batch};
-use rtdb_query_columnar::{WindowSpan, lend_window_spans};
+use rtdb_query_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use rtdb_query_columnar::ScalarKey;
 
 mod order;
@@ -114,7 +114,7 @@ impl BatchWindow {
         if let Some(position) = self.partition_column {
             let mut previous = None;
             for (batch, &start) in batches.iter_mut().zip(&offsets) {
-                let (column, _owner) = batch.remove_window_partition(position);
+                let (column, _owner) = batch.remove_column(position);
                 for row in 0..batch.len {
                     context.check_cancelled_at(row)?;
                     let Some(ScalarKey::Signed(group)) = column.arrow_cell(row).and_then(ScalarKey::read) else {
@@ -160,7 +160,7 @@ impl BatchWindow {
                             let suffix = if let Column::Values(values) = &source.columns[position] {
                                 values.get(rows).map(|values| pack_evaluated_column(values, memory)).transpose()?
                             } else {
-                                source.lend_window_span(position, rows, memory)?
+                                lend_column_span(source, position, rows, memory)?
                             };
                             if let Some(suffix) = suffix {
                                 suffixes.push(suffix);
@@ -168,7 +168,7 @@ impl BatchWindow {
                             }
                         } else if shifted_index(expression.function, (start + batch.len - 1) as u64, offset).is_ok() {
                             let spans = shifted_runs(expression.function, start..start + batch.len, offset, group, &batches, &offsets);
-                            if let Some(suffix) = lend_window_spans(spans, position, batch.len, context)? {
+                            if let Some(suffix) = lend_column_spans(spans, position, batch.len, context)? {
                                 suffixes.push(suffix);
                                 continue;
                             }
@@ -326,7 +326,7 @@ fn shifted_runs<'a>(
     group: impl Fn(usize) -> (usize, usize) + Clone + 'a,
     batches: &'a [ColumnBatch],
     offsets: &'a [usize],
-) -> impl Iterator<Item = WindowSpan<'a>> + Clone + 'a {
+) -> impl Iterator<Item = ColumnSpan<'a>> + Clone + 'a {
     let offset = usize::try_from(offset).unwrap_or(usize::MAX);
     let output_end = output.end;
     let groups = std::iter::successors(Some((output.start, group(output.start))), move |&(_, (_, upper))| {
@@ -349,11 +349,11 @@ fn shifted_runs<'a>(
         }).map(move |page| {
             let base = offsets[page];
             let batch = &batches[page];
-            WindowSpan::Source(batch, targets.start.saturating_sub(base)..(targets.end - base).min(batch.len))
+            ColumnSpan::Source(batch, targets.start.saturating_sub(base)..(targets.end - base).min(batch.len))
         });
-        (prefix > 0).then_some(WindowSpan::Null(prefix)).into_iter()
+        (prefix > 0).then_some(ColumnSpan::Null(prefix)).into_iter()
             .chain(sources)
-            .chain((suffix > 0).then_some(WindowSpan::Null(suffix)))
+            .chain((suffix > 0).then_some(ColumnSpan::Null(suffix)))
     })
 }
 

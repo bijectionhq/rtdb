@@ -507,7 +507,7 @@ mod tests {
         let old = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }],
             3, memory.reserve(4096).unwrap()).unwrap();
         let owner = Arc::downgrade(old.column_reservation(0));
-        let (old_rows, selection) = old.lend_window_span(0, 1..3, &memory).unwrap().unwrap();
+        let (old_rows, selection) = rtdb_query_columnar::spans::lend_column_span(&old, 0, 1..3, &memory).unwrap().unwrap();
         let batch = ColumnBatch::settled(vec![old_rows, Column::Values(vec![patch.clone(), patch])],
             2, memory.reserve(4096).unwrap()).unwrap();
         drop((old, selection));

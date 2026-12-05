@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-columnar): separate funded span operations from batches` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib batch_contract and cargo test --locked -p rtdb-query-aggregate --lib window.
+
 - `refactor(query-columnar): own shared batch keys` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib keys and cargo test --locked -p rtdb-query-operators --lib join and cargo test --locked -p rtdb-query --test join_keys.
 
 - `refactor(query-operators): own spill fragment replay` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-operators --lib spill and cargo test --locked -p rtdb-query-columnar --lib fragment.

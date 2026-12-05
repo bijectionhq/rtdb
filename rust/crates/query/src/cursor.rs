@@ -772,7 +772,7 @@ impl rtdb_query_columnar::BatchCursor for RowBatchedColumns {
             spans.push(offset..offset + count);
             rows += count;
         }
-        ColumnBatch::take_ranges(sources, &spans, rows, memory)
+        rtdb_query_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
     }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
     fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }

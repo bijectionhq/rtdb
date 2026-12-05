@@ -53,7 +53,7 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
             sources.push(Arc::new(batch));
             if rows >= 100 { break; }
         }
-        ColumnBatch::take_ranges(sources, &spans, rows, memory)
+        crate::gather::gather_batch_spans(sources, &spans, rows, memory)
     }
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }

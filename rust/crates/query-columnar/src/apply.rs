@@ -228,7 +228,7 @@ impl ApplyPages {
         for position in 0..outer.columns.len() {
             context.check_cancelled()?;
             let view = match &outer_span {
-                Some(rows) => outer.lend_window_span(position, rows.clone(), memory)?,
+                Some(rows) => crate::spans::lend_column_span(outer, position, rows.clone(), memory)?,
                 None => None,
             };
             let (column, charge) = match view {
@@ -264,7 +264,7 @@ impl ApplyPages {
     ) -> Result<(Column, Arc<MemoryReservation>)> {
         if let [span] = self.spans.spans.as_slice()
             && let Some(page) = span.page
-            && let Some(view) = self.pages[page].lend_window_span(position, 0..self.len(), memory)?
+            && let Some(view) = crate::spans::lend_column_span(&self.pages[page], position, 0..self.len(), memory)?
         {
             return Ok(view);
         }
