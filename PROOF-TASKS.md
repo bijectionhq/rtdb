@@ -1034,7 +1034,8 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `dev/doc/db.allium` `ReaderInstallsPublishedRoot` and `dev/doc/tx.allium` erase receipts.
 
 ## Placed reclaim decisions and their effects
-- status: claimed: codex-rtdb 2026-12-05T09:37:46+01:00
+- status: written a60528235b
+- claimed: codex-rtdb 2026-12-05T09:37:46+01:00
 - status (masking mark before a recovered `EraseRecorded`): blocked (the ledger-listed retry bypasses marking)
 - status (authenticated generation ledger projection): blocked (the placed records lack certified ranges and intake watermarks)
 - files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/keys/src/storage/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
