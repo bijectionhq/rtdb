@@ -65,7 +65,10 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
         decision_clock: None, scan_fragmenter: None,
         write_event_origins: artefact_kinds.iter().any(|kind| kind.enables_event_history()),
         indexes: search.indexes.into_iter()
-            .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::IndexAccess>]).collect() };
+            .chain([
+                Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::IndexAccess>,
+                Arc::new(rtdb_spatial::SpatialIndex),
+            ]).collect() };
     (services, artefact_kinds)
 }
 

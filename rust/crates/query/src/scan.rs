@@ -331,6 +331,7 @@ impl ScanCursor {
                     Some(IndexAsk::Match(MatchAsk::Candidates)),
                     Some(IndexAsk::Ordered(OrderedAsk::Candidates)),
                     scan.predicates.iter().find_map(|predicate| nearest_ask(scan, predicate)),
+                    scan.predicates.iter().find_map(|predicate| spatial_ask(scan, predicate)),
                 ];
                 for index in indexes.indexes.iter().filter(|_| accelerate && !fixed_iids && !ranked_here) {
                     let Some(ask) = asks.iter().flatten().find(|ask| indexes.supports(index.as_ref(), ask)) else { continue; };
@@ -512,6 +513,27 @@ fn nearest_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<IndexAsk<'a>> 
             let [Expr::Column { id, .. }, probe, limit] = args.as_slice() else { return None; };
             let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
             Some(IndexAsk::Nearest { column, probe, limit })
+        }
+        _ => None,
+    }
+}
+
+fn spatial_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<IndexAsk<'a>> {
+    use rtdb_types::SpatialGeometryEncoding;
+
+    match predicate {
+        Expr::Binary { op: BinaryOp::And, left, right } =>
+            spatial_ask(scan, left).or_else(|| spatial_ask(scan, right)),
+        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("spatial_match") => {
+            let [Expr::Column { id, .. }, region, Expr::Literal(Value::Utf8(encoding)), Expr::Literal(Value::Utf8(operation))] =
+                args.as_slice() else { return None; };
+            if !matches!(operation.as_str(), "intersects" | "equals" | "covers" | "covered_by" | "contains" | "within" | "touches" | "crosses" | "overlaps") {
+                return None;
+            }
+            let encoding = SpatialGeometryEncoding::parse(encoding).ok()?;
+            let predicate = rtdb_expr::spatial::Predicate::parse(operation, None, false).ok()?;
+            let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
+            Some(IndexAsk::Spatial { column, encoding, predicate, region })
         }
         _ => None,
     }
@@ -1657,6 +1679,26 @@ use rtdb_query_operators::expression_execution::OuterRows;
         };
         assert_eq!((column, bound_probe, bound_limit), (scan.columns[0].name.as_str(), &probe, &limit));
         assert!(nearest_ask(&scan, &Expr::unary(UnaryOp::Not, call)).is_none());
+    }
+
+    #[test]
+    fn spatial_requests_require_a_positive_topology_predicate() {
+        let (state, table, _) = live_table();
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let (scan, _, _) = descriptor_scan(state.value().snapshot(), table, storage);
+        let region = Expr::Parameter { index: 0, data_type: rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Binary) };
+        let matching = |operation: &str| Expr::Call {
+            name: "spatial_match".into(),
+            args: vec![scan.columns[0].expression(), region.clone(), Expr::Literal(Value::Utf8("tagged-wkb-v1".into())),
+                Expr::Literal(Value::Utf8(operation.into()))],
+            return_type: rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool),
+        };
+        let intersects = matching("intersects");
+
+        assert!(matches!(spatial_ask(&scan, &intersects),
+            Some(IndexAsk::Spatial { encoding: rtdb_types::SpatialGeometryEncoding::TaggedWkb, region: found, .. }) if found == &region));
+        assert!(spatial_ask(&scan, &matching("disjoint")).is_none());
+        assert!(spatial_ask(&scan, &Expr::unary(UnaryOp::Not, intersects)).is_none());
     }
 
     #[test]

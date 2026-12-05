@@ -45,6 +45,9 @@ entity SpatialPostings {
 -- Exact refinement reuses the prepared region topology and its ordered metric segments across candidates.
 -- Region preparation moves the decoded geometry into the index and admits index and reference allocations as they are built.
 -- Exact refinement acquires temporary workspace when a resolved batch supplies an eligible geometry cell and releases it before pulling another batch.
+-- A positive SQL topology predicate can request spatial posting candidates for its bound geometry column and encoding.
+-- The posting path declines while any live segment or live trie lacks complete coverage by the selected definition.
+-- The scan resolves candidate entities at the captured cut and evaluates the exact spatial predicate on each visible row.
 -- Exact SQL spatial expressions apply the same geometry kernel to the resolved row at the tracked Query cut.
 -- A SQL nearest query chooses a WGS84 metric, applies an inclusive upper and exclusive lower radius, and orders by distance and complete identity.
 -- SQL keyset paging uses the last delivered distance and identity on the original cut.

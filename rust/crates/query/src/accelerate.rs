@@ -192,7 +192,12 @@ pub enum IndexAsk<'a> {
     RankedText,
     Ordered(OrderedAsk<'a>),
     Nearest { column: &'a str, probe: &'a Expr, limit: &'a Expr },
-    Spatial { column: &'a str, predicate: rtdb_expr::spatial::Predicate, region: &'a Expr },
+    Spatial {
+        column: &'a str,
+        encoding: rtdb_types::SpatialGeometryEncoding,
+        predicate: rtdb_expr::spatial::Predicate,
+        region: &'a Expr,
+    },
     Points(&'a BTreeSet<Iid>),
 }
 
@@ -221,6 +226,12 @@ pub enum Narrowing<'a> {
     Ranked(RankedNarrowing<'a>),
     Ordered(OrderedScan),
     Rows(RowNarrowing),
+}
+
+impl Narrowing<'_> {
+    pub fn from_iids(iids: BTreeSet<Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        CandidateIids::from_set(iids, memory).map(Self::Candidates)
+    }
 }
 
 pub enum RankedNarrowing<'a> {
