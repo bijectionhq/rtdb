@@ -248,7 +248,7 @@ impl HeadFeed {
                 Err(RegisterError::Lost) => return Ok(()),
                 Err(error) => return Err(error),
             }
-            for (feed_key, database) in changes { self.notifier().publish(pool, &feed_key, database); }
+            for (feed_key, database) in changes { self.notifier().publish_key(pool, &feed_key, database, false); }
             state.batch = None;
         }
         self.mark_summary(pool, shard, state.tail).await?;

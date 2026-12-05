@@ -30,11 +30,12 @@ const BATCH: usize = 32;
 pub struct FeedKeyNotice {
     key: Vec<u8>,
     database: [u8; 16],
+    wake_ranges: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum FeedNotice {
-    Keys(Vec<FeedKeyNotice>),
+    Changes { keys: Vec<FeedKeyNotice>, summary: bool },
     Recheck,
     Heartbeat,
 }
@@ -42,7 +43,7 @@ pub enum FeedNotice {
 impl FeedNotice {
     pub(crate) fn valid_publication(&self, shard: u8) -> bool {
         match self {
-            Self::Keys(keys) => !keys.is_empty() && keys.len() <= BATCH
+            Self::Changes { keys, summary } => (*summary || !keys.is_empty()) && keys.len() <= BATCH
                 && keys.iter().all(|notice| notice.key.len() <= MAX_FEED_KEY && notice.key.first() == Some(&shard)),
             Self::Recheck => true,
             Self::Heartbeat => false,
@@ -51,10 +52,13 @@ impl FeedNotice {
 
     fn wake(&self, notifier: &FeedNotifier, pool: &PoolId, shard: u8) {
         match self {
-            Self::Keys(keys) => for notice in keys {
-                notifier.wake(pool, shard, Some((&notice.key, u128::from_be_bytes(notice.database))));
-            },
-            Self::Recheck => notifier.wake(pool, shard, None),
+            Self::Changes { keys, summary } => {
+                if *summary { notifier.wake_ranges(pool, shard); }
+                for notice in keys {
+                    notifier.wake_key(pool, shard, &notice.key, u128::from_be_bytes(notice.database), notice.wake_ranges && !*summary);
+                }
+            }
+            Self::Recheck => notifier.wake_shard(pool, shard),
             Self::Heartbeat => {}
         }
     }
@@ -81,22 +85,31 @@ impl NoticeRelay for Pending {
         }
     }
 
-    fn publish(&self, pool: &PoolId, shard: u8, key: &[u8], database: u128) {
+    fn publish_key(&self, pool: &PoolId, shard: u8, key: &[u8], database: u128, wake_ranges: bool) {
         if *pool != self.pool { return; }
         let mut held = self.outbound.lock().unwrap();
-        let notice = held.entry(shard).or_insert_with(|| FeedNotice::Keys(Vec::new()));
-        if let FeedNotice::Keys(keys) = notice {
+        let notice = held.entry(shard).or_insert_with(|| FeedNotice::Changes { keys: Vec::new(), summary: false });
+        if let FeedNotice::Changes { keys, .. } = notice {
             let database = database.to_be_bytes();
-            if keys.iter().all(|key| key.database != database) {
-                if keys.len() == BATCH {
-                    *notice = FeedNotice::Recheck;
-                } else {
-                    keys.push(FeedKeyNotice { key: key.to_vec(), database });
-                }
+            if let Some(queued) = keys.iter_mut().find(|key| key.database == database) {
+                queued.wake_ranges |= wake_ranges;
+            } else if keys.len() == BATCH {
+                *notice = FeedNotice::Recheck;
+            } else {
+                keys.push(FeedKeyNotice { key: key.to_vec(), database, wake_ranges });
             }
         }
         self.ready.notify_one();
     }
+
+    fn publish_ranges(&self, pool: &PoolId, shard: u8) {
+        if *pool != self.pool { return; }
+        let mut held = self.outbound.lock().unwrap();
+        let notice = held.entry(shard).or_insert_with(|| FeedNotice::Changes { keys: Vec::new(), summary: false });
+        if let FeedNotice::Changes { summary, .. } = notice { *summary = true; }
+        self.ready.notify_one();
+    }
+
 }
 
 struct Broker {
@@ -274,11 +287,11 @@ impl PeerNotices {
             for target in brokers {
                 if target.key.node == self.node {
                     let mut stream = self.broker.subscribers[shard as usize].subscribe();
-                    self.notifier.wake(&self.pending.pool, shard, None);
+                    self.notifier.wake_shard(&self.pending.pool, shard);
                     while self.still_routed(shard, preferred.as_ref(), &target) {
                         match tokio::time::timeout(HEARTBEAT, stream.recv()).await {
                             Ok(Ok(notice)) => notice.wake(&self.notifier, &self.pending.pool, shard),
-                            Ok(Err(broadcast::error::RecvError::Lagged(_))) => self.notifier.wake(&self.pending.pool, shard, None),
+                            Ok(Err(broadcast::error::RecvError::Lagged(_))) => self.notifier.wake_shard(&self.pending.pool, shard),
                             Ok(Err(broadcast::error::RecvError::Closed)) => break,
                             Err(_) => {}
                         }
@@ -289,7 +302,7 @@ impl PeerNotices {
                 let connected = tokio::time::timeout(CONNECTION_TIMEOUT, self.dialer.request(&target.record.addr, &request)).await;
                 let Ok(Ok((Answer::Done, mut stream, peer))) = connected else { continue };
                 if !self.is_target(&peer, &target) { continue; }
-                self.notifier.wake(&self.pending.pool, shard, None);
+                self.notifier.wake_shard(&self.pending.pool, shard);
                 loop {
                     let read = tokio::time::timeout(2 * HEARTBEAT, peer::read_frame::<FeedNotice>(&mut stream)).await;
                     let Ok(Ok(notice)) = read else { break };
@@ -324,7 +337,10 @@ mod tests {
         assert_eq!(peer::read_frame::<Answer>(&mut client).await.unwrap(), Answer::Done);
         let mut expected = receiver.listen_database(&pool, b"a", 1);
         let mut other = receiver.listen_database(&pool, b"a", 2);
-        broker.send(b'a', FeedNotice::Keys(vec![FeedKeyNotice { key: b"a".to_vec(), database: 1_u128.to_be_bytes() }]));
+        broker.send(b'a', FeedNotice::Changes {
+            keys: vec![FeedKeyNotice { key: b"a".to_vec(), database: 1_u128.to_be_bytes(), wake_ranges: false }],
+            summary: false,
+        });
         peer::read_frame::<FeedNotice>(&mut client).await.unwrap().wake(&receiver, &pool, b'a');
         assert!(futures::poll!(Box::pin(expected.changed())).is_ready());
         assert!(futures::poll!(Box::pin(other.changed())).is_pending());

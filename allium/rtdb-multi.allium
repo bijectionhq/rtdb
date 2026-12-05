@@ -1307,7 +1307,9 @@ rule DisposeNativeApplication {
 -- An anchor below the archive floor is retired.
 -- A watch may wait for a matching change or published deadline for up to 30 seconds.
 -- A node shares one notification stream for each notifier shard it watches.
--- Head publication and acknowledged log appends wake the matching shard's watchers across nodes.
+-- Head publication wakes the changed database's subscriptions after its entry is visible.
+-- A published range summary wakes range watches on the affected shards.
+-- An acknowledged log append wakes the database's subscriptions and matching range watches.
 -- A pending range wait reads on a matching notification or a five-second liveness recheck.
 -- A pending wait owns its read position in memory and leaves database residency to the normal rules.
 -- Each process opens one bidirectional watch session per pool.

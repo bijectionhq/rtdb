@@ -9,7 +9,8 @@ use tokio::sync::watch;
 
 pub trait NoticeRelay: Send + Sync {
     fn interest(&self, pool: &PoolId, shard: u8, watching: bool);
-    fn publish(&self, pool: &PoolId, shard: u8, feed_key: &[u8], database: u128);
+    fn publish_key(&self, pool: &PoolId, shard: u8, feed_key: &[u8], database: u128, wake_ranges: bool);
+    fn publish_ranges(&self, pool: &PoolId, shard: u8);
 }
 
 #[derive(Default)]
@@ -82,33 +83,57 @@ impl FeedNotifier {
         FeedListener { owner: Arc::clone(self), pool: pool.clone(), shards, database, id, wake }
     }
 
-    pub(crate) fn publish(&self, pool: &PoolId, feed_key: &[u8], database: u128) {
+    pub(crate) fn publish_key(&self, pool: &PoolId, feed_key: &[u8], database: u128, wake_ranges: bool) {
         let shard = shard_of(feed_key);
         if let Some(relay) = self.relay.get() {
-            relay.publish(pool, shard, feed_key, database);
+            relay.publish_key(pool, shard, feed_key, database, wake_ranges);
         } else {
-            self.wake(pool, shard, Some((feed_key, database)));
+            self.wake_key(pool, shard, feed_key, database, wake_ranges);
         }
     }
 
-    pub fn wake(&self, pool: &PoolId, shard: u8, change: Option<(&[u8], u128)>) {
+    pub(super) fn publish_ranges(&self, pool: &PoolId, shard: u8) {
+        if let Some(relay) = self.relay.get() {
+            relay.publish_ranges(pool, shard);
+        } else {
+            self.wake_ranges(pool, shard);
+        }
+    }
+
+    pub fn wake_key(&self, pool: &PoolId, shard: u8, key: &[u8], database: u128, wake_ranges: bool) {
         let held = self.listeners.lock().unwrap();
         let Some(listeners) = held.get(&(pool.clone(), shard)) else { return };
-        for (ranges, wake) in listeners.ranges.values() {
-            if change.is_none_or(|(key, _)| ranges.iter().any(|range| range.contains(key))) {
-                wake.send_replace(());
-            }
+        if wake_ranges { listeners.wake_ranges(Some(key)); }
+        for wake in listeners.databases.get(&database).into_iter().flat_map(|listeners| listeners.values()) {
+            wake.send_replace(());
         }
-        if let Some((_, database)) = change {
-            for wake in listeners.databases.get(&database).into_iter().flat_map(|listeners| listeners.values()) {
-                wake.send_replace(());
-            }
-        } else {
-            for wake in listeners.databases.values().flat_map(|listeners| listeners.values()) {
+    }
+
+    pub fn wake_ranges(&self, pool: &PoolId, shard: u8) {
+        if let Some(listeners) = self.listeners.lock().unwrap().get(&(pool.clone(), shard)) {
+            listeners.wake_ranges(None);
+        }
+    }
+
+    pub fn wake_shard(&self, pool: &PoolId, shard: u8) {
+        let held = self.listeners.lock().unwrap();
+        let Some(listeners) = held.get(&(pool.clone(), shard)) else { return };
+        listeners.wake_ranges(None);
+        for wake in listeners.databases.values().flat_map(|listeners| listeners.values()) {
+            wake.send_replace(());
+        }
+    }
+}
+
+impl ShardListeners {
+    fn wake_ranges(&self, key: Option<&[u8]>) {
+        for (ranges, wake) in self.ranges.values() {
+            if key.is_none_or(|key| ranges.iter().any(|range| range.contains(key))) {
                 wake.send_replace(());
             }
         }
     }
+
 }
 
 fn shard_of(key: &[u8]) -> u8 { key.first().copied().unwrap_or_default() }
@@ -153,11 +178,16 @@ mod tests {
         let mut other = source.listen_database(&pool, b"aa", 2);
         let mut range = source.listen_ranges(&pool, Arc::from([FeedInterval { start: b"aa".to_vec(), end: Some(b"ab".to_vec()) }]));
         let mut outside = source.listen_ranges(&pool, Arc::from([FeedInterval { start: b"ab".to_vec(), end: Some(b"b".to_vec()) }]));
-        source.wake(&pool, b'a', Some((b"aa", 1)));
+        source.wake_key(&pool, b'a', b"aa", 1, true);
         assert!(futures::poll!(Box::pin(own.changed())).is_ready());
         assert!(futures::poll!(Box::pin(range.changed())).is_ready());
         assert!(futures::poll!(Box::pin(other.changed())).is_pending());
         assert!(futures::poll!(Box::pin(outside.changed())).is_pending());
+        source.wake_ranges(&pool, b'a');
+        assert!(futures::poll!(Box::pin(own.changed())).is_pending());
+        assert!(futures::poll!(Box::pin(other.changed())).is_pending());
+        assert!(futures::poll!(Box::pin(range.changed())).is_ready());
+        assert!(futures::poll!(Box::pin(outside.changed())).is_ready());
         drop((own, other, range, outside));
         assert!(source.listeners.lock().unwrap().is_empty());
     }

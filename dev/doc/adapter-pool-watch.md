@@ -57,7 +57,9 @@ The first change beyond that budget stays at its source position for the next pa
 An empty page can advance source positions when it crosses filtered entries.
 Record its position even when it contains no changes.
 Set `wait_millis` to hold the exchange for a matching change or a published Due event, up to 30 seconds.
-Head publication and acknowledged log appends signal the feed key's notifier shard.
+Head publication signals the changed database once the head entry is visible.
+The published range summary then signals held range watches for its affected shards.
+Acknowledged log appends signal the database and matching range watches directly.
 The pool membership ring locates the shard's relays.
 Each node opens one shared notification stream for a shard while it has watchers there.
 A held range watch reads again on a matching notification or on its five-second liveness recheck.

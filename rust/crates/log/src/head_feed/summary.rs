@@ -126,7 +126,7 @@ impl HeadFeed {
                     Err(error) => return Err(error),
                 }
             }
-            self.signal_change();
+            for shard in roots { self.notifier().publish_ranges(pool, shard); }
             futures::future::try_join_all(visible.into_iter().map(|key| self.0.delete(key))).await?;
         }
         failure.map_or(Ok(()), Err)

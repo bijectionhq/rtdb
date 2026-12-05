@@ -440,7 +440,7 @@ impl HeadFeed {
         }
         match self.0.put(state_key, next.bytes()?, expected).await {
             Ok(_) => {
-                if let Some((key, database)) = change { self.1.publish(pool, key, database); }
+                if let Some((key, database)) = change { self.1.publish_key(pool, key, database, false); }
                 Ok(applied)
             }
             Err(RegisterError::Lost) if applied.is_some() => Ok(applied),
@@ -914,11 +914,20 @@ mod tests {
         let changed_cursor = feed.tails(&scope, &changed).await.unwrap().into_iter().collect();
         let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
         let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"z000000000000000")) };
+        let mut exact = feed.notifier().listen_database(&scope.pool, b"z000000000000000", db.db.0);
+        let mut in_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(changed.clone()));
+        let mut out_of_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(quiet.clone()));
         feed.publish_due(&db, &due).await.unwrap();
+        assert!(futures::poll!(Box::pin(exact.changed())).is_ready());
+        assert!(futures::poll!(Box::pin(in_range.changed())).is_pending());
+        assert!(futures::poll!(Box::pin(out_of_range.changed())).is_pending());
 
         let prefix = summary_repair_prefix(&scope.pool);
         let keys = raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
         feed.repair_summary(&scope.pool, &keys).await.unwrap();
+        assert!(futures::poll!(Box::pin(exact.changed())).is_pending());
+        assert!(futures::poll!(Box::pin(in_range.changed())).is_ready());
+        assert!(futures::poll!(Box::pin(out_of_range.changed())).is_pending());
         raw.reads.lock().unwrap().clear();
         let pages = feed.pages(&scope, &quiet, &quiet_cursor, 4).await.unwrap();
         assert!(pages.iter().all(|page| page.entries.is_empty()));
