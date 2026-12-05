@@ -99,8 +99,7 @@ impl Mover {
     /// Drain: member `draining`, then each database moves to its `rank` successor at the drain rate; then the member
     /// record goes. Databases left at the stop timeout fail over after `q`.
     pub async fn drain(&self) {
-        let held = self.residency.holding_count();
-        let key = self.presence.begin_drain(held).await;
+        let key = self.presence.begin_drain(self.residency.utilization()).await;
         self.move_all().await;
         self.presence.withdraw(key).await;
         self.exit.cancel();

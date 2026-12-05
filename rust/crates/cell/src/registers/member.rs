@@ -49,7 +49,7 @@ pub struct MemberRecord {
     /// Draining: new wakes skip it, redirects still land.
     #[serde(default)]
     pub draining: bool,
-    /// Load in `[0, 1]`.
+    /// Admission pressure in `[0, 1]`.
     #[serde(default)]
     pub utilization: f64,
     /// The hint lapses here, by the reader's clock.

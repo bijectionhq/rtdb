@@ -273,6 +273,9 @@ Each install opens sketch pages through storage so a cached checkpoint observes 
 Activation admission reads the node's in-flight count incrementally and paces keeper geneses and storage prefix reads.
 The node's execution memory determines its default activation concurrency, keeper genesis and storage prefix rates, queue depth, and concurrent placed replays.
 Use `--activations` or `--max-holdings` to override the corresponding concurrency limit.
+Each node includes its busiest admission resource in its membership heartbeat.
+Placement weights the bounded candidate window by the reported headroom, with saturated nodes available as fallbacks.
+Ingress uses each connection's peer address to choose its candidate window across the pool.
 The pool lineage KEK is coalesced in the key service, so activation no longer resolves a family to account for a KMS unwrap.
 
 ## Pool routing

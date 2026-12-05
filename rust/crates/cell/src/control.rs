@@ -350,8 +350,10 @@ impl ControlPlane {
     }
 
     /// Sends an act to a pool candidate and follows a writer redirect by its member alias.
-    async fn act(&self, pool: &Pool, _db: Option<Db>, act: &Act) -> Result<Acted> {
-        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str()).into_iter().take(CANDIDATES).collect();
+    async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
+        let database_key = db.map(|db| db.to_string());
+        let key = database_key.as_deref().unwrap_or_else(|| act.name());
+        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str(), key).into_iter().take(CANDIDATES).collect();
         targets.reverse();
         let request = peer::Request::Act(act.clone());
         let mut failure = None;

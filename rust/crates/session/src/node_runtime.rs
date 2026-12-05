@@ -394,7 +394,8 @@ mod query_owner_tests {
 
 #[async_trait::async_trait]
 impl rtdb_cell::agent::residency::LocalAttachments for Node {
-    fn available_memory(&self) -> u64 { self.memory().available_bytes() as u64 }
+    fn memory(&self) -> &MemoryBudget { Node::memory(self) }
+    fn open_utilization(&self) -> f64 { self.placement.open_utilization() }
     fn reserve_open(&self) -> Result<Option<PlacedOpenPermit>> { self.try_reserve_placed_open() }
     fn attached(&self, name: &str) -> bool { self.catalog().database(name).is_ok() }
     fn reopen(&self, name: &str) -> Box<dyn Send> { Box::new(Node::reopen(self, name)) }

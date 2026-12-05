@@ -1565,6 +1565,7 @@ rule NodeAdmitsByOneBudgetFunction {
     -- A node with one activation slot shares it between both kinds.
     -- A spent pace queues either kind.
     -- A queue is bounded in length and in wait, and a request past either refuses.
+    -- The node publishes the largest fraction used of its memory, open slots, wake slots, placed replay slots, keeper genesis pace and any configured write limit.
     -- See: cell/src/agent/admission.rs (decide, Admission), cell/src/agent/residency.rs (Residency::wake)
     when: ActivationRequested(node, database, kind)
 
@@ -1635,7 +1636,10 @@ rule RankReadsBoundedRecords {
     -- Nodes follow parents in a bounded-fanout tree rooted at the start of the pool's ring.
     -- Readers with no reachable current peer discover live peer addresses from member advertisements.
     -- Ingress verifies the peer's certificate against the cell's trust anchor and the selected member's identity.
-    -- Ranking filters live candidates in memory.
+    -- Placement ranks live candidates in a bounded window in memory by rendezvous weighted by their reported admission headroom.
+    -- The edge keys its candidate window by connection peer address.
+    -- Lifecycle acts key their candidate window by database id or name.
+    -- Background owners and feed brokers use the unweighted rank.
     -- Names and routes address the first SHA-256 byte of the name before the name in their scoped keys.
     -- If S3 denies a register read, a scoped listing for that exact key must establish absence before the read reports it as missing.
     -- A node writes, beside its member record, two aliases pointing at it, `alias/<pool>/writer/<key digest>` and `alias/<pool>/node/<node>`, so a lookup by writer key or node id is two reads.

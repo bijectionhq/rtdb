@@ -16,7 +16,7 @@ use rtdb_store::Tag;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use crate::rank::{Candidate, K, order};
+use crate::rank::{Candidate, K, order, placement_order};
 
 pub(crate) mod gossip;
 pub use gossip::MembershipClient;
@@ -128,7 +128,11 @@ impl PoolSnapshot {
     }
 
     pub fn rank(&self, key: &str, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
-        order(key, self.clockwise(key).take(K).cloned().collect(), now, format)
+        placement_order(key, self.clockwise(key).take(K).cloned().collect(), now, format)
+    }
+
+    pub(crate) fn affinity_rank(&self, key: &str, now: Millis) -> Vec<Candidate> {
+        order(key, self.clockwise(key).take(K).cloned().collect(), now, None)
     }
 
     fn ring_start(&self, key: &str) -> usize {
@@ -541,6 +545,44 @@ mod tests {
         assert!(snapshot.rank(key, 5, None).is_empty());
         assert!(snapshot.ranks_first(&runner, key, 5));
         assert!(!snapshot.ranks_first(&runner, key, 20));
+    }
+
+    #[tokio::test]
+    async fn placement_uses_new_advertised_pressure_while_background_ownership_stays_stable() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let edge = crate::edge::Edge::new(registers.clone(), rtdb_store::directory::Cell::new("c"),
+            Duration::from_secs(60), None, &rtdb_testkit::TestHostClock);
+        let membership = edge.membership();
+        let pool = Pool::new("p");
+        let db = rtdb_store::directory::Db(uuid::Uuid::nil());
+        let key = db.to_string();
+        let now = SystemClock.unix_millis();
+        let expires_at = now + 60_000;
+        let mut snapshot = MembershipSnapshot {
+            refresh_by: expires_at,
+            members: ["a", "b"].into_iter().map(|name| (crate::rank::uncached(name), node_record(expires_at))).collect(),
+        };
+        let version = registers.members().put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
+        membership.refresh_authority(&registers, &pool).await.unwrap();
+        let first = edge.ring(&pool, db)[0].key.clone();
+        snapshot.members.iter_mut().find(|(member, _)| *member == first).unwrap().1.utilization = 1.0;
+        registers.members().put_snapshot(&pool, Some(&version), &snapshot).await.unwrap().applied().unwrap();
+        membership.refresh_authority(&registers, &pool).await.unwrap();
+        assert_ne!(edge.ring(&pool, db)[0].key, first);
+        assert!(membership.pool(&pool).unwrap().ranks_first(&first.node, &key, now));
+    }
+
+    #[test]
+    fn connection_keys_reach_beyond_one_candidate_window() {
+        let members = (0..3 * K).map(|index| (crate::rank::uncached(&format!("node-{index}")), node_record(20))).collect();
+        let snapshot = view("ring", MembershipSnapshot { refresh_by: 10, members });
+        let mut selected = BTreeSet::new();
+        for port in 10_000..10_256 {
+            let candidates = snapshot.rank(&format!("127.0.0.1:{port}"), 5, None);
+            assert_eq!(candidates.len(), K);
+            selected.insert(candidates[0].key.node.clone());
+        }
+        assert!(selected.len() > K);
     }
 
     #[tokio::test]

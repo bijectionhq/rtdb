@@ -177,7 +177,7 @@ impl Agent {
 
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
-            member::run_heartbeat(&self.presence, || self.residency.holding_count(), &self.exit, cancellation.clone()),
+            member::run_heartbeat(&self.presence, || self.residency.utilization(), &self.exit, cancellation.clone()),
             member::run_membership(&self.presence, &self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
             self.timers.run(cancellation),

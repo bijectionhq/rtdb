@@ -1,5 +1,5 @@
-//! Bounded `rank` (SPEC r4 §5.3): the first `k` nodes clockwise from `H(key)` on the pool's ring, then ordered by
-//! rendezvous score among those `k`. The ring is the pool's nodes only: workers advertise under `member/<pool>/` too,
+//! Bounded `rank` (SPEC r4 §5.3): rendezvous over the first `k` nodes clockwise from `H(key)` on the pool's ring.
+//! Placement weights the score by admission headroom. The ring is the pool's nodes only: workers advertise under `member/<pool>/` too,
 //! but they never take a candidate slot. The pool membership snapshot supplies the ring.
 
 use crate::registers::ring_position;
@@ -21,6 +21,24 @@ pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<
     let eligible: Vec<Candidate> = candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, format)).collect();
     let ranked = rtdb_value::affinity::rank(key, &eligible, |candidate| candidate.record.rank_id(&candidate.key.node));
     ranked.into_iter().cloned().collect()
+}
+
+pub(crate) fn placement_order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
+    let mut ranked: Vec<_> = candidates.into_iter()
+        .filter(|candidate| candidate.record.is_candidate(now, format))
+        .map(|candidate| {
+            let score = rtdb_value::affinity::score(key, candidate.record.rank_id(&candidate.key.node));
+            let sample = u64::from_be_bytes(score[..8].try_into().expect("eight score bytes")) >> 12;
+            let uniform = (sample + 1) as f64 / ((1_u64 << 52) + 1) as f64;
+            let headroom = 1.0 - candidate.record.utilization.clamp(0.0, 1.0);
+            // Exponential races choose a candidate with probability proportional to its headroom.
+            let priority = if headroom > 0.0 { -uniform.ln() / headroom } else { f64::INFINITY };
+            (priority, score, candidate)
+        }).collect();
+    ranked.sort_unstable_by(|(priority_a, score_a, a), (priority_b, score_b, b)| {
+        priority_a.total_cmp(priority_b).then_with(|| score_b.cmp(score_a)).then_with(|| a.key.cmp(&b.key))
+    });
+    ranked.into_iter().map(|(_, _, candidate)| candidate).collect()
 }
 
 /// A member whose rank id is its node id.
@@ -56,4 +74,14 @@ mod tests {
         assert_eq!(order("db", without_second, 5, None), vec![first]);
     }
 
+    #[test]
+    fn placement_defers_saturated_nodes_and_preserves_affinity_on_equal_load() {
+        let mut candidates = vec![candidate("a", false, 10), candidate("b", false, 10), candidate("draining", true, 10)];
+        let affinity = order("db", candidates.clone(), 5, None);
+        assert_eq!(placement_order("db", candidates.clone(), 5, None), affinity);
+        let first = candidates.iter_mut().find(|candidate| candidate.key == affinity[0].key).unwrap();
+        first.record.utilization = 1.0;
+        let placed = placement_order("db", candidates, 5, None);
+        assert_eq!((&placed[0].key, &placed[1].key), (&affinity[1].key, &affinity[0].key));
+    }
 }

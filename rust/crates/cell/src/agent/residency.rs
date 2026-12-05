@@ -223,7 +223,8 @@ impl WakeKind {
 /// Publishes writer attachments in the local serving catalog and owns its open reservations.
 #[async_trait::async_trait]
 pub trait LocalAttachments: Send + Sync {
-    fn available_memory(&self) -> u64;
+    fn memory(&self) -> &rtdb_budget::memory::MemoryBudget;
+    fn open_utilization(&self) -> f64;
     fn reserve_open(&self) -> Result<Option<PlacedOpenPermit>>;
     fn reopen(&self, name: &str) -> Box<dyn Send>;
     fn attached(&self, name: &str) -> bool;
@@ -283,6 +284,11 @@ impl Residency {
     pub(super) fn cell(&self) -> &Arc<CellLifecycle> { &self.cell }
     pub(super) fn standing(&self) -> Receiver<Standing> { self.standing.clone() }
     pub(super) fn holding_count(&self) -> usize { self.holdings.lock().len() }
+    pub(super) fn utilization(&self) -> f64 {
+        self.admission.utilization(self.load(), self.attachments.memory().limit_bytes() as u64)
+            .max(self.attachments.open_utilization())
+    }
+
     pub(super) fn next_audit(&self, cursor: Option<LineageDbId>) -> Option<LineageDbId> {
         self.holdings.lock().next_audit(cursor)
     }
@@ -431,7 +437,7 @@ impl Residency {
     fn load(&self) -> Load {
         let holdings = self.holdings.lock();
         Load {
-            memory_available: self.attachments.available_memory(),
+            memory_available: self.attachments.memory().available_bytes() as u64,
             open: holdings.len(),
             writes_in_flight: holdings.requests,
         }

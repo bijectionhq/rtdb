@@ -24,6 +24,7 @@ pub struct LocalPlacement<A: LocalAttachment, R> {
     catalog: Arc<LocalCatalog<A>>,
     commands: mpsc::Sender<LocalCatalogCommand<A, R>>,
     slots: Arc<Semaphore>,
+    open_limit: usize,
     closed: fn() -> Anomaly,
 }
 
@@ -32,11 +33,15 @@ impl<A: LocalAttachment, R> LocalPlacement<A, R> {
         catalog: Arc<LocalCatalog<A>>, capacity: usize, open_limit: usize, closed: fn() -> Anomaly,
     ) -> (Self, LocalCatalogDriver<A, R>) {
         let (sender, commands) = mpsc::channel(capacity);
-        let port = Self { catalog: Arc::clone(&catalog), commands: sender, slots: Arc::new(Semaphore::new(open_limit)), closed };
+        let port = Self { catalog: Arc::clone(&catalog), commands: sender, slots: Arc::new(Semaphore::new(open_limit)), open_limit, closed };
         (port, LocalCatalogDriver { catalog, commands })
     }
 
     pub fn catalog(&self) -> &Arc<LocalCatalog<A>> { &self.catalog }
+
+    pub fn open_utilization(&self) -> f64 {
+        1.0 - self.slots.available_permits() as f64 / self.open_limit.max(1) as f64
+    }
 
     pub fn try_reserve_open(&self) -> Result<Option<PlacedOpenPermit>> {
         match Arc::clone(&self.slots).try_acquire_owned() {

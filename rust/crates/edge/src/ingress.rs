@@ -80,14 +80,14 @@ impl Ingress {
         }))
     }
 
-    async fn splice(self: &Arc<Self>, mut client: TcpStream) -> Result<()> {
+    async fn splice(self: &Arc<Self>, mut client: TcpStream, remote: std::net::SocketAddr) -> Result<()> {
         let (hello, server_name) = tokio::time::timeout(self.options.hello_within, read_client_hello(&mut client)).await
             .map_err(|_| hello_timeout())??;
         let pool = server_name.as_deref().and_then(sni_pool)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::overloaded_with(OverloadCause::Connections, "This pool has reached its connection limit"))?;
-        let candidates = self.edge.pool_candidates(&pool);
+        let candidates = self.edge.pool_candidates(&pool, &remote.to_string());
         let Some((mut node, first)) = self.offer(&candidates, &hello).await else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node serves pool {pool} now")));
         };
@@ -149,7 +149,7 @@ pub async fn serve(listener: TcpListener, ingress: Arc<Ingress>, cancellation: C
     let splices = CancellationToken::new();
     let _cancel_splices = splices.clone().drop_guard();
     loop {
-        let (client, _) = tokio::select! {
+        let (client, remote) = tokio::select! {
             biased;
             _ = cancellation.cancelled() => break,
             accepted = listener.accept() => accepted.map_err(io)?,
@@ -160,7 +160,7 @@ pub async fn serve(listener: TcpListener, ingress: Arc<Ingress>, cancellation: C
         let ingress = Arc::clone(&ingress);
         tasks.spawn(async move {
             let _permit = permit;
-            if let Some(Err(error)) = cancellation.run_until_cancelled(ingress.splice(client)).await {
+            if let Some(Err(error)) = cancellation.run_until_cancelled(ingress.splice(client, remote)).await {
                 tracing::debug!(target: "rtdb_multi::ingress", code = %error.code, "Edge connection ended");
             }
         });

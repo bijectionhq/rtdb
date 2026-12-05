@@ -258,7 +258,7 @@ impl PeerNotices {
 
     fn brokers(&self, shard: u8) -> Vec<Candidate> {
         self.membership.pool(&self.pool).map_or_else(Vec::new, |view| {
-            view.rank(&format!("headfeed/{shard:02x}"), self.clock.unix_millis(), None).into_iter().take(BROKERS).collect()
+            view.affinity_rank(&format!("headfeed/{shard:02x}"), self.clock.unix_millis()).into_iter().take(BROKERS).collect()
         })
     }
 

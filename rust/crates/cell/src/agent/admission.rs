@@ -169,6 +169,12 @@ impl AdmissionOptions {
             queue_within,
         }
     }
+
+    fn failover_reserved(&self) -> usize {
+        let slots = self.max_activations.max(1);
+        if slots == 1 { return 0; }
+        ((slots as f32) * self.failover_share.clamp(0.0, 1.0)).ceil() as usize
+    }
 }
 
 impl Default for AdmissionOptions {
@@ -194,10 +200,13 @@ struct Bucket {
 impl Bucket {
     fn new(rate: f64, now: Instant) -> Self { Self { tokens: rate.max(1.0), at: now } }
 
+    fn tokens_at(&self, rate: f64, now: Instant) -> f64 {
+        (self.tokens + rate * now.saturating_duration_since(self.at).as_secs_f64()).min(rate.max(1.0))
+    }
+
     fn pace(&mut self, rate: f64, now: Instant) -> Pace {
-        let burst = rate.max(1.0);
-        self.tokens = (self.tokens + rate * now.saturating_duration_since(self.at).as_secs_f64()).min(burst);
-        self.at = now;
+        self.tokens = self.tokens_at(rate, now);
+        self.at = self.at.max(now);
         if self.tokens >= 1.0 { Pace::Ready } else { Pace::Spent }
     }
 
@@ -289,6 +298,28 @@ impl Admission {
     /// The newest decisions this node took, oldest first.
     pub fn observed(&self) -> Vec<Observed> { self.state.lock().observed.iter().copied().collect() }
 
+    pub(super) fn utilization(&self, load: Load, memory_limit: u64) -> f64 {
+        let options = &self.options;
+        let now = Instant::from_std(self.clock.runtime_now());
+        let state = self.state.lock();
+        let tokens = state.geneses.tokens_at(options.geneses_per_second, now);
+        let genesis_used = if tokens < 1.0 {
+            1.0
+        } else {
+            1.0 - tokens / options.geneses_per_second.max(1.0)
+        };
+        let wake_slots = options.max_activations.max(1).saturating_sub(options.failover_reserved());
+        let wake_used = fraction_used(state.activations, wake_slots);
+        let open_used = fraction_used(load.open, options.max_open);
+        let writes_used = options.max_writes_in_flight.map_or(0.0, |limit| fraction_used(load.writes_in_flight, limit));
+        let memory_used = if load.memory_available <= options.memory_per_open {
+            1.0
+        } else {
+            1.0 - load.memory_available.min(memory_limit) as f64 / memory_limit.max(1) as f64
+        };
+        memory_used.max(open_used).max(wake_used).max(writes_used).max(genesis_used)
+    }
+
     fn dequeue(&self, queued: &mut bool) {
         if std::mem::take(queued) {
             self.state.lock().queued -= 1;
@@ -314,9 +345,7 @@ impl Admission {
             max_writes_in_flight: options.max_writes_in_flight,
             activations: state.activations,
             max_activations,
-            failover_reserved: if max_activations == 1 { 0 } else {
-                ((max_activations as f32) * options.failover_share.clamp(0.0, 1.0)).ceil() as usize
-            },
+            failover_reserved: options.failover_reserved(),
             genesis, prefix: prefix_pace,
             queued: state.queued - usize::from(*queued),
             max_queued: options.max_queued,
@@ -343,6 +372,10 @@ impl Admission {
         }
         decision
     }
+}
+
+fn fraction_used(used: usize, limit: usize) -> f64 {
+    if limit == 0 { 1.0 } else { used.min(limit) as f64 / limit as f64 }
 }
 
 /// The hashed storage prefix a database's objects sit under, for pacing.
@@ -434,6 +467,25 @@ mod tests {
     async fn a_single_activation_slot_can_serve_a_wake() {
         let admission = Admission::new(AdmissionOptions::for_memory(ACTIVATION_FOOTPRINT), &rtdb_testkit::TestHostClock);
         assert!(admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reported_utilization_covers_activations_and_refilling_genesis_tokens() {
+        let memory = 1 << 30;
+        let options = AdmissionOptions {
+            max_activations: 2, failover_share: 0.0, geneses_per_second: 1.0,
+            ..AdmissionOptions::for_memory(memory)
+        };
+        let admission = Admission::new(options, &rtdb_testkit::TestHostClock);
+        assert_eq!(admission.utilization(load(), memory), 0.0);
+        let admitted = admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.unwrap();
+        assert_eq!(admission.utilization(load(), memory), 1.0);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(admission.utilization(load(), memory), 0.5);
+        drop(admitted);
+        assert_eq!(admission.utilization(load(), memory), 0.0);
+        assert_eq!(admission.utilization(Load { open: options.max_open, ..load() }, memory), 1.0);
+        assert_eq!(admission.utilization(Load { memory_available: options.memory_per_open, ..load() }, memory), 1.0);
     }
 
     /// No park-to-admit path exists: an activation past the cap refuses `AwakeState`, so the caller tries the next node of

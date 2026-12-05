@@ -131,9 +131,9 @@ impl Edge {
 
     pub fn forget(&self, name: &str) { self.routes.lock().remove(name); }
 
-    pub fn pool_candidates(&self, name: &str) -> Vec<String> {
+    pub fn pool_candidates(&self, name: &str, key: &str) -> Vec<String> {
         self.membership.pool(&Pool::new(name)).into_iter()
-            .flat_map(|snapshot| snapshot.rank(name, self.clock.unix_millis(), self.format))
+            .flat_map(|snapshot| snapshot.rank(key, self.clock.unix_millis(), self.format))
             .map(|candidate| candidate.record.addr).collect()
     }
 

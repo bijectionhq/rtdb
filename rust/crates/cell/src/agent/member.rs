@@ -26,7 +26,6 @@ pub(super) struct MemberPresence {
     domain: Domain,
     advertisement: MemberRecord,
     ttl: Duration,
-    max_open: usize,
     draining: AtomicBool,
 }
 
@@ -38,7 +37,6 @@ impl MemberPresence {
         Self {
             clock, pool, node, membership, registers, domain,
             ttl: options.member_ttl,
-            max_open: options.admission.max_open,
             draining: AtomicBool::new(false),
             advertisement: MemberRecord {
                 role: MemberRole::Node,
@@ -65,22 +63,22 @@ impl MemberPresence {
 
     fn heartbeat(&self) -> Duration { (self.ttl / 3).max(Duration::from_millis(100)) }
 
-    fn record(&self, held: usize) -> MemberRecord {
+    fn record(&self, utilization: f64) -> MemberRecord {
         MemberRecord {
             draining: self.is_draining(),
-            utilization: (held as f64 / self.max_open.max(1) as f64).min(1.0),
+            utilization,
             expires_at: self.clock.unix_millis() + self.ttl.as_millis() as i64,
             ..self.advertisement.clone()
         }
     }
 
-    async fn publish(&self, held: usize) -> Result<MemberKey> {
-        self.registers.members().advertise_member(&self.pool, &self.node, &self.record(held)).await
+    async fn publish(&self, utilization: f64) -> Result<MemberKey> {
+        self.registers.members().advertise_member(&self.pool, &self.node, &self.record(utilization)).await
     }
 
-    pub(super) async fn begin_drain(&self, held: usize) -> Option<MemberKey> {
+    pub(super) async fn begin_drain(&self, utilization: f64) -> Option<MemberKey> {
         self.draining.store(true, Ordering::Release);
-        let key = match self.publish(held).await {
+        let key = match self.publish(utilization).await {
             Ok(key) => Some(key),
             Err(error) => {
                 tracing::warn!(code = %error.code, "Could not mark the member draining; moving anyway");
@@ -120,7 +118,7 @@ impl MemberPresence {
 }
 
 pub(super) async fn run_heartbeat(
-    presence: &MemberPresence, held: impl Fn() -> usize, exit: &CancellationToken, cancellation: CancellationToken,
+    presence: &MemberPresence, utilization: impl Fn() -> f64, exit: &CancellationToken, cancellation: CancellationToken,
 ) {
     let refresh = presence.heartbeat();
     let mut bound = false;
@@ -137,7 +135,7 @@ pub(super) async fn run_heartbeat(
                 Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
             }
         }
-        if bound && let Err(error) = presence.publish(held()).await {
+        if bound && let Err(error) = presence.publish(utilization()).await {
             tracing::warn!(code = %error.code, "Could not refresh the member record");
         }
         tokio::select! {
@@ -173,17 +171,16 @@ mod tests {
     fn member_identity_stays_on_its_cache_ring_as_utilization_and_draining_change() {
         let mut options = AgentOptions::default();
         options.cache = Some("cache-life".into());
-        options.admission.max_open = 4;
         let presence = MemberPresence::new(
             &SystemClock, Pool::new("p"), NodeId::new("n"), Arc::default(),
             Registers::new(Arc::new(MemoryStore::default())), Domain::new("d"),
             [1; 32], "localhost:1".into(), &options,
         );
-        let before = presence.record(2);
+        let before = presence.record(0.5);
         assert_eq!(before.utilization, 0.5);
         assert!(!before.draining);
         presence.draining.store(true, Ordering::Release);
-        let after = presence.record(5);
+        let after = presence.record(1.0);
         assert_eq!(after.utilization, 1.0);
         assert!(after.draining);
         assert_eq!(before.rank_id(presence.node()), after.rank_id(presence.node()));

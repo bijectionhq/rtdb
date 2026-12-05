@@ -4,9 +4,36 @@ use rtdb_value::error::Result;
 use tokio::net::TcpStream;
 
 async fn open(config: NodeConfiguration) -> Result<(ServerHandle, ServerDriver)> {
-    let limit = 128 * 1024 * 1024;
+    open_with_allocation(config, 128 * 1024 * 1024).await
+}
+
+async fn open_with_allocation(config: NodeConfiguration, limit: usize) -> Result<(ServerHandle, ServerDriver)> {
     let memory = rtdb_budget::memory::MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
     ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_host::process_runtime::process_clock()).await
+}
+
+#[tokio::test]
+async fn placed_replay_slots_follow_the_runtime_execution_budget() {
+    use rtdb_cell::agent::{admission::placed_opens_for, residency::LocalAttachments};
+
+    let mut previous = 0;
+    for allocation in [128 << 20, 2 << 30] {
+        let config = NodeConfiguration::from_yaml_with_environment(
+            "server: null\nflightSql: null\nhealthz: null", &|_| None, false, std::time::UNIX_EPOCH,
+        ).unwrap();
+        let (server, driver) = open_with_allocation(config, allocation).await.unwrap();
+        let node = server.node();
+        let expected = placed_opens_for(node.memory().limit_bytes() as u64);
+        assert!(expected > previous);
+        assert_eq!(node.open_utilization(), 0.0);
+        let permits: Vec<_> = (0..expected).map(|_| node.try_reserve_placed_open().unwrap().unwrap()).collect();
+        assert!(node.try_reserve_placed_open().unwrap().is_none());
+        assert_eq!(node.open_utilization(), 1.0);
+        drop(permits);
+        assert_eq!(node.open_utilization(), 0.0);
+        previous = expected;
+        driver.close_without_run().await.unwrap();
+    }
 }
 
 #[test]
