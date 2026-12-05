@@ -612,6 +612,7 @@ impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     }
     async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
     async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
+    async fn discard_fork(&self, _: proto::ForkRequest) -> Outcome<proto::ForkDiscarded> { unreachable!() }
     async fn attach(&self, _: proto::AttachRequest) -> Outcome<proto::Created> { unreachable!() }
     async fn restore(&self, _: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { unreachable!() }
     async fn seal_terminal(&self, _: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> { unreachable!() }

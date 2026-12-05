@@ -30,7 +30,11 @@ pub enum EndWitness<'a> {
 pub struct LogEnded {
     db: Uuid,
     end: Lsn,
+    kind: EndKind,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EndKind { Dropped, Unborn, UnsealedFork }
 
 impl LogEnded {
     /// The witness of `db`'s drop, from `witness`. Refuses [`NOT_ENDED`] for any head other than a drop's or a dropped
@@ -39,10 +43,10 @@ impl LogEnded {
     pub fn checked(db: Uuid, witness: EndWitness<'_>) -> Result<Self> {
         match witness {
             EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {
-                Ok(Self { db, end: *end })
+                Ok(Self { db, end: *end, kind: EndKind::Dropped })
             }
             EndWitness::Terminal { head: head @ Head::End { end, .. }, dropped }
-                if dropped.decision().matches_head(head) => Ok(Self { db, end: *end }),
+                if dropped.decision().matches_head(head) => Ok(Self { db, end: *end, kind: EndKind::Dropped }),
             _ => Err(not_ended(db)),
         }
     }
@@ -60,6 +64,18 @@ impl LogEnded {
     }
 
     pub fn db(self) -> Uuid { self.db }
+
+    pub fn retired_unborn(fence: &logkeeper_contract::UnbornFenceReceipt) -> Self {
+        Self { db: rtdb_log::log_address::database(&fence.child), end: Lsn(0), kind: EndKind::Unborn }
+    }
+
+    pub fn unsealed_fork(db: Uuid, head: &Head, inherited: Lsn) -> Result<Self> {
+        let ended = Self::checked(db, EndWitness::Drop(head))?;
+        if ended.end != inherited { return Err(not_ended(db)); }
+        Ok(Self { kind: EndKind::UnsealedFork, ..ended })
+    }
+
+    pub fn staging_only(self) -> bool { matches!(self.kind, EndKind::Unborn | EndKind::UnsealedFork) }
 
     pub fn end(self) -> Lsn { self.end }
 }

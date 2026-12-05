@@ -58,7 +58,7 @@ impl CellLifecycle {
         self.end_database(db, false, &DropOrigin::default()).await
     }
 
-    async fn end_database(&self, db: Db, drop_quarantine: bool, origin: &DropOrigin) -> Result<Outcome> {
+    pub(super) async fn end_database(&self, db: Db, drop_quarantine: bool, origin: &DropOrigin) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let log = self.db_log(db);

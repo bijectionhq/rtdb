@@ -95,6 +95,11 @@ fn command(request: &Request) -> Command<'_> {
             parent: database_id(request.parent_cut.as_ref().map_or(&[], |cut| cut.database_id.as_ref())),
             cut: fork_parent(request), filter: fork_filter(request), order: order(request.mode), feed_key: &request.feed_key,
         },
+        Request::DiscardFork(request) => Command::DiscardFork {
+            child: chosen_id(&request.child_database_id),
+            parent: database_id(request.parent_cut.as_ref().map_or(&[], |cut| cut.database_id.as_ref())),
+            cut: fork_parent(request), filter: fork_filter(request), feed_key: &request.feed_key,
+        },
         Request::Attach(request) => Command::Attach {
             child: chosen_id(&request.child_database_id), name: &request.name, grants: &request.grants,
         },
@@ -200,6 +205,27 @@ impl WireReplies<'_> {
                     database_id: wire(scope.r#ref.database_id), at: request.parent_cut.clone(), sealed: request.parent_seal.clone(),
                     scope: Some(scope_proto(scope)), birth: Some(birth),
                 })
+            }
+            Outcome::ForkDiscarded { child, cell, pool, feed_key, order, fence } => {
+                use rtdb_store::directory::registers::named::{DiscardedBirth, ForkDiscardFence};
+                use proto::{discarded_fork_head::Birth, fork_discarded::Fence};
+                let fence = match fence {
+                    ForkDiscardFence::Unborn(receipt) => Fence::RetiredUnborn(Bytes::copy_from_slice(receipt)),
+                    ForkDiscardFence::Born { head_version, position, unreadable_by_micros, birth } => {
+                        let birth = match birth {
+                            DiscardedBirth::Sealed(bytes) => {
+                                let birth = rtdb_log::sealed_frame::SealedBirth::decode(bytes)?;
+                                Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
+                            }
+                            DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),
+                        };
+                        Fence::Ended(proto::DiscardedForkHead { head_version: *head_version, position: *position,
+                            unreadable_by_micros: *unreadable_by_micros, birth: Some(birth) })
+                    }
+                };
+                Done::ForkDiscarded(proto::ForkDiscarded { database_id: wire(*child), cell: cell.as_str().to_owned(),
+                    pool: pool.as_str().to_owned(), feed_key: Bytes::copy_from_slice(feed_key),
+                    reservation: Bytes::copy_from_slice(&order.reservation), decision: Bytes::copy_from_slice(&order.decision), fence: Some(fence) })
             }
             Outcome::Restored { db, kept, receipt } => {
                 let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
@@ -321,6 +347,8 @@ fn lifecycle_refusal(reason: &LifecycleRefusal) -> Reason {
         LifecycleRefusal::Unavailable => unavailable(),
         LifecycleRefusal::NoDecision => Reason::NoDecision(Empty {}),
         LifecycleRefusal::ForkNeverAdmitted => Reason::ForkNeverAdmitted(Empty {}),
+        LifecycleRefusal::AttachSelected => Reason::ForkAttachSelected(Empty {}),
+        LifecycleRefusal::DiscardSelected => Reason::ForkDiscardSelected(Empty {}),
         LifecycleRefusal::KeyConflict => Reason::KeyConflict(Empty {}),
         LifecycleRefusal::Redirect(member) => Reason::Redirect(Redirect {
             node: member.as_ref().map(|member| member.node.clone()),

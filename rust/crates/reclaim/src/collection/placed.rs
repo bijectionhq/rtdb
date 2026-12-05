@@ -383,17 +383,18 @@ impl<'a> PlacedReclaim<'a> {
                 Ended::Dropped(drop) => drop.end().0,
                 Ended::Lost(loss) => loss.end(),
             };
+            let staging_only = matches!(ended, Ended::Dropped(drop) if drop.staging_only());
             let decision = DisposalCut { through: cut, checkpoint };
             let mut next = match old {
                 Some(old) => old.clone(),
-                None if cut == 0 => PlacedHistory::new(self.database, 0),
+                None if cut == 0 || staging_only => PlacedHistory::new(self.database, 0),
                 None => return Err(uncertified()),
             };
             if ended.db() != self.database { return Err(inconsistent()); }
             if let Some(disposed) = next.disposal {
                 return if disposed.through == cut { Ok(next) } else { Err(inconsistent()) };
             }
-            if !checkpoint.map_or_else(|| cut == 0 || (next.source_at(cut).is_some() && next.covers_replica(0, cut)), |checkpoint| next.collection(checkpoint, cut) == Coverage::Known)
+            if !staging_only && !checkpoint.map_or_else(|| cut == 0 || (next.source_at(cut).is_some() && next.covers_replica(0, cut)), |checkpoint| next.collection(checkpoint, cut) == Coverage::Known)
                 || next.armed.values().any(|arm| arm.acknowledgement > cut)
             {
                 return Err(uncertified());

@@ -106,6 +106,10 @@ impl DisposalStorage for DisposalRunner {
         Box::pin(self.dispose_until(ended))
     }
 
+    fn dispose_fork(&self, ended: LogEnded) -> Fut<'_, bool> {
+        Box::pin(async move { Ok(self.dispose_step(ended).await?.is_none()) })
+    }
+
     fn disposed(&self, db: Db) -> Fut<'_, bool> {
         Box::pin(self.databases.storage().disposed(db.0))
     }
@@ -129,6 +133,11 @@ pub(super) async fn collect_drop_record(
 ) -> Result<Option<Millis>> {
     let drops = registers.shared().drops();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
+    if registers.shared().named_records().fork_disposition(pool, db).await?.is_some_and(|state| {
+        matches!(state.value, rtdb_store::directory::registers::named::ForkDisposition::Discarding { fence: None, .. })
+    }) {
+        return Ok(Some(now + DISPOSAL_RETRY_MS));
+    }
     let retain_through = drop_deadline_retained_through(record);
     let next = retain_through.div_euclid(1_000) + 1;
     if now < next { return Ok(Some(next)); }

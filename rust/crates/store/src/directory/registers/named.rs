@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-use super::retry::RetryId;
+use super::{retry::RetryId, terminal::TerminalCut};
 use super::{Db, Tagged, cas_at, component, read_at};
 use crate::directory::{Cell, Pool};
 use super::route::Tier;
@@ -13,8 +13,8 @@ use crate::directory::RegisterObjects;
 use crate::{PutOutcome, Tag};
 
 
-const NAMED_FORMAT: u32 = 4;
-const FORK_ATTACHMENT_FORMAT: u32 = 1;
+const NAMED_FORMAT: u32 = 5;
+const FORK_DISPOSITION_FORMAT: u32 = 1;
 
 /// `named/<cell>/<db>`: a database's birth name and reservation, and the operator's declarations of loss.
 /// Readers resolve the name through the route and confirm its binding in the pool's name register.
@@ -28,6 +28,8 @@ pub struct NamedRecord {
     pub loss: Option<LossRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_source: Option<ForkSource>,
     /// For a loss successor, the lost database whose `loss` names it: a declaration retried once the name binds this
     /// database finds the loss to complete through it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35,7 +37,7 @@ pub struct NamedRecord {
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), feed_key: Vec::new(), loss: None, provisioned: None, succeeds: None } }
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), feed_key: Vec::new(), loss: None, provisioned: None, fork_source: None, succeeds: None } }
 }
 
 /// A caller-reserved database and the decision that owns its birth.
@@ -54,9 +56,42 @@ pub struct Provisioned {
 /// A reserved fork's first attachment in the pool named in its reservation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ForkAttachment {
+pub struct ForkName {
     pub name: String,
     pub principals: BTreeSet<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkSource {
+    pub parent: Db,
+    pub cut: TerminalCut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkDiscard {
+    pub reservation: [u8; 32],
+    pub decision: [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DiscardedBirth {
+    Sealed(Vec<u8>),
+    EndedBeforeSeal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForkDiscardFence {
+    Unborn(Vec<u8>),
+    Born { head_version: u64, position: u64, unreadable_by_micros: i64, birth: DiscardedBirth },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ForkDisposition {
+    Attaching { binding: ForkName },
+    Attached { binding: ForkName, writer_epoch: u64 },
+    Discarding { order: ForkDiscard, fence: Option<ForkDiscardFence> },
+    Discarded { order: ForkDiscard, fence: ForkDiscardFence },
 }
 
 /// A declared loss: the successor that continues the history, and the prefix the lost database and the successor
@@ -108,27 +143,30 @@ impl NamedRegisters<'_> {
         let Some(mut named) = self.named(cell, db).await?.map(|named| named.value) else { return Ok(None) };
         if let Some(reservation) = named.provisioned.as_mut()
             && reservation.is_fork && reservation.access == TenantAccess::Hidden
-            && let Some(attached) = self.fork_attachment(&reservation.pool, db).await?
+            && let Some(disposition) = self.fork_disposition(&reservation.pool, db).await?
         {
-            named.name = attached.name;
-            reservation.access = TenantAccess::Granted { principals: attached.principals };
+            match disposition.value {
+                ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. } => {
+                    named.name = binding.name;
+                    reservation.access = TenantAccess::Granted { principals: binding.principals };
+                }
+                ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {}
+            }
         }
         Ok(Some(named))
     }
 
-    fn fork_attachment_key(pool: &Pool, db: Db) -> Result<String> {
+    fn fork_disposition_key(pool: &Pool, db: Db) -> Result<String> {
         component("pool", pool.as_str())?;
-        Ok(format!("fork-attachment/{pool}/{db}"))
+        Ok(format!("fork-disposition/{pool}/{db}"))
     }
 
-    pub async fn fork_attachment(&self, pool: &Pool, db: Db) -> Result<Option<ForkAttachment>> {
-        Ok(read_at(self.store, &Self::fork_attachment_key(pool, db)?, FORK_ATTACHMENT_FORMAT).await?
-            .map(|record| record.value))
+    pub async fn fork_disposition(&self, pool: &Pool, db: Db) -> Result<Option<Tagged<ForkDisposition>>> {
+        read_at(self.store, &Self::fork_disposition_key(pool, db)?, FORK_DISPOSITION_FORMAT).await
     }
 
-    pub async fn create_fork_attachment(&self, pool: &Pool, db: Db, attachment: &ForkAttachment) -> Result<PutOutcome> {
-        component("name", &attachment.name)?;
-        cas_at(self.store, &Self::fork_attachment_key(pool, db)?, None, attachment, FORK_ATTACHMENT_FORMAT).await
+    pub async fn put_fork_disposition(&self, pool: &Pool, db: Db, prior: Option<&Tag>, disposition: &ForkDisposition) -> Result<PutOutcome> {
+        cas_at(self.store, &Self::fork_disposition_key(pool, db)?, prior, disposition, FORK_DISPOSITION_FORMAT).await
     }
 
     pub async fn admits(&self, cell: &Cell, db: Db, principal: Option<&str>) -> Result<bool> {
@@ -165,8 +203,13 @@ impl NamedRegisters<'_> {
         cas_at(self.store, &key, observed, &record, NAMED_FORMAT).await
     }
 
-    pub async fn forget_fork_attachment(&self, pool: &Pool, db: Db) -> Result<()> {
-        self.store.delete(&Self::fork_attachment_key(pool, db)?).await
+    pub async fn forget_attached_fork(&self, pool: &Pool, db: Db) -> Result<()> {
+        if let Some(record) = self.fork_disposition(pool, db).await?
+            && matches!(record.value, ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. })
+        {
+            self.store.delete_tagged(&Self::fork_disposition_key(pool, db)?, &record.tag).await?;
+        }
+        Ok(())
     }
 
     /// The operator deletes the birth record once the database has been disposed of.
@@ -187,9 +230,9 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_attachment_of_an_unknown_format_is_refused() {
+    fn a_fork_disposition_of_an_unknown_format_is_refused() {
         let future = br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#;
-        assert_eq!(super::super::decode_at::<ForkAttachment>(FORK_ATTACHMENT_FORMAT, future).unwrap_err().code,
+        assert_eq!(super::super::decode_at::<ForkDisposition>(FORK_DISPOSITION_FORMAT, future).unwrap_err().code,
             "rtdb.directory/format-unsupported");
     }
 

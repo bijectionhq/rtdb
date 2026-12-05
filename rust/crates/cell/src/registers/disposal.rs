@@ -64,7 +64,7 @@ impl Registers {
                     Anomaly::incorrect("rtdb.directory/register-disposal", format!("Invalid database binding: {key}")))?;
                 let bound_pool = Pool::new(bound_pool);
                 self.dispose_name(cell, &bound_pool, db, name).await?;
-                self.shared.named_records().forget_fork_attachment(&bound_pool, db).await?;
+                self.shared.named_records().forget_attached_fork(&bound_pool, db).await?;
                 if bound_pool != *pool {
                     self.shared.deadlines().forget_slots(&bound_pool, db).await?;
                     self.shared.source_watches().forget(&bound_pool, db).await?;
@@ -77,10 +77,16 @@ impl Registers {
         if let Some(record) = named.named(cell, db).await?
             && let Some(provisioned) = record.value.provisioned
         {
-            named.forget_fork_attachment(&provisioned.pool, db).await?;
+            if named.fork_disposition(&provisioned.pool, db).await?.is_some_and(|record| matches!(record.value,
+                rtdb_store::directory::registers::named::ForkDisposition::Discarding { .. }
+                | rtdb_store::directory::registers::named::ForkDisposition::Discarded { .. }))
+            {
+                return Ok(());
+            }
+            named.forget_attached_fork(&provisioned.pool, db).await?;
         }
         self.forget_disposed_timers(pool, db).await?;
-        named.forget_fork_attachment(pool, db).await?;
+        named.forget_attached_fork(pool, db).await?;
         named.forget_named(cell, db).await?;
         self.shared.terminals().forget_decision(cell, db).await
     }

@@ -2,6 +2,7 @@ use std::{borrow::Cow, time::Duration};
 
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::dropped::DropRecord;
+use rtdb_store::directory::registers::named::{ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource};
 use rtdb_store::directory::registers::suspension::{Resume, Suspension};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter},
@@ -76,6 +77,7 @@ pub enum Command<'a> {
     DeleteDeployment { name: &'a str },
     Drop { scope: Scope, caller_label: &'a [u8] },
     Fork { child: Result<Db>, parent: Result<Db>, cut: Result<ParentCut>, filter: Option<ForkFilter>, order: ServingResult<Order>, feed_key: &'a [u8] },
+    DiscardFork { child: Result<Db>, parent: Result<Db>, cut: Result<ParentCut>, filter: Option<ForkFilter>, feed_key: &'a [u8] },
     Attach { child: Result<Db>, name: &'a str, grants: &'a [String] },
     Restore { scope: Scope, cut: Result<TerminalCut>, keep_as: Option<&'a str>, request_bytes: Vec<u8> },
     BindSource { db: Result<Db>, source: Result<SourceBinding> },
@@ -92,7 +94,7 @@ impl Command<'_> {
         let db = match self {
             Self::Drop { scope, .. } | Self::Restore { scope, .. } | Self::Suspend { scope }
             | Self::ReadSuspension { scope } | Self::Resume { scope } => &scope.database,
-            Self::Fork { parent, .. } => parent,
+            Self::Fork { parent, .. } | Self::DiscardFork { parent, .. } => parent,
             Self::BindSource { db, .. } | Self::UnbindSource { db } | Self::EditDeadline { db, .. } | Self::SealTerminal { db, .. } => db,
             Self::Create { .. } | Self::Attach { .. } | Self::DeleteDeployment { .. } => return None,
         };
@@ -110,6 +112,7 @@ pub enum Outcome {
     Created { history: Db, scope: ServingScope },
     Dropped { db: Db, record: DropRecord },
     Forked { scope: ServingScope, birth: Box<SealedBirth> },
+    ForkDiscarded { child: Db, pool: Pool, cell: Cell, feed_key: Vec<u8>, order: ForkDiscard, fence: ForkDiscardFence },
     Restored { db: Db, kept: Option<Db>, receipt: Box<RestoreReceipt> },
     SourceBound { db: Db, bound_at: u64 },
     SourceUnbound { db: Db },
@@ -203,6 +206,13 @@ impl CellLifecycle {
                     return self.replay_fork(caller, &id, &fingerprint, child, &fork, format).await;
                 }
                 (id, fingerprint, Plan::Fixed(child), Mutation::Fork(fork))
+            }
+            Command::DiscardFork { child, parent, cut, filter, feed_key } => {
+                let child = child?;
+                if let Some(filter) = &filter { filter.check()?; }
+                let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
+                if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }
+                return self.discard_fork(caller, &id, &fingerprint, child, &fork).await.map(Served::Fresh);
             }
             Command::Attach { child, name, grants } => {
                 return self.attach_fork(caller, &id, child?, name, grants, format).await.map(Served::Fresh);
@@ -433,7 +443,7 @@ impl CellLifecycle {
         let named = self.registers.shared().named_records().named(&self.cell, child).await?
             .ok_or(LifecycleRefusal::Unavailable)?;
         let belongs = named.value.provisioned.as_ref().is_some_and(|reservation| {
-            reservation.is_fork && reservation.owner == *id && reservation.request == fingerprint && reservation.pool == *pool
+            reservation.is_fork && reservation.owner.same_fork_reservation(id) && reservation.request == fingerprint && reservation.pool == *pool
         });
         if !belongs || named.value.feed_key != rtdb_log::feed_key::at_birth(fork.feed_key, child.0) {
             return Err(LifecycleRefusal::KeyConflict);
@@ -456,7 +466,12 @@ impl CellLifecycle {
         let pool = &retry.pool;
         let tier = retry.tier;
         let birth = BirthReservation { database: child, feed_key, owner: id, request: &record.request, pool: pool.clone(), tier };
-        self.reserve_birth(birth, ReservedBirth::Fork).await?;
+        self.reserve_birth(birth, ReservedBirth::Fork(ForkSource { parent: *parent, cut: proof.cut })).await?;
+        if self.registers.shared().named_records().fork_disposition(pool, child).await?.is_some_and(|state| {
+            matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+        }) {
+            return Err(LifecycleRefusal::DiscardSelected);
+        }
         let ParentCut { cut, evidence } = proof;
         let expires_at = record.expires_at;
         let act = match filter {
@@ -490,12 +505,59 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String], format: &impl ReceiptFormat,
     ) -> ServingResult<Outcome> {
         crate::deployment_name::validate_deployment_name(name)?;
-        let ForkPlacement { pool, tier, history } = self.attach(caller, child, id, name, grants,
+        let ForkPlacement { pool, tier, history, binding, attached_epoch } = self.attach(caller, child, id, name, grants,
             |outcome| format.admits_fork(outcome, child)).await??;
+        if let Some(writer_epoch) = attached_epoch {
+            let scope = ServingScope { r#ref: ScopeRef { database_id: child, writer_epoch }, pool, cell: self.cell.clone() };
+            return Ok(Outcome::Created { history: Db(history), scope });
+        }
         let act = Act::AttachFork { name: name.to_owned(), db: child, tier };
         let acted = self.act(&pool, Some(child), &act).await?;
         if self.answer(&pool, name, None, &acted).await?? != Some(child) { return Err(LifecycleRefusal::Unavailable); }
-        Ok(Outcome::Created { history: Db(history), scope: acted.require_scope(child)?.clone() })
+        let mut scope = acted.require_scope(child)?.clone();
+        let records = self.registers.shared().named_records();
+        let prior = records.fork_disposition(&pool, child).await?.ok_or(LifecycleRefusal::Unavailable)?;
+        match prior.value {
+            ForkDisposition::Attaching { binding: held } if held == binding => {
+                let outcome = ForkDisposition::Attached { binding, writer_epoch: scope.r#ref.writer_epoch };
+                if records.put_fork_disposition(&pool, child, Some(&prior.tag), &outcome).await? == PutOutcome::Conflict {
+                    return Err(LifecycleRefusal::Unavailable);
+                }
+            }
+            ForkDisposition::Attached { binding: held, writer_epoch } if held == binding => scope.r#ref.writer_epoch = writer_epoch,
+            _ => return Err(LifecycleRefusal::KeyConflict),
+        }
+        Ok(Outcome::Created { history: Db(history), scope })
+    }
+
+    async fn discard_fork(&self, caller: &Caller, id: &RetryId, fingerprint: &str, child: Db, fork: &ForkOrder<'_>) -> ServingResult<Outcome> {
+        id.fork_issued_at()?;
+        id.fork_nonce().ok_or(LifecycleRefusal::KeyConflict)?;
+        let records = self.registers.shared().named_records();
+        if records.named(&self.cell, child).await?.is_none() {
+            let parent = self.resolve(caller, fork.parent).await??;
+            self.reserve_birth(BirthReservation { database: child, feed_key: fork.feed_key, owner: id,
+                request: fingerprint, pool: parent.pool, tier: parent.tier },
+                ReservedBirth::Fork(ForkSource { parent: fork.parent, cut: fork.proof.cut })).await?;
+        }
+        let named = records.named(&self.cell, child).await?.ok_or(LifecycleRefusal::Unavailable)?.value;
+        let reservation = named.provisioned.as_ref().ok_or(LifecycleRefusal::Forbidden)?;
+        if !caller.admits(&reservation.pool) || reservation.owner.principal != id.principal { return Err(LifecycleRefusal::Forbidden); }
+        if !reservation.owner.same_fork_reservation(id) || reservation.request != fingerprint
+            || named.feed_key != rtdb_log::feed_key::at_birth(fork.feed_key, child.0)
+            || named.fork_source != Some(ForkSource { parent: fork.parent, cut: fork.proof.cut })
+        {
+            return Err(LifecycleRefusal::KeyConflict);
+        }
+        let pool = &reservation.pool;
+        let order = crate::lifecycle::fork_discard_order(&self.cell, child, &named)?;
+        let acted = self.act(pool, Some(child), &Act::DiscardFork { child, order }).await.map_err(|error| {
+            if error.code == "rtdb.multi/fork-attach-selected" { LifecycleRefusal::AttachSelected } else { error.into() }
+        })?;
+        self.answer(pool, "", None, &acted).await??;
+        let fence = acted.sealed.ok_or(LifecycleRefusal::Unavailable)?;
+        let fence = serde_json::from_slice(&fence).map_err(|error| Anomaly::fault("rtdb.multi/fork-discard-receipt", error.to_string()))?;
+        Ok(Outcome::ForkDiscarded { child, pool: pool.clone(), cell: self.cell.clone(), feed_key: named.feed_key, order, fence })
     }
 
     async fn restore(

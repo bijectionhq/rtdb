@@ -402,6 +402,9 @@ pub trait LossStorage: Send + Sync {
 pub trait DisposalStorage: Send + Sync {
     /// Disposal by reachability of the database whose log `ended`. `Some(at)`: files remain, try again at `at`.
     fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>>;
+    fn dispose_fork(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, bool> {
+        Box::pin(async move { Ok(self.dispose(ended).await?.is_none()) })
+    }
 
     /// Whether storage has tombstoned `db` (under `disposed/<db>`, read fresh): its disposal began, and its `dispose` timer
     /// owns the rest. The timers' disposal backstop arms nothing for such a database. The tombstone goes last once the

@@ -1045,6 +1045,33 @@ async fn fork_replay_returns_the_identical_child_cut_and_exact_seal_after_a_lost
 }
 
 #[tokio::test]
+async fn discard_settles_one_born_and_one_unborn_reservation_and_excludes_attach() {
+    use proto::fork_discarded::Fence;
+
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let parent = backend.create(create("orders", 1)).await.unwrap();
+    let born = exact_fork(&local.node, "orders", db_of(&parent.database_id), 2).await;
+    let unborn = proto::ForkRequest { child_database_id: Bytes::from_static(&[103; 16]),
+        retry_key: fork_retry_key(&local.node, 3).await, ..born.clone() };
+    backend.fork(born.clone()).await.unwrap();
+    assert_eq!(api.bind("bob").discard_fork(born.clone()).await, Err(Reason::Forbidden(Empty {})));
+    let first = backend.discard_fork(born.clone()).await.unwrap();
+    let second = backend.discard_fork(unborn.clone()).await.unwrap();
+    assert!(matches!(first.fence, Some(Fence::Ended(_))));
+    assert!(matches!(second.fence, Some(Fence::RetiredUnborn(_))));
+    assert_eq!(backend.discard_fork(born.clone()).await, Ok(first));
+    assert_eq!(backend.discard_fork(unborn.clone()).await, Ok(second));
+    assert_eq!(backend.attach(proto::AttachRequest {
+        child_database_id: born.child_database_id, fork_retry_key: born.retry_key,
+        name: "attached".to_owned(), grants: vec!["alice".to_owned()],
+    }).await, Err(Reason::ForkDiscardSelected(Empty {})));
+    assert!(matches!(local.node.db(db_of(&unborn.child_database_id)).head().await,
+        Err(logkeeper_contract::Refusal::RetiredUnborn { .. })));
+}
+
+#[tokio::test]
 async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() {
     use rtdb_cell::registers::retry::ForkRetry;
     use rtdb_store::directory::registers::named::{Provisioned, TenantAccess};

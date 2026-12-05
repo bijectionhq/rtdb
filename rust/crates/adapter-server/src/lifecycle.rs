@@ -18,7 +18,7 @@ use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{NameTaken, Reason, Unsupported};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Verb { Create, Drop, Fork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, DeleteDeployment, EditDeadline }
+enum Verb { Create, Drop, Fork, DiscardFork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, DeleteDeployment, EditDeadline }
 
 /// One lifecycle request, as the retry record identifies it.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +26,7 @@ enum Request {
     Create(proto::CreateRequest),
     Drop(proto::DropRequest),
     Fork(proto::ForkRequest),
+    DiscardFork(proto::ForkRequest),
     Attach(proto::AttachRequest),
     Restore(proto::RestoreRequest),
     BindSource(proto::BindSourceRequest),
@@ -43,6 +44,7 @@ enum Done {
     Created(proto::Created),
     Dropped(proto::Dropped),
     Forked(proto::Forked),
+    ForkDiscarded(proto::ForkDiscarded),
     Restored(proto::RestoreDone),
     SourceBound(proto::SourceBound),
     SourceUnbound(proto::SourceUnbound),
@@ -60,6 +62,7 @@ impl Request {
             Self::Create(_) => Verb::Create,
             Self::Drop(_) => Verb::Drop,
             Self::Fork(_) => Verb::Fork,
+            Self::DiscardFork(_) => Verb::DiscardFork,
             Self::Attach(_) => Verb::Attach,
             Self::Restore(_) => Verb::Restore,
             Self::BindSource(_) => Verb::BindSource,
@@ -76,7 +79,7 @@ impl Request {
         match self {
             Self::Create(request) => &request.retry_key,
             Self::Drop(request) => &request.retry_key,
-            Self::Fork(request) => &request.retry_key,
+            Self::Fork(request) | Self::DiscardFork(request) => &request.retry_key,
             Self::Attach(request) => &request.fork_retry_key,
             Self::Restore(request) => &request.retry_key,
             Self::BindSource(request) => &request.retry_key,
@@ -93,7 +96,7 @@ impl Request {
         match self {
             Self::Create(request) => request.encode_to_vec(),
             Self::Drop(request) => request.encode_to_vec(),
-            Self::Fork(request) => request.encode_to_vec(),
+            Self::Fork(request) | Self::DiscardFork(request) => request.encode_to_vec(),
             Self::Attach(request) => request.encode_to_vec(),
             Self::Restore(request) => request.encode_to_vec(),
             Self::BindSource(request) => request.encode_to_vec(),
@@ -107,11 +110,12 @@ impl Request {
     }
 
     fn digest(&self) -> String {
+        if let Self::DiscardFork(fork) = self { return Self::Fork(fork.clone()).digest(); }
         let mut keyless = self.clone();
         match &mut keyless {
             Self::Create(request) => request.retry_key = Bytes::new(),
             Self::Drop(request) => request.retry_key = Bytes::new(),
-            Self::Fork(request) => {
+            Self::Fork(request) | Self::DiscardFork(request) => {
                 request.retry_key = Bytes::new();
                 request.mode = proto::LifecycleMode::Order.into();
             }
@@ -158,6 +162,14 @@ fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
                 Ok(Done::Forked(forked)) => proto::fork_reply::Outcome::Forked(forked.clone()),
                 Ok(_) => proto::fork_reply::Outcome::Refusal(refusal(&unavailable())),
                 Err(reason) => proto::fork_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        Verb::DiscardFork => proto::ForkDiscardReply {
+            database_id: Bytes::new(),
+            outcome: Some(match reply {
+                Ok(Done::ForkDiscarded(discarded)) => proto::fork_discard_reply::Outcome::Discarded(discarded.clone()),
+                Ok(_) => proto::fork_discard_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::fork_discard_reply::Outcome::Refusal(refusal(reason)),
             }),
         }.encode_to_vec(),
         Verb::Attach => proto::AttachReply {
@@ -265,6 +277,10 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
             }
             proto::fork_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
+        Verb::DiscardFork => match proto::ForkDiscardReply::decode(bytes).ok()?.outcome? {
+            proto::fork_discard_reply::Outcome::Discarded(discarded) => Ok(Done::ForkDiscarded(discarded)),
+            proto::fork_discard_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
         Verb::Attach => match proto::AttachReply::decode(bytes).ok()?.outcome? {
             proto::attach_reply::Outcome::Attached(created) => {
                 require_wire_scope(created.scope.as_ref(), &created.database_id)?;
@@ -365,6 +381,13 @@ impl LifecycleBackend for BoundLifecycle {
     async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
         match self.api.dispatch(&self.caller, &self.principal, Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn discard_fork(&self, request: proto::ForkRequest) -> Reply<proto::ForkDiscarded> {
+        match self.api.dispatch(&self.caller, &self.principal, Request::DiscardFork(request)).await? {
+            Done::ForkDiscarded(discarded) => Ok(discarded),
             _ => Err(unavailable()),
         }
     }

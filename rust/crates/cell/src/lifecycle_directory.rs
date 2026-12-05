@@ -7,7 +7,7 @@ pub use rtdb_store::directory::{Cell, Db, Pool};
 pub use rtdb_store::directory::registers::deadline::DeadlineEdit;
 use rtdb_store::directory::registers::deadline::DeadlineCommand;
 use rtdb_store::directory::registers::dropped::DropOrigin;
-use rtdb_store::directory::registers::named::{ForkAttachment, NamedRecord, Provisioned};
+use rtdb_store::directory::registers::named::{ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned};
 use crate::registers::retry::{RetryId, RetryRecord};
 use crate::registers::route::Tier;
 pub use rtdb_store::directory::registers::suspension::ScopeRef;
@@ -91,6 +91,8 @@ pub enum LifecycleRefusal {
     Unavailable,
     NoDecision,
     ForkNeverAdmitted,
+    AttachSelected,
+    DiscardSelected,
     KeyConflict,
     Redirect(Option<NodeRef>),
     Unsupported(&'static str),
@@ -103,6 +105,8 @@ struct ForkPlacement {
     pool: Pool,
     tier: Tier,
     history: Uuid,
+    binding: ForkName,
+    attached_epoch: Option<u64>,
 }
 
 enum SuspensionState {
@@ -123,7 +127,7 @@ struct BirthReservation<'a> {
 
 enum ReservedBirth<'a> {
     Deployment { name: &'a str, history: Db, grants: &'a [String] },
-    Fork,
+    Fork(ForkSource),
 }
 
 /// Serves cell lifecycle requests through the placement nodes and owns their retry records.
@@ -182,34 +186,42 @@ impl CellLifecycle {
     async fn attach(
         &self, caller: &Caller, db: Db, id: &RetryId, name: &str, grants: &[String], committed: impl FnOnce(&str) -> bool,
     ) -> Result<std::result::Result<ForkPlacement, LifecycleRefusal>> {
-        let attachment = ForkAttachment { name: name.to_owned(), principals: grant_principals(grants)? };
+        let binding = ForkName { name: name.to_owned(), principals: grant_principals(grants)? };
         let records = self.registers.shared().named_records();
         let Some(provisioned) = records.named(&self.cell, db).await?.and_then(|named| named.value.provisioned) else {
             return Ok(Err(LifecycleRefusal::ForkNeverAdmitted));
         };
-        if &provisioned.owner != id || !provisioned.is_fork || !caller.admits(&provisioned.pool) {
+        if !provisioned.owner.same_fork_reservation(id) || !provisioned.is_fork || !caller.admits(&provisioned.pool) {
             return Ok(Err(LifecycleRefusal::Forbidden));
         }
         let Provisioned { pool, tier, history, .. } = provisioned;
-        match records.fork_attachment(&pool, db).await? {
-            Some(existing) if existing != attachment => return Ok(Err(LifecycleRefusal::KeyConflict)),
-            Some(_) => {}
+        let state = match records.fork_disposition(&pool, db).await? {
+            Some(existing) => existing.value,
             None => {
                 let admitted = match self.retries.fork_retry(id).await? {
-                    ForkReceipt::Recorded(record) if record.value.fork.is_some() => record.value.outcome,
+                    ForkReceipt::Recorded(record) if record.value.fork.is_some() && record.value.request == provisioned.request => record.value.outcome,
                     _ => None,
                 };
                 if !admitted.as_deref().is_some_and(committed) {
                     return Ok(Err(LifecycleRefusal::ForkNeverAdmitted));
                 }
-                if records.create_fork_attachment(&pool, db, &attachment).await? == PutOutcome::Conflict
-                    && records.fork_attachment(&pool, db).await?.as_ref() != Some(&attachment)
-                {
-                    return Ok(Err(LifecycleRefusal::KeyConflict));
+                let claim = ForkDisposition::Attaching { binding: binding.clone() };
+                match records.put_fork_disposition(&pool, db, None, &claim).await? {
+                    PutOutcome::Applied(_) => claim,
+                    PutOutcome::Conflict => match records.fork_disposition(&pool, db).await? {
+                        Some(existing) => existing.value,
+                        None => return Ok(Err(LifecycleRefusal::Unavailable)),
+                    },
                 }
             }
-        }
-        Ok(Ok(ForkPlacement { pool, tier, history }))
+        };
+        let attached_epoch = match state {
+            ForkDisposition::Attaching { binding: prior } if prior == binding => None,
+            ForkDisposition::Attached { binding: prior, writer_epoch } if prior == binding => Some(writer_epoch),
+            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => return Ok(Err(LifecycleRefusal::DiscardSelected)),
+            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(Err(LifecycleRefusal::KeyConflict)),
+        };
+        Ok(Ok(ForkPlacement { pool, tier, history, binding, attached_epoch }))
     }
 
     async fn reserve_restore(&self, id: &RetryId, target: &Resolved, kept: Db, keep_as: &str) -> Result<bool> {
@@ -320,39 +332,43 @@ impl CellLifecycle {
 
     async fn reserve_birth(&self, birth: BirthReservation<'_>, kind: ReservedBirth<'_>) -> Result<()> {
         let BirthReservation { database, feed_key, owner, request, pool, tier } = birth;
-        let (name, history, access, is_fork) = match kind {
+        let (name, history, access, fork_source) = match kind {
             ReservedBirth::Deployment { name, history, grants } => {
-                (name.to_owned(), history.0, TenantAccess::Granted { principals: grant_principals(grants)? }, false)
+                (name.to_owned(), history.0, TenantAccess::Granted { principals: grant_principals(grants)? }, None)
             }
-            ReservedBirth::Fork => (database.to_string(), database.0, TenantAccess::Hidden, true),
+            ReservedBirth::Fork(source) => (database.to_string(), database.0, TenantAccess::Hidden, Some(source)),
         };
-        let provisioned = Provisioned { owner: owner.clone(), request: request.to_owned(), pool, tier, history, access, is_fork };
-        self.reserve(database, &name, feed_key, provisioned).await
+        let provisioned = Provisioned { owner: owner.clone(), request: request.to_owned(), pool, tier, history, access, is_fork: fork_source.is_some() };
+        self.reserve(database, &name, feed_key, provisioned, fork_source).await
     }
 
-    async fn reserve(&self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned) -> Result<()> {
+    async fn reserve(&self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned, fork_source: Option<ForkSource>) -> Result<()> {
         let taken = || Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, "The database UUID has already been used");
         let records = self.registers.shared().named_records();
         let feed_key = rtdb_log::feed_key::at_birth(requested_key, db.0);
+        let matches = |named: &NamedRecord| {
+            named.feed_key == feed_key && named.fork_source == fork_source && named.provisioned.as_ref().is_some_and(|prior| {
+                prior.request == provisioned.request && prior.pool == provisioned.pool
+                    && (prior.owner == provisioned.owner || prior.is_fork && provisioned.is_fork && prior.owner.same_fork_reservation(&provisioned.owner))
+            })
+        };
         if let Some(existing) = records.named(&self.cell, db).await? {
-            return if existing.value.feed_key == feed_key && existing.value.provisioned.as_ref().is_some_and(|prior| {
-                prior.owner == provisioned.owner && prior.request == provisioned.request && prior.pool == provisioned.pool
-            }) { Ok(()) } else { Err(taken()) };
+            return if matches(&existing.value) { Ok(()) } else { Err(taken()) };
         }
         let check = self.acts.act(&provisioned.pool, Some(db), &Act::CheckUnclaimed { name: name.to_owned(), db }).await;
         if let Err(error) = check {
             let current = records.named(&self.cell, db).await?;
-            return if current.is_some_and(|current| current.value.feed_key == feed_key && current.value.provisioned.as_ref() == Some(&provisioned)) {
+            return if current.is_some_and(|current| matches(&current.value)) {
                 Ok(())
             } else {
                 Err(error)
             };
         }
-        let value = NamedRecord { provisioned: Some(provisioned.clone()), feed_key: feed_key.clone(), ..NamedRecord::new(name) };
+        let value = NamedRecord { provisioned: Some(provisioned.clone()), feed_key: feed_key.clone(), fork_source, ..NamedRecord::new(name) };
         match records.create_named(&self.cell, db, &value).await? {
             PutOutcome::Applied(_) => Ok(()),
             PutOutcome::Conflict => {
-                if records.named(&self.cell, db).await?.is_some_and(|current| current.value.feed_key == feed_key && current.value.provisioned.as_ref() == Some(&provisioned)) {
+                if records.named(&self.cell, db).await?.is_some_and(|current| matches(&current.value)) {
                     Ok(())
                 } else {
                     Err(taken())

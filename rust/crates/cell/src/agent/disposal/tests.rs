@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
-use rtdb_store::directory::registers::{deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt}, masking_mark::MaskingMark, named::{ForkAttachment, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+use rtdb_store::directory::registers::{deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt}, masking_mark::MaskingMark, named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{TestHostClock, log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_format::source::{CredentialRef, SourceBinding};
 use rtdb_unit_store::crypt::lineage;
@@ -78,8 +78,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         registers.names().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
         shared.deadlines().swap(location, db, None, &Default::default()).await.unwrap();
         shared.source_watches().subscribe(location, "source", &source, db, 1, 0).await.unwrap();
-        shared.named_records().create_fork_attachment(location, db, &ForkAttachment {
-            name: name.into(), principals: BTreeSet::from(["user".into()]),
+        shared.named_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
+            binding: ForkName { name: name.into(), principals: BTreeSet::from(["user".into()]) }, writer_epoch: 1,
         }).await.unwrap();
         let marker = DueMarker::of_db(location.clone(), 50, DueKind::Source, db);
         registers.timers().arm(&marker, "node").await.unwrap();

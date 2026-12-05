@@ -10,7 +10,7 @@ use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension}
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_store::directory::{Cell, Db, Millis, Pool};
 use crate::registers::route::Tier;
-use rtdb_store::directory::registers::{dropped::DropOrigin, named::SurvivingCut};
+use rtdb_store::directory::registers::{dropped::DropOrigin, named::{ForkDiscard, SurvivingCut}};
 use logkeeper_contract::KeyDigest;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -69,6 +69,7 @@ pub enum Act {
     },
     AttachFork { name: String, db: Db, tier: Tier },
     ReadForkBirth { child: Db },
+    DiscardFork { child: Db, order: ForkDiscard },
     ReadForkTime,
     ReadServingScope { name: String, db: Db },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
@@ -230,7 +231,7 @@ impl Act {
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. } | Self::EditDeadline { name, .. } | Self::SealTerminal { name, .. } | Self::ReplayTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
-            Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkBirth { .. } | Self::ReadForkTime => "fork",
+            Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkBirth { .. } | Self::DiscardFork { .. } | Self::ReadForkTime => "fork",
         }
     }
 }
@@ -363,7 +364,7 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 
 impl Act {
     pub(crate) fn follows_pool_writer(&self) -> bool {
-        matches!(self, Self::DropBound { .. } | Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. }
+        matches!(self, Self::DropBound { .. } | Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::DiscardFork { .. }
             | Self::Restore { .. } | Self::BindSource { .. } | Self::UnbindSource { .. }
             | Self::EditDeadline { .. } | Self::SealTerminal { .. } | Self::Suspend { .. } | Self::Resume { .. })
     }
@@ -420,6 +421,12 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             Some(sealed) => Acted { sealed: Some(sealed), ..plain(Outcome::Created { db: child }) },
             None => plain(Outcome::Done),
         },
+        Act::DiscardFork { child, order } => {
+            let (outcome, fence) = lifecycle.discard_fork(child, order).await?;
+            let sealed = fence.map(|value| serde_json::to_vec(&value)).transpose()
+                .map_err(|error| Anomaly::fault("rtdb.multi/fork-discard-receipt", error.to_string()))?;
+            Acted { sealed, ..plain(outcome) }
+        }
         Act::ReadForkTime => {
             Acted { fork_time_micros: Some(lifecycle.fork_time().await?), ..plain(Outcome::Done) }
         }

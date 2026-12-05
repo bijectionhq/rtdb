@@ -1267,7 +1267,7 @@
    "due/",
    "erase-ledger/",
    "family/",
-   "fork-attachment/",
+   "fork-disposition/",
    "fork-retry-watermark/",
    "grant-roots/",
    "headfeed-pending/",

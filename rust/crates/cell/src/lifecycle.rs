@@ -52,6 +52,8 @@ mod create;
 pub use create::Planned;
 mod drop;
 mod fork;
+mod fork_discard;
+pub(crate) use fork_discard::fork_discard_order;
 mod handoff;
 mod deadline;
 mod park;

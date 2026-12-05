@@ -31,6 +31,14 @@ impl RetryId {
         Self { principal: hex(&Sha256::digest(principal.as_bytes())), key: hex(key) }
     }
 
+    pub fn same_fork_reservation(&self, other: &Self) -> bool {
+        self.principal == other.principal && self.fork_nonce().is_some_and(|nonce| Some(nonce) == other.fork_nonce())
+    }
+
+    pub fn fork_nonce(&self) -> Option<&str> {
+        self.key.get(16..).filter(|nonce| nonce.len() >= 16 && nonce.len() <= 112)
+    }
+
     fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
 
     /// The hashed prefix the record and its timer share.

@@ -29,11 +29,16 @@ impl Collector {
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
     pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
-        let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
+        let mut stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
+        if ended.staging_only() && stored == rtdb_reclaim::collection::disposal::Disposal::Absent {
+            stored = rtdb_reclaim::collection::disposal::Disposal::Undisposed;
+        }
         if let Some(authorized) = authorize_disposal(ended, stored) {
             let store = self.storage.store().as_ref();
-            let checkpoint = rtdb_fold_persisted::placed_roots::newest_root(store, ended.db()).await?
-                .map(|root| (root.root_publish.through.0, root.root_publish.root));
+            let checkpoint = if ended.staging_only() { None } else {
+                rtdb_fold_persisted::placed_roots::newest_root(store, ended.db()).await?
+                    .map(|root| (root.root_publish.through.0, root.root_publish.root))
+            };
             self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;
             dispose(authorized, self).await?;
         }
@@ -56,6 +61,7 @@ impl Collector {
 
 impl DisposalEffects for Collector {
     async fn resolve_predicates(&self, ended: LogEnded) -> Result<()> {
+        if ended.staging_only() { return Ok(()); }
         ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await
     }
 

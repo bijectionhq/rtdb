@@ -29,7 +29,7 @@
 //! | `source-watch/<pool>/by-db/<db>/<source>/<generation>/<cursor>/<epoch>` | Disposal index for a parked database's subscription | a node of that pool | create only, then delete |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | pool nodes and operators | nodes create-only, operators CAS or delete |
-//! | `fork-attachment/<pool>/<db>` | [`ForkAttachment`](named::ForkAttachment): a reserved fork's attached name and tenant grants | that pool's nodes | create-only |
+//! | `fork-disposition/<pool>/<db>` | [`ForkDisposition`](named::ForkDisposition): exclusive attachment or discard and its result | that pool's nodes and control | CAS |
 //! | `retry/<pool>/v4/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | that pool's nodes | create-only, then CAS and delete on expiry |
 //! | `fork-retry-watermark/<pool>/through` | Latest retired fork retry issuance time in milliseconds | that pool's nodes | monotone CAS |
 //! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): evidence of the newest parked end | the node that parks it | CAS before dropping the segment, delete after disposal |

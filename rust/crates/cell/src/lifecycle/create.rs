@@ -146,6 +146,16 @@ impl CellLifecycle {
 
     /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
     pub async fn end_unbound(&self, db: Db, name: Option<&str>) -> Result<Outcome> {
+        if let Some(record) = self.registers.shared().named_records().named(self.cell(), db).await?
+            && record.value.fork_source.is_some()
+        {
+            let order = super::fork_discard_order(self.cell(), db, &record.value)?;
+            return match self.discard_fork(db, order).await {
+                Ok((outcome, _)) => Ok(outcome),
+                Err(error) if error.code == super::fork_discard::ATTACH_SELECTED => Ok(Outcome::Done),
+                Err(error) => Err(error),
+            };
+        }
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let provisioned_name = if name.is_none() {

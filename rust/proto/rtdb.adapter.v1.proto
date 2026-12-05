@@ -1380,6 +1380,41 @@ message ForkReply {
   }
 }
 
+// rtdb.adapter.v1.discard_fork takes the original ForkRequest in ORDER mode.
+// The original scoped provisioning principal and immutable reservation authenticate disposal.
+// A retry returns the saved receipt even after the fork retry key expires.
+message ForkDiscardReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ForkDiscarded discarded = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message ForkDiscarded {
+  bytes database_id = 1;
+  string cell = 2;
+  string pool = 3;
+  bytes feed_key = 4;
+  bytes reservation = 5;
+  bytes decision = 6;
+  oneof fence {
+    // The canonical Logkeeper UnbornFenceReceipt, with no writer cut.
+    bytes retired_unborn = 7;
+    DiscardedForkHead ended = 8;
+  }
+}
+
+message DiscardedForkHead {
+  uint64 head_version = 1;
+  uint64 position = 2;
+  int64 unreadable_by_micros = 3;
+  oneof birth {
+    ForkBirthEvidence sealed = 4;
+    Empty ended_before_birth_seal = 5;
+  }
+}
+
 // rtdb.adapter.v1.attach. Publishes a fork ordered by the same principal.
 // Repeating the same name and grants returns the attached database.
 message AttachRequest {
@@ -2034,6 +2069,8 @@ message Refusal {
     // DEFINITE: no decision was recorded and no mutation applied. The
     // submission exceeds the advertised capabilities; the stream can continue.
     Empty append_envelope_exceeded = 52;
+    Empty fork_attach_selected = 53;
+    Empty fork_discard_selected = 54;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.
