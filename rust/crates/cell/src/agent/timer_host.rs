@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Db, Pool};
@@ -6,9 +6,24 @@ use rtdb_tx::external_source::SourceFactories;
 use rtdb_types::{Anomaly, HostClock, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::{registers::{Registers, due::{DueKind, DueMarker}}, timers::Runner};
+use crate::{lifecycle::DueTimers, registers::{Registers, due::{DueKind, DueMarker}}};
 
 use super::{AgentOptions, disposal::{DisposalRunner, drop_deadline_retained_through}, member::MemberPresence, residency::Residency};
+
+const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
+pub const TIMER_FAILURE_SERIES: usize = DueKind::ALL.len() * FAILURE_BUCKETS.len();
+static TIMER_FAILURES: [AtomicU64; TIMER_FAILURE_SERIES] = [const { AtomicU64::new(0) }; TIMER_FAILURE_SERIES];
+
+pub(crate) fn record_timer_failure(kind: DueKind, attempt: u8) {
+    let bucket = usize::from(attempt >= crate::registers::due::CAPPED_ATTEMPT);
+    TIMER_FAILURES[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn timer_failure_totals() -> impl Iterator<Item = (&'static str, &'static str, u64)> {
+    DueKind::ALL.into_iter().flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
+        .zip(&TIMER_FAILURES)
+        .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
+}
 
 #[derive(Clone, Copy)]
 enum HeadMaintenance { Summary, Merge }
@@ -18,7 +33,7 @@ pub struct TimerHost {
     presence: Arc<MemberPresence>,
     residency: Arc<Residency>,
     disposal: Arc<DisposalRunner>,
-    runner: Runner,
+    runner: DueTimers,
     sources: SourceFactories,
     every: Duration,
     audit_every: Duration,
@@ -32,15 +47,7 @@ impl TimerHost {
         options: &AgentOptions, exit: CancellationToken,
     ) -> Self {
         let cell = residency.cell();
-        let runner = Runner {
-            registers: cell.registers().clone(),
-            pool: cell.pool().clone(),
-            me: presence.key(),
-            log: cell.log().clone(),
-            requests: Arc::new(cell.timer_requests(retries)),
-            awake: options.timing.awake,
-            batch: 64,
-        };
+        let runner = cell.due_timers_as(presence.key(), 64, retries);
         Self {
             clock, presence, residency, disposal, runner, sources, exit,
             every: options.timers_every,
@@ -48,7 +55,7 @@ impl TimerHost {
         }
     }
 
-    pub fn runner(&self) -> &Runner { &self.runner }
+    pub fn runner(&self) -> &DueTimers { &self.runner }
 
     pub(super) async fn run(&self, cancellation: CancellationToken) {
         tokio::join!(
@@ -344,7 +351,7 @@ mod tests {
     use logkeeper_testkit::MemoryLog;
     use crate::decide::Outcome;
     use crate::seam::Fut;
-    use crate::timers::{Requests, Runner, TimerSink};
+    use crate::timers::{Requests, TimerSink};
     use rtdb_store::directory::log_ended::LogEnded;
     use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
     use crate::registers::due::{DueKind, DueMarker};
@@ -393,7 +400,7 @@ mod tests {
         let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(ErasesOnly::default());
-        let runner = Runner {
+        let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
@@ -417,7 +424,7 @@ mod tests {
         let timers = registers.timers();
         timers.arm(&first, "writer").await.unwrap();
         timers.arm(&second, "writer").await.unwrap();
-        let runner = Runner {
+        let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::new(ErasesOnly::default()), awake: Duration::from_secs(300), batch: 1,
         };
@@ -475,7 +482,7 @@ mod tests {
         let requests = Arc::new(FailsOnce {
             failure: db, first: Default::default(), rendezvous: tokio::sync::Barrier::new(2), inner: Default::default(),
         });
-        let runner = Runner {
+        let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
@@ -521,7 +528,7 @@ mod tests {
         let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(AlwaysUnfinished::default());
-        let runner = Runner {
+        let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
@@ -583,7 +590,7 @@ mod tests {
         let armed = dispose(&registers).await;
         assert_eq!(armed.len(), 1, "the End armed its disposal marker");
         let requests = Arc::new(DisposesOnceDischarged::default());
-        let runner = Runner {
+        let runner = DueTimers {
             registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };

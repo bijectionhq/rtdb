@@ -272,9 +272,6 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, settings.runtime_clock,
     )).await?;
-    // The writers' databases are built once the node is open. Their commit-time obligations become `due/` timers
-    // before the commit is acknowledged (`cell::timers::TimerSink`).
-    let timer_sink = rtdb_cell::timers::TimerSink::new(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
         let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?
@@ -290,7 +287,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), storage.clone()));
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
-            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots.clone(), own_log, Arc::clone(&membership),
+            settings.logs.parent_roots.clone(), own_log, Arc::clone(&membership),
         ))
     }.await;
     let databases = match opened {

@@ -53,7 +53,7 @@ use rtdb_cell::seam::{
     ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, RestoreStorage, RestoreWriter, SeatStorage,
     SeatWriter, SettledHead, SourceDeclaration, SourceWriter, SuspensionWriter, WriterPorts,
 };
-use rtdb_cell::timers::Runner;
+use rtdb_cell::lifecycle::DueTimers;
 use rtdb_cell::PoolLogs;
 
 /// What the fake storage holds of a database's newest flush.
@@ -1229,16 +1229,8 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 // -------------------------------------------------------------------------------------------------
 // Timers and declared loss
 
-pub fn runner_of(registers: &Registers, pool: &Pool, node: &Node, me: &str) -> Runner {
-    Runner {
-        registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(node.lifecycle.timer_requests(None)),
-        awake: Duration::from_secs(300), batch: 100,
-    }
-}
-
 /// Fires every `dispose` marker of `db`, once each.
-pub async fn fire_disposals(registers: &Registers, runner: &Runner, pool: &Pool, db: Db) {
+pub async fn fire_disposals(registers: &Registers, runner: &DueTimers, pool: &Pool, db: Db) {
     for marker in markers(registers, pool, db, DueKind::Dispose).await {
         runner.fire(&marker, SystemClock.unix_millis()).await.expect("dispose");
     }

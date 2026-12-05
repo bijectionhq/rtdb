@@ -588,7 +588,7 @@ async fn deadline_receipt_expiry_keeps_the_armed_deadline() {
     assert_eq!((markers[0].kind, markers[0].at), (DueKind::DeadlineReceiptExpiry, receipt.expires_at));
     let before = registers.timers().due(lifecycle.pool(), &markers[0].prefix(), receipt.expires_at - 1, 64).await.unwrap();
     assert!(before.iter().all(|work| work.marker != markers[0]));
-    let runner = rtdb_testkit::cell::runner_of(&registers, lifecycle.pool(), &local.node, "runner");
+    let runner = lifecycle.due_timers(100);
     runner.fire(&markers[0], receipt.expires_at).await.unwrap();
     assert!(deadlines.receipt(lifecycle.cell(), db, token).await.unwrap().is_none());
     assert_eq!(deadlines.state(lifecycle.pool(), db).await.unwrap().unwrap().value.armed["refresh"].token, token);
@@ -672,7 +672,7 @@ async fn a_fired_deadline_publishes_due_without_waking_and_its_role_can_be_reuse
     let due = registers.timers().markers_of(&p, &db.to_string()).await.unwrap().into_iter()
         .find(|marker| marker.kind == DueKind::Deadline).unwrap();
     let parked = head(&local.node.log, db).await;
-    cell::runner_of(&registers, &p, &local.node, "x").fire(&due, due.at).await.unwrap();
+    local.node.lifecycle.due_timers(100).fire(&due, due.at).await.unwrap();
     assert_eq!(head(&local.node.log, db).await, parked);
     assert!(registers.shared().deadlines().state(&p, db).await.unwrap().unwrap().value.armed.is_empty());
     let entries = feed.pages(&local.node.log.scope, &[FeedInterval { start: Vec::new(), end: None }], &Default::default(), 16).await.unwrap();
@@ -956,7 +956,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     let retry = RetryId::new("alice", &request.retry_key);
     assert!(registers.retries().retry(api.cell.retry_pool(), &retry).await.unwrap().unwrap().value.outcome.is_none());
     let pool = pool("p");
-    let runner = cell::runner_of(&registers, &pool, &local.node, "o");
+    let runner = local.node.lifecycle.due_timers(100);
     cell::fire_disposals(&registers, &runner, &pool, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
     let record = registers.shared().drops().dropped(&pool, db).await.unwrap().unwrap();
@@ -1114,8 +1114,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
 async fn expire_retry_timers(api: &LifecycleApi, local: &Local, registers: &Registers, now: i64) -> usize {
     use rtdb_cell::registers::due::DueKind;
     let pool = api.cell.retry_pool();
-    let mut runner = cell::runner_of(registers, pool, &local.node, "runner");
-    runner.requests = Arc::new(local.node.lifecycle.timer_requests(Some(api.cell.clone())));
+    let runner = local.node.lifecycle.due_timers_with_retries(100, Arc::clone(&api.cell));
     let timers = registers.timers();
     let mut settled = 0;
     for (shard, _) in timers.shards(pool).await.unwrap() {
@@ -1158,8 +1157,7 @@ async fn replay_fork_with_no_record_settles_and_removes_its_due_marker() {
     let timer = rtdb_cell::registers::retry::RetryTimer { pool: api.cell.retry_pool().clone(), at: 50, id: id.clone() };
     let marker = timer.marker();
     registers.timers().arm(&marker, "control").await.unwrap();
-    let mut runner = cell::runner_of(&registers, api.cell.retry_pool(), &local.node, "runner");
-    runner.requests = Arc::new(local.node.lifecycle.timer_requests(Some(api.cell.clone())));
+    let runner = local.node.lifecycle.due_timers_with_retries(100, Arc::clone(&api.cell));
     assert_eq!(runner.pass_prefix(marker.prefix(), 50).await.unwrap(), 1);
     assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
     assert!(registers.timers().markers_of(api.cell.retry_pool(), &marker.id).await.unwrap().is_empty());
@@ -1400,7 +1398,7 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
     kinds.sort();
     assert_eq!(kinds, ["Dispose", "ForkEdge"], "only its disposal and edge timers are left");
-    let runner = cell::runner_of(registers, &pool("p"), &local.node, "o");
+    let runner = local.node.lifecycle.due_timers(100);
     cell::fire_disposals(registers, &runner, &pool("p"), *successor).await;
     assert_eq!(*storage.disposed.lock(), vec![*successor], "D′ is disposed");
 }

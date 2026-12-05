@@ -61,7 +61,6 @@ pub trait JobService: Send + Sync {
 /// roots go without waking it.
 pub fn writer_databases(
     storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
-    obligation_sink: Arc<dyn rtdb_store::directory::obligations::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: rtdb_log::PoolLog,
     membership: Arc<Membership>,
@@ -70,18 +69,25 @@ pub fn writer_databases(
     let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
     let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(membership, pool.clone(), storage.options().runtime_clock);
-    let gate = crate::format_gate::PoolFormatGate::new(pool.clone(), node, Arc::clone(&workers));
-    let storage = storage
-        .with_obligation_sink(obligation_sink)
-        .with_masking_marks(registers.shared().clone())
-        .with_directory_registers(registers.shared().clone())
-        .with_format_gate(gate)
-        .with_collection_witnesses(witnesses);
+    let storage = writer_storage(storage, registers, pool, &node, &workers).with_collection_witnesses(witnesses);
     let storage = match parent_roots {
         Some(roots) => storage.with_parent_roots(roots),
         None => storage,
     };
     Arc::new(DomainDatabases { storage, workers })
+}
+
+/// Installs the pool's commit obligations, format admission and directory registers in a writer's storage.
+pub fn writer_storage(
+    storage: DomainStorage, registers: &Registers, pool: &Pool, node: &rtdb_store::directory::NodeId,
+    workers: &Arc<MemberWorkers>,
+) -> DomainStorage {
+    let gate = crate::format_gate::PoolFormatGate::new(pool.clone(), node.clone(), Arc::clone(workers));
+    let obligations = crate::timers::TimerSink::new(registers.clone(), pool.clone(), node.as_str());
+    storage.with_obligation_sink(obligations)
+        .with_masking_marks(registers.shared().clone())
+        .with_directory_registers(registers.shared().clone())
+        .with_format_gate(gate)
 }
 
 /// A worker's job service: compaction jobs from the pool's writers, over the

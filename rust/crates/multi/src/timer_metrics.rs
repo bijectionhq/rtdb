@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
-use rtdb_cell::timers::{TIMER_FAILURE_SERIES, timer_failure_totals};
+use rtdb_cell::agent::timer_host::{TIMER_FAILURE_SERIES, timer_failure_totals};
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{MemoryBudget, MemoryReservation, Result};

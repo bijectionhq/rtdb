@@ -19,21 +19,21 @@
 //! Each shard's ranked owner lists its queue when its summary is due, then fires the markers by re-reading the head
 //! and sending the act into the pool ([`Requests`]).
 
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_store::directory::{Db, Millis, Pool};
 use crate::registers::Registers;
 use crate::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
-use crate::registers::member::MemberKey;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
-use rtdb_log::{PoolLog, log_error, write_error};
+use rtdb_log::{log_error, write_error};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::decide::Outcome;
-use super::lifecycle::{CellLifecycle, checked, millis};
+use super::lifecycle::{CellLifecycle, DueTimers, checked, millis};
+use super::agent::timer_host::record_timer_failure;
 use super::membership::Membership;
 use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
 use rtdb_identity::Clock as _;
@@ -41,21 +41,6 @@ use rtdb_identity::Clock as _;
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
 /// due at the witness's gap, not at the expiry.
 const PIN_EXPIRES: &str = "expires:";
-
-const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
-pub const TIMER_FAILURE_SERIES: usize = DueKind::ALL.len() * FAILURE_BUCKETS.len();
-static TIMER_FAILURES: [AtomicU64; TIMER_FAILURE_SERIES] = [const { AtomicU64::new(0) }; TIMER_FAILURE_SERIES];
-
-fn record_timer_failure(kind: DueKind, attempt: u8) {
-    let bucket = usize::from(attempt >= crate::registers::due::CAPPED_ATTEMPT);
-    TIMER_FAILURES[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
-}
-
-pub fn timer_failure_totals() -> impl Iterator<Item = (&'static str, &'static str, u64)> {
-    DueKind::ALL.into_iter().flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
-        .zip(&TIMER_FAILURES)
-        .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
-}
 
 /// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
 pub(crate) fn fresh_nonce() -> [u8; 32] {
@@ -250,23 +235,9 @@ impl Requests for LocalRequests {
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.forks.close_fork_edge(parent, child) }
 }
 
-/// One pool node's timer runner.
-pub struct Runner {
-    pub registers: Registers,
-    pub pool: Pool,
-    /// This node's place on the ring, as its member record advertises it.
-    pub me: MemberKey,
-    pub log: PoolLog,
-    pub requests: Arc<dyn Requests>,
-    /// How far ahead a live writer's `awake` timer is re-armed.
-    pub awake: Duration,
-    /// Markers fired per prefix per pass.
-    pub batch: usize,
-}
-
-impl Runner {
+impl DueTimers {
     /// Runs passes every `every` until cancelled.
-    pub async fn run(&self, every: Duration, clock: &dyn rtdb_types::HostClock, membership: &Membership, cancellation: CancellationToken) {
+    pub(crate) async fn run(&self, every: Duration, clock: &dyn rtdb_types::HostClock, membership: &Membership, cancellation: CancellationToken) {
         loop {
             if let Err(error) = self.pass(membership, clock.unix_millis()).await {
                 tracing::warn!(target: "rtdb_multi::timers", code = %error.code, "A timer pass failed; the next pass retries");
@@ -278,7 +249,7 @@ impl Runner {
         }
     }
 
-    pub async fn pass(&self, membership: &Membership, now: Millis) -> Result<usize> {
+    async fn pass(&self, membership: &Membership, now: Millis) -> Result<usize> {
         let Some(snapshot) = membership.pool(&self.pool) else { return Ok(0); };
         let timers = self.registers.timers();
         let owned: Vec<_> = timers.shards(&self.pool).await?.into_iter()
@@ -376,7 +347,8 @@ impl Runner {
     /// The cell the runner's log is scoped to, as the directory names it: where `terminal/` registers live.
     fn cell(&self) -> rtdb_store::directory::Cell { rtdb_store::directory::Cell::new(self.log.scope.cell.as_str()) }
 
-    /// Fires one marker, then deletes it. An act that fails leaves the marker to fire again.
+    /// Fires one marker from this pool and settles it when the act completes.
+    /// A failed act leaves the marker eligible for retry.
     pub async fn fire(&self, marker: &DueMarker, now: Millis) -> Result<()> {
         if self.act(marker, now).await? {
             self.registers.timers().clear(marker).await?;
@@ -584,5 +556,63 @@ impl Runner {
             self.requests.wake(subject.db, true).await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_store::directory::obligations::ObligationSink;
+    use rtdb_testkit::memory_store::MemoryStore;
+
+    async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> Vec<DueMarker> {
+        registers.timers().markers_of(pool, &db.to_string()).await.unwrap().into_iter()
+            .filter(|marker| marker.kind == kind).collect()
+    }
+
+    #[tokio::test]
+    async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let p = Pool::new("p");
+        let db = Db(uuid::Uuid::new_v4());
+        let sink = TimerSink::new(registers.clone(), p.clone(), "x");
+        let set = rtdb_store::directory::obligations::ObligationSet {
+            through: Default::default(),
+            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Erase }],
+        };
+        sink.arm(db.0, &set).await.expect("arm");
+        let armed = markers(&registers, &p, db, DueKind::Erasure).await;
+        assert_eq!(armed.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![5_000]);
+        sink.arm(db.0, &set).await.expect("arm again");
+        assert_eq!(markers(&registers, &p, db, DueKind::Erasure).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let p = Pool::new("p");
+        let db = Db(uuid::Uuid::new_v4());
+        let sink = TimerSink::new(registers.clone(), p.clone(), "x");
+        let set = rtdb_store::directory::obligations::ObligationSet {
+            through: Default::default(),
+            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Collect }],
+        };
+        sink.arm(db.0, &set).await.expect("arm");
+        assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
+        assert!(markers(&registers, &p, db, DueKind::Erasure).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_commit_sink_arms_a_failed_custody_group_revocation_as_a_sweep_that_reaches_the_writer() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let p = Pool::new("p");
+        let db = Db(uuid::Uuid::new_v4());
+        let sink = TimerSink::new(registers.clone(), p.clone(), "x");
+        let set = rtdb_store::directory::obligations::ObligationSet {
+            through: Default::default(),
+            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Revoke }],
+        };
+        sink.arm(db.0, &set).await.expect("arm");
+        assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);
     }
 }

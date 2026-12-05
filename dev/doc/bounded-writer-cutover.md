@@ -461,7 +461,8 @@ The one deletion of something a current root names is an erase's condemned copy,
 
 A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
 `rtdb_cell::registers::member::records_format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
-`rtdb_writer::FormatGate::pool_reads()` is the port a writer asks, `rtdb_cell::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
+`rtdb_writer::FormatGate::pool_reads()` is the port a writer asks.
+`rtdb_cell::databases::writer_storage` installs the pool format gate alongside its commit-time obligations and directory registers.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the writer epoch `rtdb.fold/format-gate-closed` (Busy).
 Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
 The register of formats:

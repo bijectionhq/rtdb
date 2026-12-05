@@ -32,7 +32,7 @@
 
 pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 
-pub mod admin;
+pub(crate) mod admin;
 pub mod agent;
 pub mod control;
 pub mod grant_roots;
@@ -44,10 +44,10 @@ pub mod databases;
 pub mod decide;
 pub mod decision_clock;
 pub mod delivery;
-pub mod due;
+pub(crate) mod due;
 pub mod edge;
-pub mod format_gate;
-pub mod fresh;
+pub(crate) mod format_gate;
+pub(crate) mod fresh;
 pub mod feed_notices;
 pub mod history;
 pub mod managed_workload;
@@ -74,14 +74,14 @@ pub use lifecycle::AdapterLifecycle;
 mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod peer;
-pub mod rank;
+pub(crate) mod rank;
 pub mod registers;
 pub mod membership;
 pub mod seam;
-pub mod timers;
+pub(crate) mod timers;
 mod view_cache;
 pub mod visibility;
-pub mod source_watch;
+pub(crate) mod source_watch;
 pub mod wire;
 pub mod zone_peers;
 

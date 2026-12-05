@@ -112,7 +112,7 @@ async fn run_stream(registers: Registers, cell: Cell, pool: Pool, stream: String
     }
 }
 
-pub async fn queue_ready(registers: &Registers, pool: &Pool, stream: &str, observed: u64) -> Result<()> {
+async fn queue_ready(registers: &Registers, pool: &Pool, stream: &str, observed: u64) -> Result<()> {
     if observed == 0 { return Ok(()); }
     let watches = registers.shared().source_watches();
     for wait in watches.ready(pool, stream, observed, WAKE_BATCH).await? {
@@ -136,5 +136,38 @@ mod tests {
         assert_ne!(group, group_id(&Cell::new("b"), &p, "topic"));
         assert_ne!(group, group_id(&a, &Pool::new("q"), "topic"));
         assert_ne!(group, group_id(&a, &p, "other"));
+    }
+
+    #[tokio::test]
+    async fn only_a_parked_database_behind_the_observed_offset_gets_a_timer() {
+        let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
+        let pool = Pool::new("p");
+        let behind = Db(uuid::Uuid::from_u128(1));
+        let current = Db(uuid::Uuid::from_u128(2));
+        let epoch = 5;
+        let watches = registers.shared().source_watches();
+        for (db, cursor) in [(behind, 10), (current, 20)] {
+            let binding = SourceBinding {
+                owner: *db.0.as_bytes(), kind: "kafka".into(), settings: Vec::new(),
+                credential: rtdb_types::source::CredentialRef::new("source").unwrap(),
+                rewound: false, bound_at: 1, snapshot_until: None,
+            };
+            watches.subscribe(&pool, "topic", &binding, db, epoch, cursor).await.unwrap();
+        }
+        assert_eq!(watches.streams(&pool).await.unwrap(), ["topic"]);
+        let timers = registers.timers();
+        queue_ready(&registers, &pool, "topic", 10).await.unwrap();
+        assert!(timers.markers_of(&pool, &behind.to_string()).await.unwrap().is_empty());
+
+        let observed = watches.advance(&pool, "topic", 20).await.unwrap();
+        queue_ready(&registers, &pool, "topic", observed).await.unwrap();
+        let armed = timers.markers_of(&pool, &behind.to_string()).await.unwrap();
+        assert_eq!(armed, [DueMarker::of_db(pool.clone(), epoch as i64, DueKind::Source, behind)]);
+        assert_eq!(timers.marker_name(&armed[0]).await.unwrap().as_deref(), Some("source-epoch:5"));
+        assert!(timers.markers_of(&pool, &current.to_string()).await.unwrap().is_empty());
+
+        timers.clear(&armed[0]).await.unwrap();
+        queue_ready(&registers, &pool, "topic", observed).await.unwrap();
+        assert!(timers.markers_of(&pool, &behind.to_string()).await.unwrap().is_empty());
     }
 }

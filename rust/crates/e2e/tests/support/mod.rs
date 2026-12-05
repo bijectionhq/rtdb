@@ -42,10 +42,9 @@ use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::WakeKind};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
 use rtdb_cell::decide::Outcome;
 use rtdb_cell::lifecycle::CellLifecycle;
-use rtdb_cell::format_gate::PoolFormatGate;
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_types::lineage::LineageDbId;
-use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
+use rtdb_cell::databases::{MemberWorkers, WriterDatabases, writer_storage};
 use rtdb_host::config::NodeConfiguration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_testkit::memory_store::MemoryStore;
@@ -256,16 +255,11 @@ impl Cell {
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, rtdb_host::process_runtime::process_clock())).await?;
-        let node_id = identity.node().to_string();
+        let node_id = rtdb_store::directory::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
         let workers = MemberWorkers::new(Arc::default(), pool.clone(), rtdb_host::process_runtime::process_clock());
-        let gate = PoolFormatGate::new(pool.clone(), rtdb_store::directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
-        let storage = storage
-            .with_obligation_sink(rtdb_cell::timers::TimerSink::new(self.registers.clone(), pool, &node_id))
-            .with_masking_marks(self.registers.shared().clone())
-            .with_directory_registers(self.registers.shared().clone())
-            .with_format_gate(gate)
+        let storage = writer_storage(storage, &self.registers, &pool, &node_id, &workers)
             .with_parent_roots(Arc::clone(&parent_roots));
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });

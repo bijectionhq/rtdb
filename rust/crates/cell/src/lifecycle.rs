@@ -41,7 +41,8 @@ use super::decide::{
     not_lost, successor_ended,
 };
 use super::seam::{LifecycleStorage, PreparedPark, RestorePoints, SourceDeclaration, SuspensionWriter, WriterPorts};
-use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
+use crate::registers::member::MemberKey;
+use super::timers::{Requests as TimerRequests, arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{PoolLogs, pool_id};
 use rtdb_identity::Clock as _;
 
@@ -122,6 +123,20 @@ pub struct LifecycleLogs {
     pub parent_roots: Option<Arc<rtdb_writer::parent_roots::ParentRoots>>,
 }
 
+/// One pool node's timer runner.
+pub struct DueTimers {
+    pub(crate) registers: Registers,
+    pub(crate) pool: Pool,
+    /// This node's place on the ring, as its member record advertises it.
+    pub(crate) me: MemberKey,
+    pub(crate) log: PoolLog,
+    pub(crate) requests: Arc<dyn TimerRequests>,
+    /// How far ahead a live writer's `awake` timer is re-armed.
+    pub(crate) awake: Duration,
+    /// Markers fired per prefix per pass.
+    pub(crate) batch: usize,
+}
+
 /// The lifecycle of one node of one pool.
 pub struct CellLifecycle {
     clock: &'static dyn rtdb_types::HostClock,
@@ -149,8 +164,30 @@ impl CellLifecycle {
         Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() })
     }
 
-    pub fn timer_requests(self: &Arc<Self>, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>) -> super::timers::LocalRequests {
-        super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone(), retries)
+    /// Opens a timer driver for this lifecycle with a per-shard batch limit.
+    pub fn due_timers(self: &Arc<Self>, batch: usize) -> DueTimers {
+        self.due_timers_as(crate::rank::uncached(self.options.node.as_str()), batch, None)
+    }
+
+    /// Opens a timer driver that also settles the pool's lifecycle retries.
+    pub fn due_timers_with_retries(
+        self: &Arc<Self>, batch: usize, retries: Arc<crate::lifecycle_directory::CellLifecycle>,
+    ) -> DueTimers {
+        self.due_timers_as(crate::rank::uncached(self.options.node.as_str()), batch, Some(retries))
+    }
+
+    pub(crate) fn due_timers_as(
+        self: &Arc<Self>, me: MemberKey, batch: usize, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
+    ) -> DueTimers {
+        DueTimers {
+            registers: self.registers.clone(),
+            pool: self.options.pool.clone(),
+            me,
+            log: self.own.clone(),
+            requests: Arc::new(super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone(), retries)),
+            awake: self.options.timing.awake,
+            batch,
+        }
     }
 
     pub fn pool(&self) -> &Pool { &self.options.pool }
