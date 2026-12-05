@@ -357,7 +357,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
 - status (already-ended recovery and checked admission): written 5f9bbd6817
-- status (expected time for park and cold restore): claimed: codex-rtdb 2026-12-05T02:07:11+01:00
+- status (expected time for park and cold restore): written 48854c0988
 - status (expected time after pool adoption): blocked (the target pool reconstructs cut time from the root)
 - question: Should pool adoption preserve the recorded cut time from the source head or resolve the adopted cut through `restore_cap_time`?
   `CellLifecycle::adopt_moved` adopts the source end's root and position without a `RecordedCut`.
