@@ -164,10 +164,15 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_ended_assignment_cannot_renew_without_a_key_home_read(self):
-        renewal = "let keyring = Arc::new(self.keyrings.fresh(object, assigned.seal).await?);\n        Ok(AssignedKeyring { keyring, until: started + L_KEY, ..assigned })"
+        renewal = "self.keyrings.fresh_assignment(object, assigned.seal).await"
         self.check_rejected_replacements(
             "keyring-lease", "an ended assignment renews from an uncached read of the same ring", renewal,
-            ("Ok(assigned)", renewal.replace("self.keyrings.fresh(object, assigned.seal).await?", "(*assigned.keyring).clone()")),
+            ("Ok(assigned)", renewal.replace("assigned.seal", "self.seal(0)")),
+        )
+        fresh = "let keyring = Arc::new(self.fresh(object, seal).await?);"
+        self.check_rejected_replacements(
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", fresh,
+            (fresh.replace("self.fresh(object, seal).await?", "self.lease(object, seal).await?.0"),),
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
@@ -901,7 +906,7 @@ class ShellTests(unittest.TestCase):
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "RecordPayload::with_salt(&opening.salt, plain)", "RecordPayload::new(plain)?"),
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
-             "let sealed = payload.seal(&keys, seal, &name)?;", "let sealed = self.seal(position, &payload).await?;"),
+             "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(position, &payload).await?;"),
             ("segment puncture takes each original record with its batch",
              'self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
