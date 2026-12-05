@@ -1986,3 +1986,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): call collection through writer storage` (eg-s8/w5a-cut). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib agent::disposal`, `cargo test --locked -p rtdb-cell --lib agent::timer_host`, and `cargo test --locked -p rtdb-erasure --lib disposal`.
 
 - `refactor(session): inject transaction batch resolution` (eg-s8/w5a-cut). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx --lib scheduled_operation`, `cargo test --locked -p rtdb-keys --lib claim_reads`, `cargo test --locked -p rtdb-resolve --lib prepared_tests`, and `cargo test --locked -p rtdb-node --test session`.
+
+- `fix(cell): hand off final register disposal to control` (eg-s8/s10-rest). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib disposal`, `cargo test --locked -p rtdb-cell --lib a_drop_record_waits_for_the_witnessed_deadline_plus_the_retry_window`, `cargo test --locked -p rtdb-format --lib format_164_predates_disposal_name_generations`, and `cargo test --locked -p rtdb-multi --test edge_ingress`.

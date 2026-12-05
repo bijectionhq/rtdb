@@ -24,8 +24,8 @@ impl CellLifecycle {
             let (db, dropped) = match self.registers.names().name(self.pool(), name).await?.map(|observed| observed.value) {
                 Some(NameRecord::Bound { db, .. }) => (db, false),
                 Some(NameRecord::Dropped { db }) => (db, true),
-                Some(NameRecord::Moved { pool }) => return Ok((Outcome::Elsewhere { pool }, None)),
-                None => return Ok((Outcome::Gone, None)),
+                Some(NameRecord::Moved { pool, .. }) => return Ok((Outcome::Elsewhere { pool }, None)),
+                Some(NameRecord::Retiring { .. }) | None => return Ok((Outcome::Gone, None)),
             };
             let answer = self.replay_terminal(name, db, decision).await?;
             let answer = if !dropped && matches!(answer, TerminalAnswer::Gone) { TerminalAnswer::NoDecision } else { answer };

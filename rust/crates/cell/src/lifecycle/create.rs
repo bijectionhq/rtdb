@@ -49,6 +49,12 @@ impl CellLifecycle {
     /// it, a head, a birth root or a tombstone of it refuses, and so does a head another claim creates first, so of two
     /// claims of one id exactly one is born.
     pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>) -> Result<Outcome> {
+        self.create_routed_as(name, window, planned, source, None).await
+    }
+
+    pub(crate) async fn create_routed_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>,
+        tier: Option<crate::registers::route::Tier>,
+    ) -> Result<Outcome> {
         if source.is_some() && planned.is_none() {
             return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
         }
@@ -57,7 +63,10 @@ impl CellLifecycle {
         let claimed = matches!(planned, Some(Planned::Claimed(_)));
         // A decided create answers before anything reads where its head is: wherever a retry finds the head awake, the
         // name that binds the planned database is the decision.
-        if planned.is_some() && let Some(done) = self.planned_done(name, db).await? { return Ok(done); }
+        if planned.is_some() && let Some(done) = self.planned_done(name, db).await? {
+            self.bind(name, db, tier).await?;
+            return Ok(done);
+        }
         if claimed { self.unclaimed(name, db).await?; }
         // Step 1: a creator that crashes after step 2 leaves one unbound head, which this timer ends.
         let timer = self.timer(DueKind::Unbound, db, self.options.timing.bind);
@@ -91,7 +100,7 @@ impl CellLifecycle {
         };
         if let Some(source) = source { self.bind_born_source(db, source).await?; }
         // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
-        self.bind(name, db).await?;
+        self.bind(name, db, tier).await?;
         // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database. A head
         // that moved on without ending is live: once the name binds, any node may wake it.
         if decide::ended_by_bind(self.head(db).await?.as_ref()) {

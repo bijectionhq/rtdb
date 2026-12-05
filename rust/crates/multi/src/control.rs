@@ -38,11 +38,17 @@ pub async fn run_control(
     let refresh = tokio::spawn(async move {
         rtdb_cell::membership::run_cell(&membership, &membership_registers, &membership_client, &clock, membership_cancel).await;
     });
+    let disposal = {
+        let plane = plane.clone();
+        let cancellation = cancellation.child_token();
+        tokio::spawn(async move { plane.run_register_disposal(cancellation).await })
+    };
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
     let admin = rtdb_flight_sql::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone());
     let peers = peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane, operator_http2 }), cancellation);
     let served = tokio::try_join!(peers, admin).map(|((), ())| ());
     refresh.abort();
-    let _ = refresh.await;
+    disposal.abort();
+    let _ = tokio::join!(refresh, disposal);
     served
 }

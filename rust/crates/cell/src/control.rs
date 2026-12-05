@@ -95,6 +95,28 @@ impl ControlPlane {
 
     fn registers(&self) -> &Registers { &self.control.registers }
 
+    pub async fn run_register_disposal(&self, cancellation: tokio_util::sync::CancellationToken) {
+        let mut after = None;
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                page = self.registers().dispose_register_page(&self.control.cell, after.as_deref()) => match page {
+                    Ok(next) => after = next,
+                    Err(error) => {
+                        tracing::warn!(code = %error.code, "Could not read the register disposal queue");
+                        after = None;
+                    }
+                },
+            }
+            if after.is_none() {
+                tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    _ = tokio::time::sleep(EDGE_TTL) => {}
+                }
+            }
+        }
+    }
+
     pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_types::capability::RootEdit) -> Result<()> {
         let pool = peer::data_pool(pool)?;
         self.grant_roots.edit(&self.control.cell, &pool, version, edit).await?;

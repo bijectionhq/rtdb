@@ -1,5 +1,5 @@
 {
- "format_version": 164,
+ "format_version": 165,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -98,6 +98,7 @@
    "rtdb.directory/name-transition",
    "rtdb.directory/outcome-unknown",
    "rtdb.directory/pool-domain",
+   "rtdb.directory/register-disposal",
    "rtdb.directory/s3",
    "rtdb.directory/shard-generation",
    "rtdb.directory/source-wait",
@@ -1282,6 +1283,7 @@
    "membership/",
    "memory/",
    "meta/",
+   "name-bindings/",
    "name/",
    "named/",
    "oversized/",
@@ -1294,6 +1296,7 @@
    "quarantine/",
    "receipt/",
    "recovery-custody/",
+   "register-disposal/",
    "released-pins/",
    "retired/",
    "retry/",
@@ -4399,6 +4402,7 @@
    "NameRecord::bound",
    "NameRecord::dropped",
    "NameRecord::moved",
+   "NameRecord::retiring",
    "Observation::carrier",
    "Observation::closure_survivors",
    "Observation::epoch_close_derivative_retirement_page",

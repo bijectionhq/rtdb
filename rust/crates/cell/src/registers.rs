@@ -8,8 +8,10 @@
 //! | `headfeed-summary/<pool>/current` | Subtree publication watermarks | that pool's nodes | create-only, then CAS |
 //! | `headfeed-summary/<pool>/pending/<range>/<seq>` | A shard tail awaiting summary publication | that pool's nodes | create-only, then delete |
 //! | `headfeed-summary/<pool>/merge/<range>/<seq>` | Tail sample for deciding when split children can fold | that pool's nodes | create-only, then CAS and delete on merge |
+//! | `register-disposal/<cell>/<db>` | Completed disposal awaiting retirement of directory registers | pool nodes and control | nodes create-only, control deletes |
+//! | `name-bindings/<cell>/<db>/<pool>/<name>` | Pools and names used by a database | pool nodes and control | nodes create-only, control deletes |
 //! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | pool nodes and operators | nodes create-only, operators CAS or delete |
-//! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
+//! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound`, `Dropped`, `Moved` or `Retiring` | pool nodes and control | create-only to bind, CAS to change, control deletes |
 //! | `membership/<pool>/snapshot` | One versioned view of pool members | a node of that pool | CAS |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | overwrite its own key and delete on drain |
 //! | `alias/<pool>/<kind>/<id>` | `MemberAlias`, a pointer to a node's member key | that node | CAS and delete on drain |
@@ -54,6 +56,7 @@ use rtdb_store::{ObjectStore, directory::{Db, Registers as SharedRegisters, Tagg
 use rtdb_store::directory::registers::{cas, cas_at, component, decode_at, encode_at, list_all, read, read_at};
 use sha2::{Digest, Sha256};
 
+mod disposal;
 pub mod due;
 pub mod log;
 pub mod member;
@@ -61,7 +64,7 @@ pub mod name;
 pub mod retry;
 pub mod route;
 
-const ROUTING_FORMAT: u32 = 2;
+const NAME_FORMAT: u32 = 3;
 
 fn routing_hash(name: &str) -> u8 { Sha256::digest(name.as_bytes())[0] }
 

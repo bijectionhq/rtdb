@@ -165,7 +165,11 @@ impl NamedRegisters<'_> {
         cas_at(self.store, &key, observed, &record, NAMED_FORMAT).await
     }
 
-    /// The operator deletes a refused loss successor's record after the node ends it.
+    pub async fn forget_fork_attachment(&self, pool: &Pool, db: Db) -> Result<()> {
+        self.store.delete(&Self::fork_attachment_key(pool, db)?).await
+    }
+
+    /// The operator deletes the birth record once the database has been disposed of.
     pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
         self.store.delete(&Self::named_key(cell, db)?).await
     }

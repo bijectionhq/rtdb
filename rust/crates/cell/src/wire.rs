@@ -383,14 +383,12 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
                 (None, true) => return Err(Anomaly::incorrect("rtdb.multi/create-claim", "A create claims only an id it names")),
             };
             let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
-            lifecycle.reserve_route(&name, tier).await?;
-            plain(lifecycle.create_as(&name, window, planned, source).await?)
+            plain(lifecycle.create_routed_as(&name, window, planned, source, Some(tier)).await?)
         }
         Act::CreateReserved { name, db, tier, window_secs, source, claimed } => {
             let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
             let planned = if claimed { Planned::Claimed(db) } else { Planned::Recorded(db) };
-            lifecycle.reserve_route(&name, tier).await?;
-            plain(lifecycle.create_as(&name, window, Some(planned), source).await?)
+            plain(lifecycle.create_routed_as(&name, window, Some(planned), source, Some(tier)).await?)
         }
         Act::CheckUnclaimed { name, db } => {
             lifecycle.check_unclaimed(&name, db).await?;

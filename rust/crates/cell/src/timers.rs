@@ -409,9 +409,13 @@ impl DueTimers {
                 // marker.
                 match self.head(db).await? {
                     Some(head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. }) => {
-                        let ended = rtdb_store::directory::log_ended::LogEnded::read(self.registers.shared(), &self.cell(), db.0, &head).await?;
-                        if let Some(at) = self.requests.dispose(ended).await? {
-                            self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
+                        use rtdb_store::directory::log_ended::{LogEnded, NOT_ENDED};
+                        match LogEnded::read(self.registers.shared(), &self.cell(), db.0, &head).await {
+                            Ok(ended) => if let Some(at) = self.requests.dispose(ended).await? {
+                                self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
+                            },
+                            Err(error) if error.code == NOT_ENDED && self.registers.shared().drops().dropped(&self.pool, db).await?.is_none() => {},
+                            Err(error) => return Err(error),
                         }
                     }
                     // Not ended: the drop that armed this before its seal is still running or never sealed. A timer

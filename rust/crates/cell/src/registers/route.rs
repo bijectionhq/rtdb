@@ -6,27 +6,33 @@ use std::time::Duration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
-use rtdb_store::directory::{Cell, Pool};
+use super::{Tagged, cas_at, component, read_at, routing_hash};
+use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_store::directory::RegisterObjects;
 use rtdb_store::{PutOutcome, Tag};
 
 
 /// `route/<cell>/v2/<hh>/<name>`: the pool a name lives in, and its tier. Written by pool lifecycle acts and the operator API.
 ///
-/// Wire shape (format 2): `{"pool": "<pool>", "tier": "free" | "standard"}`. Every route is written with its tier,
-/// `Standard` included (a hard cutover: no reader that predates the field is kept). A route with no `tier` decodes as
-/// `Standard`, for robustness only.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteRecord {
     pub pool: Pool,
-    #[serde(default)]
     pub tier: Tier,
 }
 
 impl RouteRecord {
     pub fn new(pool: Pool, tier: Tier) -> Self { Self { pool, tier } }
+}
+
+const ROUTE_FORMAT: u32 = 3;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RouteEntry {
+    pub generation: uuid::Uuid,
+    pub claimant: Option<Db>,
+    pub route: RouteRecord,
 }
 
 const DAY: Duration = Duration::from_secs(86_400);
@@ -83,23 +89,34 @@ impl RouteRegisters<'_> {
     }
 
     pub async fn route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
-        read_at(self.store, &Self::route_key(cell, name)?, ROUTING_FORMAT).await
+        Ok(self.entry(cell, name).await?.map(|entry| Tagged { tag: entry.tag, value: entry.value.route }))
+    }
+
+    pub(super) async fn entry(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteEntry>>> {
+        read_at(self.store, &Self::route_key(cell, name)?, ROUTE_FORMAT).await
     }
 
     /// Claims a new route or reuses the same pool and tier for a retry or an in-pool rebind.
     pub async fn claim_route(&self, cell: &Cell, name: &str, pool: &Pool, tier: Tier) -> Result<()> {
+        self.claim(cell, name, pool, tier, None, false).await
+    }
+
+    pub(crate) async fn claim(&self, cell: &Cell, name: &str, pool: &Pool, tier: Tier, claimant: Option<Db>, vacant: bool) -> Result<()> {
         let wanted = RouteRecord::new(pool.clone(), tier);
-        let mut observed = self.route(cell, name).await?;
+        let mut observed = self.entry(cell, name).await?;
         if observed.is_none() {
-            if let PutOutcome::Applied(_) = self.put_route(cell, name, None, &wanted).await? {
+            component("pool", pool.as_str())?;
+            let entry = RouteEntry { generation: uuid::Uuid::new_v4(), claimant, route: wanted.clone() };
+            if let PutOutcome::Applied(_) = cas_at(self.store, &Self::route_key(cell, name)?, None, &entry, ROUTE_FORMAT).await? {
                 return Ok(());
             }
-            observed = self.route(cell, name).await?;
+            observed = self.entry(cell, name).await?;
         }
         match observed {
-            Some(route) if route.value == wanted => Ok(()),
+            Some(route) if route.value.route == wanted
+                && (!vacant || route.value.claimant.is_none_or(|owner| Some(owner) == claimant)) => Ok(()),
             Some(route) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
-                format!("{name} routes to {} as {}", route.value.pool, route.value.tier))
+                format!("{name} routes to {} as {}", route.value.route.pool, route.value.route.tier))
                 .with_context("name", name.to_owned().into())),
             None => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict",
                 format!("{name}'s route changed; retry"))),
@@ -109,28 +126,43 @@ impl RouteRegisters<'_> {
     /// An operator creates a route or replaces its exact observed version.
     pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<PutOutcome> {
         component("pool", record.pool.as_str())?;
-        cas_at(self.store, &Self::route_key(cell, name)?, observed, record, ROUTING_FORMAT).await
+        let entry = if let Some(expected) = observed {
+            let Some(current) = self.entry(cell, name).await?.filter(|current| &current.tag == expected) else {
+                return Ok(PutOutcome::Conflict);
+            };
+            if current.value.route.pool == record.pool {
+                RouteEntry { route: record.clone(), ..current.value }
+            } else {
+                RouteEntry { generation: uuid::Uuid::new_v4(), claimant: None, route: record.clone() }
+            }
+        } else {
+            RouteEntry { generation: uuid::Uuid::new_v4(), claimant: None, route: record.clone() }
+        };
+        cas_at(self.store, &Self::route_key(cell, name)?, observed, &entry, ROUTE_FORMAT).await
+    }
+
+    pub(super) async fn forget(&self, cell: &Cell, name: &str, generation: uuid::Uuid) -> Result<()> {
+        while let Some(entry) = self.entry(cell, name).await? {
+            if entry.value.generation != generation { break; }
+            if self.store.delete_tagged(&Self::route_key(cell, name)?, &entry.tag).await? { break; }
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{decode_at, encode_at};
+    use super::super::decode_at;
 
     #[test]
-    fn every_route_is_written_with_its_tier_and_one_without_reads_as_standard() {
-        let old = br#"{"format":1,"value":{"pool":"p"}}"#;
-        assert_eq!(decode_at::<RouteRecord>(ROUTING_FORMAT, old).unwrap_err().code, "rtdb.directory/format-unsupported");
-        assert_eq!(decode_at::<RouteRecord>(ROUTING_FORMAT, br#"{"format":2,"value":{"pool":"p"}}"#).unwrap(),
-            RouteRecord::new(Pool::new("p"), Tier::Standard));
-        let standard = encode_at(ROUTING_FORMAT, &RouteRecord::new(Pool::new("p"), Tier::Standard)).unwrap();
-        assert_eq!(standard, br#"{"format":2,"value":{"pool":"p","tier":"standard"}}"#.to_vec(), "a standard route names its tier");
-        let free = encode_at(ROUTING_FORMAT, &RouteRecord::new(Pool::new("p"), Tier::Free)).unwrap();
-        assert_eq!(free, br#"{"format":2,"value":{"pool":"p","tier":"free"}}"#.to_vec());
-        assert_eq!(decode_at::<RouteRecord>(ROUTING_FORMAT, &free).unwrap().tier, Tier::Free);
-        assert_eq!(decode_at::<RouteRecord>(ROUTING_FORMAT, br#"{"format":2,"value":{"pool":"p","tier":"standard"}}"#).unwrap().tier, Tier::Standard);
-        assert!(decode_at::<RouteRecord>(ROUTING_FORMAT, br#"{"format":2,"value":{"pool":"p","tier":"gold"}}"#).is_err());
+    fn a_route_without_a_generation_is_refused() {
+        let old = br#"{"format":2,"value":{"pool":"p","tier":"standard"}}"#;
+        assert_eq!(decode_at::<RouteEntry>(ROUTE_FORMAT, old).err().unwrap().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn tier_bounds() {
         assert_eq!(Tier::Free.max_history_window(), Duration::from_secs(86_400));
         assert_eq!(Tier::Standard.max_history_window(), Duration::from_secs(35 * 86_400));
         assert_eq!(Tier::Free.default_history_window(), Duration::from_secs(86_400));

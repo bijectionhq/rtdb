@@ -239,6 +239,10 @@ impl TerminalRegisters<'_> {
         cas_at(self.store, &Self::terminal_seal_key(cell, db)?, None, seal, SEAL_REGISTER_FORMAT).await
     }
 
+    pub async fn forget_decision(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&Self::terminal_key(cell, db)?).await
+    }
+
     pub async fn forget_seal(&self, cell: &Cell, db: Db) -> Result<()> {
         self.store.delete(&Self::terminal_seal_key(cell, db)?).await
     }

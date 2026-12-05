@@ -187,7 +187,7 @@ pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>)
                 position: loss.surviving.position, time_micros: loss.surviving.time_micros,
             },
         (Some((db, _)), Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
-        (_, Some(NameRecord::Moved { pool })) => NameGone::Moved(pool.to_string()),
+        (_, Some(NameRecord::Moved { pool, .. })) => NameGone::Moved(pool.to_string()),
         _ => NameGone::Dropped,
     }
 }
@@ -303,6 +303,6 @@ mod tests {
         assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
             "a pending loss the name never reached proves nothing");
         assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::Dropped { db })), NameGone::Dropped);
-        assert_eq!(name_gone(None, Some(NameRecord::Moved { pool: Pool::new("b") })), NameGone::Moved("b".into()));
+        assert_eq!(name_gone(None, Some(NameRecord::Moved { db, pool: Pool::new("b") })), NameGone::Moved("b".into()));
     }
 }

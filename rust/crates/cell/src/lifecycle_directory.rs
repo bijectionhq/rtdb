@@ -306,7 +306,7 @@ impl CellLifecycle {
                 name_database(&self.registers, &self.cell, &pool, db, name).await?;
                 Ok(db)
             }
-            Some(NameRecord::Dropped { db }) => Ok(db),
+            Some(NameRecord::Dropped { db } | NameRecord::Retiring { db, .. }) => Ok(db),
             moved @ Some(NameRecord::Moved { .. }) => Err(LifecycleRefusal::Gone(name_gone(None, moved))),
             None => Err(LifecycleRefusal::Gone(NameGone::Unknown)),
         })

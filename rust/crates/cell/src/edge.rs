@@ -104,7 +104,7 @@ impl Edge {
                     return Ok(Resolved { pool, db, candidates });
                 }
                 Some(NameRecord::Moved { .. }) => self.forget(name),
-                Some(NameRecord::Dropped { .. }) | None => break,
+                Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => break,
             }
         }
         Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} does not exist")))
@@ -239,10 +239,10 @@ impl Control {
     /// The operator's route write: `route → pool`, only once `pool`'s name binds a database. Repairs a route a crashed
     /// pool move or create left behind; never points the edge at a pool that does not serve the name.
     pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<()> {
+        let observed = self.registers.routes().route(&self.cell, name).await?;
         if self.registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()).is_none() {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/route", format!("{name} is not bound in {pool}")));
         }
-        let observed = self.registers.routes().route(&self.cell, name).await?;
         if observed.as_ref().is_some_and(|route| route.value.pool == *pool) { return Ok(()); }
         // A repaired route keeps the tier it had; a name with no route left is `Standard` until `set_tier` says otherwise.
         let tier = observed.as_ref().map_or_else(Tier::default, |route| route.value.tier);
@@ -254,12 +254,12 @@ impl Control {
 
     /// Pool move step 5: `route A → B`, only once `B`'s name binds the database (step 4 done).
     async fn move_route(&self, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
-        if self.registers.names().name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} does not bind {db} in {to}")));
-        }
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
         };
+        if self.registers.names().name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} does not bind {db} in {to}")));
+        }
         if route.value.pool == *to { return Ok(()); }
         if route.value.pool != *from {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move", format!("{name} routes to {}, not {from}", route.value.pool)));
@@ -305,8 +305,8 @@ impl Control {
     pub async fn pool_move(&self, name: &str, a: &(impl PoolSide + ?Sized), b: &(impl PoolSide + ?Sized)) -> Result<()> {
         let db = match self.registers.names().name(a.pool(), name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => db,
-            Some(NameRecord::Moved { pool }) if pool == *b.pool() => {
-                let Some(db) = self.registers.names().name(b.pool(), name).await?.and_then(|observed| observed.value.serving()) else {
+            Some(NameRecord::Moved { db: moved, pool }) if pool == *b.pool() => {
+                let Some(db) = self.registers.names().name(b.pool(), name).await?.and_then(|observed| observed.value.serving()).filter(|db| *db == moved) else {
                     return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} is moving")));
                 };
                 db

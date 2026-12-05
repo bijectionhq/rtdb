@@ -3,13 +3,13 @@
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{Db, Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
+use super::{Db, Tagged, cas_at, component, read_at, routing_hash, NAME_FORMAT};
 use rtdb_store::directory::Pool;
 use rtdb_store::directory::RegisterObjects;
 use rtdb_store::PutOutcome;
 
 
-/// `name/<pool>/v2/<hh>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
+/// `name/<pool>/v2/<hh>/<name>`: what a name is in that pool. Every lifecycle step
 /// is a seal on the database's head, and the name changes only around it (create-only bind after the head exists,
 /// `Dropped` after `seal(End)`, `Moved` after a pool move's successor is bound). A crash between leaves an unnamed head,
 /// which its `unbound` or `fork` timer ends, or a name whose head is `End`, which answers `Gone`.
@@ -26,7 +26,8 @@ pub enum NameRecord {
     },
     Dropped { db: Db },
     /// The database moved to `pool`; the route says so too once the control plane updates it.
-    Moved { pool: Pool },
+    Moved { db: Db, pool: Pool },
+    Retiring { db: Db, route: Option<uuid::Uuid> },
 }
 
 impl NameRecord {
@@ -37,6 +38,12 @@ impl NameRecord {
         match self {
             Self::Bound { db, .. } => Some(*db),
             _ => None,
+        }
+    }
+
+    pub(super) fn database(&self) -> Db {
+        match self {
+            Self::Bound { db, .. } | Self::Dropped { db } | Self::Moved { db, .. } | Self::Retiring { db, .. } => *db,
         }
     }
 }
@@ -53,7 +60,7 @@ impl NameRegisters<'_> {
     }
 
     pub async fn name(&self, pool: &Pool, name: &str) -> Result<Option<Tagged<NameRecord>>> {
-        read_at(self.store, &Self::name_key(pool, name)?, ROUTING_FORMAT).await
+        read_at(self.store, &Self::name_key(pool, name)?, NAME_FORMAT).await
     }
 
     /// Names in hashed-key order, including dropped names and names that moved.
@@ -77,8 +84,9 @@ impl NameRegisters<'_> {
             (Some(Dropped { db: was }), Bound { db, .. }) => was != db,
             (Some(Moved { .. }), Bound { .. }) => true,
             (Some(Bound { db: was, .. }), Dropped { db }) => was == db,
-            (Some(Bound { .. }), Moved { pool: to }) => to != pool,
+            (Some(Bound { db: was, .. }), Moved { db, pool: to }) => was == db && to != pool,
             (Some(Bound { db: was, .. }), Bound { db, .. }) => was != db,
+            (Some(prior), Retiring { db, .. }) => !matches!(prior, Retiring { .. }) && prior.database() == *db,
             _ => false,
         };
         if !legal {
@@ -87,7 +95,11 @@ impl NameRegisters<'_> {
                 format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value)),
             ));
         }
-        cas_at(self.store, &Self::name_key(pool, name)?, observed.map(|observed| &observed.tag), record, ROUTING_FORMAT).await
+        cas_at(self.store, &Self::name_key(pool, name)?, observed.map(|observed| &observed.tag), record, NAME_FORMAT).await
+    }
+
+    pub(super) async fn forget(&self, pool: &Pool, name: &str, observed: &Tagged<NameRecord>) -> Result<bool> {
+        self.store.delete_tagged(&Self::name_key(pool, name)?, &observed.tag).await
     }
 }
 
@@ -110,7 +122,7 @@ mod tests {
         assert_eq!(first, vec![expected[0]]);
         assert_eq!(names.page(&pool, first.first().map(String::as_str), 2).await.unwrap(), expected[1..]);
         let old_key = NameRegisters::name_key(&pool, "old").unwrap();
-        names.store.put_if(&old_key, super::super::encode_at(rtdb_store::directory::registers::FORMAT, &NameRecord::bound(db(2))).unwrap(),
+        names.store.put_if(&old_key, super::super::encode_at(2, &NameRecord::bound(db(2))).unwrap(),
             rtdb_store::Condition::Absent).await.unwrap();
         assert_eq!(names.name(&pool, "old").await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }

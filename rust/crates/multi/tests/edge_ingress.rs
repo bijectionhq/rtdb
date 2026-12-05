@@ -174,7 +174,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     assert!(!cell.admits_pool_node(&peer).await);
 
     let observed = cluster.registers.names().name(&pool, "orders").await.unwrap().unwrap();
-    let moved = NameRecord::Moved { pool: Pool::new("pool-b") };
+    let moved = NameRecord::Moved { db: observed.value.serving().unwrap(), pool: Pool::new("pool-b") };
     cluster.registers.names().put_name(&pool, "orders", Some(&observed), &moved).await.unwrap();
     assert_eq!(cell.serving_database("orders").await.unwrap(), None);
 }

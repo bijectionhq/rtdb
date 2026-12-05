@@ -102,16 +102,16 @@ impl CellLifecycle {
                 Err(error) => return Err(write_error(error)),
             }
         }
-        self.bind(name, db).await?;
+        self.bind(name, db, None).await?;
         Ok(Outcome::Done)
     }
 
     /// Pool move, in `A` (step 6, after control moved the route): `Bound{db} → Moved{B}`.
     pub async fn mark_moved(&self, name: &str, to: &Pool) -> Result<Outcome> {
         if let Some(observed) = self.registers.names().name(&self.options.pool, name).await?
-            && matches!(observed.value, NameRecord::Bound { .. })
+            && let Some(db) = observed.value.serving()
         {
-            self.registers.names().put_name(&self.options.pool, name, Some(&observed), &NameRecord::Moved { pool: to.clone() }).await?;
+            self.registers.names().put_name(&self.options.pool, name, Some(&observed), &NameRecord::Moved { db, pool: to.clone() }).await?;
         }
         Ok(Outcome::Done)
     }

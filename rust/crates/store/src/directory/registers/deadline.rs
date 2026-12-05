@@ -140,8 +140,12 @@ impl DeadlineRegisters<'_> {
         Ok(())
     }
 
+    pub async fn forget_slots(&self, pool: &Pool, db: Db) -> Result<()> {
+        self.store.delete(&state_key(pool, db)?).await
+    }
+
     pub async fn forget(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
-        self.store.delete(&state_key(pool, db)?).await?;
+        self.forget_slots(pool, db).await?;
         for key in list_all(self.store, &receipt_prefix(cell, db)?).await? {
             self.store.delete(&key).await?;
         }

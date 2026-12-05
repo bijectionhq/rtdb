@@ -57,7 +57,7 @@ impl DisposalRunner {
         let domain = Domain::new(storage.domain().as_str());
         forget_disposed_registers(&self.registers, &self.cell, &self.pool, &domain, db).await?;
         let witnesses = KeeperWitness::new(&self.log.database(ended.db()));
-        collect_drop_record(&self.registers, &self.pool, Db(ended.db()), now, &witnesses).await
+        collect_drop_record(&self.registers, &self.cell, &self.pool, db, now, &witnesses).await
     }
 
     /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool, or unconditionally where
@@ -91,6 +91,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     shared.suspensions().forget(cell, db).await?;
     shared.quarantines().forget(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
+    shared.objects().delete(&rtdb_store::directory::registers::placed_reclaim::placed_reclaim_key(domain.as_str(), db)?).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::ForkEdge) {
@@ -124,7 +125,7 @@ pub(super) const DISPOSAL_RETRY_MS: Millis = 30_000;
 
 /// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
 pub(super) async fn collect_drop_record(
-    registers: &Registers, pool: &Pool, db: Db, now: Millis, witnesses: &dyn WitnessSource,
+    registers: &Registers, cell: &Cell, pool: &Pool, db: Db, now: Millis, witnesses: &dyn WitnessSource,
 ) -> Result<Option<Millis>> {
     let drops = registers.shared().drops();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
@@ -134,6 +135,7 @@ pub(super) async fn collect_drop_record(
     if witnesses.bounded_time().await?.lower.0 <= retain_through {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
+    registers.request_register_disposal(cell, pool, db).await?;
     drops.forget_drop(pool, db).await?;
     Ok(None)
 }
@@ -233,3 +235,6 @@ async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
     timers.clear(&dispose).await.unwrap();
     assert!(timers.markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
 }
+
+#[cfg(test)]
+mod tests;

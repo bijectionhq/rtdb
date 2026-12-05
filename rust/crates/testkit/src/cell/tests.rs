@@ -257,7 +257,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         "the adopted head carries the chain and root basis of the end it continues");
     assert_eq!(adopted.version, HeadVersion(ended.version.0 + 1), "B's versions continue A's");
     assert_eq!(registers.routes().route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
-    assert!(matches!(registers.names().name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
+    assert!(matches!(registers.names().name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool, .. }) if pool == b));
     assert_eq!(registers.names().name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
     // A answers Elsewhere; B wakes it. A repeat of the move is a no-op.
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake in A"), Outcome::Elsewhere { pool: b.clone() });

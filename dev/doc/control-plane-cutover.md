@@ -351,7 +351,7 @@ Authority is the head register's alone (IDEAL draft 4, SPEC r4 §3). Every lifec
 writes no seal of its own.
 
 **Registers** (`cell/src/registers.rs`). `route/<cell>/v2/<hh>/<name>`, `name/<pool>/v2/<hh>/<name>`
-(`Bound{db} | Dropped{db} | Moved{pool}`, no intent states, no fork depth), `member/<pool>/<ring>/<node>` and
+(`Bound{db} | Dropped{db} | Moved{db,pool} | Retiring{db,route}`), `member/<pool>/<ring>/<node>` and
 `due/<pool>/<hh>/<at>/<kind>/<id>` use the byte store's `put_if` and `get_tagged` operations.
 The registers use the filesystem for development and S3 conditional writes in production.
 The node queues when the provider signals overload.
@@ -455,8 +455,11 @@ are back as acts.
 
 **The tier (O7), on the route.** Owner decision: a name's tier lives on its route record, which only the control
 process writes.
-- `route/<cell>/v2/<hh>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_cell::registers::route::Tier`, `free` or `standard`), register format 2. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
-  predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
+- `route/<cell>/v2/<hh>/<name>` holds the pool, service tier, a route generation and an optional original claimant, in register format 3.
+  The generation distinguishes a recreated route from the old copy, even when both use the same pool and tier.
+  The node queues final register disposal under `register-disposal/<cell>/<db>` before it removes the expired drop record.
+  Control reads the database's `name-bindings/<cell>/<db>/` entries to recover its name in each pool, even after a crash.
+  Control reserves each retiring name until it has removed the matching route generation, then removes the name and its database binding index entry.
 - Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`) for
   `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW`).
 - A database is born with its history window: the window rides in its birth root (`Storage::empty_root(db, window)`
