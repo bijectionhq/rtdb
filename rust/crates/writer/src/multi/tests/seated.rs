@@ -92,6 +92,20 @@ async fn wake(cell: &Cell, handle: &DatabaseLog, cold: Versioned<Head>) -> Multi
     database
 }
 
+#[tokio::test]
+async fn a_failed_move_fence_leaves_the_actor_withdrawn() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let writer = wake(&cell, &handle, cold).await;
+    let pipeline = crate::WritePipeline::new(writer);
+    log.short_fence(segment(&handle).await.id, 1);
+
+    assert!(pipeline.fence_for_move().await.is_err());
+    assert_eq!(pipeline.status().role, Role::Follower);
+    assert!(pipeline.transact(put(1, 1, "after failed move")).await.is_err());
+}
+
 /// What a writer opened from, kept once its `Won` moved into the database.
 struct Opened {
     root: ColdImage,

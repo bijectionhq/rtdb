@@ -477,6 +477,7 @@ contract HostedMulti {
         -- One write pipeline owns the local seat and applied database state of an attachment.
         -- Seat changes and confirmations occur between append groups.
         -- A flush upload works from a captured cut, and its publication returns through the pipeline.
+        -- A planned move withdraws the local writer before replying, including when the cell must recover the fence through the head.
 
     @invariant WithdrawnWriterPrefix
         -- A writer withdrawn for a regressed log or an equivocation retains its last verified prefix for inspection.

@@ -832,10 +832,7 @@ async fn run(
                 let _ = reply.send(result);
             }
             Command::FenceForMove(reply) => {
-                let result = Box::pin(async {
-                    database.writes().settle_on_exit().await?;
-                    database.seat_lifecycle().fence_for_move().await
-                }).await;
+                let result = Box::pin(database.seat_lifecycle().fence_for_move()).await;
                 status.publish(&database);
                 let _ = reply.send(result);
             }
@@ -2247,7 +2244,7 @@ impl Writes<'_> {
         result
     }
 
-    async fn settle_on_exit(&mut self) -> Result<()> {
+    pub(super) async fn settle_on_exit(&mut self) -> Result<()> {
         let Ok(writer_epoch) = self.database.authority() else { return Ok(()) };
         self.refuse_pending(writer_epoch).await?;
         self.database.erasure_work().finish_pending_erasure().await

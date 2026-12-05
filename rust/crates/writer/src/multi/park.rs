@@ -93,20 +93,25 @@ impl SeatLifecycle<'_> {
         }
     }
 
-    /// The old writer's half of a planned move: fences this writer's own segment and withdraws, returning the end the
-    /// fence recovered. The head still names the segment; the new writer seals it with its own key at once (a fence of
-    /// a fenced segment is admitted for anyone) and takes the segment as the tail above its root ([`rtdb_fold_persisted::placed_roots::recovery::Won::failover`]).
+    /// Settles admitted writes and fences the segment.
+    /// The attachment withdraws on every outcome so the cell can recover the fence through the head.
     pub async fn fence_for_move(&mut self) -> Result<Lsn> {
-        self.database.refresh().await?;
-        self.database.authority()?;
-        let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        seat.stand().mark_fenced();
-        let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
-            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+        let fenced = async {
+            self.database.writes().settle_on_exit().await?;
+            self.database.refresh().await?;
+            self.database.authority()?;
+            let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
+            seat.stand().mark_fenced();
+            let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+            Ok(end)
+        }.await;
         self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
-        self.database.seat.seating = Seating::Unseated;
-        Ok(end)
+        if fenced.is_ok() {
+            self.database.seat.seating = Seating::Unseated;
+        }
+        fenced
     }
 
     /// Seals the head to `parked` and writes its root object on the basis the seal gave it. A seal whose own fence
