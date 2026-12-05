@@ -6,6 +6,8 @@ use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, Roo
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
+use logkeeper_proto::{BucketSummary, HintBucket, KeeperHint, hint_members_key};
+use rtdb_store::{Tag, TaggedRead, directory::RegisterObjects};
 use rtdb_types::{Result, feed_key::FeedInterval, writer_seal::VerifiedSeal};
 
 #[async_trait::async_trait]
@@ -216,35 +218,74 @@ pub enum KeeperWatchError {
 
 pub use logkeeper_contract::KeeperId as PoolKeeperId;
 
-pub(crate) async fn keepers(
-    store: &dyn logkeeper::HintStore, discovery: &logkeeper::HintDiscovery, cell: &str, zones: &rtdb_log::keeper::Zones, now: u64,
-) -> Result<Vec<PoolKeeperId>> {
-    use logkeeper_proto::{BucketSummary, HintBucket, hint_members_key};
-    let unavailable = || rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints",
-        "A pool watch could not read the keeper directory");
-    let mut hints = BTreeMap::new();
-    for zone in zones.names() {
-        let mut visit = vec![HintBucket::ROOT];
-        while let Some(bucket) = visit.pop() {
-            let Some(bytes) = store.get(hint_members_key(cell, zone, bucket)).await.map_err(|_| unavailable())? else {
-                if bucket == HintBucket::ROOT { continue; }
-                return Err(unavailable());
-            };
-            match BucketSummary::decode(&bytes).ok_or_else(unavailable)? {
-                BucketSummary::Split { depth } if depth == bucket.depth() => {
-                    visit.push(bucket.child(false).ok_or_else(unavailable)?);
-                    visit.push(bucket.child(true).ok_or_else(unavailable)?);
+#[derive(Default)]
+pub(crate) struct KeeperMembership {
+    snapshot: tokio::sync::Mutex<KeeperSnapshot>,
+}
+
+#[derive(Default)]
+struct KeeperSnapshot {
+    observed_at: Option<u64>,
+    buckets: BTreeMap<String, (Tag, Arc<BucketSummary>)>,
+    members: BTreeMap<u128, KeeperHint>,
+}
+
+impl KeeperMembership {
+    pub(crate) async fn live(
+        &self, store: &RegisterObjects, discovery: &logkeeper::HintDiscovery, cell: &str,
+        zones: &rtdb_log::keeper::Zones, now: u64,
+    ) -> Result<Vec<PoolKeeperId>> {
+        let mut held = self.snapshot.lock().await;
+        if held.observed_at.is_none_or(|observed| now < observed || now - observed >= crate::KEEPER_HINTS_EVERY.as_millis() as u64) {
+            let refreshed = held.refresh(store, cell, zones, now).await?;
+            discovery.learn(refreshed.members.values().filter(|hint| hint.live(now)).cloned());
+            *held = refreshed;
+        }
+        Ok(held.members.values().filter(|hint| hint.live(now)).map(|hint| hint.keeper).collect())
+    }
+}
+
+impl KeeperSnapshot {
+    async fn refresh(
+        &self, store: &RegisterObjects, cell: &str, zones: &rtdb_log::keeper::Zones, now: u64,
+    ) -> Result<Self> {
+        let unavailable = || rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints",
+            "A pool watch could not read the keeper directory");
+        let mut buckets = BTreeMap::new();
+        let mut members = BTreeMap::new();
+        for zone in zones.names() {
+            let mut visit = vec![HintBucket::ROOT];
+            while let Some(bucket) = visit.pop() {
+                let key = hint_members_key(cell, zone, bucket);
+                let held = match self.buckets.get(&key) {
+                    Some(previous) => match store.read_tagged(&key, &previous.0).await? {
+                        TaggedRead::Unchanged => Some(previous.clone()),
+                        TaggedRead::Changed(bytes, tag) => Some((tag, Arc::new(BucketSummary::decode(&bytes).ok_or_else(unavailable)?))),
+                        TaggedRead::Missing => None,
+                    },
+                    None => store.get_tagged(&key).await?.map(|(bytes, tag)| {
+                        Ok::<_, rtdb_types::Anomaly>((tag, Arc::new(BucketSummary::decode(&bytes).ok_or_else(unavailable)?)))
+                    }).transpose()?,
+                };
+                let Some((tag, summary)) = held else {
+                    if bucket == HintBucket::ROOT { continue; }
+                    return Err(unavailable());
+                };
+                match summary.as_ref() {
+                    BucketSummary::Split { depth } if *depth == bucket.depth() => {
+                        visit.push(bucket.child(false).ok_or_else(unavailable)?);
+                        visit.push(bucket.child(true).ok_or_else(unavailable)?);
+                    }
+                    BucketSummary::Leaf(leaf) => {
+                        members.extend(leaf.hints.iter().cloned().map(|hint| (hint.keeper.0, hint)));
+                    }
+                    _ => return Err(unavailable()),
                 }
-                BucketSummary::Leaf(members) => {
-                    hints.extend(members.hints.into_iter().filter(|hint| hint.live(now)).map(|hint| (hint.keeper.0, hint)));
-                }
-                _ => return Err(unavailable()),
+                buckets.insert(key, (tag, summary));
             }
         }
+        Ok(Self { observed_at: Some(now), buckets, members })
     }
-    let keepers = hints.keys().copied().map(PoolKeeperId).collect();
-    discovery.learn(hints.into_values());
-    Ok(keepers)
 }
 
 pub(crate) async fn advances(

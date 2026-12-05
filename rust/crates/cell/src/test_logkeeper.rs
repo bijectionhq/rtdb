@@ -113,7 +113,7 @@ async fn keeper_logs() -> (Arc<crate::LogkeeperLogs>, KeyDigest) {
     let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().0.as_u128()), cell, pool_id(&Pool::new("pool")).unwrap());
     let directory = directory();
     let transport = rtdb_log::keeper::connect(&identity, Arc::clone(directory.discovery())).unwrap();
-    let logs = crate::LogkeeperLogs::over(&identity, transport, directory, port, store, keepers.members(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
+    let logs = crate::LogkeeperLogs::over(&identity, transport, directory, zones(&["a", "b", "c"]), port, store, keepers.members(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
     (logs, me)
 }
@@ -171,7 +171,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, pool_id(&Pool::new("pool")).unwrap());
     let directory = directory();
     let transport = rtdb_log::keeper::connect(&identity, Arc::clone(directory.discovery())).unwrap();
-    let refused = crate::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(MemoryStore::default()), keepers.members(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
+    let refused = crate::LogkeeperLogs::over(&identity, transport, directory, zones(&["a", "b", "c"]), port, Arc::new(MemoryStore::default()), keepers.members(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).err().unwrap();
     assert_eq!(refused.code, crate::WRITER_KEY_MISMATCH);
 }
@@ -184,4 +184,29 @@ async fn the_keepers_transport_presents_the_node_certificates_key() {
     assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, Some(LIMITS));
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();
+}
+
+
+#[tokio::test]
+async fn pool_watch_membership_reuses_a_bucket_version_until_refresh_and_filters_expired_hints() {
+    use logkeeper_proto::{BucketMembers, BucketSummary, HintBucket, hint_members_key};
+    use rtdb_store::directory::RegisterObjects;
+
+    let store = RegisterObjects::new(Arc::new(MemoryStore::default()));
+    let membership = crate::pool_watch::KeeperMembership::default();
+    let zones = zones(&["a"]);
+    let discovery = logkeeper::HintDiscovery::new(std::iter::empty());
+    let key = hint_members_key("cell", "a", HintBucket::ROOT);
+    let initial = BucketSummary::Leaf(BucketMembers { hints: vec![hint(1, "a", 9000), hint(2, "a", 70000)] });
+    let tag = store.put_if(&key, initial.bytes(), rtdb_store::Condition::Absent).await.unwrap().applied().unwrap();
+    let ids = membership.live(&store, &discovery, "cell", &zones, 0).await.unwrap();
+    assert_eq!(ids, vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)]);
+
+    let new = BucketSummary::Leaf(BucketMembers { hints: vec![hint(3, "a", 70000)] });
+    store.put_if(&key, new.bytes(), rtdb_store::Condition::Matches(tag)).await.unwrap();
+    let ids = membership.live(&store, &discovery, "cell", &zones, 9000).await.unwrap();
+    assert_eq!(ids, vec![logkeeper_contract::KeeperId(2)]);
+
+    let ids = membership.live(&store, &discovery, "cell", &zones, 10000).await.unwrap();
+    assert_eq!(ids, vec![logkeeper_contract::KeeperId(3)]);
 }

@@ -148,7 +148,8 @@ pub struct LogkeeperLogs {
     /// The cell's one keeper directory, which every pool log of this node is refreshed through, over the discovery the
     /// transport locates keepers by.
     directory: Arc<KeeperDirectory>,
-    hint_store: Arc<dyn HintStore>,
+    hint_registers: RegisterObjects,
+    hint_membership: pool_watch::KeeperMembership,
     zones: Zones,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
@@ -176,7 +177,7 @@ impl LogkeeperLogs {
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, directory, hints, zones, port, store, Vec::new(), limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, directory, zones, port, store, Vec::new(), limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -212,7 +213,6 @@ impl LogkeeperLogs {
         identity: &NodeIdentity,
         transport: Arc<dyn Transport>,
         directory: Arc<KeeperDirectory>,
-        hint_store: Arc<dyn HintStore>,
         zones: Zones,
         port: Arc<dyn KeeperPort>,
         store: Arc<dyn ObjectStore>,
@@ -246,7 +246,8 @@ impl LogkeeperLogs {
             }
             Err(_) => ParentRoots::cached(),
         });
-        let heads = Arc::new(HeadRegisters(RegisterObjects::new(store)));
+        let hint_registers = RegisterObjects::new(store);
+        let heads = Arc::new(HeadRegisters(hint_registers.clone()));
         let tier = LogTier::new(
             port,
             heads.clone(),
@@ -274,7 +275,8 @@ impl LogkeeperLogs {
             parent_roots,
             transport,
             directory,
-            hint_store,
+            hint_registers,
+            hint_membership: pool_watch::KeeperMembership::default(),
             zones,
             own,
         }))
@@ -313,7 +315,7 @@ impl LogkeeperLogs {
 #[async_trait::async_trait]
 impl pool_watch::KeeperWatch for LogkeeperLogs {
     async fn watch_keepers(&self, now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> {
-        pool_watch::keepers(self.hint_store.as_ref(), self.directory.discovery(), self.cell_id.as_str(), &self.zones, now).await
+        self.hint_membership.live(&self.hint_registers, self.directory.discovery(), self.cell_id.as_str(), &self.zones, now).await
     }
 
     async fn watch_keeper_tail(&self, scope: &Scope, keeper: pool_watch::PoolKeeperId)

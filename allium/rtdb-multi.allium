@@ -1260,6 +1260,8 @@ rule DisposeNativeApplication {
 -- Split ranges expose their immutable parent tail before either child begins. A watcher drains the parent through that tail before consuming either child.
 -- A pool watch reads only the ranges intersecting its requested keys and the matching intervals of each keeper's feed.
 -- A feed position samples the published tails of those head ranges and each keeper's current generation and sequence.
+-- A node reuses a versioned keeper membership observation across requests.
+-- A keeper whose hint expires leaves the source vector.
 -- The client can resume from that vector after obtaining its database evidence.
 -- Each page checks a certificate-bound v8 feed grant for the cell, pool and intervals, then checks every change against that grant.
 -- The pool grant trust register carries a strictly increasing version and the activation version of each named root.

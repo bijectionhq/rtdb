@@ -43,6 +43,8 @@ The position binds the cell, pool and subscribed intervals. A later request may 
 Its vector contains the exclusive sequence processed and observed completeness horizon for each visited head range, and each keeper's generation, sequence and interval.
 The ranges use lexicographic byte order. A busy range freezes at its split tail. A cursor traverses the rest of that parent before it starts at sequence zero in the intersecting children.
 There is no sequence shared by the pool.
+The node caches keeper hint buckets by register version and shares the cached membership between watch requests.
+When a hint leaves the live set, its keeper cursor drops out of subsequent positions.
 
 A range keeps its last 8,192 entries. The entry and its authority CAS are recoverable from the range's durable intent.
 If a requested sequence falls before that horizon or a source detects a gap, the exchange returns definite `CursorExpired` with no database floor.

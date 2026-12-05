@@ -238,14 +238,10 @@ impl PoolWatch {
             }
             keepers
         } else {
-            let keepers = match watch {
+            match watch {
                 Some(watch) => self.keepers(watch).await?,
                 None => BTreeSet::new(),
-            };
-            if prior.keeper_streams.iter().any(|cursor| u128_of(&cursor.keeper_id).is_none_or(|id| !keepers.contains(&id))) {
-                return Err(expired());
             }
-            keepers
         };
         let mut sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
 
