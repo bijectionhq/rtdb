@@ -32,11 +32,11 @@ use std::collections::BTreeSet;
 use rtdb_format::data::StoredOperation;
 use rtdb_fold::meta::store_rows::StoreReads as _;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_fold::meta::EraseBy;
+use rtdb_reclaim::erase::receipt::{armed_deadline, open_deadline};
 use rtdb_fold::persisted::ReadKey;
 use rtdb_types::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Op, Transact, Window};
-use rtdb_types::transaction_api::settlement::{Erasure, Outcome};
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{
     Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, ErasePredicate, Iid, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
     UNKNOWN_TABLE, rtdb_v1::Basis,
@@ -234,10 +234,9 @@ impl AdapterErase<'_> {
             Outcome::Refused { error } => return Err(error),
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "An erase recorded an outcome other than its effect")),
         }
-        let erase_by = match (self.db.head().meta.erasure().erase_by(receipt.basis.position()), receipt.erasure) {
-            (EraseBy::Due(deadline), _) | (_, Some(Erasure::Armed { unreadable_by: deadline })) => deadline,
-            _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
-        };
+        let erase_by = open_deadline(self.db.head().meta.erasure().erase_by(receipt.basis.position()))
+            .or_else(|| armed_deadline(receipt.erasure))
+            .ok_or_else(|| Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline"))?;
         let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
         let seal = self.erase_seal(key, receipt.basis.position()).await?;
         if fresh && seal == EraseSeal::Unavailable {

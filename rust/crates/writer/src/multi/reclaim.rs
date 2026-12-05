@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_format::db_log::Record;
-use rtdb_fold::meta::EraseBy;
+use rtdb_reclaim::erase::{receipt::armed_deadline, rotation::retirement_deadline};
 use rtdb_tx::transact::{Op, Receipt, ScopedTransact, Transact, Window};
 use rtdb_types::transaction_api::settlement::Erasure;
 use rtdb_types::{Result, Timestamp, kernel::Pos};
@@ -107,10 +107,8 @@ impl ErasureWork<'_> {
         if receipt.erasure == Some(Erasure::Pending) {
             self.finish_pending_erasure().await?;
             let stored = self.database.write_view().current_tx_status(&receipt.key, scope).await?;
-            if !matches!(stored.erasure, Some(Erasure::Armed { .. })) {
-                return Err(erasure_pending());
-            }
-            receipt.erasure = stored.erasure;
+            let unreadable_by = armed_deadline(stored.erasure).ok_or_else(erasure_pending)?;
+            receipt.erasure = Some(Erasure::Armed { unreadable_by });
         }
         Ok(receipt)
     }
@@ -258,12 +256,10 @@ impl ErasureView<'_> {
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses
     /// where the fold holds none, as for an erase inherited through a fork.
     pub(super) fn erasure_deadline(&self, erase: Pos) -> Result<Timestamp> {
-        match self.database.state().transactions.head().meta.erasure().erase_by(erase.0) {
-            EraseBy::Passed => Ok(Timestamp::MIN),
-            EraseBy::Due(deadline) => Ok(deadline),
-            EraseBy::Unknown => Err(rtdb_types::Anomaly::fault(
-                "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has no legal deadline", erase.0))),
-        }
+        let deadline = self.database.state().transactions.head().meta.erasure().erase_by(erase.0);
+        retirement_deadline(deadline).ok_or_else(|| rtdb_types::Anomaly::fault(
+            "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has no legal deadline", erase.0),
+        ))
     }
 
     /// Refuses a write while an erase's receipt waits for its ledger entry.

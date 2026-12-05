@@ -874,10 +874,7 @@ impl Committed {
                 self.store_purge_floor = self.store_purge_floor.max(*keep_from);
             }
             Record::EraseRecorded { at } => {
-                let pending = self.transactions.pending_erasure()
-                    .filter(|basis| basis.position() == *at)
-                    .ok_or_else(|| invalid("An erase is recorded where no erase receipt is pending"))?;
-                self.transactions.arm_erasure(pending)?;
+                self.transactions.arm_erasure(*at)?;
             }
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}
@@ -906,7 +903,7 @@ fn require_floor_before_writes<'a>(records: impl IntoIterator<Item = &'a Record>
     Ok(())
 }
 
-fn invalid(message: &str) -> Anomaly {
+pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::fault("rtdb/multi-replay", message)
 }
 

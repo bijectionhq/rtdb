@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rtdb_types::{Result, Timestamp};
+use rtdb_types::{Result, Timestamp, transaction_api::settlement::EraseBy};
 
 use super::{Cut, FoldMeta, Map};
 
@@ -13,16 +13,6 @@ pub const LEGAL_ERASURE_BOUND: Duration = Duration::from_secs(30 * 24 * 60 * 60)
 /// The most open erases the fold keeps apart; past it, a new erase lowers the newest one's deadline instead, which is
 /// earlier for every erase it then stands for.
 const OPEN_ERASURES: usize = 1024;
-
-/// What the fold knows of the legal deadline of the erase at a position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EraseBy {
-    /// Its deadline has passed, so its generation is due for destruction now.
-    Passed,
-    Due(Timestamp),
-    /// The fold recorded no erase there: one inherited through a fork, before the child's own history.
-    Unknown,
-}
 
 /// The legal deadline of each erase the fold has recorded and whose deadline the head has not passed.
 #[derive(Clone, Debug, Default)]

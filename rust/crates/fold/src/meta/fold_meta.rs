@@ -32,7 +32,7 @@ mod source;
 mod store_fence;
 mod store_floor;
 pub use addresses::Addresses;
-pub use erasure::{EraseBy, LEGAL_ERASURE_BOUND};
+pub use erasure::LEGAL_ERASURE_BOUND;
 pub use erasure::Erasure;
 pub use fork_child::fork_depth_overflow;
 pub use fork_pins::PinnedRoot;

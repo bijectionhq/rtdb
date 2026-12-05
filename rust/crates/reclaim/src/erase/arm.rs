@@ -423,3 +423,45 @@ pub fn arm_in_ledger(
         }
     }
 }
+
+/// The record covered by a placed erase receipt can precede its terminal by one position.
+pub(super) fn receipt_positions(position: u64) -> [u64; 2] {
+    [position, position.saturating_sub(1)]
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LedgerEntry {
+    Recorded,
+    Write(u64),
+    MissingNotice,
+}
+
+pub fn ledger_entry(position: u64, written: &[u64], owed: Option<u64>) -> LedgerEntry {
+    let positions = receipt_positions(position);
+    if written.iter().any(|at| positions.contains(at)) {
+        LedgerEntry::Recorded
+    } else if let Some(at) = owed.filter(|at| positions.contains(at)) {
+        LedgerEntry::Write(at)
+    } else {
+        LedgerEntry::MissingNotice
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecordEraseRefusal {
+    WrongPosition,
+    InvalidReceipt,
+}
+
+pub fn admit_erase_recorded(
+    at: u64,
+    pending: Option<(u64, Option<rtdb_types::transaction_api::settlement::Erasure>)>,
+) -> Result<(), RecordEraseRefusal> {
+    use rtdb_types::transaction_api::settlement::Erasure;
+
+    match pending {
+        Some((position, Some(Erasure::Pending))) if position == at => Ok(()),
+        Some((position, _)) if position == at => Err(RecordEraseRefusal::InvalidReceipt),
+        _ => Err(RecordEraseRefusal::WrongPosition),
+    }
+}

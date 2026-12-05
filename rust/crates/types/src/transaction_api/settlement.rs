@@ -17,6 +17,16 @@ pub enum Erasure {
     Armed { unreadable_by: Timestamp },
 }
 
+/// What the fold knows of the legal deadline of the erase at a position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EraseBy {
+    /// Its deadline has passed, so its generation is due for destruction now.
+    Passed,
+    Due(Timestamp),
+    /// The fold recorded no erase there: one inherited through a fork, before the child's own history.
+    Unknown,
+}
+
 #[cfg(test)]
 #[test]
 fn ordered_outcomes_keep_their_receipt_representation() {

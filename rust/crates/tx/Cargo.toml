@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-reclaim = { path = "../reclaim" }
 rtdb-keys.workspace = true
 rtdb-fold.workspace = true
 rtdb-types.workspace = true

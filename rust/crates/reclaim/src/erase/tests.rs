@@ -1105,3 +1105,32 @@ fn erase_differential() {
         );
     }
 }
+
+#[test]
+fn placed_arm_accepts_only_the_pending_receipts_record() {
+    use super::arm::{LedgerEntry, RecordEraseRefusal, admit_erase_recorded, ledger_entry};
+    use rtdb_types::transaction_api::settlement::Erasure;
+
+    assert_eq!(admit_erase_recorded(8, Some((9, Some(Erasure::Pending)))), Err(RecordEraseRefusal::WrongPosition));
+    assert_eq!(admit_erase_recorded(9, Some((9, None))), Err(RecordEraseRefusal::InvalidReceipt));
+    assert_eq!(admit_erase_recorded(9, Some((9, Some(Erasure::Pending)))), Ok(()));
+
+    assert_eq!(ledger_entry(9, &[8], None), LedgerEntry::Recorded);
+    assert_eq!(ledger_entry(9, &[7], Some(8)), LedgerEntry::Write(8));
+    assert_eq!(ledger_entry(9, &[7], Some(7)), LedgerEntry::MissingNotice);
+}
+
+#[test]
+fn placed_receipt_keeps_pending_until_its_own_record_is_armed() {
+    use super::receipt::settle_pending;
+    use rtdb_types::{Timestamp, rtdb_v1::Basis, transaction_api::settlement::{EraseBy, Erasure}};
+
+    let basis = Basis::new([1; 16], 9);
+    assert_eq!(settle_pending(Some(Erasure::Pending), basis, Some(basis), |_| unreachable!()), Some(Erasure::Pending));
+    assert_eq!(
+        settle_pending(Some(Erasure::Pending), basis, None, |at| {
+            if at == 8 { EraseBy::Due(Timestamp(41)) } else { EraseBy::Unknown }
+        }),
+        Some(Erasure::Armed { unreadable_by: Timestamp(41) }),
+    );
+}

@@ -74,6 +74,7 @@ The writer takes a resolved transaction through the resolution port.
 **Allowed dependencies.** Foundation, the non-leaf crates of Storage and log, and Index, plus these Write path edges.
 
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
+- `rtdb-tx -> rtdb-reclaim` for pending erase receipt admission and settlement, and `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence, `rtdb-erasure -> rtdb-maintenance` for rewrites, and `rtdb-erasure -> rtdb-tx` and `rtdb-erasure -> rtdb-writer` for ordered erasure and retirement operations.
 
 ### Evaluation-core decision (cut-query)
