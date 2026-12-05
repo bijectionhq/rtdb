@@ -9,9 +9,10 @@ use arrow_array::{
 use arrow_buffer::{NullBufferBuilder, ScalarBuffer};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_columnar::{
-    ArrowCell, MemoryBudget, MemoryReservation, copy_nullable_cells, estimate_copy_cell_bytes,
+    ArrowCell, copy_nullable_cells, estimate_copy_cell_bytes,
     estimate_null_copy_cell_bytes, from_field, leg_name,
 };
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{ListKind, ListValue, ListView, LogicalType, Result, ScalarType, Value};
 
 use crate::{Column, scalar_layout, size_error};

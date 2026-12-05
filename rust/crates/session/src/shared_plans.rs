@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use parking_lot::Mutex;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{CatalogLookups, SqlNotice};
 use rtdb_sql::{CachedReadSyntax, ParsedStatement};
 use rtdb_types::{Anomaly, LogicalType, MemoryBudget, Result};

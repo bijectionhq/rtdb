@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use crate::auth::Clock;
 use rtdb_types::{Anomaly, Result};
 use url::Url;

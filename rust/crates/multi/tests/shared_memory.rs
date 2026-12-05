@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_host::{PlacedOptions, ServerDriver, config::NodeConfiguration};
 
 #[tokio::test]

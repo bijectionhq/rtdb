@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_fold::PartitionState;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_fold::snapshot::Snapshot;

@@ -1,6 +1,6 @@
 use super::*;
 use openssl::ssl::SslMethod;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 fn message(payload: &[u8]) -> Vec<u8> {
     let mut bytes = vec![13, 0, (payload.len() >> 8) as u8, payload.len() as u8];

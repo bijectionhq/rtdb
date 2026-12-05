@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use rtdb_session::auth::Authenticator;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_types::transaction_api::TransactionAuthorization;

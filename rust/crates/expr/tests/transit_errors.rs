@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate};
 use rtdb_format::transit::{TransitValue as T,decode_msgpack,encode_json,encode_msgpack};
 use rtdb_plan::{Expr,Schema,field_type};
@@ -17,7 +17,7 @@ fn selected(value: T,json: bool,context: &EvalContext<'_>) -> Result<T> {
     decode_msgpack(&bytes)
 }
 fn set_values(values: Vec<T>,json: bool) -> Vec<T> {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let T::Tagged { representation,.. } = selected(tag("set",T::Array(values)),json,&EvalContext { allocation: Some(&default_allocation),..Default::default() }).unwrap() else { panic!("set") };
     let T::Array(values) = *representation else { panic!("members") };values
 }
@@ -79,7 +79,7 @@ fn exception_info_and_exception_info_causes_retain_object_identity() {
 
 #[test]
 fn anomaly_data_preserves_present_null_and_false_error_codes_until_writing() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for json in [false,true] {
         let absent = anomaly("message",vec![]);
         for value in [T::Null,T::Bool(false)] {
@@ -95,7 +95,7 @@ fn anomaly_data_preserves_present_null_and_false_error_codes_until_writing() {
 
 #[test]
 fn anomaly_data_uses_clojure_equivalence_and_java_map_hashing() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let left = anomaly("message",vec![(keyword("x"),tag("f",text("1.0")))]);
     let right = anomaly("message",vec![(keyword("x"),tag("f",text("1.00")))]);
     let T::Map(entries) = selected(T::Map(vec![(left.clone(),T::Integer(1)),(right.clone(),T::Integer(2))]),false,&EvalContext { allocation: Some(&default_allocation),..Default::default() }).unwrap() else { panic!("map") };

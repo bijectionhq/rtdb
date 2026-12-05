@@ -312,7 +312,7 @@ struct PostingPage<'a> {
     columns: usize,
     forward: &'a RefCell<Option<ForwardOutput>>,
     revisions: Vec<Vec<Option<TextRevision>>>,
-    _scratch: Option<Arc<rtdb_columnar::MemoryReservation>>,
+    _scratch: Option<Arc<rtdb_types::MemoryReservation>>,
 }
 
 impl SearchPage for PostingPage<'_> {
@@ -961,7 +961,7 @@ struct RunDocuments {
     rebuild: i64,
     source_rows: i64,
     contents: RunContents,
-    indexing: Arc<rtdb_columnar::MemoryReservation>,
+    indexing: Arc<rtdb_types::MemoryReservation>,
     source_receipt: Option<SourceReceipt>,
 }
 
@@ -1627,7 +1627,7 @@ mod tests {
         use rtdb_format::{data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, entity_history::HistoryWriter};
         use rtdb_types::{EventOrigin, LogicalType, ScalarType, StructFields, Value};
 
-        let memory = rtdb_columnar::MemoryBudget::new(8 << 20);
+        let memory = rtdb_types::MemoryBudget::new(8 << 20);
         let columns = ["body".to_owned(), "absent".to_owned()];
         let text = "AΣ İ audit audit";
         let rows = [StoredEvent { position: None, origin: Some(EventOrigin::at([7; 16], 1, Pos(0))), commit_position: 0,

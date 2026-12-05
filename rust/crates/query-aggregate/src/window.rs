@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, ops::Range, sync::Arc};
 use async_trait::async_trait;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_types::{LogicalType, Result, ScalarType};
 use crate::{invalid, keys::{BatchKeyIndex, KeyColumns, KeyWork}, sort::{BatchSort, SortWork}};
@@ -135,7 +135,7 @@ impl BatchWindow {
         };
 
         for expression in &self.expressions {
-            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_query_columnar::Column, Arc<rtdb_columnar::MemoryReservation>)>())
+            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_query_columnar::Column, Arc<rtdb_types::MemoryReservation>)>())
                 .ok_or_else(window_size)?)?;
             let mut suffixes = Vec::with_capacity(batches.len());
             for (batch, &start) in batches.iter().zip(&offsets) {

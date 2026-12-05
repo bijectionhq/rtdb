@@ -1,5 +1,5 @@
 use std::{cmp::Ordering, sync::Arc};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_expr::{ordered_compare_in_timezone, validate_order_type};
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};

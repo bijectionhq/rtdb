@@ -2,7 +2,8 @@ use std::{borrow::Cow, sync::Arc};
 
 use arrow_array::{BooleanArray, FixedSizeBinaryArray, cast::AsArray};
 use arrow_schema::{DataType, UnionMode};
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_execution_value};
+use rtdb_columnar::{ArrowCell, estimate_read_value_bytes, read_execution_value};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, EventRef, PutColumn};
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, ListValue, ListView, NumericSpan, Result, Value};
 use sha2::{Digest, Sha256};

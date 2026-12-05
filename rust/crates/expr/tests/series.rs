@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, function_type, scalar_call};
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{CivilDate, DateUnit};

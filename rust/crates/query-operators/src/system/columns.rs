@@ -6,7 +6,7 @@ use arrow_array::{
         Int64Builder, MapBuilder, StringBuilder, StructBuilder, TimestampMicrosecondBuilder},
 };
 use arrow_schema::Field;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Scan, TableBinding};
 use rtdb_query_columnar::{Column, ColumnBatch};
 use rtdb_types::{Anomaly, LogicalType, Result, object_keys::TrieKey};

@@ -65,7 +65,7 @@ struct MembershipSpill {
     index: Option<BatchKeyIndex>,
     build_partition: usize,
     probe_partition: usize,
-    ready: Option<(std::collections::VecDeque<ColumnBatch>, Arc<rtdb_columnar::MemoryReservation>)>,
+    ready: Option<(std::collections::VecDeque<ColumnBatch>, Arc<rtdb_types::MemoryReservation>)>,
 }
 
 impl BatchMembership {
@@ -369,7 +369,7 @@ enum SharedState {
 }
 
 enum CandidatePages {
-    Memory(Vec<ColumnBatch>, Arc<rtdb_columnar::MemoryReservation>),
+    Memory(Vec<ColumnBatch>, Arc<rtdb_types::MemoryReservation>),
     Spill { file: Arc<rtdb_query_operators::spill::SpillFile>, width: usize, multiple_pages: bool },
 }
 
@@ -512,7 +512,7 @@ impl BatchCursor for SharedBatchMark {
 #[cfg(test)]
 mod facts_tests {
     use std::{collections::BTreeMap, sync::Arc};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;
     use rtdb_types::{LogicalType, TimeUnit, Timestamp, Value};

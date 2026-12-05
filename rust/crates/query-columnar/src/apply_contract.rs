@@ -3,7 +3,7 @@ mod tests {
     use std::sync::Arc;
     use arrow_array::{Array, StructArray};
     use arrow_schema::{DataType, Field as ArrowField};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_types::LogicalType;
     use rtdb_plan::{Field, Schema};
     use crate::{ApplyPages, Column, ColumnBatch, SelectedColumn};

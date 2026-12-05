@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_columnar::{MemoryBudget,MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Result;
 use rtdb_query_columnar::{
     BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, RowExpansion, expanded_column,

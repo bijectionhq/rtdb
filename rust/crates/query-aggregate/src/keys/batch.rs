@@ -3,7 +3,8 @@ use std::{borrow::Cow, collections::HashMap, convert::Infallible, mem::size_of, 
 use arrow_array::{Array, FixedSizeListArray, ListArray, cast::AsArray, types::{Date32Type, Date64Type, TimestampSecondType, TimestampMillisecondType, TimestampMicrosecondType, TimestampNanosecondType}};
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::DataType;
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, StatsSeed, TimeUnit, Value};
 
 use rtdb_query_columnar::{Column, ColumnBatch};
@@ -465,7 +466,7 @@ pub fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Opti
     let key = DirectKey::read_with_temporals(column, row, true)?;
     let scalar = match key { DirectKey::Scalar(scalar) => Some(scalar), _ => None };
     let retain_iid_limit = matches!(key, DirectKey::ScalarList(_) | DirectKey::Timestamp(_) | DirectKey::Date(_));
-    let hashes = (key.clone().hash_with(rtdb_columnar::xxhash32, seed.bloom.0), key.hash_with(rtdb_columnar::murmur3_32, seed.bloom.1));
+    let hashes = (key.clone().hash_with(rtdb_columnar::xxhash32, seed.bloom.0), key.hash_with(rtdb_types::murmur3_32, seed.bloom.1));
     Some(BloomKey { hashes, scalar, retain_iid_limit })
 }
 
@@ -1256,7 +1257,8 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
 mod tests {
     use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, Int32Array, Int64Array, RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::{MemoryBudget, OwnedBatch};
+    use rtdb_columnar::OwnedBatch;
+    use rtdb_types::MemoryBudget;
 
     use super::*;
     use rtdb_query_columnar::SelectedColumn;

@@ -72,7 +72,8 @@ fn decimal_vector_sum_nulls_and_differing_scales_store_the_addition_coefficient(
 fn batch_evaluation_copies_raw_decimal_outputs_and_retains_their_allocation() {
     use std::sync::Arc;
     use arrow_array::RecordBatch;
-    use rtdb_columnar::{MemoryBudget, copy_array, from_field, read_value, to_field};
+    use rtdb_columnar::{copy_array, from_field, read_value, to_field};
+    use rtdb_types::MemoryBudget;
     use rtdb_expr::{CompiledExpr, EvalContext, evaluate_batch};
     use rtdb_plan::{ColumnId, Expr, Field, Schema};
     for precision in [-1, 1, 256, i32::MAX] {
@@ -139,7 +140,8 @@ fn computed_projections_write_selected_decimal_results_but_identity_copies_raw_c
 fn batch_projection_failure_releases_its_decimal_validation_reservation() {
     use std::sync::Arc;
     use arrow_array::RecordBatch;
-    use rtdb_columnar::{MemoryBudget, copy_array, to_field};
+    use rtdb_columnar::{copy_array, to_field};
+    use rtdb_types::MemoryBudget;
     use rtdb_expr::{CompiledExpr, EvalContext, evaluate_batch};
     use rtdb_plan::{CastTarget, ColumnId, Expr, Field, Schema};
     let value = Value::Decimal(decimal(18, 1, 0));

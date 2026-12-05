@@ -6,7 +6,7 @@ use rtdb_types::{Result,Value as V};
 fn tag(name: &str,value: T) -> T { T::Tagged { tag: name.into(),representation: Box::new(value) } }
 fn path(text: &str) -> T { tag("xtdb/path",T::String(text.into())) }
 fn field(object: T,json: bool) -> Result<V> {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let bytes = if json { encode_json(&object)? } else { encode_msgpack(&object)? };
     let source = Expr::Literal(V::Transit(bytes));
     evaluate(&Expr::Field { data_type: field_type(&source.data_type(),"chosen"),expr: Box::new(source),name: "chosen".into() },&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() })
@@ -57,7 +57,7 @@ fn path_text_calls_use_the_registered_provider_and_print_policy() {
     use rtdb_expr::{cast, scalar_call};
     use rtdb_types::{LogicalType, ScalarType};
 
-    let memory = rtdb_columnar::MemoryBudget::new(8 << 20);
+    let memory = rtdb_types::MemoryBudget::new(8 << 20);
     {
         let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
         let context = EvalContext { allocation: Some(&scope), ..Default::default() };

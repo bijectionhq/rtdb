@@ -1,5 +1,5 @@
 use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp};
 use crate::{decoder::DecodedTransaction, Lsn, Remote, SourceConfig, config::{identifier, literal}, decoder::snapshot_rows, vector_types::VectorTypes, wire::{Connection, QueryResult, SnapshotFetch, protocol}};
 

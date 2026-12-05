@@ -3,7 +3,7 @@ use rtdb_store::ObjectRead;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_keys::storage::ObjectStore;

@@ -1,7 +1,7 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_cell::read_capture::DatabaseRead;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use crate::placed_receipts::AwaitAuthority;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_resolve::{ResolveContext, SqlResolve};

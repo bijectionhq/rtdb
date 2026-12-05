@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::{BooleanArray, Int64Array};
-use rtdb_columnar::{MemoryBudget, TextCell, from_field, selected_cell, text_cell, utf8_list};
+use rtdb_columnar::{TextCell, from_field, selected_cell, text_cell, utf8_list};
+use rtdb_types::MemoryBudget;
 use rtdb_types::object_keys::ArtefactId;
 use rtdb_plan::{Catalog, IndexDefinitionRead, index_definitions_relation};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};

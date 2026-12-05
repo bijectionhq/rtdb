@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use arrow_flight::FlightData;
 use arrow_schema::Schema;
 use bytes::Bytes;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
 use rtdb_session::NativeSessionService;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlKind, ControlResult, NativeSession, PreparedSql, SessionControl};
@@ -318,7 +318,7 @@ async fn execute_inspection(native: &mut NativeSession<NativeSessionService<Node
     Ok(ResultCursor::from(cursor))
 }
 
-async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
+async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<(), Status> {
     let options = ControlExecutionOptions { frontend: ControlFrontend::FlightSql, implicit_transaction: false };
     let result = native.execute_session_control_upload(control, arguments, memory, token, options).await;
     match result.map_err(status)? {

@@ -3,7 +3,7 @@ use std::{
     mem::size_of,
     sync::{Arc, atomic::{AtomicI32, AtomicU64, Ordering}},
 };
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::{Anomaly, Result};
 use rtdb_java_date::java_text::JavaText;
 use super::{error, super::ConversionContext};

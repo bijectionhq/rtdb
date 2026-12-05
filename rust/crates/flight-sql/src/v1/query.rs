@@ -826,7 +826,7 @@ fn sql_reads(call: &Call, request: &proto::QueryRequest) -> Reads {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_session::ScopedLabels;
     use rtdb_types::Value;
     use super::*;

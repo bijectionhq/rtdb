@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Result, Value};
 
 /// A row and the lease charging it; a lease may be shared by the rows of one page, so the row records its own size.

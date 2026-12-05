@@ -4,7 +4,7 @@ use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;
 use std::sync::Arc;
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::data::StoredOperation;
 use rtdb_fold::{PartitionState};
 use rtdb_testkit::snapshot::over_bare_snapshot;

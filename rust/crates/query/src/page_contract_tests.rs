@@ -2,7 +2,7 @@ use super::*;
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_plan::{OwnedRow, PageBuilder};
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{ColumnId,Field};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;

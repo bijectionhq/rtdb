@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, PluginRegistry, PluginSpec};
 use rtdb_types::{TimeUnit, Value};
 

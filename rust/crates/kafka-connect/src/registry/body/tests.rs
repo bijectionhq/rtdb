@@ -1,6 +1,6 @@
 use super::*;
 use std::{collections::VecDeque, future::Future, pin::Pin, sync::atomic::{AtomicBool, Ordering}, task::{Context, Poll}};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use crate::ConversionContext;
 
 struct Source {

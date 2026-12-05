@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::read::Read;
 use rtdb_fold::erase_mask::{EraseMark, LineageErasures};
@@ -593,7 +593,7 @@ pub(crate) struct QueryTracing {
     pub observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub parent: Option<rtdb_observe::SpanContext>,
-    pub application_name: Option<(Arc<str>, Arc<rtdb_columnar::MemoryReservation>)>,
+    pub application_name: Option<(Arc<str>, Arc<rtdb_types::MemoryReservation>)>,
 }
 
 impl QueryTracing {

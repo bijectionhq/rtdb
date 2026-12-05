@@ -1,6 +1,6 @@
 use super::*;
 use openssl::ssl::{SslContextBuilder, SslMethod};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use crate::tls::{keys::Status, tests::support::{self, Credential}};
 
 fn material(bytes: &[u8], password: Option<&str>, algorithm: Algorithm, memory: &Arc<MemoryBudget>) -> Material {

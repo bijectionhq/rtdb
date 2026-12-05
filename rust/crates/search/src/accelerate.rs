@@ -10,7 +10,7 @@ use std::sync::Arc;
 use arrow_schema::DataType;
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::inventory::TrieState;
@@ -641,7 +641,7 @@ struct Candidates<'a> {
     seen: BTreeSet<Iid>,
     scored: usize,
     max_candidates: usize,
-    scratch: Arc<rtdb_columnar::MemoryReservation>,
+    scratch: Arc<rtdb_types::MemoryReservation>,
 }
 
 /// Counts only distinct IIDs already nominated by the ranker.
@@ -649,7 +649,7 @@ fn exceeds_retry_limit(
     seen: &BTreeSet<Iid>,
     pending: &std::collections::BinaryHeap<Pending>,
     limit: usize,
-    memory: &Arc<rtdb_columnar::MemoryBudget>,
+    memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> bool {
     let Some(remaining) = limit.checked_sub(seen.len()) else { return true };
     if remaining >= pending.len() { return false; }
@@ -717,7 +717,7 @@ pub(crate) fn search_cancelled() -> Anomaly {
     Anomaly::new(AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search query cancelled")
 }
 
-fn reserve_ranking(reservation: &mut Arc<rtdb_columnar::MemoryReservation>, candidates: usize) -> Result<()> {
+fn reserve_ranking(reservation: &mut Arc<rtdb_types::MemoryReservation>, candidates: usize) -> Result<()> {
     let bytes = 4096usize.saturating_add(candidates.saturating_mul(128));
     let reservation = Arc::get_mut(reservation).expect("Ranking owns its allocation");
     if reservation.bytes() < bytes { reservation.grow_to(bytes)?; }
@@ -913,13 +913,13 @@ mod tests {
         let mut pending = std::collections::BinaryHeap::from([
             pending_event(1.0, iid(1)), pending_event(0.5, iid(2)), pending_event(0.25, iid(2)),
         ]);
-        let memory = rtdb_columnar::MemoryBudget::new(1024);
+        let memory = rtdb_types::MemoryBudget::new(1024);
         assert!(!exceeds_retry_limit(&seen, &pending, 2, &memory));
         pending.push(pending_event(1.0, iid(3)));
         assert!(exceeds_retry_limit(&seen, &pending, 2, &memory));
-        assert!(!exceeds_retry_limit(&seen, &pending, 2, &rtdb_columnar::MemoryBudget::new(1)));
+        assert!(!exceeds_retry_limit(&seen, &pending, 2, &rtdb_types::MemoryBudget::new(1)));
         let seen = BTreeSet::from([iid(1), iid(2), iid(3)]);
-        assert!(exceeds_retry_limit(&seen, &pending, 2, &rtdb_columnar::MemoryBudget::new(1)));
+        assert!(exceeds_retry_limit(&seen, &pending, 2, &rtdb_types::MemoryBudget::new(1)));
     }
 
     #[tokio::test]
@@ -957,7 +957,7 @@ mod tests {
         let mut candidates = Candidates {
             files: vec![(BTreeMap::from([(1, 0)]), ranked)], cutter,
             pending: Default::default(), seen: BTreeSet::new(), scored: 0, max_candidates: 10,
-            scratch: rtdb_columnar::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
+            scratch: rtdb_types::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
         };
         assert_eq!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().map(|row| row.iid), Some(Iid([64; 16])));
         assert!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().is_none());

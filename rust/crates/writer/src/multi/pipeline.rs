@@ -2525,7 +2525,7 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
 /// label the scope reads.
 async fn project_scoped_receipt(
-    head: &rtdb_fold::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_columnar::MemoryBudget>, mut receipt: Receipt,
+    head: &rtdb_fold::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_types::MemoryBudget>, mut receipt: Receipt,
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_types::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };

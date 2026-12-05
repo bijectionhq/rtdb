@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::{Anomaly, Result};
 use crate::{decoder::DecodedTransaction, Decoder, Lsn, Remote, SourceConfig, config::{identifier, literal, replication_literal}, decoder::PG_EPOCH_MICROS, token::UpstreamAcknowledgement, vector_types::VectorTypes, wire::{Connection, Input, protocol, server_error}};
 

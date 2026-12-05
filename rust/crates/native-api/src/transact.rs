@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
+use rtdb_columnar::{ArrowCell, ColumnReader};
+use rtdb_types::MemoryBudget;
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
     custody_release::CustodyGroupId,

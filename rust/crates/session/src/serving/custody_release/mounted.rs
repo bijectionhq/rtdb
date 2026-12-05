@@ -5,7 +5,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::delivery::DeliveryCutoff;
 use rtdb_cell::custody_retirement::{AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal,

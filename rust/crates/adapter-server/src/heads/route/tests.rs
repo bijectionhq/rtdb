@@ -9,7 +9,7 @@ use logkeeper_contract::{
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use crate::protocol::seal_evidence::{decode, verify};
 use rtdb_session::auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
 use rtdb_cell::Logs;
 use rtdb_store::directory::{Cell, Db, FileStore, Pool, Registers};

@@ -1,6 +1,7 @@
 use std::sync::{Arc, OnceLock};
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{AllocationScope, LogicalType, Result, Value};
 
 use rtdb_plan::OwnedRow;

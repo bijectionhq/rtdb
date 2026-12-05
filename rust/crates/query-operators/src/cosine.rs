@@ -5,7 +5,8 @@ use arrow_array::{
     builder::Float64Builder,
 };
 use arrow_schema::{DataType, Field};
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_expr::CosineVector;
 use rtdb_plan::{ColumnId, Expr, Schema, UnaryOp};
 use rtdb_types::{ListValue, ListView, LogicalType, Result, ScalarType, Value};

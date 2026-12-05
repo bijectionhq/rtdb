@@ -1,7 +1,8 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
-use rtdb_columnar::{MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;

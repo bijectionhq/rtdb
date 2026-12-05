@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, btree_map::Entry}, ops::Range, sync::Arc};
 
 use arrow_array::{Array, StructArray, cast::AsArray, types::UInt32Type};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::cow_tree::{self, Edit, PageStore, RootRef, Row, Summary};
 use rtdb_text::{Query, RankScorer};
 use rtdb_types::{Anomaly, Result};

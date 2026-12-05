@@ -13,7 +13,8 @@ use arrow_ipc::writer::{
 };
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use bytes::Bytes;
-use rtdb_columnar::{BufferIdentity, MemoryBudget, MemoryReservation, OwnedBatch, RetainedArray};
+use rtdb_columnar::{BufferIdentity, OwnedBatch, RetainedArray};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Result};
 
 mod decoded_schema;

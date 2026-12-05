@@ -2,7 +2,7 @@ use rtdb_types::StructFields;
 use std::collections::BTreeSet;
 use prost::Message;
 use prost_types::Any;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::postgres::proto::PostgresSourceConfig;
 use rtdb_pg_source::{CONFIG_TYPE, DIRECT_MIRROR_TYPE, ConfirmationState, Decoder, Lsn, ReconnectPolicy, RowKind, SourceConfig, read_text};
 use rtdb_types::{TableRef, TimeUnit, Value};

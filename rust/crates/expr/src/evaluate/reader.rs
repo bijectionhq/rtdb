@@ -1,6 +1,7 @@
 use rtdb_types::StructFields;
 use std::{future::Future, pin::Pin, sync::Arc, task::{Context, Poll, Waker}};
-use rtdb_columnar::{ArrowCell, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp};
 use rtdb_types::{Anomaly, ListKind, ListValue, LogicalType, Result, Value};
 use crate::functions::ResolvedFunction;

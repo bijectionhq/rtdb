@@ -5,7 +5,7 @@ fn strict(schema: &str) -> JsonPlan {
     JsonPlan::parse(schema, &BTreeMap::new(), &BTreeMap::from([("json.fail.invalid.schema".into(), "true".into())])).unwrap()
 }
 fn accepts(plan: &JsonPlan, value: &str) -> bool {
-    plan.decode(value.as_bytes(), &mut ConversionContext::new(rtdb_columnar::MemoryBudget::new(1 << 26))).is_ok()
+    plan.decode(value.as_bytes(), &mut ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 26))).is_ok()
 }
 
 #[test]
@@ -25,7 +25,7 @@ fn integer_bounds_and_divisibility_keep_adjacent_values_beyond_u64() {
     assert!(accepts(&multiple, "18446744073709551618"));
     assert!(accepts(&multiple, "-18446744073709551618"));
     assert!(!accepts(&multiple, "18446744073709551617"));
-    let value = bounded.decode(b"18446744073709551617", &mut ConversionContext::new(rtdb_columnar::MemoryBudget::new(1 << 24))).unwrap().value;
+    let value = bounded.decode(b"18446744073709551617", &mut ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24))).unwrap().value;
     assert_eq!(value, Value::I64(1));
 }
 
@@ -69,7 +69,7 @@ fn referenced_constraints_and_scratch_admission_cover_schema_operands() {
     let schema = format!(r#"{{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"integer","multipleOf":{}}}"#, "3".repeat(900));
     let plan = strict(&schema);
     assert!(plan.validation_scratch >= 900 * 512);
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 22);
+    let memory = rtdb_types::MemoryBudget::new(1 << 22);
     let mut context = ConversionContext::with_limit(Arc::clone(&memory), 200_000);
     assert!(plan.decode(b"0", &mut context).is_err());
     drop(context);

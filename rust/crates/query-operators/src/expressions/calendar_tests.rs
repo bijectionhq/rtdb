@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, RecordBatch, TimestampMicrosecondArray,
     TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, types::{IntervalDayTime, IntervalMonthDayNano}};
-use rtdb_columnar::{MemoryBudget, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
 use rtdb_types::{IntervalUnit, LogicalType, ScalarType, TimeUnit, Timestamp, Value};
 

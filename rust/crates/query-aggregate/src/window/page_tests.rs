@@ -2,7 +2,7 @@ use super::*;
 use rtdb_plan::{OwnedRow, PageBuilder, Relation};
 use rtdb_query_operators::EmittedRelation;
 use std::collections::VecDeque;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::Field;
 use rtdb_types::Value;
 use crate::cursor::fixtures::{TestExecution, TestOptions};

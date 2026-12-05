@@ -2,7 +2,8 @@ use rtdb_types::StructFields;
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use arrow_array::{RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::{BatchBuilder, OwnedBatch};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, LogicalType, Result, TableRef, Timestamp, Value};
 use crate::{Lsn, read_text, vector_types::{VectorType, VectorTypes}, wire::{Column, Input, protocol}};
 use rtdb_pg_codec::{

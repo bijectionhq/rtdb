@@ -3,7 +3,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use crate::storage::disk_cache::DiskCache;
 use super::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, StreamTransport, ZonePeers, serve_peer_connection};
 use rtdb_types::Result;

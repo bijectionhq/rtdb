@@ -8,5 +8,5 @@ fn duplicate_object_names_keep_first_key_position_and_last_value() {
 
 #[test]
 fn failed_admission_prevents_node_payload_construction() {
-    let mut denied=ConversionContext::with_limit(rtdb_columnar::MemoryBudget::new(usize::MAX),0);let mut constructed=false;assert!(JsonNode::with(4096,&mut denied,|_| {constructed=true;Ok(JsonValue::Null)}).is_err());assert!(!constructed);assert!(JsonNode::integer_decimal(JavaText::from_utf8("1x"),&mut denied).err().unwrap().code.ends_with("avro-java-schema"));
+    let mut denied=ConversionContext::with_limit(rtdb_types::MemoryBudget::new(usize::MAX),0);let mut constructed=false;assert!(JsonNode::with(4096,&mut denied,|_| {constructed=true;Ok(JsonValue::Null)}).is_err());assert!(!constructed);assert!(JsonNode::integer_decimal(JavaText::from_utf8("1x"),&mut denied).err().unwrap().code.ends_with("avro-java-schema"));
 }

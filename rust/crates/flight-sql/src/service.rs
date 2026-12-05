@@ -6,7 +6,7 @@ use bytes::Bytes;
 use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_session::auth::Authenticator;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};

@@ -1,5 +1,5 @@
 use rtdb_types::StructFields;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_pg_codec::{Format, SessionEnvironment, decode, encode, encode_value, read_text};
 use rtdb_types::{PgType, TimeUnit, Value};
 

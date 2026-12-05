@@ -33,7 +33,7 @@ mod tests {
     use super::*;
     use rtdb_plan::{OwnedRow, RowCursor};
     use std::{collections::BTreeMap, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;
     use rtdb_types::{Anomaly, Timestamp, Value};

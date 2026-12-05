@@ -5,7 +5,7 @@ use rtdb_types::{Result, Value};
 use super::{BatchExpressions, BatchFilter, fixture_context, typed_predicate_mask};
 use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, rtdb_query_columnar::BatchProject};
 use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_types::{LogicalType,ScalarType,Timestamp};
 use rtdb_query_functions::parameters::BoundParameters;

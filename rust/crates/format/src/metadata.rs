@@ -13,7 +13,8 @@ use arrow_data::{
     transform::{Capacities, MutableArrayData},
 };
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, StatsSeed, TimeUnit, Timestamp, Value};
 
 use crate::{

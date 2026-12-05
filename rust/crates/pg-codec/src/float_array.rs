@@ -156,7 +156,8 @@ mod tests {
     use crate::Format;
     use arrow_array::{Array, cast::AsArray, types::Float32Type};
     use arrow_schema::DataType;
-    use rtdb_columnar::{ArrowCell, MemoryBudget};
+    use rtdb_columnar::ArrowCell;
+    use rtdb_types::MemoryBudget;
     use rtdb_types::PgType;
     use std::sync::Arc;
 

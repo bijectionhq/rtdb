@@ -3,7 +3,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::{Array, ListArray, RecordBatch, UnionArray};
 use arrow_schema::{DataType, Field, Schema, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
-use rtdb_columnar::{EXTENSION_NAME_KEY, MemoryBudget, OwnedBatch, conform_batch, copy_array, from_field, read_value, to_field};
+use rtdb_columnar::{EXTENSION_NAME_KEY, OwnedBatch, conform_batch, copy_array, from_field, read_value, to_field};
+use rtdb_types::MemoryBudget;
 use rtdb_types::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit, Value};
 
 fn extension(name: &str, data_type: DataType, extension: &str) -> Field {

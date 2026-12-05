@@ -3,7 +3,8 @@ use std::{fmt::Write, sync::Arc};
 use arrow_array::{Array, ArrayRef, NullArray, StringArray, builder::StringBuilder};
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 

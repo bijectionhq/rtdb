@@ -4,7 +4,8 @@ use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_types::{Anomaly, LogicalType, Result, Value};
 
-use crate::{MemoryBudget, MemoryReservation, from_field};
+use crate::from_field;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 
 fn overflow() -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-request", "Flight allocation size overflow")

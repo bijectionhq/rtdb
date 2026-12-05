@@ -610,7 +610,7 @@ mod tests {
     fn source_column_matches_legacy_ipc_for_fixed_layouts() {
         use arrow_array::RecordBatch;
         use arrow_schema::Schema;
-        let memory = rtdb_columnar::MemoryBudget::new(16 << 20);
+        let memory = rtdb_types::MemoryBudget::new(16 << 20);
         for (oid, rows) in [
             (3910, vec![None, Some("empty"), Some("[2000-01-01 00:00:00+00,)"), Some("[,2000-01-01 00:00:00+00)")]),
             (16384, vec![None, Some(r#"["~#xtdb/clj-form","a"]"#), Some(r#"["~#xtdb/clj-form",["^ ","foo",2]]"#)]),
@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn source_column_preserves_array_failures_and_dynamic_transit() {
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let memory = rtdb_types::MemoryBudget::new(1 << 20);
         let mut output = BatchBuilder::new(4096, &memory).unwrap();
         let first = read_text(1007, "{bad}").unwrap_err();
         let error = read_source_text_column("value", 1007, 2, |row| {

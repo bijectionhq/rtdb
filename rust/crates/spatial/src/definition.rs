@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::spatial_posting_id;
 use rtdb_fold::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};

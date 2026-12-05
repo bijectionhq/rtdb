@@ -2,7 +2,8 @@ use rtdb_types::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rtdb_columnar::{MemoryBudget, read_value};
+use rtdb_columnar::read_value;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinKind, NamedExpr, Relation, RelationNode, Schema, SetOperator, SortExpr};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;

@@ -5,7 +5,8 @@ use arrow_buffer::{NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_types::{LogicalType, Result, StructFields, Value};
-use {rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector}, rtdb_columnar::{MemoryBudget, MemoryReservation}};
+use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 
 pub fn byte_run_parameter(
     expr: &Expr,

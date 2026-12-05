@@ -70,7 +70,7 @@ fn cast_child(
 /// The returned flag identifies a child that shares source buffers.
 pub fn cast_bound_float_list(
     cell: rtdb_columnar::ArrowCell<'_>, target: &LogicalType, allocation: &crate::EvaluationScope,
-    backing: Option<&Arc<rtdb_columnar::MemoryReservation>>,
+    backing: Option<&Arc<rtdb_types::MemoryReservation>>,
 ) -> Result<Option<(LogicalType, ArrayRef, bool)>> {
     use rtdb_types::ListKind;
 

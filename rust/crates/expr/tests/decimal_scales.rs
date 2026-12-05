@@ -169,5 +169,5 @@ fn round_of_a_double_adds_a_half_and_truncates_as_the_reference_does() {
 }
 
 fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+    rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
 }

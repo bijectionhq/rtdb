@@ -1,7 +1,8 @@
 use super::*;
 use std::collections::BTreeMap;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, RelationNode, Schema};
-use rtdb_columnar::{MemoryBudget, read_value};
+use rtdb_columnar::read_value;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, Field, UnaryOp};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;

@@ -2,7 +2,8 @@ use std::{borrow::Cow, collections::BTreeSet, io::Write, sync::Arc};
 
 use arrow_array::{ArrayRef, Float64Array, builder::BinaryBuilder};
 use arrow_schema::DataType;
-use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, estimate_scalar_builder_bytes};
+use rtdb_columnar::{ArrowCell, EntityIdRef, estimate_scalar_builder_bytes};
+use rtdb_types::MemoryBudget;
 use rtdb_fold::meta::RankedIndexDeclaration;
 use rtdb_plan::{Binder, Catalog, Expr, QualifiedTable, Relation, Scan, Schema, TemporalFilter};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
@@ -372,7 +373,8 @@ mod reply_tests {
     use std::sync::Arc;
 
     use arrow_array::{Array, BinaryArray, Float64Array};
-    use rtdb_columnar::{EntityIdRef, MemoryBudget};
+    use rtdb_columnar::EntityIdRef;
+    use rtdb_types::MemoryBudget;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
     use rtdb_keys::storage::sealing::PlaintextDelivery;
     use rtdb_types::{EntityId, Keyword, Result, Timestamp, Value};

@@ -394,7 +394,7 @@ mod tests {
     use rtdb_store::ObjectRead;
     use std::collections::BTreeMap;
 
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
     use rtdb_types::object_keys::TrieKey;
     use rtdb_testkit::memory_store::MemoryStore;

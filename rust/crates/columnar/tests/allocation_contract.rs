@@ -1,5 +1,6 @@
 use rtdb_types::StructFields;
-use rtdb_columnar::{MemoryBudget, OwnedBatch, build_array, estimate_builder_bytes, to_field};
+use rtdb_columnar::{OwnedBatch, build_array, estimate_builder_bytes, to_field};
+use rtdb_types::MemoryBudget;
 use rtdb_types::{ListKind, LogicalType, RunEndWidth, ScalarType, Value};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
@@ -202,7 +203,8 @@ fn interleave_distinct_rows_bounds_reservation_by_selected_rows_not_full_sources
     use std::sync::Arc;
     use arrow_array::{RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::{MemoryBudget, OwnedBatch};
+    use rtdb_columnar::OwnedBatch;
+    use rtdb_types::MemoryBudget;
 
     let source_budget = MemoryBudget::new(8 << 20);
     let schema = Arc::new(Schema::new(vec![Field::new("payload", DataType::Utf8, false)]));

@@ -2,7 +2,7 @@ use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use page_sha2::{Digest, Sha256};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, FRAME_DIGEST_LEN as DIGEST_LEN, Result, frame_digest};
 
 use crate::ipc::PageDecoder;
@@ -219,7 +219,7 @@ mod tests {
     use std::{io::Cursor, sync::Arc};
 
     use arrow_array::{Int64Array, RecordBatch};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
 
     use super::PageDirectory;
     use crate::ipc::write_file;

@@ -188,7 +188,7 @@ mod tests {
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {
         let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
+        let memory = rtdb_types::MemoryBudget::new(64 << 20);
         TransactionBuffer::new(partition.snapshot(), TransactionKey { tx_id: TxId(0), system_time }, memory).unwrap()
     }
 

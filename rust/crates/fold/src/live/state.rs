@@ -6,9 +6,10 @@ use std::sync::{Arc, OnceLock};
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{
-    BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch, copy_event_cells,
+    BatchBuilder, OwnedBatch, copy_event_cells,
     estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column,
 };
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
 use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, IidReader, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};

@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, make_array};
 use arrow_buffer::{ArrowNativeType, BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::{ArrayData, ArrayDataBuilder, BufferSpec, layout};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
 use crate::nested_layout;
@@ -277,7 +277,8 @@ mod tests {
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_ipc::writer::{DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
     use arrow_schema::{DataType, Field, Schema, UnionFields};
-    use rtdb_columnar::{MemoryBudget, MemoryReservation, copy_selected_cells};
+    use rtdb_columnar::copy_selected_cells;
+    use rtdb_types::{MemoryBudget, MemoryReservation};
 
     use super::prepare;
 

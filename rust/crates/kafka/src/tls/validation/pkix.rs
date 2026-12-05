@@ -1,7 +1,7 @@
 use std::{ffi::c_void, ptr, sync::Arc};
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{asn1::{Asn1Time, Asn1TimeRef}, ssl::SslContextBuilder, stack::{Stack, StackRef}, x509::{X509, X509PurposeId, X509Ref, X509StoreContext, X509StoreContextRef, verify::{X509VerifyFlags, X509VerifyParamRef}}};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::Result;
 use super::super::invalid;
 mod path;

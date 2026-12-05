@@ -863,7 +863,7 @@ async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page
     let everything = rows(session.query_sql(query, vec![]).await.unwrap()).await;
     assert_eq!(everything.len(), 900);
 
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 30);
+    let memory = rtdb_types::MemoryBudget::new(1 << 30);
     let mut accelerator = rtdb_search::SearchAccelerator::with_runtime(runtime);
     accelerator.max_candidates = 700;
     let recording = Arc::new(Recording { inner: Arc::new(accelerator), sizes: Default::default(), retained: Default::default() });
@@ -911,7 +911,7 @@ async fn partition_search(
     partitions: &[rtdb_fold::snapshot::Snapshot], storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
     sql: &str, accelerator: Option<Arc<dyn rtdb_query::ScanAccelerator>>,
 ) -> Vec<Vec<Value>> {
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 30);
+    let memory = rtdb_types::MemoryBudget::new(1 << 30);
     let catalog = rtdb_query::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(),
         rtdb_query::DatabaseSnapshot::new(partitions.to_vec().into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::clone(storage), rtdb_query::open_source),
     )]), false).unwrap();

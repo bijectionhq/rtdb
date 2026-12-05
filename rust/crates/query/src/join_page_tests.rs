@@ -2,7 +2,7 @@ use rtdb_query_operators::EmittedRelation;
 use rtdb_types::StructFields;
 use super::*;
 use rtdb_query_columnar::{BoxBatchCursor, ColumnBatch};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field,JoinKind,RegexForm,RegexReplacement};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;

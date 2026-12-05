@@ -2,7 +2,7 @@ use std::{pin::Pin, sync::Arc};
 
 use arrow_flight::FlightData;
 use futures::Stream;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 

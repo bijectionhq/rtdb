@@ -95,7 +95,7 @@ pub struct Transact {
     #[serde(skip)]
     pub custody_request_digest: Option<[u8; 32]>,
     #[serde(skip)]
-    pub request_memory: Option<Arc<rtdb_columnar::MemoryReservation>>,
+    pub request_memory: Option<Arc<rtdb_types::MemoryReservation>>,
 }
 
 const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v4\0";

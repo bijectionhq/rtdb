@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::{BatchBuilder, OwnedBatch};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_expr::{EvalContext, EvaluationScope, Parameters, evaluate_async};
 use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
 use rtdb_query::{QueryContext, QueryCursor};
@@ -874,7 +875,8 @@ mod tests {
     use arrow_array::{Array, FixedSizeListArray, Float32Array, RecordBatch, StringArray, cast::AsArray};
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field, Schema as ArrowSchema};
-    use rtdb_columnar::{MemoryBudget, OwnedBatch};
+    use rtdb_columnar::OwnedBatch;
+    use rtdb_types::MemoryBudget;
     use rtdb_expr::{EvalContext, EvaluationScope};
     use rtdb_plan::{Expr, Schema};
     use rtdb_query_functions::parameters::BoundParameters;

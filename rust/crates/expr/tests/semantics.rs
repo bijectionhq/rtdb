@@ -264,7 +264,8 @@ fn scalar_comparisons_and_not_preserve_nonnullable_boolean_schemas() {
 fn batch_evaluation_retains_unobserved_union_legs_and_empty_batch_type() {
     use std::sync::Arc;
     use arrow_array::{ArrayRef, BooleanArray, RecordBatch};
-    use rtdb_columnar::{MemoryBudget, from_field, read_value, to_field};
+    use rtdb_columnar::{from_field, read_value, to_field};
+    use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
 
     let ty = T::Scalar(S::Bool);
@@ -305,7 +306,7 @@ fn pre_epoch_casts_between_timestamp_types_floor_to_the_coarser_unit() {
 }
 
 fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+    rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
 }
 
 #[test]

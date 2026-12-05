@@ -304,7 +304,7 @@ mod reg_tests {
 
     #[test]
     fn pg_oid_tags_read_as_int_checked_values_equal_to_emitted_oids() {
-        let allocation = EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(1 << 20)).unwrap();
+        let allocation = EvaluationScope::new(&rtdb_types::MemoryBudget::new(1 << 20)).unwrap();
         let read = |tag: &str,representation: T| Decoded::read(&encode_msgpack(&tagged(tag,representation)).unwrap(),&allocation);
         for (tag,emitted,printed) in [("xt/oid",Value::Oid(12345),"Oid(oid=12345)"),("xt/regclass",Value::RegClass(12345),"RegClass(oid=12345)"),("xt/regproc",Value::RegProc(12345),"RegProc(oid=12345)")] {
             let value = read(tag,T::Integer(12345)).unwrap();

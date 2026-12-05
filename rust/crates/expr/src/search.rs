@@ -227,7 +227,7 @@ mod tests {
             ("search_score", Value::F64(Scorer::new(Query::parse(query), None).bm25_arrow(&tokens))),
         ] {
             let args = if name == "search_length" { &args[..1] } else { &args[..] };
-            let memory = rtdb_columnar::MemoryBudget::new(charge);
+            let memory = rtdb_types::MemoryBudget::new(charge);
             let allocation = crate::EvaluationScope::new(&memory).unwrap();
             let context = EvalContext { allocation: Some(&allocation), ..EvalContext::default() };
             assert_eq!(call(name, args, &context).unwrap().unwrap(), expected);

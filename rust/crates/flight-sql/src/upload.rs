@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use arrow_flight::{FlightData, PutResult, sql::{Command, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult, TableExistsOption, TableNotExistOption}};
 use prost::Message;
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
 use rtdb_types::TableRef;
 use tonic::{Response, Status, Streaming};

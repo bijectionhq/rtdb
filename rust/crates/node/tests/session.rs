@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::{OpenWrite, PlacedWrite, QueryCapture, QueryHead, Session, SessionService, WriteOperation};
@@ -59,7 +59,7 @@ impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Dat
     async fn await_transaction(&self, _: &str, tx_id: TxId, _: &CancellationToken) -> Result<TransactionResult> {
         let mut state = self.state.lock(); state.observations.push("apply");
         let tx_key = TransactionKey { tx_id, system_time: Timestamp(state.clock) };
-        Ok(match &state.abort { Some(error) => TransactionResult::Aborted { tx_key, error: Some(rtdb_format::transaction_result::RetainedAnomaly::new(error.clone(), &rtdb_columnar::MemoryBudget::new(1_000_000)).unwrap()) }, None => TransactionResult::Committed { tx_key } })
+        Ok(match &state.abort { Some(error) => TransactionResult::Aborted { tx_key, error: Some(rtdb_format::transaction_result::RetainedAnomaly::new(error.clone(), &rtdb_types::MemoryBudget::new(1_000_000)).unwrap()) }, None => TransactionResult::Committed { tx_key } })
     }
 }
 fn operation() -> WriteOperation { WriteOperation::sql("INSERT INTO foo (_id) VALUES (1)".into(), None) }

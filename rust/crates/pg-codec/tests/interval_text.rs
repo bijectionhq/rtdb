@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_pg_codec::{Format, decode, read_text};
 use rtdb_types::{PgType, TimeUnit, Value};
 

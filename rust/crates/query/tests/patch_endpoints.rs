@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap,sync::Arc};
-use rtdb_columnar::{MemoryBudget,read_value};
+use rtdb_columnar::read_value;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{ColumnId,Expr,Field,Relation,RelationNode,Schema};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;

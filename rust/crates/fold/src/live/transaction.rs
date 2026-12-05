@@ -8,8 +8,9 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{
-    BatchBuilder, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch, copy_event_cells,
+    BatchBuilder, EntityIdRef, OwnedBatch, copy_event_cells,
 };
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};

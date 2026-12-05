@@ -257,7 +257,7 @@ mod tests {
             r#"[{"type":"array","items":{"type":"float","connect.name":"Magnitude"}},"string","null"]"#,
             &[], &options, None,
         ).unwrap();
-        let mut context = ConversionContext::new(rtdb_columnar::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
         let mut bytes = vec![0, 4];
         bytes.extend_from_slice(&(-0.0_f32).to_le_bytes());
         bytes.extend_from_slice(&0x7fc1_2345_u32.to_le_bytes());

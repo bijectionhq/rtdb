@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
 use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
 use rtdb_cell::transaction::OrderedReceipt;

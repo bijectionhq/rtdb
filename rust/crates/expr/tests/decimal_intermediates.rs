@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
-use rtdb_columnar::{MemoryBudget, copy_array, read_value, to_field};
+use rtdb_columnar::{copy_array, read_value, to_field};
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{
     ArrowParameterCell, CompiledExpr, EvalContext, EvaluationScope, ExpressionInvocation,
     ExpressionRow, RowInput, evaluate_batch, evaluate_projection,

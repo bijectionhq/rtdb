@@ -4,7 +4,8 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeListArray, Int32Array, 
     RecordBatch, StringArray, StructArray, UInt8Array, UInt16Array, UInt32Array, cast::AsArray};
 use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation};
+use rtdb_columnar::BatchBuilder;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, RegexForm, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, TemporalFilter};
 use rtdb_types::{CalendarDate, CivilDate, DateUnit};
 use rtdb_types::{DecimalValue, ListValue, LogicalType, Result, TimeUnit, Value};

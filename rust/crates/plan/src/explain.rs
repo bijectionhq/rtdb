@@ -1,6 +1,6 @@
 use rtdb_types::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};

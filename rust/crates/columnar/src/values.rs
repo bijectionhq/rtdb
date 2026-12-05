@@ -23,9 +23,9 @@ pub fn build_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<Arra
 
 /// Builds a column from scalar evaluation results using bounded temporary cell storage.
 pub fn copy_evaluated_cells(
-    ty: &LogicalType, rows: usize, memory: &Arc<crate::MemoryBudget>,
+    ty: &LogicalType, rows: usize, memory: &Arc<rtdb_types::MemoryBudget>,
     mut bound: impl FnMut(usize) -> Result<usize>, mut read: impl FnMut(usize) -> Result<Value>,
-) -> Result<(ArrayRef, Arc<crate::MemoryReservation>)> {
+) -> Result<(ArrayRef, Arc<rtdb_types::MemoryReservation>)> {
     const CELLS: usize = 128;
     let overflow = || Anomaly::incorrect("rtdb/column-size", "Evaluated column exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
     let _inventory = memory.reserve(rows.div_ceil(CELLS).checked_mul(128)

@@ -3,7 +3,8 @@ use arrow_array::{Array, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_types::{Anomaly, ListKind, ListValue, LogicalType, Result, ScalarType, UriParts, Value};
 
-use crate::{EXTENSION_NAME_KEY, MemoryBudget, from_field, leg_name, read_value_as, schema::scalar_reader_accepts, to_field};
+use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::scalar_reader_accepts, to_field};
+use rtdb_types::MemoryBudget;
 use crate::values::union_read_type;
 
 pub struct ColumnPresence<'a> {
@@ -223,7 +224,7 @@ pub struct CellReadCheck<'a> {
 enum CellReadMode {
     Plain,
     Physical,
-    Logical { plan: ReadPlan, reservation: Arc<crate::MemoryReservation> },
+    Logical { plan: ReadPlan, reservation: Arc<rtdb_types::MemoryReservation> },
 }
 
 impl<'a> CellReadCheck<'a> {
@@ -299,7 +300,7 @@ fn ambiguous_union(field: &Field, logical: &LogicalType) -> Result<bool> {
     }
 }
 
-fn reserve_plan(field: &Field, memory: &Arc<MemoryBudget>) -> Result<Arc<crate::MemoryReservation>> {
+fn reserve_plan(field: &Field, memory: &Arc<MemoryBudget>) -> Result<Arc<rtdb_types::MemoryReservation>> {
     let bytes = field.size().checked_mul(8).ok_or_else(layout)?;
     memory.reserve(bytes)
 }

@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 fn compare(
     writer: &str,

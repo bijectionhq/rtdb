@@ -6,7 +6,8 @@ use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker,
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
 use futures::io::{AsyncRead, AsyncReadExt};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{ArrowStream, OwnedStream, RecordSpans};
 use rtdb_types::{Anomaly, LogicalType, Result};
 

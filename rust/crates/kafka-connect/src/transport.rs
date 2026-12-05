@@ -4,7 +4,7 @@ use bytes::Bytes;
 use futures::{future::BoxFuture, stream::BoxStream};
 use http::{HeaderMap, Method, StatusCode};
 use rdkafka::ClientConfig;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{AllocationScope, Result, source::KafkaClusterConfig};
 use url::Url;
 

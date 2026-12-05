@@ -88,14 +88,15 @@ fn set_hash_is_order_independent_and_list_hash_preserves_order() {
 }
 #[test]
 fn murmur3_x86_vectors_include_nonempty_tails() {
-    assert_eq!(rtdb_columnar::murmur3_32(b"", 0), 0);
-    assert_eq!(rtdb_columnar::murmur3_32(b"foo", 0), 0xf6a5_c420);
-    assert_eq!(rtdb_columnar::murmur3_32(b"hello", 0), 0x248b_fa47);
+    assert_eq!(rtdb_types::murmur3_32(b"", 0), 0);
+    assert_eq!(rtdb_types::murmur3_32(b"foo", 0), 0xf6a5_c420);
+    assert_eq!(rtdb_types::murmur3_32(b"hello", 0), 0x248b_fa47);
 }
 
 #[test]
 fn murmur_vector_hash_uses_signed_widths_ieee_bytes_and_null_zero() {
-    use rtdb_columnar::{hash_value_murmur3, murmur3_32};
+    use rtdb_columnar::hash_value_murmur3;
+    use rtdb_types::murmur3_32;
     assert_eq!(hash_value_murmur3(&Value::Null, 91).unwrap(), 0);
     assert_eq!(hash_value_murmur3(&Value::Bool(true), 91).unwrap(), 17);
     assert_eq!(hash_value_murmur3(&Value::Bool(false), 91).unwrap(), 19);

@@ -3,7 +3,8 @@ mod range_scan;
 use std::sync::Arc;
 
 use rtdb_keys::storage::cache::{BufferPool, Cached, View};
-use rtdb_columnar::{IidView, MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::{IidView, OwnedBatch};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::EventBatch;
 use rtdb_fold::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_fold::inventory::CatalogTrie;

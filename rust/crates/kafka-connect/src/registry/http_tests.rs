@@ -23,7 +23,7 @@ async fn registry_requests_accept_only_ok_or_no_content_as_success() {
         });
         let spec = PluginSpec { class_name: "io.confluent.connect.avro.AvroConverter".into(), options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]) };
         let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+        let memory = rtdb_types::MemoryBudget::new(1 << 27);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let result = converter.request(&["status".into()], None, &mut context).await;
         match expected { Some(expected) => assert_eq!(result.unwrap(), expected), None => assert!(result.is_err()) }
@@ -61,7 +61,7 @@ async fn stock_avro_converter_parses_fetched_schema_strings_with_avros_comment_p
     ]) };
     let plugins = crate::PluginRegistry::default().with_broker(crate::transport::test_broker());
     let mut converter = plugins.converter(&spec, false).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+    let memory = rtdb_types::MemoryBudget::new(1 << 27);
     let mut context = ConversionContext::new(Arc::clone(&memory));
     let data = tokio::time::timeout(std::time::Duration::from_secs(5), converter.decode("events", Some(&[0, 0, 0, 0, 17, 14]), &mut context))
         .await.unwrap().unwrap();
@@ -103,7 +103,7 @@ async fn invalid_avro_schema_precedes_version_lookup_and_preserves_the_cached_pl
         ("max.schemas.per.subject".into(), "1".into()),
     ]) };
     let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+    let memory = rtdb_types::MemoryBudget::new(1 << 27);
     let mut context = ConversionContext::new(Arc::clone(&memory));
     let first = tokio::time::timeout(std::time::Duration::from_secs(5), converter.schema("events", 17, &mut context)).await.unwrap().unwrap();
     assert_eq!(first.subject, "ns.Event");
@@ -154,7 +154,7 @@ async fn writer_schema_id_projects_eligible_envelopes_and_uses_legacy_for_other_
             options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]),
         };
         let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+        let memory = rtdb_types::MemoryBudget::new(1 << 27);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let document = tokio::time::timeout(std::time::Duration::from_secs(5), converter.schema("events", 17, &mut context)).await.unwrap().unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), server).await.unwrap().unwrap();
@@ -189,7 +189,7 @@ async fn eligible_schema_id_response_uses_typed_admission_on_the_live_get() {
         options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]),
     };
     let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+    let memory = rtdb_types::MemoryBudget::new(1 << 27);
     let transport_charge = {
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let path = ["schemas".into(), "ids".into(), "17".into()];
@@ -241,7 +241,7 @@ async fn raw_registry_response_owns_exact_bytes_after_the_request_context_drops(
         };
         let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
         let response_allowance = converter.maximum_schema_bytes * 4;
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+        let memory = rtdb_types::MemoryBudget::new(1 << 27);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let response = converter.request_raw(&["raw".into()], &[], None, &mut context).await.unwrap();
         server.await.unwrap();
@@ -278,7 +278,7 @@ async fn chunked_raw_registry_input_preserves_a_multi_window_body_and_duplicate_
     let spec = PluginSpec { class_name: "io.confluent.connect.avro.AvroConverter".into(), options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]) };
     let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
     let allowance = converter.maximum_schema_bytes * 4;
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+    let memory = rtdb_types::MemoryBudget::new(1 << 27);
     let mut context = ConversionContext::new(Arc::clone(&memory));
     let response = converter.request_raw(&["windows".into()], &[], None, &mut context).await.unwrap();
     server.await.unwrap();
@@ -306,7 +306,7 @@ async fn incomplete_http_bodies_fail_before_interpreting_their_json_prefix() {
         });
         let spec = PluginSpec { class_name: "io.confluent.connect.avro.AvroConverter".into(), options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]) };
         let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+        let memory = rtdb_types::MemoryBudget::new(1 << 27);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let failure = if schema_id {
             converter.fetch_schema_id(17, &mut context).await.err().unwrap()
@@ -339,7 +339,7 @@ async fn registry_http_input_keeps_content_length_stream_limits_and_present_empt
         let spec = PluginSpec { class_name: "io.confluent.connect.avro.AvroConverter".into(), options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]) };
         let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
         converter.maximum_schema_bytes = maximum;
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+        let memory = rtdb_types::MemoryBudget::new(1 << 27);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let result = converter.request_raw(&["limit".into()], &[], None, &mut context).await;
         match expected {
@@ -371,7 +371,7 @@ async fn cancelling_raw_registry_collection_closes_the_pending_body_and_releases
     });
     let spec = PluginSpec { class_name: "io.confluent.connect.avro.AvroConverter".into(), options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]) };
     let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
+    let memory = rtdb_types::MemoryBudget::new(1 << 27);
     let mut context = ConversionContext::new(Arc::clone(&memory));
     let path = ["cancel".into()];
     let mut request = Box::pin(converter.request_raw(&path, &[], None, &mut context));
@@ -416,7 +416,7 @@ async fn registry_requests_use_the_supplied_transport() -> Result<()> {
         options: BTreeMap::from([("schema.registry.url".into(), "https://registry.invalid".into())]),
     };
     let mut converter = RegistryConverter::with_parsers(&spec, RegistryFormat::Avro, false, Some(broker), ParserFactories::default())?;
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 24);
+    let memory = rtdb_types::MemoryBudget::new(1 << 24);
     let mut context = ConversionContext::new(Arc::clone(&memory));
     let response = converter.request(&["schemas".into(), "ids".into(), "7".into()], None, &mut context).await?;
     assert_eq!(response["schema"].as_str(), Some("fixture"));

@@ -513,7 +513,7 @@ async fn f5_schemaless_converter_preserves_packed_list_layout_and_budget() {
     let mut direct_budget = DecodeBudget::new(bytes.len()).unwrap();
     direct_budget.claim(bytes.len().saturating_mul(64)).unwrap();
     let direct = schemaless(json, 0, &mut direct_budget).unwrap();
-    let mut context = ConversionContext::new(rtdb_columnar::MemoryBudget::new(1 << 24));
+    let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
     let converted = JsonConverter { enabled: false, replace: true, schema: None }
         .decode("events", Some(bytes), &mut context).await.unwrap();
     assert_eq!(direct_budget.remaining, legacy_budget.remaining);

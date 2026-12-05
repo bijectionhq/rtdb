@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, FixedSizeListArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use crate::{Column, ColumnBatch, SelectedColumn, SelectedRows, gather_cells};
 use rtdb_types::{ListKind, LogicalType, Value};
 

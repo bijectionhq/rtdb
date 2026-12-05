@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PlacedAttempt, envelope::{ReplicaBody, ReplicaEnvelope}};
 use rtdb_format::generated::xtdb::log::proto::{self, AcceptanceStage};
 use rtdb_fold::live::StagedWrite;

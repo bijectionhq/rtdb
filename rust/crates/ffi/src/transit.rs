@@ -1,6 +1,7 @@
 use rtdb_types::StructFields;
 use std::sync::Arc;
-use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation, arrow_relayout_bound, relayout_arrow_column, to_field};
+use rtdb_columnar::{BatchBuilder, arrow_relayout_bound, relayout_arrow_column, to_field};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::transit::{TransitValue as T, encode_json};
 use rtdb_session::{AutonomousTxOptions, CommitResult};
 use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp};

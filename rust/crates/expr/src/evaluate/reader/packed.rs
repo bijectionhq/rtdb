@@ -133,7 +133,7 @@ mod tests {
         }
         assert!(cast(&input, Target::Cast(&target), false, 1..2, true, &context).unwrap().is_none());
         assert!(cast(&input, Target::Cast(&target), false, 0..4, true, &context).unwrap().is_none());
-        let memory = rtdb_columnar::MemoryBudget::new(4096);
+        let memory = rtdb_types::MemoryBudget::new(4096);
         let scope = crate::EvaluationScope::new(&memory).unwrap();
         let limited = context.with_allocation(&scope);
         assert!(cast(&input, Target::Cast(&target), false, 0..items.len(), false, &limited)

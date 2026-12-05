@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, NullArray, RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaRef};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFunding, retain_result_array, to_field};
+use rtdb_columnar::{OwnedBatch, ResultArrayFunding, retain_result_array, to_field};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::Schema;
 use rtdb_types::{LogicalType, Result};
 

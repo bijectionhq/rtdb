@@ -5,7 +5,7 @@ use crate::arrow_reduction::admits_dense_temporal;
 use crate::grouped::{AggregateScalars, square_column};
 use rtdb_plan::PageBuilder;
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Expr,Field,Relation,RelationNode,SortExpr};
 use rtdb_types::{Anomaly,TimeUnit,Timestamp};
 

@@ -11,7 +11,7 @@ use super::fixture_context;
 #[cfg(test)]
 #[test]
 fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
 
     use rtdb_types::Timestamp;
@@ -44,7 +44,7 @@ fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
 
     use rtdb_types::CivilDate;

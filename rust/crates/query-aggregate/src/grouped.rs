@@ -2,7 +2,8 @@ use std::{cmp::Ordering, collections::HashMap, mem::size_of, sync::Arc};
 
 use arrow_array::{cast::AsArray, types::Decimal128Type};
 use arrow_schema::DataType;
-use rtdb_columnar::{CellReadCheck, MemoryBudget, MemoryReservation};
+use rtdb_columnar::CellReadCheck;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_query_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
@@ -50,7 +51,7 @@ pub struct Rows<'a> {
 
 pub enum AggregateCell<'a> {
     Borrowed(&'a Value),
-    Read { value: Value, _reservation: Arc<rtdb_columnar::MemoryReservation> },
+    Read { value: Value, _reservation: Arc<rtdb_types::MemoryReservation> },
 }
 
 impl AsRef<Value> for AggregateCell<'_> {
@@ -171,7 +172,7 @@ pub fn count_is_present(page: Rows<'_>, typed: Option<&Column>, row: usize, argu
 
 pub struct GroupStates<T> {
     pub values: Vec<T>,
-    state: Arc<rtdb_columnar::MemoryBudget>,
+    state: Arc<rtdb_types::MemoryBudget>,
     reservation: Arc<MemoryReservation>,
 }
 

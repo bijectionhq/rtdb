@@ -20,7 +20,6 @@ async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 prost.workspace = true
-rtdb-columnar.workspace = true
 rtdb-native-api.workspace = true
 rtdb-session.workspace = true
 rtdb-types.workspace = true

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_columnar::{MemoryBudget, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::MemoryBudget;
 use rtdb_format::ipc::PageProjection;
 use rtdb_fold::live::IndexBatch;
 use rtdb_query_scan::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};

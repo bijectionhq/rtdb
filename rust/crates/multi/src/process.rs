@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_store::directory::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};

@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 fn plan(text: &str) -> Arc<AvroDatumPlan> { Arc::new(AvroDatumPlan::parse(text, &[], &BTreeMap::new()).unwrap()) }
 fn context() -> ConversionContext { ConversionContext::new(MemoryBudget::new(1 << 24)) }

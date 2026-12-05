@@ -119,7 +119,7 @@ pub(super) fn bytea(text: &str) -> Result<Cow<'_, [u8]>> {
 
 #[test]
 fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let memory = rtdb_types::MemoryBudget::new(1 << 20);
     for (text, expected) in [
         (r"a\000\\\377z", b"a\x00\\\xffz".as_slice()),
         ("\\x61 00\t5c\nFF\r7A", b"a\x00\\\xffz".as_slice()),

@@ -1,6 +1,6 @@
 use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::{Anomaly, Result, Timestamp};
 
 use crate::{

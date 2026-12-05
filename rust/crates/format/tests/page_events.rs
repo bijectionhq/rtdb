@@ -139,7 +139,7 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
     let absent_page = page(&absent, None);
     let events = [ArrowEvent(right_page[0].clone()), ArrowEvent(absent_page[0].clone()), ArrowEvent(left_page[1].clone())];
     let output = fields(Some(left.join(&right).maybe()));
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 18);
+    let memory = rtdb_types::MemoryBudget::new(1 << 18);
 
     let actual = copy_compaction_batch(&events, Some(output.clone()), None, true, false, &memory).unwrap();
 
@@ -160,7 +160,7 @@ fn compaction_admits_typed_null_padding_before_allocating_it() {
     let page = build_event_batch_with_recency(&[event], Some(StructFields::new()), None, false).unwrap();
     let page = EventBatch::new(page).unwrap().page_events().unwrap();
     let output = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(1 << 20)).maybe())]);
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 18);
+    let memory = rtdb_types::MemoryBudget::new(1 << 18);
 
     let error = copy_compaction_batch(&[ArrowEvent(page[0].clone())], Some(output), None, false, false, &memory).unwrap_err();
 
@@ -194,7 +194,7 @@ fn compaction_preserves_ipc_bytes_of_unions_below_null_parents() {
     let input = build_event_batch_with_recency(&events, Some(fields.clone()), None, false).unwrap();
     let input = EventBatch::new(input).unwrap().page_events().unwrap();
     let selection = [ArrowEvent(input[2].clone()), ArrowEvent(input[1].clone()), ArrowEvent(input[0].clone())];
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 18);
+    let memory = rtdb_types::MemoryBudget::new(1 << 18);
 
     let actual = copy_compaction_batch(&selection, Some(fields.clone()), None, false, false, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&[events[2].clone(), events[1].clone(), events[0].clone()], Some(fields), None, false).unwrap();
@@ -224,7 +224,7 @@ fn compaction_preserves_bottom_fields_when_widening_a_visible_struct_to_a_union(
     let bottom = encode(&events[..1], document(LogicalType::Nothing));
     let defined = encode(&events[1..], target.clone());
     let selection = [ArrowEvent(bottom[0].clone()), ArrowEvent(defined[0].clone()), ArrowEvent(defined[1].clone())];
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 19);
+    let memory = rtdb_types::MemoryBudget::new(1 << 19);
 
     let actual = copy_compaction_batch(&selection, Some(target.clone()), None, false, false, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&events, Some(target), None, false).unwrap();
@@ -255,7 +255,7 @@ fn compaction_retries_nested_undefined_encoding_without_allocating_inactive_unio
     let batch = copy_event_batch_with_recency(&events, Some(fields), None, false).unwrap();
     let reference = write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
     let file = tempfile::NamedTempFile::new().unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 19);
+    let memory = rtdb_types::MemoryBudget::new(1 << 19);
     let mut writer = rtdb_format::ipc::ArrowFileWriter::new_reserved(file.reopen().unwrap(), batch.schema_ref(), &memory).unwrap();
     let body = rtdb_format::ipc::schema_translation_bound(batch.schema_ref()).unwrap()
         + 4 * batch.columns().iter().map(|column| column.get_array_memory_size()).sum::<usize>();
@@ -295,7 +295,7 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
         let selected = [ArrowEvent(page[1].clone()), ArrowEvent(page[0].clone()), ArrowEvent(page[0].clone())];
         let expected = copy_event_batch_with_recency(&[events[1].clone(), events[0].clone(), events[0].clone()],
             Some(target.clone()), None, false).unwrap();
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let memory = rtdb_types::MemoryBudget::new(1 << 20);
         let actual = copy_compaction_batch(&selected, Some(target), None, false, false, &memory).unwrap();
         assert_eq!(write_file(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap(),
             write_file(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap());

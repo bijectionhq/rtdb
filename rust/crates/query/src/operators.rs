@@ -573,7 +573,7 @@ pub(crate) fn build_ordered_columns(
     }))
 }
 
-fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<Arc<rtdb_columnar::MemoryReservation>> {
+fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<Arc<rtdb_types::MemoryReservation>> {
     let state_bound = runtime.operators().state_bound(|| {
         let relation = runtime.relation();
         let mut state_bound = rtdb_plan::local_relation_allocation_bound(relation)?;
@@ -975,13 +975,13 @@ impl ApplyReuse {
 struct CompletedApplies {
     reuse: ApplyReuse,
     spans: std::collections::VecDeque<(Option<i64>, std::ops::Range<usize>)>,
-    _reservation: Arc<rtdb_columnar::MemoryReservation>,
+    _reservation: Arc<rtdb_types::MemoryReservation>,
 }
 
 impl CompletedApplies {
     const KEYS: usize = 16;
 
-    fn new(reuse: ApplyReuse, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Option<Self> {
+    fn new(reuse: ApplyReuse, memory: &Arc<rtdb_types::MemoryBudget>) -> Option<Self> {
         let reservation = memory.reserve(1024).ok()?;
         Some(Self { reuse, spans: std::collections::VecDeque::with_capacity(Self::KEYS), _reservation: reservation })
     }
@@ -1262,7 +1262,7 @@ mod join_page_tests;
 #[cfg(test)]
 mod template_tests {
     use super::*;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Field, UnaryOp};
     use rtdb_types::ScalarType;
 

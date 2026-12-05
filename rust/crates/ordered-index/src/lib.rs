@@ -21,7 +21,8 @@ mod usage;
 use std::{collections::BTreeMap, future::Future, mem::size_of, sync::Arc};
 
 use arrow_array::RecordBatch;
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_types::{Anomaly, Result, TableRef};

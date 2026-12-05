@@ -1,6 +1,6 @@
 use super::*;
 use rdkafka::mocking::MockCluster;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 #[test]
 fn the_actual_dlq_producer_attaches_its_native_account_and_metadata_retains_the_capacity_lease() {

@@ -1,7 +1,7 @@
 use std::{cmp::Ordering, collections::BTreeSet, ptr, sync::Arc};
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{asn1::{Asn1BitString, Asn1Object, Asn1TimeRef}, nid::Nid, stack::Stack, x509::{X509, X509Ref}};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::Result;
 use super::invalid;
 mod native;
@@ -102,7 +102,7 @@ fn server_extensions(certificate: &X509Ref) -> Result<()> {
     critical_extensions(certificate, &[Nid::BASIC_CONSTRAINTS, Nid::SUBJECT_ALT_NAME, Nid::KEY_USAGE, Nid::EXT_KEY_USAGE, Nid::NETSCAPE_CERT_TYPE])
 }
 
-fn pkix_server_usage(certificate: &X509Ref, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<()> {
+fn pkix_server_usage(certificate: &X509Ref, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<()> {
     super::security::verify_pkix_server_usage(certificate, memory)?;
     if !bit_extension(certificate, Nid::NETSCAPE_CERT_TYPE, 0x40)? { return Err(invalid("TLS server Netscape certificate type excludes SSL servers")); }
     Ok(())

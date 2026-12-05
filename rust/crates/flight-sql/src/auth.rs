@@ -142,7 +142,7 @@ mod tests {
     #[tokio::test]
     async fn label_scope_survives_flight_credential_authentication() {
         use rtdb_session::auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use serde_json::json;
 
         struct Issuer(Arc<MemoryBudget>);
@@ -187,7 +187,7 @@ mod tests {
     #[tokio::test]
     async fn trusted_login_has_no_verified_custody_credential() {
         use rtdb_session::auth::{AuthConfig, NativeHttp, Secret};
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use std::time::Duration;
 
         let memory = MemoryBudget::new(1 << 20);
@@ -264,7 +264,7 @@ mod tests {
     #[tokio::test]
     async fn authentication_rejection_messages_match_xtdb_authn() {
         use rtdb_session::auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use serde_json::json;
 
         struct Issuer(Arc<MemoryBudget>);
@@ -347,7 +347,7 @@ mod tests {
     #[tokio::test]
     async fn authentication_rejections_match_xtdb_messages() {
         use rtdb_session::auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use serde_json::json;
 
         struct Issuer(Arc<MemoryBudget>);

@@ -6,7 +6,7 @@ use rtdb_types::{Result,Value as V};
 fn tag(name: &str,representation: T) -> T { T::Tagged { tag: name.into(),representation: Box::new(representation) } }
 fn text(value: &str) -> T { T::String(value.into()) }
 fn evaluate_bytes(bytes: Vec<u8>) -> Result<V> {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let value = Expr::Literal(V::Transit(bytes));
     evaluate(&Expr::Field { data_type: field_type(&value.data_type(),"chosen"),expr: Box::new(value),name: "chosen".into() },&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() })
 }

@@ -4,7 +4,7 @@ use rtdb_types::StructFields;
 use std::{path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, log::proto::publication, metadata::MetadataBuilder};
 use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_fold::{PartitionState, PartitionValue};

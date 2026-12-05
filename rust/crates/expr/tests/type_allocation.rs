@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, expression_type};
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{LogicalType, ScalarType, Value};

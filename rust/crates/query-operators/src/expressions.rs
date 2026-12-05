@@ -19,7 +19,7 @@ use arrow_buffer::BooleanBufferBuilder;
 #[cfg(test)]
 use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_query_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, PredicateSelection,
     SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, conform,

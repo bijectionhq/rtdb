@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 #[test]
 fn kafka_random_contexts_have_independent_lifetimes_and_signature_defaults() {

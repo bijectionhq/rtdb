@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_host::config::{ConfigurationEnvironment, EnvironmentValue, NodeConfiguration, ParsedConfiguration};
 use rtdb_types::Result;
 

@@ -7,7 +7,8 @@ use arrow_flight::{
 };
 use arrow_schema::{Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::StatementRead;
 use rtdb_types::TableRef;
 use tonic::{Response, Status};

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Converter, PluginSpec};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use serde_json::{Value as Json, json};
 use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

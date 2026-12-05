@@ -77,7 +77,7 @@ pub(crate) fn evidence_row_revision(
     batch: &arrow_array::RecordBatch,
     row: usize,
     expected_id: &rtdb_types::EntityId,
-    memory: &Arc<rtdb_columnar::MemoryBudget>,
+    memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<Timestamp> {
     owned_row_revision_for(batch, row, EntityIdRef::from(expected_id), memory)
 }
@@ -85,14 +85,14 @@ pub(crate) fn evidence_row_revision(
 #[doc(hidden)]
 fn owned_row_revision_for(
     batch: &arrow_array::RecordBatch, row: usize, expected_id: EntityIdRef<'_>,
-    memory: &Arc<rtdb_columnar::MemoryBudget>,
+    memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<Timestamp> {
     owned_row_revision_with_identity(batch, row, expected_id, memory)
 }
 
 fn owned_row_revision_with_identity(
     batch: &arrow_array::RecordBatch, row: usize, expected_id: EntityIdRef<'_>,
-    memory: &Arc<rtdb_columnar::MemoryBudget>,
+    memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<Timestamp> {
     let schema = batch.schema_ref();
     let cell = rtdb_columnar::ArrowCell::named(batch, "_id", row)
@@ -157,7 +157,7 @@ pub struct OwnedChangeEntry {
     pub publication: TransactionKey,
     pub through_events: i64,
     pub value: Value,
-    pub retained: Arc<rtdb_columnar::MemoryReservation>,
+    pub retained: Arc<rtdb_types::MemoryReservation>,
 }
 
 pub async fn read_owned_fixed_range_rule(

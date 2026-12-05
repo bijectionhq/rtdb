@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_types::Result;
 use rtdb_keys::storage::disk_cache::DiskCache;

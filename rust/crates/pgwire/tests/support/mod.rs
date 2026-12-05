@@ -4,7 +4,7 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_types::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};

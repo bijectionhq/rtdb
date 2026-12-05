@@ -28,7 +28,8 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream::FuturesOrdered};
 #[cfg(test)]
 use futures::future::BoxFuture;
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::arrow_flow;
 use rtdb_format::{data::{PutText}, metadata::MetadataNode};
 use rtdb_types::object_keys::{TableSlug, TrieKey};

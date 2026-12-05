@@ -5,7 +5,7 @@ use rtdb_query_columnar::BatchCursor;
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::{data::{StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::inventory::CatalogTrie;

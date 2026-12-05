@@ -4,7 +4,8 @@ use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use rtdb_columnar::{MemoryBudget, read_value};
+use rtdb_columnar::read_value;
+use rtdb_types::MemoryBudget;
 use rtdb_format::{data::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};

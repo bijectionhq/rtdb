@@ -6,7 +6,8 @@ use arrow_array::{
     builder::{BinaryBuilder, BooleanBuilder, FixedSizeBinaryBuilder, Float32Builder, Float64Builder, Int16Builder, Int32Builder, Int64Builder, StringBuilder},
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{WalListColumn, WalListRow, tstzrange_field};
 use rtdb_types::{LogicalType, Result, TableRef, Value};
 

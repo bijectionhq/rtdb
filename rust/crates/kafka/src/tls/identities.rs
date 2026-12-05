@@ -1,7 +1,7 @@
 use std::sync::{Arc, OnceLock};
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{error::ErrorStack, ex_data::Index, pkey::{PKey, Private}, ssl::{Ssl, SslRef}, stack::Stack, x509::X509};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tls::{KeyStore, ProtectedKeyStore, StoreFormat, StoreUse, SunX509JksStore, SunX509Pkcs12Store};
 use rtdb_types::Result;
 use zeroize::Zeroizing;

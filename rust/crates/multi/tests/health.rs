@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

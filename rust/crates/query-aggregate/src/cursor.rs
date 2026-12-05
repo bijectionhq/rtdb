@@ -3,7 +3,8 @@ use std::{cmp::Ordering, collections::{HashMap, HashSet}, mem::size_of, sync::Ar
 use arrow_array::{Array, cast::AsArray, types::*};
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
-use rtdb_columnar::{ArrowCell, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::MemoryReservation;
 use rtdb_expr::{is_true, sql_eq_in_timezone};
 use rtdb_types::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
@@ -62,7 +63,7 @@ pub struct AggregateCursor<W: AggregateWork> {
 struct ReducedGroups {
     keys: ColumnBatch,
     columns: Vec<AggregateColumn>,
-    _reservation: Arc<rtdb_columnar::MemoryReservation>,
+    _reservation: Arc<rtdb_types::MemoryReservation>,
 }
 impl<W: AggregateWork> AggregateCursor<W> {
     /// `projected` when the batches passed through a column projection, which admits each cell's dates as it copies it.
@@ -112,7 +113,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Some(positions)
     }
 
-    async fn reduce_global(&mut self, input: AggregateInput) -> Result<(Vec<AggregateColumn>, Arc<rtdb_columnar::MemoryReservation>)> {
+    async fn reduce_global(&mut self, input: AggregateInput) -> Result<(Vec<AggregateColumn>, Arc<rtdb_types::MemoryReservation>)> {
         let AggregateInput { mut batches, projected } = input;
         let (mut columns, reservation) = self.accumulators()?;
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates);
@@ -132,7 +133,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Ok((columns, reservation))
     }
 
-    fn accumulators(&self) -> Result<(Vec<AggregateColumn>, Arc<rtdb_columnar::MemoryReservation>)> {
+    fn accumulators(&self) -> Result<(Vec<AggregateColumn>, Arc<rtdb_types::MemoryReservation>)> {
         let bytes = self.aggregates.len().checked_mul(std::mem::size_of::<AggregateColumn>())
             .ok_or_else(|| invalid("aggregate-size", "Aggregate column container overflow"))?;
         let reservation = self.execution.memory().reserve(bytes)?;
@@ -631,13 +632,13 @@ struct CollectionVectors {
     groups: Vec<Vec<(usize, usize)>>,
     selected: usize,
     present: bool,
-    reservation: Arc<rtdb_columnar::MemoryReservation>,
+    reservation: Arc<rtdb_types::MemoryReservation>,
     order: Option<CollectionOrder>,
     projected: bool,
 }
 
 impl CollectionVectors {
-    fn new(memory: &Arc<rtdb_columnar::MemoryBudget>, order: Option<CollectionOrder>) -> Result<Self> {
+    fn new(memory: &Arc<rtdb_types::MemoryBudget>, order: Option<CollectionOrder>) -> Result<Self> {
         Ok(Self { batches: Vec::new(), groups: Vec::new(), selected: 0, present: false, reservation: memory.reserve(4096)?, order, projected: false })
     }
 
@@ -689,7 +690,7 @@ impl CollectionVectors {
     }
 
     async fn finish(mut self, groups: usize, aggregate: &AggregateExpr, output: &rtdb_plan::Field,
-        execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
+        execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_types::MemoryReservation>)> {
         if let AggregateFunction::Percentile { kind, fraction: PercentileFraction::Literal(fraction), descending } = aggregate.function {
             let input = aggregate.argument.as_ref().map_or(LogicalType::Nothing, rtdb_plan::Expr::data_type);
             return self.percentiles(groups, kind, fraction, descending, input, output, execution).await;
@@ -718,7 +719,7 @@ impl CollectionVectors {
     }
 
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
-        output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
+        output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_types::MemoryReservation>)> {
         use rtdb_query_columnar::ScalarKey;
         let context = execution;
         let memory = context.memory();
@@ -1027,7 +1028,7 @@ impl CollectionOrder {
 
 struct CollectionInput {
     batches: std::vec::IntoIter<ColumnBatch>,
-    _reservation: Arc<rtdb_columnar::MemoryReservation>,
+    _reservation: Arc<rtdb_types::MemoryReservation>,
 }
 
 #[async_trait]

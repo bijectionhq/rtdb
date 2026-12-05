@@ -5,7 +5,8 @@ use arrow_array::{
     builder::{ArrayBuilder, BinaryBuilder, StringBuilder},
 };
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{ArrowCell, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{AnomalyKind, ListKind, LogicalType, Result, ScalarType, Value};
 

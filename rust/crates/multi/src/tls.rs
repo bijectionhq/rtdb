@@ -1,5 +1,5 @@
 use std::{fs::File, io::Read, sync::Arc};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 use rtdb_types::{Anomaly, Result};
 use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, pem::PemObject}, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};

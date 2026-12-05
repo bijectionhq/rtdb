@@ -1,5 +1,5 @@
 use std::{collections::VecDeque, sync::Arc};
-use rtdb_columnar::{MemoryBudget,MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Iid,Result};
 
 

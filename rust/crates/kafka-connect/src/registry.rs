@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc, time::Instant};
 use async_trait::async_trait;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::Result;
 use crate::transport::{BrokerTransport, HttpBody, HttpClient};
 use rtdb_java_date::java_text::JavaText;
@@ -610,7 +610,7 @@ mod configuration_tests {
         for mode in ["specific.avro.reader", "schema.reflection"] {
             assert!(configured(mode, "invalid").is_err());
             let mut converter = configured(mode, "true").unwrap();
-            let mut context = ConversionContext::new(rtdb_columnar::MemoryBudget::new(1 << 24));
+            let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
             assert_eq!(converter.decode("events", None, &mut context).await.unwrap().value, rtdb_types::Value::Null);
             let writer = document(&mut converter, r#""int""#, &mut context).await;
             let key = converter.bind_reader("events", 1, writer, None, &mut context).await.unwrap();
@@ -623,7 +623,7 @@ mod configuration_tests {
     async fn reader_binding_rejects_class_dependent_schemas_after_configuration() {
         for mode in ["specific.avro.reader", "schema.reflection"] {
             let mut converter = configured(mode, "true").unwrap();
-            let mut context = ConversionContext::new(rtdb_columnar::MemoryBudget::new(1 << 24));
+            let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
             for schema in [r#"{"type":"record","name":"Missing","fields":[]}"#, r#"{"type":"int","custom":"property"}"#] {
                 let writer = document(&mut converter, schema, &mut context).await;
                 assert!(converter.bind_reader("events", 1, writer, None, &mut context).await.is_err());
@@ -635,7 +635,7 @@ mod configuration_tests {
     #[tokio::test]
     async fn explicit_specific_reader_binding_bypasses_primitive_class_construction() {
         let mut converter = configured("specific.avro.reader", "true").unwrap();
-        let mut context = ConversionContext::new(rtdb_columnar::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
         let writer = document(&mut converter, r#"{"type":"int","custom":"property"}"#, &mut context).await;
         let reader = document(&mut converter, r#""long""#, &mut context).await;
         assert!(converter.bind_reader("events", 1, writer, Some(reader), &mut context).await.is_ok());

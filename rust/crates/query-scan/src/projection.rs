@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, StructArray, TimestampMicrosecondArray, UnionArray, builder::{BinaryBuilder, BooleanBuilder, Int64Builder, TimestampMicrosecondBuilder}};
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, from_field};
+use rtdb_columnar::from_field;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::PutText;
 use rtdb_fold::live::IndexBatch;
 use rtdb_plan::Field;

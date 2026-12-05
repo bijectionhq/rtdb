@@ -1,5 +1,5 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::source::{PgPosition, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart, SourceWrite};
 use rtdb_types::Value;

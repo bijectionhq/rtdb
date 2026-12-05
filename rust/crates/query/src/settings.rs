@@ -1,7 +1,7 @@
 
 use rtdb_types::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_fold::read::Read;
 use rtdb_plan::{QuerySettings, SettingValue};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};

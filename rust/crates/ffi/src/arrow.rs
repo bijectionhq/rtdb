@@ -7,7 +7,8 @@ use arrow_array::{
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::{FFI_ArrowSchema, Flags}};
-use rtdb_columnar::{DecimalParameters, DeclaredBatch, MemoryBudget, MemoryReservation, OwnedBatch, to_field};
+use rtdb_columnar::{DecimalParameters, DeclaredBatch, OwnedBatch, to_field};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{ArrowArgumentTypes, SqlArguments};
 use rtdb_types::{Anomaly, LogicalType, Result};
 

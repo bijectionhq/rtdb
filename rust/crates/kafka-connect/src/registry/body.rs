@@ -1,7 +1,7 @@
 use std::{num::NonZeroUsize, sync::Arc};
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::{Anomaly, Result};
 use crate::error;
 type Error = &'static str;

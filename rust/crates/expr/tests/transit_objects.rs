@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async};
 use rtdb_format::transit::{TransitValue as T,decode_msgpack,encode_json,encode_msgpack};
 use rtdb_plan::{Expr,Schema,field_type};
@@ -9,7 +9,7 @@ fn text(value: &str) -> T { T::String(value.into()) }
 fn expression(bytes: Vec<u8>) -> Expr { let expr = Expr::Literal(V::Transit(bytes));Expr::Field { data_type: field_type(&expr.data_type(),"chosen"),expr: Box::new(expr),name: "chosen".into() } }
 fn object(value: T) -> T { T::Map(vec![(T::Keyword("chosen".into()),value)]) }
 fn selected(value: T) -> Result<T> {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let value = evaluate(&expression(encode_msgpack(&object(value))?),&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() })?;
     let V::Transit(bytes) = value else { panic!("Transit") };decode_msgpack(&bytes)
 }
@@ -59,7 +59,7 @@ fn registered_scalar_objects_validate_and_canonicalize_their_writer_forms() {
 
 #[tokio::test]
 async fn registered_children_are_constructed_before_selection_and_unknown_wrapping() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for malformed in [
         tag("r",text("http://[")),tag("u",text("bad")),tag("i8",T::Integer(128)),tag("f",text("1e2147483649")),
         tag("xtdb/byte-array",text("0x0")),tag("xtdb/key-fn",T::Keyword("unknown".into())),tag("xtdb/clj-form",T::Null),
@@ -105,7 +105,7 @@ fn registered_object_failures_release_the_call_reservation() {
 
 #[test]
 fn selected_float_objects_keep_single_precision_payloads_and_map_keys() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for (value,expected) in [
         (tag("f32",T::Float(1.5)),vec![0x92,0xa3,b'~',b'#',b'\'',0xca,0x3f,0xc0,0,0]),
         (T::Array(vec![tag("f32",T::Float(1.5))]),vec![0x91,0xca,0x3f,0xc0,0,0]),
@@ -127,7 +127,7 @@ fn record_entry_replacement_retains_the_original_equal_decimal_key() {
 
 #[test]
 fn cached_byte_array_and_nan_keys_retain_identity_through_record_construction() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for key in [T::Bytes(vec![1]),T::Float(f64::NAN)] {
         let value = object(tag("xtdb/tx-key",T::Array(vec![T::Map(vec![(key.clone(),T::Integer(1))]),T::Map(vec![(key,T::Integer(2))])])));
         let result = evaluate(&expression(encode_msgpack(&value).unwrap()),&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() }).unwrap();

@@ -9,7 +9,7 @@ use arrow_array::{
 };
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef, UnionMode};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::{Anomaly, EventOp, Iid, Interval, Result, StatsSeed, Timestamp, Value, frame_digest};
 
 use rtdb_format::{

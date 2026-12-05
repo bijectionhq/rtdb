@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 use rtdb_types::Result;
 use super::overflow;
@@ -33,7 +33,7 @@ pub(crate) fn decode_typed(reservation: Arc<MemoryReservation>) -> super::TlsCon
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use openssl::hash::{MessageDigest, hash};
 
     #[test]

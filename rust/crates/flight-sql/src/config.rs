@@ -1,5 +1,5 @@
 use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;

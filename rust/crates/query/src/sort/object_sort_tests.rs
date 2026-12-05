@@ -2,7 +2,7 @@ use super::*;
 use rtdb_query_aggregate::sort::{BatchSort, sort_ordinals};
 use rtdb_types::Value;
 use std::collections::BTreeMap;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly,ObjectSort,Timestamp};

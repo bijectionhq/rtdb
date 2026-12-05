@@ -4,7 +4,7 @@ use rtdb_types::{Anomaly, DecimalValue, Result, UriParts, Value};
 
 use crate::{EXTENSION_NAME_KEY, read_value};
 
-pub use rtdb_types::murmur3_32;
+use rtdb_types::murmur3_32;
 
 /// XXHash32 with the same unsigned wraparound and seed as `xtdb.util.Hasher.Xx`.
 pub fn xxhash32(bytes: &[u8], seed: u32) -> u32 {

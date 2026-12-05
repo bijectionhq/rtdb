@@ -1,6 +1,6 @@
 use super::*;
 use openssl::{bn::BigNum, ec::{EcGroup, EcKey}, pkey::PKey, rsa::Rsa, x509::{X509, X509NameBuilder, extension::KeyUsage}};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 fn fingerprint(hex: &str) -> Fingerprint {
     let mut bytes = [0; 32];

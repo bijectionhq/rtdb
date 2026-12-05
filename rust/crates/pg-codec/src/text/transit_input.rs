@@ -2,7 +2,7 @@ use std::mem::size_of;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::transit::{self, TransitReadBuilder, TransitValue as T};
 use rtdb_types::{Anomaly, ListBuilder, Result, StructFields, Value};
 

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
-use rtdb_columnar::{DeclaredBatch, DeclaredSchema, MemoryReservation, OwnedBatch};
+use rtdb_columnar::{DeclaredBatch, DeclaredSchema, OwnedBatch};
+use rtdb_types::MemoryReservation;
 use rtdb_session::node_runtime::Node;
 use rtdb_session::NativeSessionService;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
@@ -270,7 +271,7 @@ impl StatementHandle {
         })
     }
 }
-fn argument_row(arguments: Option<&SqlArguments>, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>)> {
+fn argument_row(arguments: Option<&SqlArguments>, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>)> {
     check_argument_row_count(arguments)?;
     let Some(arguments) = arguments else { return Ok((Vec::new(), memory.reserve(0)?)); };
     let row = arguments.rows().next().ok_or_else(|| super::invalid("Argument row is missing"))??;

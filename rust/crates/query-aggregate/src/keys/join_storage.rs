@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_columnar::{MemoryBudget,MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Result,Value};
 
 pub fn hash_values<'a>(values: impl IntoIterator<Item=&'a Value>) -> Result<u32> {

@@ -11,7 +11,8 @@ use arrow_schema::{DataType, Field};
 use async_lock::OnceCell;
 use event_listener::Event;
 use parking_lot::Mutex;
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_fold::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_fold::snapshot::Snapshot;
@@ -230,7 +231,7 @@ pub(crate) struct LivePostingPage {
     peak_scores: Float64Array,
     peak_ids: Int64Array,
     minimum_id: Option<i64>,
-    _reservation: Option<Arc<rtdb_columnar::MemoryReservation>>,
+    _reservation: Option<Arc<rtdb_types::MemoryReservation>>,
 }
 
 #[derive(Default)]
@@ -472,7 +473,7 @@ impl LivePostingPage {
 struct ServingTerms {
     analyzer: rtdb_text::Analyzer,
     batches: BTreeMap<usize, ServingBatch>,
-    _reservation: Arc<rtdb_columnar::MemoryReservation>,
+    _reservation: Arc<rtdb_types::MemoryReservation>,
 }
 
 struct ServingBatch {
@@ -1406,7 +1407,7 @@ mod tests {
         use rtdb_keys::storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
-        let (memory, cancellation) = (rtdb_columnar::MemoryBudget::new(1 << 30), CancellationToken::new());
+        let (memory, cancellation) = (rtdb_types::MemoryBudget::new(1 << 30), CancellationToken::new());
         let data = ObjectKey::new("tables/docs/data/l00-rc-b00.arrow").unwrap();
         let data_file = || {
             let event = rtdb_format::data::StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::Iid([1; 16]), system_from: rtdb_types::Timestamp(1), valid_time: rtdb_types::Interval::new(rtdb_types::Timestamp(0), rtdb_types::Timestamp::MAX).unwrap(),

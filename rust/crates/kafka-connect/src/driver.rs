@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt, ops::Deref, sync::Arc, time::Duration};
 use rdkafka::{Message, Offset, TopicPartitionList, client::ClientContext, consumer::{BaseConsumer, Consumer, ConsumerContext}, error::KafkaError, message::{Headers, Timestamp as KafkaTimestamp}, statistics::Statistics};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::source::{SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
 use rtdb_types::{AllocationScope, Anomaly, Result};

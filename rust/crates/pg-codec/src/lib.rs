@@ -13,7 +13,7 @@ pub use text::{WalArrayRow, WalListColumn, WalListRow, read_wal_array};
 pub use text::{read_snapshot_transit_column, read_tstzrange, text_value_reader, tstzrange_field};
 
 use std::sync::Arc;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, PgType, Result, Value};
 
 pub struct DecodedValue { value: Value, _reservation: Arc<MemoryReservation> }

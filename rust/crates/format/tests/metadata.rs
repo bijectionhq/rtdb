@@ -108,7 +108,7 @@ fn iid_metadata_builds_bloom_when_other_columns_do_not() {
 
 #[test]
 fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_types::{EntityId, Interval};
@@ -205,7 +205,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
     for node in metadata.nodes() { if let MetadataNode::Leaf { columns, .. } = node { written.push(columns.values().unwrap().into_owned()); } }
     let bytes = metadata.write().unwrap();
     let mut cursor = std::io::Cursor::new(bytes.clone());
-    let bound = inspect_file_reserved(&mut cursor, |bytes| rtdb_columnar::MemoryBudget::new(1 << 40).reserve(bytes)).unwrap().full_allocation_bound().unwrap();
+    let bound = inspect_file_reserved(&mut cursor, |bytes| rtdb_types::MemoryBudget::new(1 << 40).reserve(bytes)).unwrap().full_allocation_bound().unwrap();
     let read = MetadataFile::read(bytes.into()).unwrap();
     assert!(read.stored_bytes() * 2 < bound, "a read file retains {} of the {bound} its decoding is bounded by", read.stored_bytes());
     let decoded = read.nodes().iter().filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns.values().unwrap().into_owned()), _ => None }).collect::<Vec<_>>();
@@ -229,7 +229,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
 fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent() {
     use std::io::Cursor;
 
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file,
         metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
     use rtdb_types::{AnomalyKind, Iid, Interval};
@@ -272,7 +272,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 
 #[test]
 fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file,
         metadata::MetadataBuilder, page_directory::PageDirectory};
     use rtdb_types::{Iid, Interval, StatsSeed};
@@ -301,7 +301,7 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
 fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     use std::io::Cursor;
 
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, hll, ipc::write_file,
         metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
     use rtdb_types::{Iid, Interval, StatsSeed};

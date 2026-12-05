@@ -5,7 +5,7 @@ use async_trait::async_trait;
 #[cfg(test)]
 use arrow_array::ArrayRef;
 use futures::{StreamExt, stream::BoxStream};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::inventory::{CatalogTrie, TrieState};

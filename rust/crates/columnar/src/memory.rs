@@ -6,7 +6,7 @@ use arrow_data::ArrayData;
 use arrow_schema::DataType;
 use rtdb_types::{Anomaly, Result};
 
-pub use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 
 /// The outcome of [BatchBuilder::try_funded_column].
 pub enum FundedColumn {

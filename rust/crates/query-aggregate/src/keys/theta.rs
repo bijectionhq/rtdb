@@ -1,6 +1,6 @@
 use std::{borrow::Cow, cmp::Ordering, sync::Arc};
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use arrow_array::{
     Array,

@@ -199,7 +199,7 @@ impl AdapterRoute<Database> for HeldRead {
             (tokio::time::Instant::now() + std::time::Duration::from_secs(30)).into_std(),
             &rtdb_testkit::TestHostClock,
         ));
-        let delivery = PlaintextView::new(rtdb_columnar::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
+        let delivery = PlaintextView::new(rtdb_types::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
         delivery
             .reading(async {
                 PlaintextView::track_protected_cut(held, lease).unwrap();

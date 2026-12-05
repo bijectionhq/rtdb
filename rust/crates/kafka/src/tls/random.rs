@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fs::File, io::Read, sync::{Arc, Mutex, Weak}, time::{Duration, SystemTime}};
 
 use openssl::sha::{sha1, sha256, Sha256};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Result;
 use zeroize::{Zeroize, Zeroizing};
 

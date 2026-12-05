@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, StringArray};
 use arrow_schema::DataType;
-use rtdb_columnar::{EXTENSION_NAME_KEY, MemoryReservation};
+use rtdb_columnar::EXTENSION_NAME_KEY;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, UriParts, Value};
 

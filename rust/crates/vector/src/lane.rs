@@ -2,7 +2,7 @@ use std::io::{Read, Seek, Write};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_fold::PartitionValue;

@@ -7,7 +7,8 @@ use arrow_array::{ArrayRef, BooleanArray, RecordBatch, RecordBatchOptions, make_
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, copy_event_cells, estimate_event_copy_cell_bytes};
+use rtdb_columnar::{copy_event_cells, estimate_event_copy_cell_bytes};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Result;
 use super::{allocation_add, allocation_mul, invalid};
 

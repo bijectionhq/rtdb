@@ -5,7 +5,8 @@ use arrow_buffer::Buffer;
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionMode};
 use rtdb_types::{Anomaly, LogicalType as L, Result};
 
-use crate::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFunding, from_field, leg_name, retain_result_array};
+use crate::{OwnedBatch, ResultArrayFunding, from_field, leg_name, retain_result_array};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 
 mod physical;
 

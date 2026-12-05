@@ -16,7 +16,7 @@ use arrow_array::{Array, ArrayRef, BooleanArray, Date32Array, Float64Array, Int3
     types::{ArrowPrimitiveType, Date32Type, Float64Type, Int32Type, TimestampMicrosecondType}};
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_expr::kernels::{self, LikeMatcher, Selection};
 
 use crate::function::Function;
@@ -2557,7 +2557,7 @@ impl Evaluation<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
     use rtdb_types::Timestamp;
 

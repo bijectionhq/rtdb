@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn quoted_text_rejects_growth_before_mutation_and_releases_its_scope() {
-        let memory = rtdb_columnar::MemoryBudget::new(4096 + 256 + 64);
+        let memory = rtdb_types::MemoryBudget::new(4096 + 256 + 64);
         {
             let scope = EvaluationScope::new(&memory).unwrap();let mut text = Text::new(&scope);
             text.push("x").unwrap();let capacity = text.value.capacity();

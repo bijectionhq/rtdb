@@ -21,7 +21,7 @@ use rdkafka::{
     client::{ManagedOAuthToken, OAuthTokenProvider},
     util::current_time_millis,
 };
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Result};
 use serde_json::Value;
 use url::Url;

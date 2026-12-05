@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_fold::placed_roots::{ColdImage};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;

@@ -260,7 +260,7 @@ pub(super) struct PartitionRankSource<'a> {
     points: Option<rtdb_query_scan::IidScope<'a>>,
     checked: BTreeSet<Iid>,
     nominated: usize,
-    reservation: Arc<rtdb_columnar::MemoryReservation>,
+    reservation: Arc<rtdb_types::MemoryReservation>,
     pub(super) work: NarrowingWork,
 }
 

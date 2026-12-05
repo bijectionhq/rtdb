@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use crate::auth::Clock;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde_json::Value;

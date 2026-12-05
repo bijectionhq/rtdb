@@ -9,7 +9,7 @@ use rtdb_store::ObjectRead;
 use std::{collections::BTreeMap, io::Write, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
 use rtdb_fold::inventory::TrieCatalog;

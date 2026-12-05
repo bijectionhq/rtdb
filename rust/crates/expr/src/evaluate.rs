@@ -4,7 +4,8 @@ use crate::{arithmetic_in_timezone, compare::predicate_order};
 use crate::compare::{nullish,sql_eq_scoped,sql_not_eq_scoped};
 use crate::numeric::{inapplicable, overflow};
 use arrow_array::RecordBatch;
-use rtdb_columnar::{MemoryBudget, OwnedBatch, copy_array, estimate_builder_bytes, to_field};
+use rtdb_columnar::{OwnedBatch, copy_array, estimate_builder_bytes, to_field};
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
 use rtdb_types::{Anomaly, ListValue, LogicalType, Result, Value};
 use rtdb_types::Instant;
@@ -640,7 +641,7 @@ pub fn evaluate_batch(expr: &CompiledExpr, batch: &RecordBatch, context: &EvalCo
             return Err(Anomaly::fault("rtdb.expr/input-schema", format!("Input type differs from bound column {}", expected.name)));
         }
     }
-    let container_bytes = batch.num_rows().checked_mul(std::mem::size_of::<Value>() + std::mem::size_of::<Arc<rtdb_columnar::MemoryReservation>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
+    let container_bytes = batch.num_rows().checked_mul(std::mem::size_of::<Value>() + std::mem::size_of::<Arc<rtdb_types::MemoryReservation>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
     let _containers = budget.reserve(container_bytes)?;
     let normalized = if let Parameters::Values(values) = context.parameters {
         let bytes = values.iter().try_fold(256usize, |bytes, value| bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow))?;

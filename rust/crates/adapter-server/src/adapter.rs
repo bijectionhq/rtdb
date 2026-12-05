@@ -16,7 +16,7 @@ use crate::protocol::{
 use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
 use rtdb_session::auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_session::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};

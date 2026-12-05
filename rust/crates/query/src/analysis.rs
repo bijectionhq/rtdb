@@ -2,7 +2,7 @@ use rtdb_plan::ScanCounts;
 use rtdb_types::StructFields;
 use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_observe::CursorPull;
 use rtdb_plan::{Relation, RelationNode};
 use rtdb_types::{HostClock, Keyword, Result, TimeUnit, Value};
@@ -51,7 +51,7 @@ impl AnalysisNode {
         Ok(Arc::new(Self { op: rtdb_plan::operator_name(relation), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
     }
     pub fn child(&self, index: usize) -> Option<Arc<Self>> { self.children.get(index).cloned() }
-    pub fn set_pushdowns(&self, pushdowns: &rtdb_query_operators::join_filters::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<()> {
+    pub fn set_pushdowns(&self, pushdowns: &rtdb_query_operators::join_filters::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<()> {
         let reservation = memory.reserve(pushdowns.description_bound(fields)?)?;
         let value = pushdowns.describe(fields, canonical_entity_iids)?;
         self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?.pushdowns = Some(MeasuredPushdowns { value, _reservation: reservation });
@@ -104,7 +104,7 @@ fn duration(value: i64) -> Value { Value::Duration { value, unit: TimeUnit::Micr
 pub(crate) fn wrap(input: BoxPageCursor, node: Option<Arc<AnalysisNode>>, context: &QueryContext) -> BoxPageCursor {
     match node { Some(node) => Box::new(Measured { input, node, memory: Arc::clone(&context.memory), clock: context.catalog.host_clock() }), None => input }
 }
-struct Measured { input: BoxPageCursor, node: Arc<AnalysisNode>, memory: Arc<rtdb_columnar::MemoryBudget>, clock: &'static dyn HostClock }
+struct Measured { input: BoxPageCursor, node: Arc<AnalysisNode>, memory: Arc<rtdb_types::MemoryBudget>, clock: &'static dyn HostClock }
 #[async_trait]
 impl PageCursor for Measured {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
@@ -121,7 +121,7 @@ pub(crate) fn wrap_batches(input: rtdb_query_columnar::BoxBatchCursor, node: Opt
     match node { Some(node) => Box::new(MeasuredBatches { input, node, memory: Arc::clone(&context.memory), clock: context.catalog.host_clock() }), None => input }
 }
 
-struct MeasuredBatches { input: rtdb_query_columnar::BoxBatchCursor, node: Arc<AnalysisNode>, memory: Arc<rtdb_columnar::MemoryBudget>, clock: &'static dyn HostClock }
+struct MeasuredBatches { input: rtdb_query_columnar::BoxBatchCursor, node: Arc<AnalysisNode>, memory: Arc<rtdb_types::MemoryBudget>, clock: &'static dyn HostClock }
 
 #[async_trait]
 impl rtdb_query_columnar::BatchCursor for MeasuredBatches {

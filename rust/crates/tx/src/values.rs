@@ -10,7 +10,8 @@ use rtdb_format::transaction_result::RetainedBytes;
 #[cfg(test)]
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_types::transaction_api::submission::allocation_overflow as overflow;
-use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
+use rtdb_columnar::{ArrowCell, ColumnReader, OwnedBatch, from_field};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Timestamp, Value};
 
 pub mod arguments;

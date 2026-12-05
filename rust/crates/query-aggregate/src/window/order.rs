@@ -1,7 +1,8 @@
 use std::{mem::size_of, sync::Arc};
 
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit};
-use rtdb_columnar::{EXTENSION_NAME_KEY, MemoryBudget, MemoryReservation};
+use rtdb_columnar::EXTENSION_NAME_KEY;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{ColumnId, Expr, NamedExpr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 

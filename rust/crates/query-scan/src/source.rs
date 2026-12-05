@@ -1,7 +1,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::EventBatch;
 use rtdb_fold::inventory::CatalogTrie;
 use rtdb_fold::live::IndexBatch;

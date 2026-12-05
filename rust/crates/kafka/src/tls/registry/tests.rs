@@ -1,7 +1,7 @@
 use super::*;
 use foreign_types::ForeignType;
 use openssl::ssl::{Ssl, SslMethod, SslOptions, SslStream, SslVersion};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_tls::{StoreFormat, StoreUse};
 use crate::tls::tests::support::Credential;
 

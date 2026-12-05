@@ -1,6 +1,6 @@
 use std::{sync::Arc,time::Duration};
 use arrow_array::RecordBatch;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{CompiledExpr,EvalContext,EvaluationScope,ExpressionInvocation,evaluate,evaluate_async,evaluate_batch};
 use rtdb_plan::{BinaryOp as B,CastTarget,Expr,RegexForm as F,RegexReplacement,Schema,function_type_with_args};
 use rtdb_types::{LogicalType as L,Result,ScalarType as S,TimeUnit,Value as V};

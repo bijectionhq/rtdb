@@ -1,6 +1,6 @@
 use rtdb_types::StructFields;
 use std::{sync::Arc, time::Duration};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,ExpressionInvocation,ExpressionRow,ParameterLookup,Parameters,RowInput,evaluate,evaluate_async,function_type};
 use rtdb_plan::{BinaryOp,CastTarget,ColumnId,Expr,Field,Schema,UnaryOp};
 use rtdb_types::{CivilDate, DateUnit};

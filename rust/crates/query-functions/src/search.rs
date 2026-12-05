@@ -258,7 +258,7 @@ pub fn column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Paramet
 }
 
 pub fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Parameters<'_>, context: &dyn BatchWork)
-    -> Result<Option<(Column, Arc<rtdb_columnar::MemoryReservation>)>> {
+    -> Result<Option<(Column, Arc<rtdb_types::MemoryReservation>)>> {
     let Expr::Call { name, args, .. } = expr else { return Ok(None) };
     let Some(function) = Function::of(name, args.len()) else { return Ok(None) };
     let analyzer = rtdb_plan::call_analyzer(name, args)?;
@@ -399,16 +399,16 @@ mod tests {
     use super::*;
     use rtdb_types::ScalarType;
 
-    struct Work(Arc<rtdb_columnar::MemoryBudget>);
+    struct Work(Arc<rtdb_types::MemoryBudget>);
 
     impl BatchWork for Work {
-        fn memory(&self) -> &Arc<rtdb_columnar::MemoryBudget> { &self.0 }
+        fn memory(&self) -> &Arc<rtdb_types::MemoryBudget> { &self.0 }
         fn check_cancelled(&self) -> Result<()> { Ok(()) }
     }
 
     #[test]
     fn arrow_search_scoring_borrows_arrow_text_and_produces_a_nullable_arrow_score() {
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 24);
+        let memory = rtdb_types::MemoryBudget::new(1 << 24);
         let context = Work(Arc::clone(&memory));
         let logical = LogicalType::Scalar(ScalarType::Utf8).maybe();
         let field = rtdb_plan::Field {

@@ -140,7 +140,7 @@ pub(crate) fn objects_schema() -> Schema {
     let schemas = vec![Field::new("db_schema_name", DataType::Utf8, false), list("db_schema_tables", tables)];
     Schema::new(vec![Field::new("catalog_name", DataType::Utf8, false), list("catalog_db_schemas", schemas)])
 }
-fn info(codes: Option<&[u32]>, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<OwnedBatch> {
+fn info(codes: Option<&[u32]>, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<OwnedBatch> {
     let reservation = memory.reserve(131_072)?;
     let entries = [(0, "XTDB"), (1, rtdb_types::runtime_version()), (100, "XTDB ADBC Driver"), (101, rtdb_types::runtime_version())];
     let entries: Vec<_> = entries.into_iter().filter(|(code, _)| codes.is_none_or(|codes| codes.contains(code))).collect();
@@ -153,7 +153,7 @@ fn info(codes: Option<&[u32]>, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Res
     let schema = Schema::new(vec![Field::new("info_name", DataType::UInt32, false), Field::new("info_value", DataType::Union(union_fields, UnionMode::Dense), true)]);
     OwnedBatch::with_reservation(RecordBatch::try_new(Arc::new(schema), vec![Arc::new(UInt32Array::from(entries.iter().map(|(code, _)| *code).collect::<Vec<_>>())), Arc::new(union)]).map_err(arrow_error)?, reservation)
 }
-fn metadata_reservation(schema: &Schema, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<Arc<rtdb_columnar::MemoryReservation>> {
+fn metadata_reservation(schema: &Schema, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<Arc<rtdb_types::MemoryReservation>> {
     let mut bound = crate::arrow::schema_bound(schema)?;
     for field in schema.fields() {
         bound = crate::add(bound, rtdb_columnar::estimate_builder_bytes_refs(&from_field(field)?, std::iter::empty())?)?;
@@ -161,7 +161,7 @@ fn metadata_reservation(schema: &Schema, memory: &Arc<rtdb_columnar::MemoryBudge
     memory.reserve(crate::mul(bound, 4)?)
 }
 
-fn empty(schema: Schema, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<OwnedBatch> {
+fn empty(schema: Schema, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<OwnedBatch> {
     let reservation = metadata_reservation(&schema, memory)?;
     OwnedBatch::with_reservation(RecordBatch::new_empty(Arc::new(schema)), reservation)
 }
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn adbc_vendor_and_driver_versions_are_the_runtime_version() {
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let memory = rtdb_types::MemoryBudget::new(1 << 20);
         let batch = super::info(Some(&[1, 101]), &memory).unwrap();
         let union = batch.batch().column(1).as_any().downcast_ref::<UnionArray>().unwrap();
         assert_eq!(union.child(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some(rtdb_types::runtime_version()); 2]);

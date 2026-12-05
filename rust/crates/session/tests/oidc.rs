@@ -3,7 +3,7 @@ use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
 
 use async_trait::async_trait;
 use rtdb_session::auth::*;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_session::auth::{Clock, SessionIdentity};
 use rtdb_types::{Result, Timestamp};
 use serde_json::{Value, json};

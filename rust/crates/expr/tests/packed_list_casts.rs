@@ -69,7 +69,8 @@ fn packed_text_to_real_preserves_direct_rounding_and_null_elements() {
 fn same_width_float_cast_retains_only_a_proportionate_funded_slice() {
     use arrow_array::{RecordBatch, cast::AsArray, types::Float32Type};
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
+    use rtdb_columnar::{ArrowCell, OwnedBatch};
+    use rtdb_types::{MemoryBudget, MemoryReservation};
     use rtdb_expr::{EvaluationScope, ParameterLookup, Parameters};
 
     struct Bound(OwnedBatch);

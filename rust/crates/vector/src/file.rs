@@ -16,7 +16,7 @@ use arrow_buffer::{Buffer, ToByteSlice};
 use arrow_ipc::{Message, Precision, reader::read_record_batch, root_as_message};
 use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{UncompressedBuffer, write_uncompressed_stream_from_buffers};
 use rtdb_keys::storage::cache::CacheLease;
 use rtdb_types::{Anomaly, Iid, Result};

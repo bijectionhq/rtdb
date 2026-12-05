@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PublishRecord, ipc::ArrowFileWriter, log::proto::{TemporalMetadata, publication}, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;

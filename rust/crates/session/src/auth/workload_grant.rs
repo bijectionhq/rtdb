@@ -1017,7 +1017,7 @@ mod tests {
                 verify_serving(&serving_claim(provisioning, ops), &serving_config()).unwrap(),
             )),
             static_grants: None,
-            _reservation: rtdb_columnar::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
+            _reservation: rtdb_types::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
         }
     }
 
@@ -1030,7 +1030,7 @@ mod tests {
         let raw = serde_json::to_vec(&due_chain("cell", "pool", DATABASE_ID)).unwrap();
         let authenticator = crate::auth::Authenticator {
             authentication: crate::auth::Authentication::SingleRootUser { password: None },
-            memory: rtdb_columnar::MemoryBudget::new(1 << 20),
+            memory: rtdb_types::MemoryBudget::new(1 << 20),
         };
         let authenticate = |raw: &[u8], certificate| authenticator.authenticate_capability_chain(raw, certificate, now.now());
         let direct = authenticate(&raw, Some([7; 32])).unwrap();

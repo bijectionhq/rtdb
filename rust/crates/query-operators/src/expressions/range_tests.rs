@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, UInt64Array};
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::{MemoryBudget, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{ArrowParameterCell, EvalContext, ParameterLookup, Parameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 

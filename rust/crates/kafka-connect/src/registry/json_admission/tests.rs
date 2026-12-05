@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::Arc;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 fn run(bytes: &[u8], limit: usize, inspect: impl FnOnce(Result<Json>)) {
     let budget = MemoryBudget::new(limit);

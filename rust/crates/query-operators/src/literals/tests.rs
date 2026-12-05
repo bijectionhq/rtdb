@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::ScalarType;
 
 use crate::{expression_execution::OuterRows, expressions::fixtures::fixture_context};

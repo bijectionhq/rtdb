@@ -1,7 +1,7 @@
 use rtdb_plan::EmissionMode;
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_types::{LogicalType as L, Result, ScalarType};
 

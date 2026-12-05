@@ -2,7 +2,8 @@ use rtdb_types::StructFields;
 use std::{collections::BTreeMap, io::{Read, Seek, SeekFrom}, sync::Arc};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
-use rtdb_columnar::{MemoryBudget, copy_array, from_field, read_value, to_field};
+use rtdb_columnar::{copy_array, from_field, read_value, to_field};
+use rtdb_types::MemoryBudget;
 use rtdb_format::{columns, ipc};
 use rtdb_types::{DecimalValue, LogicalType, RunEndWidth, ScalarType, Value};
 

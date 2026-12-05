@@ -3,7 +3,8 @@ use std::{mem::size_of, ops::Range, sync::Arc};
 use arrow_array::{Array, ArrayRef, ListArray, StructArray};
 use arrow_buffer::{BooleanBuffer, NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, retain_array, retain_buffer};
+use rtdb_columnar::{retain_array, retain_buffer};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Field, Schema};
 use rtdb_types::{LogicalType, Result};
 

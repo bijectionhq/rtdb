@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use openssl::ssl::SslVersion;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, Converter, PluginSpec};
 use serde_json::json;
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, task::JoinHandle};

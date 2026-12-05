@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, ptr, sync::Arc};
 use foreign_types::ForeignTypeRef;
 use openssl::{nid::Nid, x509::X509Ref};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::Result;
 use crate::tls::{TlsConfigError, TlsConfigResult};
 use super::invalid;

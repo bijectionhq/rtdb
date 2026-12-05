@@ -277,7 +277,7 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) ->
 
 fn hash_bytes(bytes: &[u8], seed: StatsSeed) -> (i32, i32) {
     let (first, second) = seed.bloom;
-    (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_columnar::murmur3_32(bytes, second) as i32)
+    (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_types::murmur3_32(bytes, second) as i32)
 }
 
 /// The JVM vector hashes of `value` under the bloom seed.

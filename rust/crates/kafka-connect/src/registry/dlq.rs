@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, mem::size_of, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use rdkafka::{ClientContext, error::{KafkaError, RDKafkaErrorCode}, message::{Header, OwnedHeaders}, native_byte_account::NativeByteAccount, producer::{BaseProducer, BaseRecord, DeliveryResult, Producer, ProducerContext}};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::Result;
 use super::{ConversionContext, Original, error, rules::DlqRule};
 mod config;
@@ -227,7 +227,7 @@ mod delivery_release_tests;
 mod tests {
     use super::*;
     use super::super::rules::{DlqAction, Mode};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use serde_json::{json, Value as Json};
 
     fn rule(mode: Mode) -> DlqRule {
@@ -315,7 +315,7 @@ mod cancellation_tests {
     use super::*;
     use super::super::rules::{DlqAction, Mode};
     use rdkafka::mocking::MockCluster;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn dlq_append_passes_the_frozen_epoch_timestamp_to_the_native_message() {
@@ -402,7 +402,7 @@ mod record_size_tests {
     use super::*;
     #[test]
     fn producer_record_upper_bound_includes_kafka_headers_and_varint_length_transitions() {
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let memory = rtdb_types::MemoryBudget::new(1 << 20);
         let record = Record { topic: "failures".into(), key: None, value: Some(vec![0; 64]), headers: [("a", None), ("b", None), ("c", None), ("d", None), ("e", None)], charge: memory.reserve(1 << 16).unwrap() };
         assert_eq!(record.kafka_batch_upper_bound().unwrap(), 165);
         assert_eq!(varint_length(63).unwrap(), 1);

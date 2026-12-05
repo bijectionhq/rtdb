@@ -34,7 +34,7 @@ fn generated_validity_keeps_its_tail_and_padding_across_short_writes() {
 
     use arrow_array::{Int8Array, RecordBatch};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
 
     use crate::ipc::{RecordSpans, STREAM_ALIGNMENT, stream_message};
 

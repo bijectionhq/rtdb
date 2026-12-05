@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_fold::{PartitionState, live::TransactionBuffer};
 use rtdb_format::trie::TrieConfig;
 use rtdb_keys::storage::cache::BufferPool;

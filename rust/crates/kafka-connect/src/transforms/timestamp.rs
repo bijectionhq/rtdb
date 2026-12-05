@@ -8,7 +8,7 @@ use super::super::{DateEnvironment, DatePattern};
 enum Target { String, Unix, Date, Time, Timestamp }
 enum Precision { Seconds, Millis, Micros, Nanos }
 struct TimestampConverter { key: bool, field: String, target: Target, precision: Precision, format: Option<DatePattern>, replace: bool, environment: Arc<DateEnvironment>, schemas: VecDeque<CachedSchema> }
-struct CachedSchema { source: Arc<ConnectSchema>,output: Arc<ConnectSchema>,charge: Arc<rtdb_columnar::MemoryReservation> }
+struct CachedSchema { source: Arc<ConnectSchema>,output: Arc<ConnectSchema>,charge: Arc<rtdb_types::MemoryReservation> }
 struct TimestampRouter { topic: String, format: RouterFormat }
 enum RouterFormat { Uninitialized { pattern: String,environment: Arc<DateEnvironment> },Ready(DatePattern) }
 impl RouterFormat {
@@ -48,7 +48,7 @@ impl Transform for TimestampRouter {
     }
 }
 impl TimestampConverter {
-    fn updated_schema(&mut self,source: &Arc<ConnectSchema>) -> Result<(Arc<ConnectSchema>,Arc<rtdb_columnar::MemoryReservation>)> {
+    fn updated_schema(&mut self,source: &Arc<ConnectSchema>) -> Result<(Arc<ConnectSchema>,Arc<rtdb_types::MemoryReservation>)> {
         if let Some(index) = self.schemas.iter().position(|cached|cached.source == *source) {
             let cached = self.schemas.remove(index).unwrap();
             let result = (Arc::clone(&cached.output),Arc::clone(&cached.charge));self.schemas.push_back(cached);return Ok(result);

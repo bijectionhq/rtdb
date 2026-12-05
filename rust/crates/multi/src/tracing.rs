@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_metrics::{TraceReceiver, TraceRecord, TraceRecorder};
 use rtdb_types::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;

@@ -3,7 +3,8 @@ use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::{MemoryBudget, read_value};
+use rtdb_columnar::read_value;
+use rtdb_types::MemoryBudget;
 use rtdb_fold::PartitionState;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_plan::{Catalog, ColumnQualifier, Dml, Relation, RelationNode, Statement};

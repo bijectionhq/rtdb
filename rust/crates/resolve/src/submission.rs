@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_schema::DataType;
-use rtdb_columnar::{ArrowCell, MemoryBudget};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::{Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
@@ -266,7 +267,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
     let mut pending_bounds = (None, None);
     let mut pending = Vec::with_capacity(128);
     let mut pending_charge = memory.reserve(4096)?;
-    let mut flush = |bounds, pending: &mut Vec<Vec<DocumentCell<'_>>>, pending_charge: &mut Arc<rtdb_columnar::MemoryReservation>| -> Result<()> {
+    let mut flush = |bounds, pending: &mut Vec<Vec<DocumentCell<'_>>>, pending_charge: &mut Arc<rtdb_types::MemoryReservation>| -> Result<()> {
         if pending.is_empty() { return Ok(()); }
         let mut page_columns = columns.clone();
         if matches!(&plan.kind, StaticMutationKind::Put) {

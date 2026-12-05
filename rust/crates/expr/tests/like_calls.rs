@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
 use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema,function_type};
 use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};

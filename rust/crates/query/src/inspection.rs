@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_columnar::{MemoryBudget, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, Scan, Schema};
 use rtdb_types::{Anomaly, LogicalType, Result, TableRef, Value};
 
@@ -44,7 +45,7 @@ pub(crate) struct InspectionCursor {
     input: Option<Box<dyn CatalogInspection>>,
     rows: VecDeque<OwnedRow>,
     done: bool,
-    _request_reservation: Arc<rtdb_columnar::MemoryReservation>,
+    _request_reservation: Arc<rtdb_types::MemoryReservation>,
 }
 
 impl InspectionCursor {

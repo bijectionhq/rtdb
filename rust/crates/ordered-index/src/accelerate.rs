@@ -19,8 +19,9 @@ use arrow_buffer::{BooleanBuffer, BooleanBufferBuilder, NullBuffer, OffsetBuffer
 use arrow_schema::Schema;
 use async_trait::async_trait;
 use rtdb_columnar::{
-    BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch, retain_buffer_with_owner, to_field,
+    BatchBuilder, OwnedBatch, retain_buffer_with_owner, to_field,
 };
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, UnaryOp};
 use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
 use rtdb_query_scan::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
@@ -1519,7 +1520,7 @@ impl PartialOrd for Head {
 mod tests {
     use super::*;
     use arrow_array::{Date64Array, Float64Array, StructArray};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_types::Value;
 
     #[tokio::test]

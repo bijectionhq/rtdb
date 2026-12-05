@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeMap, mem::size_of, sync::Arc};
 use postgres_protocol::authentication::{md5_hash, sasl::{ChannelBinding, ScramSha256}};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{Format, source_snapshot_format};
 use rtdb_types::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt}, net::TcpStream};

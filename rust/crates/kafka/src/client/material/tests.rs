@@ -4,7 +4,7 @@ use foreign_types::ForeignTypeRef;
 use openssl::{asn1::{Asn1Object, Asn1OctetString, Asn1Time}, hash::MessageDigest, pkcs12::Pkcs12, ssl::{SslContextBuilder, SslContextRef, SslMethod}, symm::Cipher,
     x509::{X509CrlBuilder, X509Extension}};
 use rdkafka::{ClientConfig, client::{Client, DefaultClientContext}, producer::BaseProducer, types::RDKafkaType};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 pub(super) use rtdb_testkit::kafka_tls as support;
 
 pub(super) fn owner(memory: &Arc<MemoryBudget>) -> Arc<NativeTls> {

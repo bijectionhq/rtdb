@@ -134,5 +134,5 @@ fn greatest_and_least_choose_right_ties_and_short_circuit_nulls() {
 }
 
 fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+    rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
 }

@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use regex::Regex;
-use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
+use rtdb_columnar::{estimate_read_value_bytes, read_value};
+use rtdb_types::MemoryReservation;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_session::NativeSessionService;
 use rtdb_cell::PlacementAt;

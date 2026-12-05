@@ -106,7 +106,7 @@ fn original_utf8_documents_retain_unicode_names_and_explicitly_reject_unpaired_e
 
 #[test]
 fn retained_original_defaults_and_properties_survive_the_input_context() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let root = source(r#"{"type":"record","name":"R","x":{"raw":"property"},"fields":[{"name":"x","type":"string","default":"kept"}]}"#, &mut context);
     drop(context);

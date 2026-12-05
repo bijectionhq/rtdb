@@ -1,5 +1,5 @@
 use std::time::Duration;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate_async};
 use rtdb_plan::{BinaryOp as B,Expr,Schema,UnaryOp as U,function_type_with_args};
 use rtdb_types::{Result,TimeUnit,Value as V};

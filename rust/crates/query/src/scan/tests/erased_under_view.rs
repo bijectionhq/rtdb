@@ -62,7 +62,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     let table = TableRef::new("public", "docs");
     let iids = rtdb_testkit::keys::lineage_keys().table(&table);
     let keys = [iids.of(&EntityId::Integer(1)), iids.of(&EntityId::Integer(2))];
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let key = TransactionKey {
         tx_id: TxId(0),
         system_time: Timestamp(100),
@@ -212,7 +212,7 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
     let table = TableRef::new("public", "docs");
     let iids = rtdb_testkit::keys::lineage_keys().table(&table);
     let keys = [iids.of(&EntityId::Integer(1)), iids.of(&EntityId::Integer(2))];
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
     let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory)?;
     for value in [Value::I64(1), Value::I64(2)] {

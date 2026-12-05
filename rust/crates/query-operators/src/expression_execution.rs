@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_query_columnar::BatchWork;
 use rtdb_query_functions::{ProjectionInputs, Session, parameters::{ArrowBinding, BoundParameters, OverlayValue}};
 use rtdb_types::{Anomaly, AnomalyCategory, Instant, LogicalType, Result, Value};

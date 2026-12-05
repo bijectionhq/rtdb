@@ -80,7 +80,7 @@ fn array_and_map_children_are_selected_from_the_actual_pair_owner() {
 
 #[test]
 fn cached_pair_retains_native_and_source_leases_and_canonical_handles_own_their_payloads() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let pair = parse(r#"{"type":"record","name":"R","fields":[{"name":"x","type":"string","default":"kept"}]}"#, &[], &mut context);
     let native_charge = Arc::downgrade(&pair.charge);
@@ -100,7 +100,7 @@ fn cached_pair_retains_native_and_source_leases_and_canonical_handles_own_their_
 
 #[test]
 fn native_admission_occurs_before_the_native_parse_closure() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let source = super::super::parse(r#"{"type":"record","name":"R","fields":[]}"#, &[], policy(), &mut context).unwrap();
     let bytes = source.native.bound().unwrap();
@@ -112,7 +112,7 @@ fn native_admission_occurs_before_the_native_parse_closure() {
 
 #[test]
 fn a_fresh_scope_recounts_the_native_lease_without_reserving_another_native_owner() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let pair = parse(r#"{"type":"record","name":"R","fields":[]}"#, &[], &mut context);
     let weak = Arc::downgrade(&pair.charge);
@@ -179,7 +179,7 @@ fn declared_document_dependencies_share_nominal_pair_associations_in_encounter_o
 
 #[test]
 fn consuming_the_pair_moves_native_storage_and_preserves_source_identity_in_the_datum_owner() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let pair = parse(r#"{"type":"record","name":"R","fields":[{"name":"next","type":["null","R"]}]}"#, &[], &mut context);
     let source = pair.root().canonical().unwrap();
@@ -203,7 +203,7 @@ fn consuming_the_pair_moves_native_storage_and_preserves_source_identity_in_the_
 #[test]
 fn admitted_datum_assembly_runs_through_the_real_connect_plan_and_decode_owner() {
     use crate::avro::Avro;
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let datum = Arc::new(AvroDatumPlan::parse_admitted_source(r#"{"type":"record","name":"R","fields":[{"name":"x","type":"int"}]}"#, &[], &BTreeMap::new(), policy(), &mut context).unwrap());
     let source = Arc::downgrade(&datum.source.as_ref().unwrap().completion);
@@ -227,7 +227,7 @@ fn admitted_datum_assembly_runs_through_the_real_connect_plan_and_decode_owner()
 
 #[test]
 fn repeated_admitted_source_entries_do_not_repeat_canonical_retention_scratch() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let datum = parse(r#"{"type":"record","name":"R","fields":[]}"#, &[], &mut context).into_datum();
     drop(context);
@@ -246,7 +246,7 @@ fn repeated_admitted_source_entries_do_not_repeat_canonical_retention_scratch() 
 
 #[test]
 fn a_failed_source_retain_does_not_publish_the_completion_marker() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let datum = parse(r#"{"type":"record","name":"R","fields":[{"name":"x","type":"string","default":"kept"}]}"#, &[], &mut context).into_datum();
     drop(context);
@@ -268,7 +268,7 @@ fn a_failed_source_retain_does_not_publish_the_completion_marker() {
 
 #[test]
 fn retained_reservation_queries_use_pointer_identity_and_do_not_change_the_scope() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let retained = context.reserve(64).unwrap();
     let distinct = budget.reserve(64).unwrap();
@@ -286,7 +286,7 @@ fn retained_reservation_queries_use_pointer_identity_and_do_not_change_the_scope
 #[test]
 fn admitted_resolution_keeps_both_source_owners_and_applies_the_existing_reader_default() {
     use crate::avro::{Avro, AvroResolution};
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let writer = Arc::new(AvroDatumPlan::parse_admitted_source(r#"{"type":"record","name":"R","fields":[{"name":"x","type":"int"}]}"#, &[], &BTreeMap::new(), policy(), &mut context).unwrap());
     let reader = Arc::new(AvroDatumPlan::parse_admitted_source(r#"{"type":"record","name":"R","fields":[{"name":"x","type":"long"},{"name":"y","type":"string","default":"fallback"}]}"#, &[], &BTreeMap::new(), policy(), &mut context).unwrap());
@@ -317,7 +317,7 @@ fn admitted_resolution_keeps_both_source_owners_and_applies_the_existing_reader_
 
 #[test]
 fn admitted_migration_recounts_the_actual_datum_source_before_json_conversion() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let datum = Arc::new(AvroDatumPlan::parse_admitted_source(r#"{"type":"record","name":"R","fields":[{"name":"x","type":"int"}]}"#, &[], &BTreeMap::new(), policy(), &mut context).unwrap());
     drop(context);
@@ -333,7 +333,7 @@ fn admitted_migration_recounts_the_actual_datum_source_before_json_conversion() 
 
 #[test]
 fn legacy_parsing_keeps_no_admitted_source_and_no_source_retain_work() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let datum = AvroDatumPlan::parse("\"int\"", &[], &BTreeMap::new()).unwrap();
     assert!(datum.paired_root().is_none());
     assert!(datum.paired_definition("R").unwrap().is_none());
@@ -346,7 +346,7 @@ fn legacy_parsing_keeps_no_admitted_source_and_no_source_retain_work() {
 #[test]
 fn cross_plan_output_keeps_both_admitted_source_families_in_the_conversion_scope() {
     use crate::avro::AvroOutput;
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let text = r#"{"type":"record","name":"R","fields":[{"name":"x","type":"int"}]}"#;
     let actual = Arc::new(AvroDatumPlan::parse_admitted_source(text, &[], &BTreeMap::new(), policy(), &mut context).unwrap());

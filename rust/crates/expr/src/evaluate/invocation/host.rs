@@ -832,7 +832,7 @@ fn limit() -> Anomaly { Anomaly::incorrect("rtdb.expr/regex-host-limit","Host pa
 mod tests {
     use super::*;
     use crate::EvaluationScope;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
 
     use rtdb_plan::RegexFormBuilder;
 

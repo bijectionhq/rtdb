@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_query_columnar::{BatchWork, ColumnBatch};
 use rtdb_query_aggregate::sort::sort_size_error;

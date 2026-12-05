@@ -1,7 +1,7 @@
 use std::{fs::File, io::BufWriter, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_fold::inventory::CatalogTrie;

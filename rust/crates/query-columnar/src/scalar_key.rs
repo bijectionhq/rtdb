@@ -212,7 +212,7 @@ impl<'a> ScalarKey<'a> {
 
     /// The two hashes a persisted value bloom written under `seed` holds for this key.
     pub fn bloom_hashes(self, seed: StatsSeed) -> (i32, i32) {
-        (self.hash_with(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.hash_with(rtdb_columnar::murmur3_32, seed.bloom.1) as i32)
+        (self.hash_with(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.hash_with(rtdb_types::murmur3_32, seed.bloom.1) as i32)
     }
 
     pub fn equal(self, other: Self) -> Option<bool> {

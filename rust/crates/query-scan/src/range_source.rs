@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use futures::stream::BoxStream;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::metadata::{MetadataFile, OpenedPointDirectory};
 use rtdb_fold::live::IndexBatch;
 use rtdb_plan::Schema;

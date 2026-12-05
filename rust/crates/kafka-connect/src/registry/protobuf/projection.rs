@@ -4,7 +4,7 @@ use prost_reflect::{
     Cardinality, DynamicMessage, FieldDescriptor, Kind, MapKey, MessageDescriptor, OneofDescriptor,
     ReflectMessage, Syntax, Value as ProtoValue,
 };
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::{DecimalValue, ListBuilder, Result, StructFields, Value};
 
 use super::{ConnectData, ConversionContext, MAX_DEPTH, error, overflow};

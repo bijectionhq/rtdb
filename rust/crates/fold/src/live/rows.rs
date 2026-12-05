@@ -2,9 +2,10 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{
-    ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch, estimate_read_value_bytes, from_field,
+    ArrowCell, OwnedBatch, estimate_read_value_bytes, from_field,
     read_entity_id, read_execution_value, to_field,
 };
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_types::{
     Anomaly, EventHeader, EventOp, LogicalType, OrderedSet, Result, StructFields, TableIids, Timestamp, Value,

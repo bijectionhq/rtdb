@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_tx::{Documents, SqlArguments};
 use rtdb_types::transaction_api::submission::UserMetadata;
 use rtdb_types::{AnomalyCategory, StructFields, Value};

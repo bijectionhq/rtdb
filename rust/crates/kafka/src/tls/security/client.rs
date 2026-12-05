@@ -1,7 +1,7 @@
 use std::{ptr, sync::Arc};
 use foreign_types::ForeignTypeRef;
 use openssl::x509::X509Ref;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_tls::CertificateKeyUsage;
 use rtdb_types::Result;
 use super::super::{TlsConfigError, TlsConfigResult};

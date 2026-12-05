@@ -1,6 +1,6 @@
 use std::{cell::RefCell, fmt, sync::Arc};
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::config::{Yaml, resolve_env_vars};
 use rtdb_types::{Anomaly, Result};
 use serde::de::{self, DeserializeSeed, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor};

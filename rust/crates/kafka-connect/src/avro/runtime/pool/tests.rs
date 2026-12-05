@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 
 #[test]
 fn overlapping_captures_share_one_thread_recycler_and_keep_version_specific_returns() {

@@ -36,7 +36,7 @@ fn uncompressed_ipc_refuses_span_lengths_that_differ_from_the_descriptor() {
 fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
     use arrow_array::Decimal128Array;
     use arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::ipc::{OwnedStream, UncompressedBuffer::Slice, write_arrow_stream, write_uncompressed_stream_from_buffers};
     use rtdb_types::{LogicalType, ScalarType};
 
@@ -65,7 +65,7 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
 #[test]
 fn owned_ipc_reuses_aligned_message_values_and_retains_their_reservation() {
     use arrow_buffer::Buffer;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::ipc::OwnedStream;
 
     let batch = page();
@@ -90,7 +90,7 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
     use arrow_buffer::Buffer;
     use arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
     use bytes::Bytes;
-    use rtdb_columnar::{MemoryBudget, MemoryReservation};
+    use rtdb_types::{MemoryBudget, MemoryReservation};
     use rtdb_format::ipc::{OwnedStream, write_arrow_stream};
 
     struct ChargedFrame {
@@ -153,7 +153,7 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
 fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
     use arrow_array::ArrayRef;
     use arrow_ipc::{CompressionType, writer::IpcWriteOptions};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::ipc::{OwnedStream, write_arrow_stream};
 
     let batch = RecordBatch::try_from_iter([
@@ -187,7 +187,7 @@ fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
 #[test]
 fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
     use arrow_array::ArrayRef;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_format::ipc::OwnedStream;
 
     let fields = (0..1000).map(|index| Field::new(format!("v{index}"), DataType::Int64, true)).collect::<Vec<_>>();
@@ -312,7 +312,7 @@ fn buffered_file_writer_flushes_reference_bytes_and_releases_its_reservation() {
     let values = Int64Array::from_iter_values(0..16_384);
     let large = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(values)]).unwrap();
     let expected = write_file(schema.as_ref(), &[small.clone(), large.clone()]).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 22);
+    let memory = rtdb_types::MemoryBudget::new(1 << 22);
     let file = tempfile::tempfile().unwrap();
     let observer = file.try_clone().unwrap();
     let mut writer = ArrowFileWriter::new_buffered_reserved(file, schema.as_ref(), &memory).unwrap();
@@ -346,17 +346,17 @@ fn reserved_file_writer_precharges_schema_inventory_and_footer_before_writes() {
     let ty = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Decimal { precision: 1, scale: i32::MAX, bit_width: 128 });
     let schema = Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]);
     let schema_bound = rtdb_format::ipc::schema_translation_bound(&schema).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(schema_bound - 1);
+    let memory = rtdb_types::MemoryBudget::new(schema_bound - 1);
     let file = tempfile::tempfile().unwrap(); let observer = file.try_clone().unwrap();
     assert!(ArrowFileWriter::new_reserved(file, &schema, &memory).is_err());
     assert_eq!(observer.metadata().unwrap().len(), 0); assert_eq!(memory.used_bytes(), 0);
-    let memory = rtdb_columnar::MemoryBudget::new(schema_bound + 512);
+    let memory = rtdb_types::MemoryBudget::new(schema_bound + 512);
     let mut writer = ArrowFileWriter::new_reserved(tempfile::tempfile().unwrap(), &schema, &memory).unwrap();
     assert_eq!(memory.used_bytes(), schema_bound);
     let page = RecordBatch::new_empty(Arc::new(schema.clone())); writer.write(&page).unwrap();
     assert_eq!(memory.used_bytes(), schema_bound + 512);
     assert!(writer.finish().is_err()); assert_eq!(memory.used_bytes(), 0);
-    let memory = rtdb_columnar::MemoryBudget::new(8 * schema_bound);
+    let memory = rtdb_types::MemoryBudget::new(8 * schema_bound);
     let mut writer = ArrowFileWriter::new_reserved(tempfile::tempfile().unwrap(), &schema, &memory).unwrap();
     writer.write(&page).unwrap(); let file = writer.finish().unwrap();
     assert_eq!(memory.used_bytes(), 0);
@@ -460,7 +460,7 @@ fn compressed_file_bounds_cover_dictionaries_and_pages_before_decoding() {
         assert_eq!(layout.page_decoding_bounds.len(), 1);
         let opening = layout.opening_allocation_bound().unwrap();
         let page_bound = layout.page_decoding_bounds[0];
-        let memory = rtdb_columnar::MemoryBudget::new(opening + page_bound);
+        let memory = rtdb_types::MemoryBudget::new(opening + page_bound);
         let opening_charge = memory.reserve(opening).unwrap();
         let mut reader = ArrowFile::from_inspected_reader(std::io::Cursor::new(bytes), None, layout).unwrap();
         assert_eq!(reader.page_allocation_bound(0).unwrap(), page_bound);
@@ -564,7 +564,7 @@ fn spatial_arrow_hashing_writer_keeps_the_complete_ipc_bytes() {
     let expected = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
     let output = tempfile::NamedTempFile::new().unwrap();
     let file = std::fs::OpenOptions::new().write(true).open(output.path()).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let mut writer = ArrowFileWriter::new_hashed_bounded_reserved(file, &batch.schema(), expected.len() as u64, &memory).unwrap();
     writer.write(&batch).unwrap();
     let (length, digest) = writer.finish_hashed().unwrap();

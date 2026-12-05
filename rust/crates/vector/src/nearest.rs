@@ -7,7 +7,8 @@ use std::{
 
 use arrow_array::{Array, Float32Array, Float64Array};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation};
+use rtdb_columnar::{ArrowCell, EntityIdRef};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, ListValue, NumericCell, NumericSpan, Result, Value,
 };

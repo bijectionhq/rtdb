@@ -205,7 +205,7 @@ fn factory_runs_after_children_and_properties_but_before_named_aliases() {
 
 #[test]
 fn admitted_datum_references_keep_the_actual_source_logical_object_after_context_drop() {
-    let budget = rtdb_columnar::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let references = vec![r#"{"type":"fixed","name":"ns.Money","size":2,"logicalType":"decimal","precision":4,"scale":2}"#.into()];
     let datum = crate::avro::AvroDatumPlan::parse_admitted_source(r#"{"type":"record","name":"ns.R","fields":[{"name":"value","type":"Money"}]}"#, &references, &BTreeMap::new(), policy(), &mut context).unwrap();

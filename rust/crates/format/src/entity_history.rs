@@ -5,7 +5,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, UInt8Arr
 use arrow_buffer::{Buffer, NullBufferBuilder, bit_chunk_iterator::UnalignedBitChunk};
 use arrow_ipc::reader::{FileDecoder, read_footer_length};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, EventHeader, EventOp, EventOrigin, EventPosition, Iid, Interval, Result, Timestamp};
 use sha2::{Digest, Sha256};
 #[cfg(test)]

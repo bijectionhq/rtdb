@@ -1,7 +1,7 @@
 use super::*;
 use rtdb_plan::{OwnedRow, PageBuilder};
 use std::{collections::{BTreeMap,VecDeque},sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}}};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::Field;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;

@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak, atomic::Ordering}};
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Anomaly;
 use uuid::Uuid;
 

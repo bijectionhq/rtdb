@@ -6,7 +6,7 @@ use arrow_array::{
     types::{Int8Type, Int16Type, Int32Type, Int64Type},
 };
 use arrow_schema::DataType;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_expr::kernels::{
     identifier_needs_quotes, literal_replace_length, text_overlay_edges,
     text_substring, text_trim,

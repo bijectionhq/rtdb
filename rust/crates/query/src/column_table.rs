@@ -10,7 +10,7 @@ use arrow_array::{
 };
 use arrow_buffer::ArrowNativeType;
 use arrow_schema::DataType;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::Expr;
 use rtdb_types::{LogicalType, Result};
 use std::sync::Arc;

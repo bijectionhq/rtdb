@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, ptr, sync::Arc};
 use openssl::{ssl::{SslContext, SslContextBuilder, SslMode, SslVerifyMode}, x509::X509};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_tls::KeyStore;
 use super::{Algorithm, Material, NativeTls, Policy, TlsConfigError, TlsConfigResult, random, trust, validation};
 

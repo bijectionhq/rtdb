@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::Arc};
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::ScanCounts;
 use rtdb_query_columnar::ColumnBatch;
 use rtdb_types::Result;

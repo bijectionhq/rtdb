@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use apache_avro::{Schema, schema::{Aliases, Name}};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::Result;
 use super::{Avro, AvroDatumPlan, AvroDatum, ConversionContext, datum::{NumericKind, PackedArray, PackedLayout}, error};
 #[path = "resolution_default.rs"] mod defaults;

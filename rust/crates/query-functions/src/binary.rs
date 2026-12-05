@@ -5,7 +5,8 @@ use arrow_array::{
     builder::{BinaryBuilder, Int32Builder},
 };
 use arrow_schema::{DataType, Field};
-use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryReservation, read_execution_entity_id_as};
+use rtdb_columnar::{ArrowCell, EntityIdRef, read_execution_entity_id_as};
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
 use rtdb_types::{AnomalyKind, LogicalType, Result, ScalarType, Value};
 

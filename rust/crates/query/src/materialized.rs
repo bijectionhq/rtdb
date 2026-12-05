@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use async_lock::Mutex;
 use async_trait::async_trait;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_types::{Anomaly, Result};
 use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::poll_nested_batch, rtdb_query_operators::spill::{SpillFile, SpillReader}};
@@ -176,7 +176,7 @@ mod tests {
     use super::*;
     use rtdb_query_columnar::Column;
     use std::{collections::{BTreeMap, VecDeque}, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;

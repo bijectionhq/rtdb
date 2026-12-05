@@ -2,7 +2,7 @@ use std::{
     hash::{BuildHasher, RandomState},
     sync::{Arc, Mutex},
 };
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_types::{Anomaly, Result};
 use crate::{ConversionContext, avro::{AvroSchemaRuntime, SchemaStringFactory, ThreadTokenPool}};
 use super::reader_symbols::{FactoryProfile, InternCache, Profile};

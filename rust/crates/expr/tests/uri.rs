@@ -1,5 +1,5 @@
 use rtdb_expr::{EvalContext, EvaluationScope, cast, scalar_call};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::{LogicalType as L, ScalarType as S, Value as V};
 
 fn part(name: &str, text: &str) -> V { scalar_call(name,&[V::Uri(text.into())],&EvalContext::default()).unwrap() }
@@ -104,5 +104,5 @@ fn transit_uri_rendering_rejects_invalid_object_construction() {
 }
 
 fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+    rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
 }

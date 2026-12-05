@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::Array;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::{ArrowDocuments, transact::check_search_index_name, values::BoundArgumentRow};

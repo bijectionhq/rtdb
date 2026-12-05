@@ -36,7 +36,7 @@ fn arrow_search_live_witness_distinguishes_primary_rows_with_the_same_version() 
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_types::{Interval, StructFields, Timestamp, Value};
 
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let source = |text: &str| {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(1), valid_time: Interval::ALL, recency: None,

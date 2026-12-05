@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use prost::Message;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::source::CredentialRef;
 use rtdb_types::source::SourceBinding;
 use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};

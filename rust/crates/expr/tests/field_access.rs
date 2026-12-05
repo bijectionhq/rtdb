@@ -1,5 +1,5 @@
 use rtdb_types::StructFields;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
 use rtdb_format::transit::{TransitValue as T,decode_msgpack,encode_json,encode_msgpack};
 use rtdb_plan::{BinaryOp as B,Expr,Schema,field_type};
@@ -7,7 +7,7 @@ use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};
 
 fn field(expr: Expr,name: &str) -> Expr { Expr::Field { data_type: field_type(&expr.data_type(),name),expr: Box::new(expr),name: name.into() } }
 fn selected(value: V,name: &str) -> V {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap(); evaluate(&field(Expr::Literal(value),name),&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() }).unwrap() }
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap(); evaluate(&field(Expr::Literal(value),name),&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() }).unwrap() }
 fn transit(value: &T) -> V { V::Transit(encode_msgpack(value).unwrap()) }
 fn unpack(value: V) -> T { let V::Transit(bytes) = value else { panic!("Transit") };decode_msgpack(&bytes).unwrap() }
 fn tagged(tag: &str,representation: T) -> T { T::Tagged { tag: tag.into(),representation: Box::new(representation) } }
@@ -55,7 +55,7 @@ fn stored_error_fields_reconstruct_exception_data_and_anomaly_metadata() {
 
 #[test]
 fn transit_handler_reconstruction_precedes_selection_and_preserves_nested_object_tags() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let legacy = tagged("xtdb/runtime-err",T::Array(vec![T::Null,T::String("message".into()),T::Map(vec![(T::Keyword("xtdb.error/code".into()),T::Keyword("data/code".into()))])]));
     let record = tagged("xtdb/tx-key",T::Map(vec![(T::Keyword("tx-id".into()),T::Integer(7))]));
     assert_eq!(unpack(selected(transit(&record),"tx-id")),T::Integer(7));
@@ -71,7 +71,7 @@ fn transit_handler_reconstruction_precedes_selection_and_preserves_nested_object
 
 #[test]
 fn stored_error_optional_parts_and_effective_cause_follow_constructor_admission() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for (tag,representation) in [
         ("xt/error",T::Array(vec![T::Keyword("incorrect".into())])),
         ("xtdb/runtime-err",T::Null),("xtdb/illegal-arg",T::Array(vec![])),
@@ -98,7 +98,7 @@ fn stored_error_optional_parts_and_effective_cause_follow_constructor_admission(
 
 #[test]
 fn transit_lists_and_record_map_construction_keep_sequential_and_map_entry_rules() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for tag in ["xtdb/runtime-err","xtdb/illegal-arg","xtdb/exception-info"] {
         let parts = if tag == "xtdb/exception-info" { vec![T::Null,T::Map(vec![])] } else { vec![T::Null,T::Null,T::Map(vec![])] };
         assert_eq!(selected(transit(&tagged(tag,tagged("list",T::Array(parts)))),"missing"),V::Null);
@@ -117,7 +117,7 @@ fn transit_lists_and_record_map_construction_keep_sequential_and_map_entry_rules
 
 #[tokio::test]
 async fn field_access_discards_scalar_payloads_but_forces_controls_struct_construction_and_boxes() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let divide = Expr::binary(B::Divide,Expr::Literal(V::I64(1)),Expr::Literal(V::I64(0)));
     let expression = field(divide.clone(),"a");
     assert_eq!(evaluate(&expression,&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() }).unwrap(),V::Null);
@@ -131,7 +131,7 @@ async fn field_access_discards_scalar_payloads_but_forces_controls_struct_constr
 
 #[test]
 fn generic_field_calls_keep_absent_metadata_and_transit_budget_contracts() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let context = EvalContext { allocation: Some(&default_allocation),..Default::default() };
     assert_eq!(scalar_call("get_field",&[V::Struct(StructFields::from([("".into(),V::I64(9))]))],&context).unwrap(),V::I64(9));
     assert_eq!(scalar_call("get-field",&[V::I64(1)],&context).unwrap(),V::Null);

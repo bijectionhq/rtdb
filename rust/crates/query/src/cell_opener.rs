@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_plan::{ColumnId, Expr, Field, QualifiedTable, Scan, Schema};
 use rtdb_format::CUSTODY_GROUP_COLUMN;
 use rtdb_types::{Anomaly, Result, Value};

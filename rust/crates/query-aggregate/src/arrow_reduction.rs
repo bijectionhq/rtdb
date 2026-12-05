@@ -4,7 +4,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::{Array, cast::AsArray, types::*};
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowTimeUnit};
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::ArrowCell;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AggregateFunction;
 use rtdb_query_columnar::{Column, ColumnBatch};
 use rtdb_types::{Anomaly, CalendarValue, LogicalType, Result, ScalarType, TimeUnit, Value};
@@ -395,7 +396,7 @@ pub fn ranked_arrow_cell((column, row): (&Column, usize)) -> ArrowCell<'_> {
 }
 
 pub fn copy_ranked_cells(
-    batches: &[ColumnBatch], positions: &[Option<(usize, usize)>], field: ArrowField, memory: &Arc<rtdb_columnar::MemoryBudget>,
+    batches: &[ColumnBatch], positions: &[Option<(usize, usize)>], field: ArrowField, memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
     // Fixed-size binary interleave also allocates ArrayData and extension closures for its sources.
     let bytes_per_position = if matches!(field.data_type(), DataType::FixedSizeBinary(_)) { 512 } else { 256 };

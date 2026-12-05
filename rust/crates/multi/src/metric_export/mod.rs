@@ -5,7 +5,7 @@ mod points;
 
 use std::{sync::Arc, time::{Duration, UNIX_EPOCH}};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_types::{Anomaly, Result};
 use tokio::time::{Instant, MissedTickBehavior};

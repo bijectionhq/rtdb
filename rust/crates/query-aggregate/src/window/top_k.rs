@@ -7,7 +7,7 @@ use std::{
 
 use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, TableRef, Value};
 

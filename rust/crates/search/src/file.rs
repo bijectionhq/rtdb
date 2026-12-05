@@ -26,7 +26,8 @@ use arrow_array::{
 use arrow_buffer::{BooleanBufferBuilder, Buffer};
 use arrow_ipc::reader::StreamReader;
 use arrow_schema::Schema;
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, shared_batches_allocation_size};
+use rtdb_columnar::{OwnedBatch, shared_batches_allocation_size};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_text::{Corpus, Query, RankScorer, Scorer, stored_length};
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TemporalBounds, Timestamp};
 use sha2::{Digest, Sha256};
@@ -370,7 +371,7 @@ pub struct SearchFile {
     columns: Vec<String>,
     manifest: Manifest,
     validated_postings: Box<[OnceLock<()>]>,
-    _reservation: Option<Arc<rtdb_columnar::MemoryReservation>>,
+    _reservation: Option<Arc<rtdb_types::MemoryReservation>>,
 }
 
 impl SearchFile {
@@ -378,7 +379,7 @@ impl SearchFile {
         Self::open_reader(Reader::from_source(bytes.into())?, columns)
     }
 
-    pub(crate) fn with_reservation(mut self, reservation: Arc<rtdb_columnar::MemoryReservation>) -> Self {
+    pub(crate) fn with_reservation(mut self, reservation: Arc<rtdb_types::MemoryReservation>) -> Self {
         self._reservation = Some(reservation);
         self
     }
@@ -918,7 +919,7 @@ mod tests {
     #[test]
     fn arrow_query_build_matches_the_typed_pages_on_disk() -> Result<()> {
         let columns = columns();
-        let memory = rtdb_columnar::MemoryBudget::new(8 << 20);
+        let memory = rtdb_types::MemoryBudget::new(8 << 20);
         let (built, weight) = build_query_pages(&columns, [Ok(rows())], None, memory.reserve(1 << 20)?, |_| None).map_err(BuildError::into_anomaly)?;
         let on_disk = SearchFile::open(build_search_file(&columns, &rows(), "built")?, &columns)?;
         let compare = |typed: &SearchFile, on_disk: &SearchFile| -> Result<()> {
@@ -955,7 +956,7 @@ mod tests {
     fn query_batches_preserve_durable_phrase_matches_temporal_scores_and_row_answers() -> Result<()> {
         let columns = columns();
         let rows = rows();
-        let memory = rtdb_columnar::MemoryBudget::new(8 << 20);
+        let memory = rtdb_types::MemoryBudget::new(8 << 20);
         let (built, _) = build_query_pages(&columns, [Ok(rows.clone())], None, memory.reserve(4 << 20)?, |_| None).map_err(BuildError::into_anomaly)?;
         let durable = SearchFile::open(build_search_file(&columns, &rows, "durable")?, &columns)?;
         let matching = Query::parse("\"invoice is overdue\"");
@@ -1486,7 +1487,7 @@ mod tests {
         let tree = Arc::new(TreeFile::remote(pool.clone(), key.clone(), cache.clone(), TreeFileSpec { locator: &locator, columns: &columns, identity: "remote-v14", version: 42 }, MemoryBudget::new(64 << 20)).await.unwrap());
         let term = Query::parse("invoice");
         let scoring = Arc::new(Scorer::new(term.clone(), None)).for_ranking().unwrap();
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let memory = rtdb_types::MemoryBudget::new(1 << 20);
         let mut rank = TreeRanked::open(tree.clone(), 0, &term, &scoring, at(2, 2), TreeRankOrder::Integer, &memory).await.unwrap();
         assert_eq!(rank.bound().unwrap().integer_id(), Some(0));
         assert!(rank.expand(None, &mut 0).await.unwrap().is_empty());
@@ -1512,7 +1513,7 @@ mod tests {
         let row = 12_000;
         let event = tree.page_reference_for_test(VISIBILITY, &event_key(&rows[row].iid, row as u32)).await.unwrap().unwrap().range().unwrap();
         assert!(reads.iter().any(|range| range.start == event.start && range.end == event.end));
-        let budget = rtdb_columnar::MemoryBudget::new(32 << 20);
+        let budget = rtdb_types::MemoryBudget::new(32 << 20);
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
             rtdb_keys::storage::cache::CacheBudget::with_clock(budget.prepay(16 << 20).unwrap(), &rtdb_testkit::TestHostClock),
             budget.prepay(1 << 20).unwrap()));

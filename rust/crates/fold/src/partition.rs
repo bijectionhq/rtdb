@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_frozen_cut_is_absorbed_while_later_writes_stay_live() {
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn definitions_resolved_concurrently_take_distinct_ordinals_in_commit_order() {
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use rtdb_types::{EntityId, Interval, StructFields, Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let definitions = TableRef::new("xt", "search_indexes");
@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn a_definition_row_that_sets_its_own_ordinal_is_refused() {
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use rtdb_types::{AnomalyCategory, Interval, StructFields, Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
@@ -586,7 +586,7 @@ mod tests {
 
     #[test]
     fn a_write_that_no_longer_follows_the_live_index_is_refused_and_leaves_it_unchanged() {
-        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
@@ -612,7 +612,7 @@ fn column_types_are_joined_again_under_another_table_catalog() {
 
     let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
-    let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_columnar::MemoryBudget::new(1 << 24)).unwrap();
+    let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_types::MemoryBudget::new(1 << 24)).unwrap();
     let table = TableRef::new("public", "docs");
     transaction.put(table.clone(), StructFields::from([("_id".into(), rtdb_types::Value::I64(1)), ("v".into(), rtdb_types::Value::I64(2))]), rtdb_types::Interval::default()).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();

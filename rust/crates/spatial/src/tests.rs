@@ -1,5 +1,5 @@
 use geometry::{Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, Gv, Kind, Size};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::{Iid, SpatialGeometryEncoding};
 
 use crate::{

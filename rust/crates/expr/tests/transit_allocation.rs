@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call,sql_eq,strict_eq};
 use rtdb_format::transit::{TransitValue as T,decode_msgpack,encode_json,encode_msgpack};
 use rtdb_plan::{BinaryOp,Expr,Schema,field_type};

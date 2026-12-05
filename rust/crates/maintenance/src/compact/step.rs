@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, PageEvent};
 use rtdb_fold::temporal::AdmittedPolygonCalculator;
 use rtdb_types::{EventOp, Iid, Interval, Result, Timestamp};

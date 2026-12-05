@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::envelope::SourceMessage;
 use rtdb_resolve::prepare_submission;
 use rtdb_tx::*;

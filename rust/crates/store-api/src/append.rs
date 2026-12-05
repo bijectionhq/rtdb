@@ -105,7 +105,7 @@ impl<P: StoreAppendPort> StoreAppendInput<P> {
         scope: Option<&StoreScope>,
         admits_retained_basis: bool,
         admits_native_write: bool,
-        request_memory: std::sync::Arc<rtdb_columnar::MemoryReservation>,
+        request_memory: std::sync::Arc<rtdb_types::MemoryReservation>,
     ) -> Result<(P::Transaction, bool), Status> {
         let Self { request, writes, bounds, alternative, window, address_closes, epoch_seeds } = self;
         if epoch_seeds.as_ref().is_some_and(|(stated, _)| {

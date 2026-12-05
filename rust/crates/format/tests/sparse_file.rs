@@ -10,7 +10,7 @@ fn a_file_opened_from_its_footer_reads_a_page_from_that_page_s_bytes_alone() {
     let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)]));
     let pages = (0..3i64).map(|page| RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from_iter_values(page * 10..page * 10 + 10)) as ArrayRef]).unwrap()).collect::<Vec<_>>();
     let bytes: Arc<Vec<u8>> = Arc::new(write_file(&schema, &pages).unwrap());
-    let layout = inspect_file_reserved(&mut std::io::Cursor::new(bytes.as_slice()), |bytes| rtdb_columnar::MemoryBudget::new(1 << 30).reserve(bytes)).unwrap();
+    let layout = inspect_file_reserved(&mut std::io::Cursor::new(bytes.as_slice()), |bytes| rtdb_types::MemoryBudget::new(1 << 30).reserve(bytes)).unwrap();
     let length = bytes.len() as u64;
     let footer = length - layout.footer_encoded_bytes as u64;
     let file = SparseFile::new(length);

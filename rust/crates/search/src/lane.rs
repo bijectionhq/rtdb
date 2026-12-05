@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::{EntityIdRef, OwnedBatch};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_fold::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};

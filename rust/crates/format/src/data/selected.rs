@@ -81,7 +81,7 @@ pub(super) fn column<E: EncodedEvent>(
         Anomaly::incorrect("rtdb/column-type-mismatch", message)
     };
     // Without room for the gather plan the caller takes its per-cell path, so a refusal yields `None`.
-    enum Plan { Funded(Option<Arc<rtdb_columnar::MemoryReservation>>), Unfunded }
+    enum Plan { Funded(Option<Arc<rtdb_types::MemoryReservation>>), Unfunded }
     let reserve_plan = |bytes| match builder.as_deref() {
         None => Plan::Funded(None),
         Some(builder) => builder.try_reserve_scratch(bytes).map_or(Plan::Unfunded, |charge| Plan::Funded(Some(charge))),
@@ -821,7 +821,8 @@ fn same_cell(left: Cell<'_>, right: Cell<'_>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_columnar::{MemoryBudget, copy_array, to_field};
+    use rtdb_columnar::{copy_array, to_field};
+    use rtdb_types::MemoryBudget;
     use rtdb_types::{EventHeader, EventOp, Iid, Interval, ListKind, ScalarType, StructFields, Timestamp, Value};
     use crate::{data::{StoredEvent, StoredOperation, copy_encoded_batch_with_recency,
         copy_compaction_batch, copy_event_batch_with_recency}, ipc::write_stream};

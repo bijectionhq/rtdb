@@ -1,6 +1,6 @@
 use std::{sync::Arc, task::Poll, time::Duration};
 use futures::stream;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_keys::storage::IoRegion;
 use super::*;
 

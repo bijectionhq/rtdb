@@ -949,7 +949,7 @@ mod tests {
         let field = arrow_schema::Field::new("source", DataType::Utf8, true);
         let text = "é😀".repeat(1 << 18);
         let array = StringArray::from(vec![Some(text.as_str()), None]);
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 18);
+        let memory = rtdb_types::MemoryBudget::new(1 << 18);
         for (name, size) in [("length", 2 << 18), ("character_length", 2 << 18), ("octet_length", 6 << 18)] {
             let args = vec![Expr::Coalesce(vec![column.clone(), Expr::Literal(Value::Null)])];
             let expr = Expr::Call { name: name.into(), return_type: function_type_with_args(name, &args).unwrap(), args };

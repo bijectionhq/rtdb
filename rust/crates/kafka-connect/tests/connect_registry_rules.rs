@@ -1,6 +1,6 @@
 use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConnectData, ConversionContext, Converter, PluginSpec};
 use rtdb_types::Value;
 use serde_json::{Value as Json, json};

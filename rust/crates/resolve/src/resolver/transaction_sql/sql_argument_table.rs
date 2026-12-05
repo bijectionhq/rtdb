@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ListArray, RecordBatch, StructArray, cast::AsArray};
 use arrow_buffer::OffsetBuffer;
-use rtdb_columnar::{MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_query::QueryContext;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef};

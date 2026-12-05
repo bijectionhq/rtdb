@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Result, Timestamp};
 
 pub trait Leased: Send + Sync {

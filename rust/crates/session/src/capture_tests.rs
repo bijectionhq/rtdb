@@ -1,7 +1,7 @@
 use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::pages::{CatalogEvent, PageCache};

@@ -253,7 +253,7 @@ fn write_change_image(
     cells: &StructFields<Value>,
     id: &Value,
     valid: Option<rtdb_types::Interval>,
-    memory: &Arc<rtdb_columnar::MemoryBudget>,
+    memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<bytes::Bytes, Status> {
     let from = valid.map(|valid| time_value(valid.lower()));
     let to = valid.map(|valid| time_value(valid.upper()));
@@ -273,7 +273,7 @@ fn write_change_image(
 
 fn write_values<'a>(
     values: impl IntoIterator<Item = (&'a str, &'a Value)>,
-    memory: &Arc<rtdb_columnar::MemoryBudget>,
+    memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<bytes::Bytes, Status> {
     let values = values.into_iter().collect::<Vec<_>>();
     let workspace = values.iter().try_fold(0, |size, (name, value)| {
@@ -371,8 +371,8 @@ mod tests {
 
     #[test]
     fn applied_image_singletons_keep_the_wire_bytes_and_the_image_reservation() {
-        let image_memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        let frame_memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let image_memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let frame_memory = rtdb_types::MemoryBudget::new(1 << 20);
         let id = Value::I64(7);
         let cells = StructFields::from([("payload".into(), Value::Utf8("data".repeat(300)))]);
         let valid = rtdb_types::Interval::new(Timestamp(10), Timestamp(20)).unwrap();

@@ -6,7 +6,8 @@ use arrow_array::{
 };
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, retain_buffer_with_owner};
+use rtdb_columnar::retain_buffer_with_owner;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_session::auth::*;
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_session::auth::{SessionIdentity, SystemClock};
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{Anomaly, Result, Timestamp};

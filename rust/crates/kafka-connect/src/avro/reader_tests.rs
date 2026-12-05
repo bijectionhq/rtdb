@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use super::*;
 use super::super::{Avro, AvroPlan, AvroResolution, ConversionContext};
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_types::Value;
 
 fn options(values: &[(&str, &str)]) -> BTreeMap<String, String> {

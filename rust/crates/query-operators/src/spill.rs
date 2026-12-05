@@ -10,7 +10,8 @@ use arrow_ipc::{
 };
 use arrow_schema::{ArrowError, SchemaRef};
 use ctr::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::OwnedBatch;
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::RecordSpans;
 use rtdb_types::Result;
 #[cfg(test)]

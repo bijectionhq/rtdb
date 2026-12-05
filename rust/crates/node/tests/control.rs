@@ -1,4 +1,4 @@
-use rtdb_columnar::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_session::{control_schema, transaction_settings};
 use rtdb_session::{AccessSettings, OptionUpdate};
 use rtdb_plan::{ControlStatement, Schema};

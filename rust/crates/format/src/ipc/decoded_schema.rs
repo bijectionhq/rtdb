@@ -4,7 +4,8 @@ use arrow_array::{RecordBatch, RecordBatchOptions, make_array};
 use arrow_buffer::{ArrowNativeType, Buffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
-use rtdb_columnar::{MemoryBudget, retain_buffer};
+use rtdb_columnar::retain_buffer;
+use rtdb_types::MemoryBudget;
 use rtdb_types::Result;
 
 use super::invalid;

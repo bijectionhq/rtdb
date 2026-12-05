@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 use aws_sdk_cloudwatch::{Client, primitives::DateTime, types::{Dimension, MetricDatum, StandardUnit}};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
 use rtdb_types::{Anomaly, Result};
 use super::{MetricPublisher, points::{Destination, Point, Points, Unit}};

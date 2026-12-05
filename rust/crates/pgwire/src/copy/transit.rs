@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
-use rtdb_columnar::{BatchBuilder, MemoryBudget};
+use rtdb_columnar::BatchBuilder;
+use rtdb_types::MemoryBudget;
 use rtdb_pg_codec::Format;
 use rtdb_types::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};

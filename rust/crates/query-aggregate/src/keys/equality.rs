@@ -16,14 +16,14 @@ pub fn has_uri(value: &Value) -> bool {
 }
 
 #[cfg(test)]
-fn uri_hashes_match(left: &[Value], right: &[Value], memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<bool> {
+fn uri_hashes_match(left: &[Value], right: &[Value], memory: &Arc<rtdb_types::MemoryBudget>) -> Result<bool> {
     if !left.iter().chain(right).any(has_uri) { return Ok(true); }
     let _scratch = memory.reserve(4096)?;
     Ok(hash_values(left)? == hash_values(right)?)
 }
 
 #[cfg(test)]
-fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<bool> {
+fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<bool> {
     if left.len() != right.len() || !uri_hashes_match(left,right,memory)? { return Ok(false); }
     for (left, right) in left.iter().zip(right) {
         let allocation = rtdb_expr::EvaluationScope::new(memory)?;
@@ -110,19 +110,19 @@ mod uri_equality_tests {
     use super::*;
 
     fn equality_scope() -> rtdb_expr::EvaluationScope {
-        rtdb_expr::EvaluationScope::new(&rtdb_columnar::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+        rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
     }
 
     #[test]
     fn uri_candidate_hash_scratch_is_reserved_and_released_before_object_equality() {
         let left = [Value::Uri("HTTP://EXAMPLE.com/%ab".into())];
         let right = [Value::Uri("http://example.com/%AB".into())];
-        let memory = rtdb_columnar::MemoryBudget::new(4096);
+        let memory = rtdb_types::MemoryBudget::new(4096);
         assert!(rtdb_expr::null_eq(&left[0],&right[0], &equality_scope()).unwrap());
         assert!(!rows_equal(&left,&right,"UTC",&memory).unwrap());
         assert!(rows_equal(&left,&left,"UTC",&memory).unwrap());
         assert_eq!(memory.used_bytes(),0);
-        let too_small = rtdb_columnar::MemoryBudget::new(4095);
+        let too_small = rtdb_types::MemoryBudget::new(4095);
         assert!(rows_equal(&left,&right,"UTC",&too_small).is_err());
         assert_eq!(too_small.used_bytes(),0);
     }
@@ -143,7 +143,7 @@ mod equality_allocation_tests {
         let scalar = [Value::list(vec![Value::DateDay(1)])];
         assert!(matches!(packed[0].list_view(), Some(rtdb_types::ListView::Scalars(_))));
         assert_eq!(equality_hash(&packed, "UTC"), equality_hash(&scalar, "UTC"));
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let memory = rtdb_types::MemoryBudget::new(1 << 20);
         assert!(rows_equal(&packed, &scalar, "UTC", &memory).unwrap());
     }
 
@@ -158,7 +158,7 @@ mod equality_allocation_tests {
     #[test]
     fn nested_date_times_equal_under_the_session_zone_share_a_hash() {
         use rtdb_types::TimeUnit::{Microsecond, Millisecond};
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let memory = rtdb_types::MemoryBudget::new(1 << 20);
         let micros = [wrapped(timestamp(86_400_000_000, Microsecond, None))];
         let equal = [
             [wrapped(timestamp(86_400_000, Millisecond, None))],
@@ -212,7 +212,7 @@ mod equality_allocation_tests {
     fn transit_comparison_scopes_release_between_cells_rows_and_failures() {
         let value = Value::Transit(encode_msgpack(&TransitValue::Integer(7)).unwrap());
         let row = [value.clone(),value];
-        let memory = rtdb_columnar::MemoryBudget::new(32 * 1024);
+        let memory = rtdb_types::MemoryBudget::new(32 * 1024);
         for _ in 0..64 {
             assert!(rows_equal(&row,&row,"UTC",&memory).unwrap());
             assert_eq!(memory.used_bytes(),0);

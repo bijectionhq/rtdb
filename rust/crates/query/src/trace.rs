@@ -4,7 +4,7 @@ use self::cursor_metrics::CursorTiming;
 use rtdb_query_operators::trace::OperatorCounter;
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_plan::{JoinPlanEvidence, Relation, RelationNode};
 use rtdb_observe::{CursorPull, SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::Result;
@@ -17,7 +17,7 @@ pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
 
 pub(crate) struct QueryTrace {
     span: Box<dyn TraceSpan>,
-    memory: Arc<rtdb_columnar::MemoryBudget>,
+    memory: Arc<rtdb_types::MemoryBudget>,
     spill: Arc<rtdb_query_operators::spill::SpillRegion>,
 }
 impl QueryTrace {
@@ -40,7 +40,7 @@ impl Drop for QueryTrace {
 pub(crate) struct CursorTrace {
     tracer: Arc<dyn Tracer>, parent: SpanContext, name: String, kind: &'static str,
     span: Option<Box<dyn TraceSpan>>, started: bool, timing: CursorTiming,
-    pages: bool, operator_memory: Option<Arc<rtdb_columnar::MemoryBudget>>, _reservation: Arc<MemoryReservation>,
+    pages: bool, operator_memory: Option<Arc<rtdb_types::MemoryBudget>>, _reservation: Arc<MemoryReservation>,
     join_evidence: Option<JoinPlanEvidence>,
 }
 impl CursorTrace {
@@ -146,7 +146,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
     use std::time::Duration;
-    use rtdb_columnar::MemoryBudget;
+    use rtdb_types::MemoryBudget;
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, RegexFormBuilder, RegexReplacement, Relation, RelationNode, Schema};
     use rtdb_observe::{SpanContext, Tracer};
     use rtdb_testkit::memory_store::MemoryStore;

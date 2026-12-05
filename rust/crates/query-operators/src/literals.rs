@@ -163,7 +163,7 @@ fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expressio
 
 fn pack_bound_values_column(
     rows: &[Vec<Expr>], position: usize, nulls: usize, execution: &ExpressionExecution,
-) -> Result<(rtdb_query_columnar::Column, Arc<rtdb_columnar::MemoryReservation>)> {
+) -> Result<(rtdb_query_columnar::Column, Arc<rtdb_types::MemoryReservation>)> {
     use arrow_array::cast::AsArray;
     use arrow_schema::{DataType, Field};
     use rtdb_query_columnar::Column;
