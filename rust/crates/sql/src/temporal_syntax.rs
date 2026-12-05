@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction as B;
 use rtdb_types::{Result,Value};
 use sqlparser::ast;
 use crate::bind::error;
@@ -27,17 +28,17 @@ pub(crate) fn extract_field(field: &ast::DateTimeField,syntax: &ast::ExtractSynt
     if matches!(field.as_str(),"YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "TIMEZONE_HOUR" | "TIMEZONE_MINUTE" | "DOW" | "ISODOW" | "DOY" | "WEEK" | "QUARTER" | "EPOCH") { Ok(field) }
     else { Err(error("Unsupported EXTRACT field syntax")) }
 }
-pub(crate) fn function(name: &str,function: &ast::Function) -> Result<()> {
+pub(crate) fn function(name: B,function: &ast::Function) -> Result<()> {
     let arguments = match &function.args { ast::FunctionArguments::None => return Ok(()),ast::FunctionArguments::List(arguments) => arguments.args.as_slice(),_ => return Ok(()) };
     match name {
-        "current_timestamp" | "now" | "current_time" | "local_time" | "localtime" | "local_timestamp" | "localtimestamp" => {
-            let empty = matches!(name,"current_timestamp" | "now");
-            if arguments.is_empty() && !empty || arguments.len() > 1 || !arguments.is_empty() && !argument(arguments,0).is_some_and(precision) {
+        B::CurrentTimestamp | B::CurrentTime | B::LocalTime | B::LocalTimestamp => {
+            let empty = name == B::CurrentTimestamp;
+            if arguments.is_empty() && !empty || !arguments.is_empty() && !argument(arguments,0).is_some_and(precision) {
                 return Err(error("Temporal precision requires an unsigned integer literal"));
             }
         }
-        "date_trunc" => {
-            if !(2..=3).contains(&arguments.len()) { return Err(error("DATE_TRUNC requires two or three arguments")); }
+        B::DateTrunc => {
+            B::DateTrunc.validate_arity(arguments.len()).map_err(|_| error("DATE_TRUNC requires two or three arguments"))?;
             trunc_field(argument(arguments,0).ok_or_else(||error("Invalid DATE_TRUNC field"))?)?;
             if arguments.len() == 3 && character_string(argument(arguments,2).ok_or_else(||error("Invalid DATE_TRUNC timezone"))?)?.is_none() { return Err(error("DATE_TRUNC timezone requires a character string literal")); }
         }

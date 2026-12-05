@@ -1927,3 +1927,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `feat(query): explain planned and opened scan paths` (eg-s8/w4c). Built: no. From `rust/`, run `cargo test --locked -p rtdb-plan --lib explain_uses_the_lowered_scan_access`, `cargo test --locked -p rtdb-plan --test explain`, `cargo test --locked -p rtdb-sql --test explain api_test_explain_projection_rename_and_scan_predicate_describe_executed_columns`, and `cargo test --locked -p rtdb-query --lib ordered_execution_uses_the_physical_access_choice`.
 
 - `fix(cell): delete empty timer indexes` (eg-s8/s6s10s14). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib registers::due`.
+- `refactor(sql): use bound scalar signatures for arity admission` (fn-signature). Built: no. From `rust/`, run `cargo test --locked -p rtdb-sql --test math_catalogue`, `cargo test --locked -p rtdb-sql --test series`, and `cargo test --locked -p rtdb-sql --test generic_admission`.

@@ -64,3 +64,19 @@ async fn sql_numeric_admission_uses_the_sql_registry_before_shared_expression_no
         assert!(query(&format!("SETTING SNAPSHOT_TIME={expression} SELECT 1")).await.is_err(), "{expression}");
     }
 }
+
+#[test]
+fn scalar_arity_comes_from_the_same_signature_in_queries_and_settings() {
+    let context = context();
+    let options = PrepareOptions::default();
+    for sql in ["SELECT LOG(10)", "SETTING SNAPSHOT_TIME=LOG(10) SELECT 1"] {
+        let error = prepare(sql, &context.catalog, &options).err().unwrap();
+        assert_eq!(error.code, "xtdb/invalid-function-arity", "{sql}");
+    }
+    for sql in ["SELECT LOG(10, 100)", "SETTING SNAPSHOT_TIME=LOG(10, 100) SELECT 1"] {
+        assert!(prepare(sql, &context.catalog, &options).is_ok(), "{sql}");
+    }
+    let sql = "SELECT SEARCH_SCORE('doc', 'query', 1, 2)";
+    let error = prepare(sql, &context.catalog, &options).err().unwrap();
+    assert_eq!(error.code, "xtdb/invalid-function-arity");
+}

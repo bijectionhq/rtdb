@@ -222,17 +222,24 @@ fn setting_value(expressions: &mut ExpressionBinder<'_, '_>, expression: &ast::E
             ast::FunctionArguments::List(arguments) => (&arguments.args, crate::expression::scalar_argument_units(arguments)?),
             _ => return Err(grammar_rejected("A scalar function argument modifier")),
         };
+        use rtdb_plan::BuiltinFunction as B;
         let name = crate::expression::scalar_name(function)?;
-        if units.is_some() && name != "character_length" {
+        if units.is_some() && !name.is(B::CharacterLength) {
             return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH"));
         }
-        setting_function_arity(&name, arguments.len())?;
-        if name == "regexp_replace" { regexp_arguments(arguments)?; }
-        if matches!(name.as_str(),"date_bin" | "range_bins") && !matches!(arguments.first(),Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(ast::Expr::Interval(_))))) { return Err(error("Temporal bin functions require an interval literal stride")); }
+        if matches!(name.builtin(), Some(B::ApproximateNearest | B::CosineDistance | B::CosineDistanceF32
+            | B::EntitySortKey | B::RankAdmittedCount | B::Match | B::Overlaps | B::SearchCorpusFingerprint
+            | B::SearchLength | B::SearchScore | B::SearchTermMatches | B::SearchTerms | B::SearchTokenCount
+            | B::SpatialDistance | B::SpatialMatch | B::EpochNanosBe))
+        {
+            return Err(error(format!("Unknown function: {}", name.spelling())));
+        }
+        if name.is(B::RegexpReplace) { regexp_arguments(arguments)?; }
+        if matches!(name.builtin(), Some(B::DateBin | B::RangeBins)) && !matches!(arguments.first(),Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(ast::Expr::Interval(_))))) { return Err(error("Temporal bin functions require an interval literal stride")); }
         let mut parameter_count = 0;
         for (index,argument) in arguments.iter().enumerate() {
             let ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(argument)) = argument else { return Err(grammar_rejected("A named or wildcard scalar function argument")); };
-            if name == "date_trunc" && index == 0 {
+            if name.is(B::DateTrunc) && index == 0 {
                 crate::temporal_syntax::trunc_field(argument)?;
                 continue;
             }
@@ -396,22 +403,4 @@ pub(crate) fn regexp_arguments(arguments: &[ast::FunctionArg]) -> Result<()> {
         6 => integer(3) && integer(4) && string(5), _ => false,
     };
     if string(1) && string(2) && valid_tail { Ok(()) } else { Err(crate::bind::error("REGEXP_REPLACE requires literal pattern, replacement, start, count and flags")) }
-}
-
-fn setting_function_arity(name: &str, count: usize) -> Result<()> {
-    let arity = match name {
-        "str" | "concat" | "format" | "least" | "greatest" | "coalesce" => 1..=usize::MAX,
-        "version" | "xt.version" | "current_database" | "current_user" | "current_schema" | "current_catalog" | "current_date" | "current_timezone" | "local_date" | "localdate" | "snapshot_token" | "random" => 0..=0,
-        "current_timestamp" | "current_time" | "localtimestamp" | "localtime" | "local_timestamp" | "local_time" | "now" => 0..=1,
-        "octet_length" | "character_length" | "char_length" | "length" | "cardinality" | "abs" | "log10" | "ln" | "exp" | "sqrt" | "floor" | "ceil" | "ceiling" | "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" | "asin" | "acos" | "atan" | "lower_inf" | "lower" | "upper" | "upper_inf" | "namespace" | "local_name" | "reverse" | "quote_ident" | "parse_ident" | "current_schemas" | "current_setting" | "sleep" | "pg_sleep" | "pg_sleep_for" => 1..=1,
-        "array_upper" | "array_lower" | "array_length" | "trim_array" | "mod" | "log" | "power" | "age" | "string_to_array" | "col_description" | "pg_indexam_has_property" | "format_type" | "nullif" | "position" | "octet_position" | "period" | "tstzrange" => 2..=2,
-        "round" | "trim" | "trim_leading" | "trim_trailing" => 1..=2,
-        "substring" | "generate_series" | "range" | "date_trunc" | "date_bin" | "range_bins" => 2..=3,
-        "replace" => 3..=3,
-        "uri_scheme" | "uri_user_info" | "uri_host" | "uri_port" | "uri_path" | "uri_query" | "uri_fragment" => 1..=1,
-        "regexp_replace" => 3..=6,
-        "overlay" => 4..=4,
-        _ => return Err(crate::bind::error(format!("Unknown function: {name}"))),
-    };
-    if arity.contains(&count) { Ok(()) } else { Err(crate::bind::error(format!("Function {name} arity mismatch: expected {}-{}, got {count}", arity.start(), arity.end()))) }
 }
