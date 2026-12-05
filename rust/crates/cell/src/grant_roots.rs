@@ -95,3 +95,41 @@ mod tests {
         assert!(fresh.admit(&after.roots[DUE_ROOT_ID], target, cert, now).is_some());
     }
 }
+
+pub struct GrantSource {
+    registers: Registers,
+    pool: Pool,
+    due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys,
+}
+
+impl GrantSource {
+    pub fn new(registers: Registers, pool: Pool, due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys) -> Self {
+        Self { registers, pool, due_keys }
+    }
+
+    pub async fn current(&self) -> Result<RootSet> {
+        Ok(self.registers.grant_roots().current(&self.pool).await?.map(|held| held.value).unwrap_or_default())
+    }
+
+    pub async fn signer(&self, version: u64) -> Result<rtdb_types::capability::DueSigner> {
+        self.due_keys.open(version).await.map_err(|_| Anomaly::new(AnomalyCategory::Unavailable,
+            "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable"))
+    }
+}
+
+pub struct GrantRotations {
+    feed: Arc<HeadFeed>,
+    pool: logkeeper_contract::PoolId,
+}
+
+impl GrantRotations {
+    pub async fn after(&self, position: u64) -> std::result::Result<Option<(u64, u64)>, RegisterError> {
+        self.feed.roots_rotated_after(&self.pool, position).await
+    }
+}
+
+pub fn rotations(logs: &dyn crate::Logs, pool: &Pool) -> Option<GrantRotations> {
+    let feed = logs.pool_head_feed(pool)?;
+    let pool = logs.of(pool).ok()?.scope.pool;
+    Some(GrantRotations { feed, pool })
+}

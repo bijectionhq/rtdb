@@ -171,8 +171,8 @@ impl WorkloadScopeLookup for NodeHeads {
     }
     async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_session::auth::CapabilityRoots>> {
         let watch = self.pool_watch.get().filter(|watch| cell == self.cell.as_str() && pool == watch.pool.as_str())
-            .ok_or_else(grant_roots::unavailable)?;
-        watch.roots.for_version(&self.registers, &watch.pool, version).await
+            .ok_or_else(rtdb_session::auth::grant_follower::unavailable)?;
+        watch.roots.for_version(version).await
     }
 
 }

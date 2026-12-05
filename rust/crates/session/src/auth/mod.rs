@@ -4,6 +4,7 @@ mod oidc;
 mod password;
 mod session;
 mod visibility_scope;
+pub mod grant_follower;
 mod workload_grant;
 
 use std::collections::BTreeMap;

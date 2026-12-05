@@ -25,7 +25,7 @@ const PER_SOURCE: usize = 8;
 pub(super) struct PoolWatch {
     pub(super) pool: Pool,
     pub(super) clock: &'static dyn rtdb_types::HostClock,
-    pub(super) roots: grant_roots::RootFollower,
+    pub(super) roots: rtdb_session::auth::grant_follower::RootFollower,
 }
 
 impl NodeHeads {
@@ -33,7 +33,8 @@ impl NodeHeads {
         &self, pool: Pool, clock: &'static dyn rtdb_types::HostClock,
         due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys,
     ) {
-        let roots = grant_roots::RootFollower::new(clock, due_keys);
+        let source = rtdb_cell::grant_roots::GrantSource::new(self.registers.clone(), pool.clone(), due_keys);
+        let roots = rtdb_session::auth::grant_follower::RootFollower::new(clock, source);
         let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
     }
 }

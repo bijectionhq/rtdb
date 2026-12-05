@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(auth): follow pool grant rotations in the session` (roots-thin). Built: no. cargo test --locked -p rtdb-cell grant_roots; cargo test --locked -p rtdb-host --features hosted rotating_pool_tls.
+
 - `refactor(feed): keep pool page scheduling in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell pool_watch; cargo test --locked -p rtdb-host --features hosted heads.
 
 - `refactor(heads): move confirmed head decisions into the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell head_evidence; cargo test --locked -p rtdb-adapter-server heads; cargo test --locked -p rtdb-host --features hosted heads.
