@@ -65,6 +65,7 @@
    "rtdb.clock/unanswered-challenge",
    "rtdb.clock/unwitnessed",
    "rtdb.columnar/binary-cell",
+   "rtdb.columnar/invalid-union-layout",
    "rtdb.columnar/text-cell",
    "rtdb.config/search-format",
    "rtdb.crypt/custody-grant",
