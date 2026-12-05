@@ -2,19 +2,19 @@ use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_keys::storage::{ObjectStore, catalog_authority::CatalogAuthority};
+use rtdb_keys::storage::{catalog_authority::CatalogAuthority, retirement::Retirement};
 use rtdb_keys::storage::remote::RemoteStore;
 use std::sync::Arc;
 
 #[tokio::test]
-async fn remote_reclamation_leaves_an_ungranted_object_pending() {
+async fn remote_reclamation_requires_an_exact_deletion_provider() {
     let provider = Arc::new(object_store::memory::InMemory::new());
     let store = RemoteStore::new(provider, None);
     let key = ObjectKey::new("ordered-index/page").unwrap();
     let bytes = Bytes::from_static(b"page");
     store.put(&key, bytes.clone()).await.unwrap();
 
-    assert!(!rtdb_keys::storage::retirement::of(&store).reclaim_unreachable_object(&key).await.unwrap());
+    assert!(matches!(store.delete_versions(&key, Box::new(|_| panic!("unexpected settlement"))).await, Err(Error::Closed(_))));
     assert_eq!(
         store.read_object(&key, ObjectRead::FreshExact(bytes.len())).await.unwrap(),
         bytes

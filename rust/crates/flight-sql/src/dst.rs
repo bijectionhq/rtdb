@@ -504,7 +504,6 @@ impl ObjectStore for ScheduledObjects {
         Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
     }
 
-    fn retirement(&self) -> Option<&dyn rtdb_keys::storage::retirement::Retirement> { Some(self) }
 }
 
 #[async_trait::async_trait]
@@ -518,14 +517,6 @@ impl rtdb_keys::storage::search_staging::SearchStaging for ScheduledObjects {
 
 impl ReservedReads for ScheduledObjects {
     fn permits_shared_read_cache(&self) -> bool { self.store.reserved_reads().permits_shared_read_cache() }
-}
-
-#[async_trait]
-impl rtdb_keys::storage::retirement::Retirement for ScheduledObjects {
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> rtdb_types::store::Result<bool> {
-        self.complete("object.reclaim", Some(key)).await?;
-        rtdb_keys::storage::retirement::of(&self.store).reclaim_unreachable_object(key).await
-    }
 }
 
 /// Schedule Flight exchanges at request and response delivery. HTTP/2 control

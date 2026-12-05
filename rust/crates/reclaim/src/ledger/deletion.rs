@@ -4,14 +4,14 @@ use crate::{Grant, DatabaseId, erase::clip::CondemnedKey};
 use rtdb_types::{Anomaly, kernel::{KeyName, Settled}};
 
 use rtdb_types::store::{Error, Result};
-use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::storage::retirement::Retirement;
 
 use super::{CommittedGrant, ReclamationLedger, authenticated::refused as refusal, trace::observe_delete};
 
 /// Performs physical reclamation in one database storage.
 pub struct ReclamationDeleter {
     database: DatabaseId,
-    objects: Arc<dyn ObjectStore>,
+    retirement: Arc<dyn Retirement>,
 }
 
 /// The provider has confirmed deletion or conclusive absence for this exact grant.
@@ -57,11 +57,11 @@ pub async fn destroy_key_grant(
 }
 
 impl ReclamationDeleter {
-    /// The caller pairs the ledger and object store of the same storage.
-    pub fn new(ledger: &ReclamationLedger, objects: Arc<dyn ObjectStore>) -> Self {
+    /// The caller pairs the ledger and retirement authority of the same storage.
+    pub fn new(ledger: &ReclamationLedger, retirement: Arc<dyn Retirement>) -> Self {
         Self {
             database: ledger.database(),
-            objects,
+            retirement,
         }
     }
 
@@ -76,7 +76,7 @@ impl ReclamationDeleter {
         let key = grant.object_key()?;
         let grant = grant.grant().clone();
         let observed = grant.clone();
-        let outcome = rtdb_keys::storage::retirement::of(self.objects.as_ref())
+        let outcome = self.retirement
             .delete_versions(&key, Box::new(move |outcome| observe_delete(&observed, outcome)))
             .await?;
         Ok(ConfirmedDeletion { grant, outcome })

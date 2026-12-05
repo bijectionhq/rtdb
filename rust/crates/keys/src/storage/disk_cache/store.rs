@@ -201,7 +201,6 @@ impl ObjectStore for CachedStore {
     fn catalog_authority(&self) -> Option<&dyn crate::storage::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn crate::storage::retirement::Retirement> { Some(self) }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
@@ -282,33 +281,5 @@ impl ReservedReads for CachedStore {
         -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
         use futures::{StreamExt, TryStreamExt};
         futures::stream::once(async move { self.scan_ranges(read) }).try_flatten().boxed()
-    }
-}
-
-#[async_trait]
-impl crate::storage::retirement::Retirement for CachedStore {
-    fn ledger(&self) -> rtdb_types::Result<crate::storage::ledger::Ledger> {
-        crate::storage::retirement::of(self.remote.as_ref()).ledger()
-    }
-
-    async fn delete_versions(&self, key: &ObjectKey, observer: crate::storage::retirement::DeletionObserver) -> Result<rtdb_types::kernel::Settled> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        let cache_key = self.key(key)?;
-        self.cache.invalidate(&cache_key)?;
-        let outcome = crate::storage::retirement::of(self.remote.as_ref()).delete_versions(key, observer).await?;
-        self.cache.invalidate(&cache_key)?;
-        Ok(outcome)
-    }
-
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.invalidate(&self.key(key)?)?;
-        if !crate::storage::retirement::of(self.remote.as_ref()).reclaim_unreachable_object(key).await? {
-            return Ok(false);
-        }
-        self.cache.invalidate(&self.key(key)?)?;
-        Ok(true)
     }
 }

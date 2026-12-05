@@ -739,7 +739,6 @@ impl ObjectStore for LocalStore {
     fn catalog_authority(&self) -> Option<&dyn rtdb_keys::storage::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn rtdb_keys::storage::retirement::Retirement> { Some(self) }
     async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
 
@@ -839,10 +838,6 @@ impl ReservedReads for LocalStore {
 
 #[async_trait]
 impl rtdb_keys::storage::retirement::Retirement for LocalStore {
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
-        self.delete(key).await?;
-        Ok(true)
-    }
     fn ledger(&self) -> rtdb_types::Result<Ledger> {
         Ok(Ledger::local(self.root(), Arc::clone(&self.io)))
     }

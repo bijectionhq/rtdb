@@ -203,8 +203,6 @@ impl RetainedBytes {
 pub trait ObjectStore: rtdb_store::ObjectStore {
     /// Whether physical transfers already acquire provider capacity.
     fn has_provider_admission(&self) -> bool { false }
-    /// This store's part in physical reclamation; `None` reclaims nothing.
-    fn retirement(&self) -> Option<&dyn crate::storage::retirement::Retirement> { None }
     /// This store's part in the catalog's lifetime; `None` grants no custody and releases at once.
     fn catalog_authority(&self) -> Option<&dyn crate::storage::catalog_authority::CatalogAuthority> { None }
     /// This store's part in search; `None` stages nothing.

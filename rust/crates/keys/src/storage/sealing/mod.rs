@@ -722,7 +722,6 @@ impl ObjectStore for EncryptingStore {
     fn catalog_authority(&self) -> Option<&dyn crate::storage::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn crate::storage::retirement::Retirement> { Some(self) }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> {
@@ -980,17 +979,6 @@ impl ReservedReads for EncryptingStore {
             Some(version) => self.get_reserved_versioned_scan_range(key, version, length, range, reservation).await,
             None => self.get_reserved_scan_range_with_length(key, length, range, reservation).await,
         }
-    }
-}
-
-#[async_trait]
-impl crate::storage::retirement::Retirement for EncryptingStore {
-    fn ledger(&self) -> rtdb_types::Result<crate::storage::ledger::Ledger> {
-        crate::storage::retirement::of(self.inner.as_ref()).ledger()
-    }
-
-    async fn delete_versions(&self, key: &ObjectKey, observer: crate::storage::retirement::DeletionObserver) -> rtdb_types::store::Result<rtdb_types::kernel::Settled> {
-        crate::storage::retirement::of(self.inner.as_ref()).delete_versions(key, observer).await
     }
 }
 

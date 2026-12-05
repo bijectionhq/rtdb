@@ -104,7 +104,6 @@ macro_rules! memory_store_fixture {
             fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
             fn reserved_reads(&self) -> &dyn ReservedReads { self }
             fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-            fn retirement(&self) -> Option<&dyn rtdb_keys::storage::retirement::Retirement> { Some(self) }
 
             async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
                 let first = ObjectKey::new(format!("{base}/0000000000000000"))?;
@@ -136,10 +135,6 @@ macro_rules! memory_store_fixture {
                 Ok(self.reclamation.get_or_init(Ledger::memory).clone())
             }
 
-            async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
-                self.delete(key).await?;
-                Ok(true)
-            }
             async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_keys::storage::retirement::DeletionObserver) -> Result<Settled> {
                 let outcome = if self.objects.write().remove(key).is_some() {
                     Settled::Deleted
