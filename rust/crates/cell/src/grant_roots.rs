@@ -2,8 +2,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_log::head_feed::HeadFeed;
-use rtdb_store::directory::{Cell, ConditionalStore, Pool, Registers, registers::grant_roots::GrantRootRegisters};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, capability::{Root, RootDefinition, RootSet, Rotation}};
+use rtdb_store::directory::{Cell, ConditionalStore, Db, Pool, Registers, registers::grant_roots::GrantRootRegisters};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, capability::{Root, RootDefinition, RootEdit, RootSet, Rotation, Scope}};
 
 pub struct GrantRoots {
     registers: Registers,
@@ -19,6 +19,20 @@ impl GrantRoots {
         self.change(pool, |current| current.replace(version, roots)).await
     }
 
+    pub async fn edit(&self, cell: &Cell, pool: &Pool, version: u64, edit: RootEdit) -> Result<()> {
+        let (current, condition) = self.current(pool).await?;
+        let mut birth = None;
+        if let RootEdit::Widen { root_id, maximum_scope: Scope::FeedKey { .. } } = &edit
+            && let Some(Scope::DatabaseId { database_id }) = current.roots.get(root_id).map(|root| &root.definition.maximum_scope)
+        {
+            let db = uuid::Uuid::from_bytes(*database_id);
+            birth = self.registers.named_records().named(cell, Db(db)).await?
+                .map(|held| (*database_id, rtdb_types::feed_key::at_birth(&held.value.feed_key, db)));
+        }
+        let database = birth.as_ref().map(|(id, key)| (*id, key.as_slice()));
+        self.publish(pool, condition, current.edit(version, edit, database)).await
+    }
+
     pub async fn rotate(&self, cell: &Cell, pool: &Pool, rotation: &Rotation) -> Result<()> {
         self.change(pool, |current| current.rotate(cell.as_str(), pool.as_str(), rotation)).await
     }
@@ -28,12 +42,19 @@ impl GrantRoots {
     }
 
     async fn change(&self, pool: &Pool, next: impl FnOnce(&RootSet) -> Option<RootSet>) -> Result<()> {
-        let roots = self.registers.grant_roots();
-        let held = roots.current(pool).await?;
-        let (value, condition) = held.map_or_else(|| (RootSet::default(), Condition::Absent), |held| {
+        let (value, condition) = self.current(pool).await?;
+        self.publish(pool, condition, next(&value)).await
+    }
+
+    async fn current(&self, pool: &Pool) -> Result<(RootSet, Condition)> {
+        let held = self.registers.grant_roots().current(pool).await?;
+        Ok(held.map_or_else(|| (RootSet::default(), Condition::Absent), |held| {
             (held.value, Condition::Matches(Tag(held.tag.0)))
-        });
-        let value = next(&value).ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden,
+        }))
+    }
+
+    async fn publish(&self, pool: &Pool, condition: Condition, next: Option<RootSet>) -> Result<()> {
+        let value = next.ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden,
             "rtdb.cell/grant-root-change", "The requested grant root change is not authorized at the current version"))?;
         let pool_id = crate::pool_id(pool)?;
         self.feed.put_roots(&pool_id, GrantRootRegisters::key(pool)?, GrantRootRegisters::encode(&value)?.into(),
@@ -50,6 +71,52 @@ mod tests {
     use super::*;
     use rtdb_store::directory::FileStore;
     use rtdb_types::{Timestamp, capability::{DUE_ROOT_ID, DueSigner, Target}};
+
+    #[tokio::test]
+    async fn operator_edits_publish_only_registration_widening_and_removal() {
+        use rtdb_store::directory::registers::named::NamedRecord;
+
+        let grants = GrantRoots::new(Arc::new(FileStore::in_memory()));
+        let cell = Cell::new("cell");
+        let pool = Pool::new("pool");
+        let scope = crate::pool_id(&pool).unwrap();
+        let database_id = [8; 16];
+        let db = Db(uuid::Uuid::from_bytes(database_id));
+        let mut birth = NamedRecord::new("orders");
+        birth.feed_key = vec![3];
+        grants.registers.named_records().create_named(&cell, db, &birth).await.unwrap();
+
+        let due = DueSigner::new(1, &[1; 32]).root();
+        grants.replace_due(&pool, due.clone()).await.unwrap();
+        let mut definition = DueSigner::new(2, &[2; 32]).root().definition;
+        definition.maximum_scope = Scope::DatabaseId { database_id };
+        let register = || RootEdit::Register { root_id: "custodian".into(), definition: definition.clone() };
+        let widen = |maximum_scope| RootEdit::Widen { root_id: "custodian".into(), maximum_scope };
+        let remove = |root_id: &str| RootEdit::Remove { root_id: root_id.into() };
+
+        grants.edit(&cell, &pool, 2, register()).await.unwrap();
+        assert!(grants.edit(&cell, &pool, 3, register()).await.is_err());
+        assert!(grants.edit(&cell, &pool, 3, widen(Scope::FeedKey { start: vec![4], end: vec![9] })).await.is_err());
+        let wide = Scope::FeedKey { start: vec![2], end: vec![4] };
+        grants.edit(&cell, &pool, 3, widen(wide.clone())).await.unwrap();
+        let held = grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value;
+        assert_eq!(held.roots["custodian"].version, 3);
+        assert_eq!(held.roots["custodian"].definition.rule, definition.rule);
+        assert_eq!(held.roots["custodian"].definition.maximum_scope, wide);
+        assert!(grants.edit(&cell, &pool, 4, widen(definition.maximum_scope)).await.is_err());
+        assert!(grants.edit(&cell, &pool, 4, remove(DUE_ROOT_ID)).await.is_err());
+        assert!(grants.replace(&pool, 4, BTreeMap::from([
+            ("custodian".into(), DueSigner::new(4, &[4; 32]).root().definition),
+        ])).await.is_err());
+        grants.edit(&cell, &pool, 4, remove("custodian")).await.unwrap();
+        let held = grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value;
+        assert_eq!(held.version, 4);
+        assert_eq!(held.roots, BTreeMap::from([(DUE_ROOT_ID.into(), due)]));
+        for version in 1..=4 {
+            assert_eq!(grants.feed.roots_rotated_after(&scope, version - 1).await.unwrap(), Some((version, version)));
+        }
+        assert_eq!(grants.feed.roots_rotated_after(&scope, 4).await.unwrap(), None);
+    }
 
     #[tokio::test]
     async fn concurrent_admin_updates_publish_only_the_winning_version_to_the_pool_feed() {

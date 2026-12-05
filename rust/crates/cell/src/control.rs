@@ -93,6 +93,13 @@ impl ControlPlane {
 
     fn registers(&self) -> &Registers { &self.control.registers }
 
+    pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_types::capability::RootEdit) -> Result<()> {
+        let pool = peer::data_pool(pool)?;
+        self.grant_roots.edit(&self.control.cell, &pool, version, edit).await?;
+        self.push_grant_roots(&pool, version).await;
+        Ok(())
+    }
+
     /// Answers one admin request.
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         match request {
@@ -441,10 +448,15 @@ impl PoolSide for Remote<'_> {
 /// The control process answers the operator API.
 pub struct ControlHandler {
     pub plane: Arc<ControlPlane>,
+    pub operator_http2: tokio::sync::mpsc::Sender<Box<dyn Transport>>,
 }
 
 #[async_trait::async_trait]
 impl Handler for ControlHandler {
+    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<Box<dyn Transport>>> {
+        Some(&self.operator_http2)
+    }
+
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
             peer::Request::Admin(request) => {

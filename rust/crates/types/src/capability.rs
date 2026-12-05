@@ -171,6 +171,12 @@ pub struct RootSet {
     pub roots: BTreeMap<String, Root>,
 }
 
+pub enum RootEdit {
+    Register { root_id: String, definition: RootDefinition },
+    Remove { root_id: String },
+    Widen { root_id: String, maximum_scope: Scope },
+}
+
 impl RootSet {
     pub fn valid(&self) -> bool {
         let due = usize::from(self.roots.contains_key(DUE_ROOT_ID));
@@ -183,6 +189,11 @@ impl RootSet {
 
     pub fn replace(&self, version: u64, definitions: BTreeMap<String, RootDefinition>) -> Option<Self> {
         if self.version.checked_add(1)? != version || definitions.contains_key(DUE_ROOT_ID) { return None; }
+        if definitions.iter().any(|(id, definition)| self.roots.get(id)
+            .is_some_and(|root| root.definition.rule != definition.rule))
+        {
+            return None;
+        }
         let mut roots: BTreeMap<_, _> = definitions.into_iter().map(|(id, definition)| {
             let version = self.roots.get(&id).filter(|root| root.definition == definition).map_or(version, |root| root.version);
             (id, Root { version, definition })
@@ -191,6 +202,27 @@ impl RootSet {
             roots.insert(DUE_ROOT_ID.into(), due.clone());
         }
         let next = Self { version, roots };
+        next.valid().then_some(next)
+    }
+
+    pub fn edit(&self, version: u64, edit: RootEdit, database: Option<([u8; 16], &[u8])>) -> Option<Self> {
+        if self.version.checked_add(1)? != version { return None; }
+        let mut next = self.clone();
+        next.version = version;
+        match edit {
+            RootEdit::Register { root_id, definition } if root_id != DUE_ROOT_ID && !self.roots.contains_key(&root_id) => {
+                next.roots.insert(root_id, Root { version, definition });
+            }
+            RootEdit::Remove { root_id } if root_id != DUE_ROOT_ID => { next.roots.remove(&root_id)?; }
+            RootEdit::Widen { root_id, maximum_scope } if root_id != DUE_ROOT_ID => {
+                let root = next.roots.get_mut(&root_id)?;
+                let current = &root.definition.maximum_scope;
+                if *current == maximum_scope || !maximum_scope.contains(current, database) { return None; }
+                root.definition.maximum_scope = maximum_scope;
+                root.version = version;
+            }
+            _ => return None,
+        }
         next.valid().then_some(next)
     }
 

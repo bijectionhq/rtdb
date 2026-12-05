@@ -3,10 +3,20 @@ use std::sync::Arc;
 use rtdb_cell::control::{ACT_TIMEOUT, ControlHandler, ControlPlane};
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_identity::NodeIdentity;
+use rtdb_native_api::grant_roots::GrantRootAdmin;
 use rtdb_store::directory::{Cell, Registers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
+
+struct RootAdmin(Arc<ControlPlane>);
+
+#[async_trait::async_trait]
+impl GrantRootAdmin for RootAdmin {
+    async fn edit(&self, pool: &str, version: u64, edit: rtdb_types::capability::RootEdit) -> Result<()> {
+        self.0.edit_grant_root(pool, version, edit).await
+    }
+}
 
 /// Runs the operator API under the control pool's identity.
 pub async fn run_control(
@@ -24,7 +34,10 @@ pub async fn run_control(
     let membership_registers = registers.clone();
     let membership_cancel = cancellation.child_token();
     let refresh = tokio::spawn(async move { membership.run_cell(&membership_registers, membership_cancel).await; });
-    let served = peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane }), cancellation).await;
+    let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
+    let admin = rtdb_flight_sql::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone());
+    let peers = peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane, operator_http2 }), cancellation);
+    let served = tokio::try_join!(peers, admin).map(|((), ())| ());
     refresh.abort();
     let _ = refresh.await;
     served

@@ -5,8 +5,9 @@
 //! chose. A certificate names no role: a node acts only for its own pool, and only the cell's control pool
 //! ([`CONTROL_POOL`]) sends operator requests and lifecycle acts.
 //!
-//! One connection carries one request, answered once. `Move` and `Drain` are operator requests to a node, `Act` the
+//! A framed peer connection carries one request, answered once. `Move` and `Drain` are operator requests to a node, `Act` the
 //! control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the control process.
+//! The control listener also offers HTTP/2 to this cell's operators through TLS ALPN.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
 use std::net::SocketAddr;
@@ -226,13 +227,23 @@ impl Dialer {
 #[async_trait::async_trait]
 pub trait Handler: Send + Sync + 'static {
     async fn handle(&self, peer: Certified, request: Request, stream: Box<dyn Transport>);
+
+    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<Box<dyn Transport>>> { None }
+}
+
+fn admits_operator_http2(own: &Scope, peer: &Scope) -> bool {
+    own.is_control() && peer.is_control() && own.cell == peer.cell
 }
 
 /// Accepts peers until cancelled. Every connection is mutually authenticated and checked against the cell.
 pub async fn serve(
     listener: TcpListener, identity: NodeIdentity, clock: Arc<dyn Clock>, handler: Arc<dyn Handler>, cancellation: CancellationToken,
 ) -> Result<()> {
-    let acceptor = TlsAcceptor::from(identity.server_config(admit_cell(identity.scope().cell))?);
+    let mut tls = identity.server_config(admit_cell(identity.scope().cell))?;
+    if identity.scope().is_control() && handler.operator_http2().is_some() {
+        Arc::make_mut(&mut tls).alpn_protocols.push(b"h2".to_vec());
+    }
+    let acceptor = TlsAcceptor::from(tls);
     let tasks = TaskTracker::new();
     loop {
         let (tcp, _) = tokio::select! {
@@ -252,6 +263,14 @@ pub async fn serve(
                 let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
                 let peer = identity.peer(&chain, clock.now(), Usage::Client)?;
                 if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }
+                if stream.get_ref().1.alpn_protocol() == Some(b"h2") {
+                    if admits_operator_http2(&identity.scope(), &peer.scope)
+                        && let Some(incoming) = handler.operator_http2()
+                    {
+                        let _ = incoming.try_send(Box::new(stream));
+                    }
+                    return Ok(None);
+                }
                 let request: Request = tokio::time::timeout(REQUEST_WITHIN, read_frame(&mut stream)).await.map_err(|_| unauthenticated())??;
                 if !admits(&identity.scope(), &peer, &request) {
                     let refusal = Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-scope", "This peer's pool may not send this request");
@@ -293,6 +312,17 @@ mod tests {
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],
         }
+    }
+
+    #[test]
+    fn only_a_control_certificate_of_this_cell_reaches_operator_flight() {
+        let control = certified(CONTROL_POOL).scope;
+        let node = certified("pool-a").scope;
+        let foreign = Scope::new("other", CONTROL_POOL).unwrap();
+        assert!(admits_operator_http2(&control, &control));
+        assert!(!admits_operator_http2(&control, &node));
+        assert!(!admits_operator_http2(&control, &foreign));
+        assert!(!admits_operator_http2(&node, &control));
     }
 
     #[test]

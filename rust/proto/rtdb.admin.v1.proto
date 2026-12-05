@@ -19,6 +19,10 @@ service Admin {
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
   // Runs one key reclamation pass on the deployment's Multi writer. Every flush already runs one.
   rpc ReclaimKeys(ReclaimKeysRequest) returns (ReclaimedKeys);
+  // Root edits run at the cell control listener over HTTP/2 with a control-pool client certificate.
+  rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
+  rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
+  rpc WidenGrantRoot(WidenGrantRootRequest) returns (GrantRootsEdited);
 }
 message CreateDeploymentRequest {
   // Born parked under this name, at the tier's default history window.
@@ -63,4 +67,33 @@ message ReclaimedKeys {
   string deployment = 1;
   // The 16-byte ids of the revoked custody groups whose keys this pass destroyed in the key home.
   repeated bytes custody_groups = 2;
+}
+
+message RegisterGrantRootRequest {
+  string pool = 1;
+  // The next version of this pool's root set.
+  uint64 version = 2;
+  string root_id = 3;
+  // UTF-8 JSON signature rule and scope, as used by rtdb.adapter.v1.
+  bytes rule = 4;
+  bytes maximum_scope = 5;
+}
+
+message RemoveGrantRootRequest {
+  string pool = 1;
+  uint64 version = 2;
+  string root_id = 3;
+}
+
+message WidenGrantRootRequest {
+  string pool = 1;
+  uint64 version = 2;
+  string root_id = 3;
+  // UTF-8 JSON scope that strictly contains the current maximum scope.
+  bytes maximum_scope = 4;
+}
+
+message GrantRootsEdited {
+  string pool = 1;
+  uint64 version = 2;
 }

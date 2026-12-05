@@ -11,6 +11,7 @@ pub mod admin {
 }
 
 pub mod deployment;
+pub mod grant_roots;
 
 pub mod error;
 pub mod tokens;
