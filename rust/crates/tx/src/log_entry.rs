@@ -197,6 +197,45 @@ mod tests {
     }
 
     #[test]
+    fn fork_birth_plaintext_does_not_recompute_the_keeper_batch_chain() {
+        use logkeeper_contract::{Key32, SegmentId, chain_base, chain_step, seal_record_payload_with_nonce};
+        use rtdb_types::lineage::ForkFilter;
+
+        let log = DbLog::new(Uuid::from_u128(2));
+        let at = Lsn(8);
+        let mut birth = Entry {
+            epoch: Epoch(1),
+            record: Record::Forked {
+                parent: Uuid::from_u128(1), at: 7, root: [4; 32], cap: Some(11),
+                filter: Some(ForkFilter::Prefix(b"orders/".to_vec())),
+            },
+            witnessed: Vec::new(),
+        };
+        let plain = log.encode(at, &mut birth, None).unwrap();
+        let segment = SegmentId(3);
+        let key = Key32::new([2; 32]);
+        let sealed = |nonce| DbLogRecord::sealed(
+            seal_record_payload_with_nonce(&key, segment, at, plain.masking, nonce, &plain.bytes).unwrap(),
+        ).unwrap();
+        let base = chain_base(segment);
+        let signed_chain = chain_step(&base, &sealed([5; 12]));
+        assert_ne!(signed_chain, chain_step(&base, &plain));
+        assert_ne!(signed_chain, chain_step(&base, &sealed([6; 12])));
+    }
+
+    #[test]
+    fn a_control_batch_has_a_derived_frame_digest_and_no_recorded_time_field() {
+        use rtdb_log::scoped_head::FrameTime;
+
+        let log = DbLog::new(Uuid::from_u128(2));
+        let mut beacon = Entry { epoch: Epoch(1), record: Record::Beacon, witnessed: Vec::new() };
+        let frame = log.encode(Lsn(1), &mut beacon, None).unwrap();
+        let (digest, time) = frame_evidence(&frame.bytes).unwrap();
+        assert_eq!(digest, rtdb_fold::digest::stored_frame_digest(&frame.bytes));
+        assert!(matches!(time, FrameTime::Control));
+    }
+
+    #[test]
     fn erases_and_custody_revocations_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
         use rtdb_types::{EntityId, Interval, TableRef};
         let table = TableRef::new("public", "notes");

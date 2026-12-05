@@ -1705,3 +1705,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(store): confirm missing registers under scoped S3 grants` (routing-control). Built: no. Run `cargo test --locked -p rtdb-store --features s3 --lib scoped_s3_reads_distinguish_missing_registers`.
 
 - `feat(adapter): hold pool watches for changes and deadlines` (feed-verify): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib pool_watch`, `cargo test --locked -p rtdb-host --features hosted --lib a_held_pool_watch`, and `cargo test --locked -p rtdb-log --lib publishing_a_due_deadline`.
+
+- `test(adapter): characterize the signed frame boundary` (feed-verify): built: no. Run `cargo test --locked -p rtdb-tx --lib fork_birth_plaintext` and `cargo test --locked -p rtdb-tx --lib a_control_batch`.

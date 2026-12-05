@@ -62,10 +62,27 @@ The exchange accepts a database read or a feed grant covering that database's bi
 It reads evidence packs and keeper seals without opening the database.
 Each entry is a signed batch with inline genesis.
 The first entry links to the supplied seal and each subsequent entry extends the chain.
-The last batch can hold the requested cut in its span.
+The upper cut bounds the position, and the last batch can hold that position in its span.
 When a page carries a continuation, send it as the next anchor with the original upper cut.
 If the anchor precedes the retained archive floor, the server returns `CutRetired` with that floor.
 A gap or a conflicting chain cannot establish continuity.
+
+### What a batch seal authenticates
+
+Logkeeper's `writer_host.rs` seals each RTDB record using a fresh nonce and folds the ciphertext records into the chain before signing.
+In the pinned contract, `segment.rs` defines the leaf as the SHA-256 of the masking byte, nonce, ciphertext and tag.
+A verifier needs those bytes to recompute the chain.
+
+For transaction records, RTDB's `tx/src/log_entry.rs::frame_evidence` reads `receipt.system_time` and, for an applied adapter receipt, its embedded `batch_digest`.
+Other frame digests are computed from the plaintext frame.
+Control records have no recorded-time field, and a pending transaction can derive its recorded time from a separate terminal record.
+The archive keeps per-position digests and batch seals, so it cannot supply an independently checkable time and plaintext-digest header for each batch.
+Public verification of such headers requires a commitment available to the verifier, a Logkeeper contract change and a storage format cutover.
+
+Format 135 retains a fork's original plaintext `Forked` frame and the corresponding singleton batch seal.
+The pack verifies the frame against its stored plaintext digest, and the writer seal independently verifies against the encrypted chain.
+A fork initially publishes a cold birth root, and the first child writer appends the `Forked` frame.
+A fork receipt and its feed event can carry independently recomputable Exact birth evidence once there is a public commitment to the birth frame and the first append is part of birth completion.
 
 ## Per-database subscriptions
 
