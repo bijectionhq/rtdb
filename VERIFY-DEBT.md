@@ -1930,3 +1930,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(cell): delete empty timer indexes` (eg-s8/s6s10s14). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib registers::due`.
 - `refactor(sql): use bound scalar signatures for arity admission` (fn-signature). Built: no. From `rust/`, run `cargo test --locked -p rtdb-sql --test math_catalogue`, `cargo test --locked -p rtdb-sql --test series`, and `cargo test --locked -p rtdb-sql --test generic_admission`.
+- `refactor(cell): give writer attachments to residency` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib agent::residency`, `cargo test --locked -p rtdb-cell --test declared_loss`, and `cargo check --locked -p rtdb-edge -p rtdb-multi -p rtdb-session -p rtdb-e2e --all-targets`.

@@ -38,7 +38,7 @@ use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, Keepe
 use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
 use rtdb_log::{LogId, LogLimits, PoolLog};
 use rtdb_cell::agent::admission::AdmissionOptions;
-use rtdb_cell::agent::{Agent, AgentOptions, AgentParts};
+use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::WakeKind};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
 use rtdb_cell::decide::Outcome;
 use rtdb_cell::lifecycle::CellLifecycle;
@@ -74,7 +74,7 @@ use tokio_util::sync::CancellationToken;
 //   `Node::wake` answers on the old node.
 // - Identity: `Cell::certificate(pool, key)` issues a node certificate for another pool over a given key, and
 //   `Cell::raw_keeper(certified)` sends keeper requests as that certificate's {cell, pool, key}.
-// - Admission: `NodeOptions::admission` sets the budgets and paces; `Agent::admission().observed()` is the probe.
+// - Admission: `NodeOptions::admission` sets the budgets and paces; `Residency::admission().observed()` is the probe.
 // - Witnessed time: `Cell::advance_witness(by)` moves every keeper's clock, `Cell::witness(pool)` asks the keepers
 //   (`LogApi::witness`), and `Node::pin_expiry()` fires the pool's PinExpiry timers once.
 // Stubbed (`todo!()`):
@@ -276,7 +276,7 @@ impl Cell {
             logs: LifecycleLogs { pools: Arc::clone(&logs), head_feed: None, parent_roots: Some(parent_roots) },
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             sources: SourceFactories::new(),
-            node: Arc::new(server.node().clone()),
+            attachments: Arc::new(server.node().clone()),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),
             standing,
@@ -676,7 +676,7 @@ impl Node {
             Outcome::Redirect { writer } if writer == to.writer_key() => {}
             other => return Err(unexpected("handoff", &other)),
         }
-        to.agent.take_over(LineageDbId(db.0)).await
+        to.agent.residency().wake(LineageDbId(db.0), WakeKind::Takeover).await
     }
 
     /// Moves `db`, bound to `name` in this node's pool, to `to`'s pool: this node ends it here with `to`'s pool as its
@@ -794,7 +794,7 @@ impl Node {
 
     /// What a session for `db` is told when it reaches this node: the relay's wake verdict, which wakes a parked
     /// database, fails over one whose writer is silent, and otherwise redirects.
-    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.wake_verdict(LineageDbId(db.0)).await }
+    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.residency().wake(LineageDbId(db.0), WakeKind::Demand).await }
 
     /// Wakes `db` here and opens a pgwire session on it, as a splice through ingress would.
     pub async fn session(&self, db: Db) -> Result<Session> {

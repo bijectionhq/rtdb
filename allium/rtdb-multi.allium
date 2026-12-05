@@ -1492,7 +1492,7 @@ rule NodeAdmitsByOneBudgetFunction {
     -- A wake refuses past its share of the activations, and a failover, being a recovery, queues there instead.
     -- A spent pace queues either kind.
     -- A queue is bounded in length and in wait, and a request past either refuses.
-    -- See: cell/src/agent/admission.rs (decide, Admission)
+    -- See: cell/src/agent/admission.rs (decide, Admission), cell/src/agent/residency.rs (Residency::wake)
     when: ActivationRequested(node, database, kind)
 
     ensures: Admitted(node, database) or Queued(node, database) or Refused(node, database)
@@ -1532,7 +1532,7 @@ rule WriterTickVisitsOnlyTheDatabasesDue {
     -- A cold wake defers job planning until writer progress and a published root give it work.
     -- A writer recovering fenced segments resumes job planning at its first available root.
     -- Once started, the loop plans at a new root, at most once per job interval, and retries twenty intervals after its last pass.
-    -- See: cell/src/agent/watch.rs (run_writer_tick, plan_jobs), cell/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
+    -- See: cell/src/agent/watch.rs (run_writer_tick), cell/src/agent/residency.rs (plan_jobs), cell/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
     when: WriterDeadlineDue(node, database)
 
     ensures: VisitedDueDatabase(node, database)
@@ -1727,7 +1727,7 @@ rule SourceIsDeclaredThroughTheLifecycleApi {
 rule SourceLifecycleCommandsReachTheWriter {
     -- The control plane serves `bind_source` and `unbind_source` as it serves a history-window change: it resolves the database id to its name and pool, refusing a pool its caller may not act for, and sends the command as an act to a node of the pool, which follows `Redirect` to the writer and wakes a parked database there.
     -- The writer's answer is the position of the record that bound the source, and the pool records it under the request's retry key.
-    -- See: cell/src/lifecycle_directory/serve.rs (drive), cell/src/wire.rs (Act::BindSource, Act::UnbindSource), cell/src/lifecycle.rs (bind_source, unbind_source), cell/src/agent.rs (NodeWriter)
+    -- See: cell/src/lifecycle_directory/serve.rs (drive), cell/src/wire.rs (Act::BindSource, Act::UnbindSource), cell/src/lifecycle.rs (bind_source, unbind_source), cell/src/agent/node_ports.rs (NodeWriter)
     when: SourceCommandRequested(database, command)
 
     requires: CallerMayActForPool(database)

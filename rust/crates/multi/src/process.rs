@@ -204,14 +204,14 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
     async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
         use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
-        let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
-        Ok(Arc::new(rtdb_session::serving::Attachment::new(agent.adapter_reader(db_id).await?, Arc::clone(&self.memory))))
+        let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
+        Ok(Arc::new(rtdb_session::serving::Attachment::new(agent.residency().adapter_reader(db_id).await?, Arc::clone(&self.memory))))
     }
 
     async fn writer(&self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {
         use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
-        let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
+        let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         use rtdb_adapter_server::WriterTarget;
         Ok(match agent.adapter_writer(db_id, origin.certificate, origin.remote, origin.relayed).await? {
             AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
@@ -327,7 +327,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let agent = Agent::new(AgentParts {
         clock: settings.runtime_clock,
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, sources: settings.sources, node: Arc::new(server.node().clone()), addr, standing: settings.standing,
+        logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(server.node().clone()), addr, standing: settings.standing,
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));

@@ -108,10 +108,10 @@ fn done(result: Result<()>) -> Answer {
 impl NodeActs for rtdb_cell::agent::Agent {
     fn cell(&self) -> &Arc<CellLifecycle> { rtdb_cell::agent::Agent::cell(self) }
     async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> { rtdb_cell::agent::Agent::hand_off(self, db_id, to).await }
-    async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { rtdb_cell::agent::Agent::take_over(self, db_id).await }
+    async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { self.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Takeover).await }
 
     async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
-        rtdb_cell::agent::Agent::seal_handoff(self, db_id, handed, last_writer).await
+        self.residency().seal_handoff(db_id, handed, last_writer).await
     }
 
     async fn drain(&self) -> Result<()> { rtdb_cell::agent::Agent::drain(self).await }

@@ -217,5 +217,5 @@ impl Holdings for rtdb_cell::agent::Agent {
         self.cell().serving_database(name).await
     }
 
-    async fn wake(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_verdict(db_id).await }
+    async fn wake(&self, db_id: LineageDbId) -> Result<Verdict> { self.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await }
 }

@@ -82,17 +82,24 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/agent.rs"
+        "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "the agent hands a reseal to the cell lifecycle": "match\\s+self\\.cell\\.reseal_reopening\\(db,\\s+\\|\\|\\s+self\\.node\\.reopen\\(\\&name\\)\\)\\.await\\s+\\{",
-        "the node roll sends the writer an ordered command": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.serving\\.writer\\(\\)\\.roll\\(\\)\\.await\\s+\\}\\)",
-        "an append error schedules the same reseal as the writer tick": "runtime\\.spawn\\(async\\s+move\\s+\\{\\s+agent\\.reseal\\(db\\)\\.await\\s+\\}\\);"
+        "the agent hands a reseal to the cell lifecycle": "match\\s+self\\.cell\\.reseal_reopening\\(db,\\s+\\|\\|\\s+self\\.attachments\\.reopen\\(\\&name\\)\\)\\.await\\s+\\{",
+        "an append error schedules the same reseal as the writer tick": "runtime\\.spawn\\(async\\s+move\\s+\\{\\s+residency\\.reseal\\(db\\)\\.await\\s+\\}\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/agent/watch.rs"
+        "rust/crates/cell/src/agent/node_ports.rs"
+      ],
+      "require": {
+        "the node roll sends the writer an ordered command": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.serving\\.writer\\(\\)\\.roll\\(\\)\\.await\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
         "the writer tick requests reseal when the seat needs it": "if\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.seat\\.needs_reseal\\(\\)\\)\\s+\\{\\s+self\\.reseal\\(db\\)\\.await;\\s+again\\s+\\|=\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.seat\\.needs_reseal\\(\\)\\);\\s+\\}"

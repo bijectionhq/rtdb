@@ -79,7 +79,7 @@ The suffix excludes `c` and ends at `b`.
 Use the initial empty state when no checkpoint has been published.
 Fixed logical records are enough for the first model.
 Later extensions can model bitemporal history and authorized erasure, fork lineage, and reclamation of objects shared by multiple deployments.
-Relevant implementation paths include [writer recovery](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/writer.rs#L105-L226), [recovery decisions](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/recovery.rs#L24-L68), [activation and trimming](../../rust/crates/cell/src/agent.rs#L240-L333), [checkpoint publication](../../rust/crates/cell/src/agent.rs#L575-L608), [snapshot opening](../../rust/crates/cell/src/agent.rs#L544-L563), and [gateway retry](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/multi/src/session.rs#L311-L345).
+Relevant implementation paths include [writer recovery](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/writer.rs#L105-L226), [recovery decisions](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/recovery.rs#L24-L68), [activation](../../rust/crates/cell/src/agent/residency.rs), [checkpoint publication](../../rust/crates/writer/src/multi/flush.rs), [attachment opening](../../rust/crates/cell/src/agent/node_ports.rs), and [gateway retry](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/multi/src/session.rs#L311-L345).
 
 ### Failure cases that should be reachable
 

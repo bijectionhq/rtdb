@@ -1384,6 +1384,8 @@ def main():
         "rust/crates/session/src/connection/placed_receipts.rs",
         "rust/crates/cell/src/agent.rs",
         "rust/crates/cell/src/agent/disposal.rs",
+        "rust/crates/cell/src/agent/node_ports.rs",
+        "rust/crates/cell/src/agent/residency.rs",
         "rust/crates/multi/src/control.rs",
         "rust/crates/multi/src/process.rs",
         "rust/crates/query/src/context.rs",

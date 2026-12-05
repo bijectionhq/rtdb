@@ -18,7 +18,7 @@ use crate::ServerHandle;
 use crate::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use rtdb_cell::agent::InUse;
+use rtdb_cell::agent::residency::{InUse, WakeKind};
 use crate::command::{Arguments, StartedNode, start_node};
 
 /// The cell lets another node write the database.
@@ -77,11 +77,11 @@ async fn attach(node: &StartedNode, name: &str) -> Result<Attached> {
         Some(db_id) => db_id,
         None => create(node, name).await?,
     };
-    let scope = match agent.wake_verdict(db_id).await? {
+    let scope = match agent.residency().wake(db_id, WakeKind::Demand).await? {
         Verdict::Accept { scope } => scope,
         verdict => return Err(not_served(name, &format!("{verdict:?}"))),
     };
-    let (in_use, _) = agent.use_holding(db_id).ok_or_else(|| not_served(name, "it moved during activation"))?;
+    let in_use = agent.residency().use_holding(db_id).ok_or_else(|| not_served(name, "it moved during activation"))?;
     Ok(Attached { name: name.to_owned(), catalog: catalog_name(db_id), scope, _in_use: in_use })
 }
 

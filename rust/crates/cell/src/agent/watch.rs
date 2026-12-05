@@ -20,9 +20,7 @@ use rtdb_store::directory::Db;
 use rtdb_identity::Standing;
 use tokio_util::sync::CancellationToken;
 
-use super::Agent;
-use super::deadlines::{Left, MIN_TICK, next_visit};
-use rtdb_types::lineage::LineageDbId;
+use super::{Agent, residency::Residency};
 
 #[cfg(test)]
 mod drop_record_tests {
@@ -94,173 +92,32 @@ mod drop_record_tests {
     }
 }
 
+/// The writer tick, an Active Object: it chooses between cancellation, the earliest deadline and a database
+/// scheduled ahead of it ([`Residency`]), and visits the databases due.
+pub(super) async fn run_writer_tick(residency: &Residency, exit: &CancellationToken, cancellation: CancellationToken) {
+    loop {
+        let next = residency.next_deadline();
+        let due_at = async move {
+            match next {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = cancellation.cancelled() => return,
+            _ = exit.cancelled() => return,
+            () = residency.rescheduled() => continue,
+            () = due_at => {}
+        }
+        for db_id in residency.take_due() {
+            if cancellation.is_cancelled() || exit.is_cancelled() { return; }
+            residency.visit(db_id).await;
+        }
+    }
+}
+
 impl Agent {
-    /// The writer tick, an Active Object: it chooses between cancellation, the earliest deadline and a database
-    /// scheduled ahead of it ([`Agent::visit_soon`]), and visits the databases due.
-    pub(crate) async fn run_writer_tick(self: Arc<Self>, cancellation: CancellationToken) {
-        loop {
-            let next = self.holdings.lock().next_due();
-            let due_at = async move {
-                match next {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            };
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                () = self.rescheduled.notified() => continue,
-                () = due_at => {}
-            }
-            let due = self.holdings.lock().take_due(tokio::time::Instant::from_std(self.clock.runtime_now()));
-            for db_id in self.storm_order(due) {
-                if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
-                self.visit(db_id).await;
-            }
-        }
-    }
-
-    /// `due`, most unflushed bytes first (§9 Q7).
-    fn storm_order(&self, mut due: Vec<LineageDbId>) -> Vec<LineageDbId> {
-        due.sort_by_cached_key(|db_id| {
-            (std::cmp::Reverse(self.cell.writer(Db(db_id.0)).map_or(0, |writer| writer.seat.unflushed_bytes())), *db_id)
-        });
-        due
-    }
-
-    /// The writer tick's step: how soon after an append, a use or a failed chore a database is visited.
-    fn tick(&self) -> Duration { writer_tick(self.options.reseal_every, self.options.witness_beacon_every) }
-
-    /// Brings `db_id`'s visit forward to within a tick: a splice or call on it ended, or it appended.
-    pub(crate) fn visit_soon(&self, db_id: LineageDbId) {
-        let at = tokio::time::Instant::from_std(self.clock.runtime_now()) + self.tick();
-        if self.holdings.lock().schedule(db_id, at) {
-            self.rescheduled.notify_one();
-        }
-    }
-
-    pub(super) fn appended(&self, db_id: LineageDbId, version: u64) {
-        let now = tokio::time::Instant::from_std(self.clock.runtime_now());
-        let mut holdings = self.holdings.lock();
-        let Some(tenancy) = holdings.get_mut(&db_id).filter(|tenancy| tenancy.version == version) else { return; };
-        tenancy.appended = Some(now);
-        if holdings.schedule(db_id, now + self.tick()) {
-            self.rescheduled.notify_one();
-        }
-    }
-
-    /// One visit to a database due: park it if idle, then its chores, then its next deadline. A database this node no
-    /// longer holds is not scheduled again.
-    ///
-    /// An append whose outcome Logkeeper could not settle (`Unknown(Append)`, a post-send `Fenced` among them), or one
-    /// refused `Expired` that the seat's own roll in place (`SeatWriter::append`) did not clear, leaves the writer's
-    /// capability needing a reseal (`SeatWriter::needs_reseal`): the call's [`super::InUse`] reseals at once, and the
-    /// reseal's recovered end decides what landed. A segment that nears its lifetime is visited when it comes due
-    /// to roll; one that loses a member while its database is idle is caught by the next append, whose refusal rolls
-    /// it, or by the next visit.
-    async fn visit(&self, db_id: LineageDbId) {
-        let db = Db(db_id.0);
-        if let Some(after) = self.options.park_after && self.idle_for(db_id, after) {
-            if let Err(error) = self.park(db_id).await {
-                tracing::warn!(%db_id, code = %error.code, "Parking failed; the holding keeps serving");
-            }
-            if self.holdings.lock().get(&db_id).is_none() { return; }
-        }
-        let again = self.chores(db).await | self.plan_jobs(db_id).await;
-        let now = tokio::time::Instant::from_std(self.clock.runtime_now());
-        let left = {
-            let holdings = self.holdings.lock();
-            let Some(tenancy) = holdings.get(&db_id) else { return };
-            let roll = tenancy.serving.writer().status().roll_due;
-            Left {
-                again,
-                roll,
-                appended: tenancy.appended,
-                park: self.options.park_after.filter(|_| tenancy.usage == super::Usage::Serving(0)).map(|after| {
-                    let due = tenancy.last_used + after;
-                    // Due, yet not parked: its source is still committing, or the park failed.
-                    if due <= now { now + after / 4 } else { due }
-                }),
-            }
-        };
-        let at = next_visit(now, left, self.tick(), self.options.witness_beacon_every, self.options.quiet_visit_every);
-        if self.holdings.lock().schedule(db_id, at) {
-            self.rescheduled.notify_one();
-        }
-    }
-
-    /// Starts job planning once a writer makes progress or takes over an unparked segment with a root.
-    async fn plan_jobs(&self, db_id: LineageDbId) -> bool {
-        let serving = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
-            .map(|tenancy| Arc::clone(&tenancy.serving));
-        let Some(serving) = serving else { return false; };
-        let Some(root) = serving.writer().job_root().await else { return false; };
-        let root = (root.through, root.digest);
-        let demand = {
-            let mut holdings = self.holdings.lock();
-            holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving))
-                .and_then(|tenancy| tenancy.jobs.observe(root))
-        };
-        let Some(demand) = demand else {
-            return false;
-        };
-        let _turn = self.cell.hold_turn(Db(db_id.0)).await;
-        let current = self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
-        if current {
-            self.run_jobs(db_id, &serving, demand).await;
-        }
-        false
-    }
-
-    /// Whether `db_id` is unused for `after` and its source committed nothing in it.
-    fn idle_for(&self, db_id: LineageDbId, after: Duration) -> bool {
-        self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
-            tenancy.usage == super::Usage::Serving(0) && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
-        })
-    }
-
-    /// The writer's chores: its self-seal, its witness beacon, its reclaim pass and its Store closure scan. Answers
-    /// whether it wants another visit within a tick: a chore failed, or more may be owed. A failure is logged and never
-    /// stops the others: a `Fenced` beacon leaves `needs_reseal` set, and the next visit reseals.
-    async fn chores(&self, db: Db) -> bool {
-        let mut again = false;
-        let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
-        if let Some(serving) = serving
-            && let Err(error) = serving.writer().observe_head().await
-        {
-            tracing::debug!(%db, code = %error.code, "A writer tick could not read the head");
-        }
-        if self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal()) {
-            self.reseal(db).await;
-            again |= self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal());
-        }
-        let Some(writer) = self.cell.writer(db) else { return again };
-        if let Some(maintenance) = &writer.maintenance
-            && maintenance.witness_beacon_due(self.options.witness_beacon_every)
-            && let Err(error) = maintenance.witness_beacon().await
-        {
-            tracing::warn!(%db, code = %error.code, "A witness beacon failed; the next visit looks again");
-            again = true;
-        }
-        if writer.disposal.reclaim_due()
-            && let Err(error) = writer.disposal.reclaim().await
-        {
-            tracing::warn!(%db, code = %error.code, "A revoked custody group's key is still not destroyed; the next visit retries");
-            again = true;
-        }
-        if let Some(maintenance) = &writer.maintenance {
-            match maintenance.scan_store_closure().await {
-                Ok(advanced) => again |= advanced,
-                Err(error) => {
-                    tracing::warn!(%db, code = %error.code, "A Store closure scan could not advance; the next visit retries");
-                    again = true;
-                }
-            }
-        }
-        again
-    }
-
-    /// Follows the identity's renewal standing. `wake_verdict`, `take_over` and `seal_handoff` refuse to seal while the standing may not hold.
+    /// Follows the certificate standing that gates residency admission.
     pub(crate) async fn run_standing(self: Arc<Self>, cancellation: CancellationToken) {
         let mut standing = self.standing.clone();
         loop {
@@ -285,9 +142,6 @@ impl Agent {
         }
     }
 }
-
-/// The writer tick's step: `reseal_every`, or β when shorter; never under [`MIN_TICK`].
-fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_every.min(beta).max(MIN_TICK) }
 
 #[cfg(test)]
 mod tests {
@@ -444,15 +298,6 @@ use rtdb_identity::{Clock as _, SystemClock};
 
     }
 
-
-    #[test]
-    fn the_writer_tick_step_is_at_most_beta() {
-        let second = Duration::from_secs(1);
-        assert_eq!(writer_tick(second, second), second);
-        assert_eq!(writer_tick(second, Duration::from_millis(250)), Duration::from_millis(250));
-        assert_eq!(writer_tick(Duration::from_millis(200), second), Duration::from_millis(200));
-        assert_eq!(writer_tick(second, Duration::ZERO), Duration::from_millis(100));
-    }
 
     /// A pass within `DEADLINE_MARGIN` fails with its incident raised (rtdb-writer's
     /// `an_idle_writers_erase_pass_failing_within_the_margin_raises_its_incident_from_the_timers_act_and_appends_nothing`):

@@ -27,7 +27,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 | P4 table (`name#`, `route#`, `member#`, `worker#`, `due#`) | `rtdb-directory` (`Table`, `FileTable`, `DynamoTable`, `names`) |
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
 | P6 identity | `rtdb-identity` (`NodeIdentity`, `Trust`, `Renewal`, issuance function, fake authority) |
-| §5.1 activate | `cell/src/agent.rs` (`wake_verdict`, A5 to A9), `relay.rs`, `ingress.rs` |
+| §5.1 activate | `cell/src/agent/residency.rs` (`Residency::wake`, A5 to A9), `relay.rs`, `ingress.rs` |
 | §5.5 to §5.6 move, drain, park | `Agent::{hand_off, drain, park}`, `agent/watch.rs` (watchdog, idle, certificate standing) |
 | §5.7 to §5.13 name lifecycle | `rtdb-lineage` (pure `plan`) and `multi/src/application/lifecycle.rs` (driven on a pool node) |
 | OD-SP10 RT reconciler | `multi/src/reconcile.rs` (`deadlines` and `drill` classes) |
@@ -325,7 +325,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
     - Exact beats cover at an equal position. Two sets at one `through` differ only in `WakeLaggards` times and in exact versus covering times. A `tend` re-arming a cover at the same position moves the cover on, as intended (equal rank). A commit-time cover or awake clear landing after a park's exact times at the same position cannot displace them (lower rank), so a parked database's deadline never fires late. Exact times are never later than covers, so the ordering can only make an item fire sooner: a park whose arm failed partway keeps serving with some exact items, which may fire at the writer (an `Accept`) until its next commit raises `through`.
     - A clear deletes the item, so a stale arm landing after a newer clear can re-create it. That item is only spurious: it wakes a database that owes nothing for it, and the writer clears it (EA15). A stale write never moves or removes a newer fold's item, so no obligation is lost.
     - If the arm fails, the reply still goes out, storage logs `rtdb_obligation_arm_failed`, and the next `tend` (or `reclaim_keys`) arms the items.
-  - *Install failure after a claim* (`wake_verdict`): the release is immediate, and nothing new is armed, because nothing was served. The item that fired the wake is still due, so it fires again.
+  - *Install failure after a claim* (`Residency::wake`): the release is immediate, and nothing new is armed, because nothing was served. The item that fired the wake is still due, so it fires again.
 - **On wake.** `open_writer` finishes a pending erasure (`finish_pending_erasure`) but runs no reclaim pass. `park` doesn't run one either, and a flush runs only `reclaim_generations`, and only after a cut.
   So applying ancestors' notices, waking laggards, and destroying a generation at its deadline need `reclaim_keys`.
   After each install, `Agent::install` spawns `tend(db_id, reclaim = true)`. It runs `reclaim_keys` off the activation's path, then re-arms the items as a serving writer does.
@@ -334,7 +334,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
   While it is true, or when the check fails, the agent runs `reclaim_keys` to apply the notices, restarts the job loop, and keeps serving.
   The check reads the newest *registered* root, so it runs after the park's flush has registered the root that applies the notices. Checking before the flush would never let a freshly woken descendant park.
 - **Waker** (`multi/src/waker.rs`). `PoolWaker` implements [`DescendantWaker`](https://github.com/bijectionhq/rtdb/blob/54acf2aa6811c789eb7fe9fe151c67d00d511803/rust/crates/db/src/multi/notices.rs#L62) as `Activate` without a splice: `Ingress::wake` over the node's own `Dialer`, since the `Node` role may send `Activate`.
-  It resolves the descendant's pool from its log's placement, `head_lin().writer_scope.pool`, the same source `wake_verdict` uses for `Gone{rescope}`. If the node may not read that log, it falls back to its own pool.
+  It resolves the descendant's pool from its log's placement, `head_lin().writer_scope.pool`, the same source `Residency::wake` uses for `Gone{rescope}`. If the node may not read that log, it falls back to its own pool.
   `wake` is synchronous, so it spawns the request and logs a failure. The parent's reclaim pass asks again once per collection grace, and the parent's `WakeLaggards` item keeps it waking.
   `databases::writer_databases` passes the waker through `DomainStorage::with_waker`, which copies it into every database's `MultiOptions.waker`. No `MultiOptions` literal lives in `multi/`.
 - **Erasure observer.** `process::start_node` now builds the writers' databases after `ServerDriver::open_placed_application`, with [`observed_domain_storage`](https://github.com/bijectionhq/rtdb/blob/ca461f956e66a3dfe334a9e2c358316b0474a0ec/rust/crates/server/src/multi.rs#L33) and `server.node().erasure_observer()`.

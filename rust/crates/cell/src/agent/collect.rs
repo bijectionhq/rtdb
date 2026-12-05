@@ -22,15 +22,15 @@ impl Agent {
         let every = jittered(self.options.collection_every);
         let mut cursor = None;
         loop {
-            let held = u32::try_from(self.holdings.lock().len()).unwrap_or(u32::MAX).max(1);
+            let held = u32::try_from(self.residency.holding_count()).unwrap_or(u32::MAX).max(1);
             let delay = (every / held).max(Duration::from_millis(1));
             tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
                 _ = tokio::time::sleep(delay) => {}
             }
-            if self.is_draining() { return; }
-            let next = self.holdings.lock().next_audit(cursor);
+            if self.presence.is_draining() { return; }
+            let next = self.residency.next_audit(cursor);
             cursor = next;
             let Some(id) = next else { continue };
             tokio::select! {

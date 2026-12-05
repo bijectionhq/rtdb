@@ -136,7 +136,7 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
 //    basis: Checkpoint(c) }` at v=3, where `c.evidence` is `Sealed { fence_certificate }` (or `Committed` at exactly
 //    `through`) and `c` passes `Checkpoint::verify`.
 // 3. Ordering (RTDB ce95709a1e): A withdraws as writer only after the Cold CAS succeeds. Until then
-//    `A.agent().held()` still names D; after it, `held()` is empty. A failed Cold CAS leaves A the writer.
+//    `A.agent().residency().held_databases()` still names D; after it, `held_databases()` is empty. A failed Cold CAS leaves A the writer.
 // 4. The parker drops S1 under `c` (`c.through >= E(S1)`): `keys/e2e/db/<D>/seg/<S1>` is deleted, then the keepers drop S1's
 //    bytes; any S1 bytes a keeper kept are unreadable without the key.
 // 5. A session on B wakes D: `Hot { segment: S2, writer: B }` at v=4, S2's genesis predecessor is `c`,
@@ -152,7 +152,7 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
 
     first.park(db).await.unwrap();
     assert!(matches!(head(&first, db).await, Head::Cold { .. }), "the park sealed a Cold head");
-    assert!(first.agent().held().is_empty(), "the parking node no longer writes it");
+    assert!(first.agent().residency().held_databases().is_empty(), "the parking node no longer writes it");
 
     let Verdict::Accept { scope } = second.wake(db).await.unwrap() else { panic!("expected a wake") };
     assert_eq!(scope.r#ref.database_id, db);
@@ -1057,7 +1057,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
         assert_eq!(node.head_version(*db).await.unwrap(), before, "the timer neither woke nor wrote {db}");
     }
     assert_eq!(cell.segment_keys().unwrap(), keys, "no segment and no K_S was created");
-    assert!(node.agent().held().is_empty(), "no writer opened");
+    assert!(node.agent().residency().held_databases().is_empty(), "no writer opened");
     node.kill().await;
 }
 
@@ -1887,7 +1887,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
         last = now;
     }
     assert!(last > k2, "the write after the failover moves the cut");
-    assert_eq!(second.agent().cover_failures(), 0, "the successor's eager flush covers the killed writer's segments");
+    assert_eq!(second.agent().residency().cover_failures(), 0, "the successor's eager flush covers the killed writer's segments");
     second.kill().await;
 }
 

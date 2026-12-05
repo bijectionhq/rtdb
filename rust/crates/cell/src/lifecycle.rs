@@ -139,7 +139,14 @@ impl CellLifecycle {
         registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options, clock: &'static dyn rtdb_types::HostClock,
     ) -> Result<Arc<Self>> {
         let own = logs.pools.of(&options.pool)?;
-        Ok(Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() }))
+        Ok(Self::with_pool_log(registers, logs, storage, options, clock, own))
+    }
+
+    pub(super) fn with_pool_log(
+        registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options,
+        clock: &'static dyn rtdb_types::HostClock, own: PoolLog,
+    ) -> Arc<Self> {
+        Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() })
     }
 
     pub fn timer_requests(self: &Arc<Self>) -> super::timers::LocalRequests {
