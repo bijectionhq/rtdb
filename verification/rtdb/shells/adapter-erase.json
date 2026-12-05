@@ -8,7 +8,7 @@
         "the configured pass dispatches the same mutable writer to erase_rows": "impl\\s+crate::erasure_writer::domain::AdapterErasure\\s+for\\s+OrderedAdapterErasure\\s*\\{\\s*async\\s+fn\\s+erase\\(&self,\\s*database:\\s*&mut\\s+MultiDatabase,\\s*request:\\s*EraseRows\\)\\s*->\\s*Result<ErasedRows>\\s*\\{\\s*erase_rows\\(database,\\s*request\\)\\.await\\s*\\}\\s*\\}",
         "the adapter takes its erase site from the writer it uses": "let site = db\\.erasure\\(\\)\\.erase_site\\(\\);\\s*AdapterErase \\{ db, site \\}\\.erase_rows\\(request\\)\\.await",
         "a recorded retry denies a frame and needs a clear scan from its stored attempt": "async fn never_committed\\(&self, key: &\\[u8\\]\\) -> Result<bool> \\{\\s*if self\\.recorded_frame\\(key\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(from\\) = super::erase_progress::attempt\\(self\\.site\\.store\\.as_ref\\(\\), &self\\.site\\.domain, self\\.site\\.database, key\\)\\.await\\?\\s*else \\{ return Ok\\(true\\) \\};\\s*Ok\\(self\\.db\\.erasure\\(\\)\\.committed_since\\(key, from\\)\\.await\\? == Some\\(false\\)\\)",
-        "the receipt-missing path checks the retry and records the attempt before transacting": "None => \\{\\s*if !self\\.never_committed\\(&key\\)\\.await\\? \\{[^}]*KEY_EXPIRED[^}]*\\}\\s*self\\.record_attempt\\(&key\\)\\.await\\?;(?s:.*?)self\\.db\\.writes\\(\\)\\.transact\\(&Transact"
+        "the receipt-missing path checks the retry and records the attempt before transacting": "None => \\{\\s*if !self\\.never_committed\\(&key\\)\\.await\\? \\{[^}]*KEY_EXPIRED[^}]*\\}\\s*self\\.record_attempt\\(&key\\)\\.await\\?;(?s:.*?)self\\.db\\.apply_transaction\\(&Transact"
       }
     },
     {

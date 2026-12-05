@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(writer): unify serial transaction execution` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer serving_submit_rechecks_epoch_and_expiry_before_replay`, `cargo test --locked -p rtdb-writer scoped_validation_uses_the_serial_path`, `cargo test --locked -p rtdb-writer a_revocation_acknowledged_serially_or_amid` and the affected erasure and session cases.
+
 - `refactor(writer): make the pipeline own each attachment` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer read_commands_share_the_actor`, `cargo test --locked -p rtdb-writer the_actor_fences_a_move`, the affected writer and cell tests, and `cargo check --locked -p rtdb-session -p rtdb-conformance -p rtdb-flight-sql -p rtdb-node -p rtdb-pgwire --all-targets`.
 
 - `refactor(writer): seal local seat health` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer a_regressed_seat_keeps_its_prefix` and the quarantine and replay cases.

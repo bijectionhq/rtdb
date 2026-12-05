@@ -101,7 +101,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         for write in writes {
             key += 1;
             time.fetch_add(10, Ordering::SeqCst);
-            writer.writes().transact(&write.transact(key)).await.unwrap();
+            writer.apply_transaction(&write.transact(key)).await.unwrap();
         }
         let live = documents(&writer.head(), &buffers, &memory, &docs()).await;
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");

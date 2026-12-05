@@ -69,7 +69,7 @@ impl SourceIngest<'_> {
         if !matches!(self.database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        self.database.writes().transact(&Transact::bind_source(retry_key, binding, cursor)).await
+        self.database.apply_transaction(&Transact::bind_source(retry_key, binding, cursor)).await
     }
 
     /// Stops the database's external source; `retry_key` is the lifecycle request's.
@@ -78,7 +78,7 @@ impl SourceIngest<'_> {
         if !matches!(self.database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        self.database.writes().transact(&Transact::unbind_source(retry_key)).await
+        self.database.apply_transaction(&Transact::unbind_source(retry_key)).await
     }
 
     /// Binds the source bound at `bound_at` again from upstream's start, with `snapshot_until` as its high-water mark.
@@ -93,7 +93,7 @@ impl SourceIngest<'_> {
             return Err(source_rebound());
         }
         let retry_key = [b"rtdb/v1/source-restart\0".as_slice(), &bound_at.to_be_bytes()].concat();
-        let receipt = self.database.writes().transact(&Transact::bind_source(&retry_key, SourceBinding { snapshot_until, ..running }, None)).await?;
+        let receipt = self.database.apply_transaction(&Transact::bind_source(&retry_key, SourceBinding { snapshot_until, ..running }, None)).await?;
         if let Outcome::Refused { error } = &receipt.outcome {
             return Err(error.clone());
         }
@@ -176,7 +176,7 @@ impl SourceIngest<'_> {
         let reinstated = reinstated.into_iter()
             .map(|((table, iid), erases)| Reinstated { table, iid, erases: erases.into_iter().collect() })
             .collect();
-        let receipt = self.database.writes().transact(&Transact::source_ingest(bound_at, writes, end, reinstated)).await?;
+        let receipt = self.database.apply_transaction(&Transact::source_ingest(bound_at, writes, end, reinstated)).await?;
         if let Outcome::Refused { error } = &receipt.outcome {
             return Err(error.clone());
         }

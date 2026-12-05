@@ -1,4 +1,7 @@
 mod ports;
+mod serial;
+
+use serial::TransactionOrder;
 
 use rtdb_types::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
@@ -794,20 +797,13 @@ async fn run(
                 status.publish(&database);
             }
             Command::Transact(work) => {
-                let result = Box::pin(async {
-                    database
-                        .writes()
-                        .transact_in(&work.request, work.scope.as_ref().map(Scope::authority))
-                        .await
-                })
-                .await;
+                let order = work.scope.as_ref().map_or(TransactionOrder::Local, |scope| TransactionOrder::Scoped(scope.authority()));
+                let result = Box::pin(database.apply_serial_transaction(&work.request, order)).await;
                 status.publish(&database);
                 let _ = work.reply.send(result);
             }
             Command::ServingSubmit { request, epoch, expiry, reply } => {
-                let result = Box::pin(async {
-                    database.writes().transact_at_epoch(&request, epoch, expiry).await
-                }).await;
+                let result = Box::pin(database.apply_serial_transaction(&request, TransactionOrder::Granted { epoch, expiry })).await;
                 status.publish(&database);
                 let _ = reply.send(result);
             }
@@ -818,7 +814,7 @@ async fn run(
             }
             Command::Funded { transaction, scope, owner, command, managed, reply } => {
                 let result = Box::pin(async {
-                    database.writes().transact_funded_serial(
+                    database.writes().execute_funded(
                         &transaction, scope.as_ref().map(Scope::authority), owner, command, managed.as_deref(),
                     ).await
                 }).await;
@@ -876,7 +872,9 @@ async fn run(
             Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
                 let result = Box::pin(async {
                     let receipt = match grant_expiry {
-                        Some(expiry) => database.writes().transact_at_epoch(&Transact::adapter(principal, *submit), epoch, expiry).await?,
+                        Some(expiry) => database.apply_serial_transaction(
+                            &Transact::adapter(principal, *submit), TransactionOrder::Granted { epoch, expiry },
+                        ).await?,
                         None => database.writes().adapter_submit(epoch, principal, *submit).await?,
                     };
                     let seal = match seal {
@@ -2135,120 +2133,6 @@ impl Writes<'_> {
             self.append_under(writer_epoch, envelope(terminal, self.database.state().coordinates)?).await?;
         }
         Ok(())
-    }
-
-    pub async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
-        self.transact_in(request, None).await
-    }
-
-    pub async fn transact_scoped(
-        &mut self,
-        request: &Transact,
-        scope: ScopedTransact<'_>,
-    ) -> Result<Receipt> {
-        self.transact_in(request, Some(scope)).await
-    }
-
-    async fn transact_in(
-        &mut self,
-        request: &Transact,
-        scope: Option<ScopedTransact<'_>>,
-    ) -> Result<Receipt> {
-        let result = Box::pin(self.transact_serial(request, scope, None)).await;
-        let revoked = obligation_sink::revoked_groups(request);
-        if result.is_err() {
-            Box::pin(self.recover_after_failure()).await;
-        } else if !revoked.is_empty() {
-            // The receipt waits on the owed destroy alone; a retry of the request owes it again.
-            let owed = self.database.erasure().owe_committed_revocations(&revoked).await;
-            // A failed destroy of the key is retried by the due item `revoke_custody_keys` arms, and by collection.
-            if let Err(error) = self.database.erasure_work().revoke_custody_keys().await {
-                tracing::warn!(db_id = %self.database.options.database, %error, "A revoked custody group's key was not destroyed yet");
-            }
-            self.database.erasure().arm_obligations().await;
-            owed?;
-        }
-        self.database.write_view().project_receipt(result?, scope).await
-    }
-
-    pub(super) async fn transact_at_epoch(&mut self, request: &Transact, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
-        let result = Box::pin(self.transact_serial(request, None, Some((epoch, expiry)))).await;
-        if result.is_err() {
-            Box::pin(self.recover_after_failure()).await;
-        }
-        result
-    }
-
-    async fn require_serving_grant(&self, epoch: u64, expiry: Timestamp) -> Result<()> {
-        self.database.require_scope(epoch).await?;
-        if (self.database.clock)() >= expiry {
-            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
-                "The workload grant expired before the writer decision"));
-        }
-        Ok(())
-    }
-
-    async fn transact_serial(
-        &mut self,
-        request: &Transact,
-        scope: Option<ScopedTransact<'_>>,
-        serving: Option<(u64, Timestamp)>,
-    ) -> Result<Receipt> {
-        self.database.refresh().await?;
-        if let Some((epoch, expiry)) = serving {
-            self.require_serving_grant(epoch, expiry).await?;
-        }
-        if request.uses_erasure() {
-            self.database.erasure_work().finish_pending_erasure().await?;
-        }
-        let claims = self.database
-            .custody
-            .tokens()
-            .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
-            .await;
-        let planned = match self.decide_one(request, scope, &claims).await {
-            Err(error) if error.code == rtdb_fold_persisted::meta::UNIT_UNREADABLE => {
-                self.database.erasure_work().follow_successors().await?;
-                // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
-                self.database.erasure_work().refresh_ledgers_now().await?;
-                self.decide_one(request, scope, &claims).await?
-            }
-            planned => planned?,
-        };
-        if let Some((epoch, expiry)) = serving
-            && let Err(error) = self.require_serving_grant(epoch, expiry).await
-        {
-            return Err(match planned {
-                Planned::Answer(_) => error,
-                Planned::Append(_) => self.begin_write_recovery(AttemptError::BeforeAppend(error)),
-            });
-        }
-        let write = match planned {
-            Planned::Answer(receipt) => return self.database.erasure_work().complete_erase_receipt(receipt, scope).await,
-            Planned::Append(write) => write,
-        };
-        let writer_epoch = self.database.authority()?;
-        let original = write.at;
-        let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
-        // Before `complete_erase_receipt` arms the receipt.
-        if request.uses_erasure() {
-            self.database.erasure().write_owed_ledger_entry(self.database.state().coordinates.position(original)?).await?;
-            // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
-            // the erase is acknowledged.
-            self.database.erasure_work().refresh_ledgers().await?;
-            self.database.publish_exact_mirror();
-        }
-        if request.window.before.is_none() {
-            let receipt = receipt_for(receipts, self.database.state().coordinates.position(original)?, &request.key)?;
-            return self.database.erasure_work().complete_erase_receipt(receipt, scope).await;
-        }
-        let (terminal, _) = self
-            .decide_terminal(writer_epoch, original, upper)
-            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-        let position = terminal.at;
-        let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
-        let receipt = receipt_for(receipts, self.database.state().coordinates.position(position)?, &request.key)?;
-        self.database.erasure_work().complete_erase_receipt(receipt, scope).await
     }
 
     pub async fn original_custody_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {

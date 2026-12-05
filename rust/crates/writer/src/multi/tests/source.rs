@@ -88,7 +88,7 @@ async fn the_cursor_survives_a_reopen_so_the_successor_resumes_where_the_writer_
 #[tokio::test]
 async fn a_replay_from_upstreams_start_drops_a_key_erased_row_and_keeps_every_other() {
     let rows = vec![doc(0, 1, "text", "a"), doc(1, 2, "text", "b")];
-    let erase_one = async |parent: &mut MultiDatabase| { parent.writes().transact(&erase(9, 1)).await.unwrap(); };
+    let erase_one = async |parent: &mut MultiDatabase| { parent.apply_transaction(&erase(9, 1)).await.unwrap(); };
     let (_cell, mut child, bound_at) = replaying_child(rows, at(0, 2), erase_one, None).await;
     assert_eq!(visible_docs(&child).await, 1);
 
@@ -100,7 +100,7 @@ async fn a_replay_from_upstreams_start_drops_a_key_erased_row_and_keeps_every_ot
 #[tokio::test]
 async fn a_rebind_at_an_explicit_cursor_below_an_erase_still_drops_what_the_erase_removed() {
     let rows = vec![doc(0, 1, "text", "a"), doc(1, 2, "text", "b"), doc(2, 3, "text", "c")];
-    let erase_two = async |parent: &mut MultiDatabase| { parent.writes().transact(&erase(9, 2)).await.unwrap(); };
+    let erase_two = async |parent: &mut MultiDatabase| { parent.apply_transaction(&erase(9, 2)).await.unwrap(); };
     let (_cell, mut child, bound_at) = replaying_child(rows, at(0, 3), erase_two, Some(at(0, 1))).await;
 
     let replay = vec![doc(1, 2, "text", "b"), doc(2, 3, "text", "c"), doc(3, 4, "text", "d")];
@@ -117,7 +117,7 @@ fn pg_at(position: PgPosition) -> SourceCursor { SourceCursor::Pg(position) }
 /// `DATABASE` streamed rows 1 and 2 and erased row 1, then forked into `CHILD`, bound afresh from upstream's start.
 async fn erased_then_rebound() -> (Cell, MultiDatabase, u64) {
     let rows = vec![doc_at(stream(10), EntityId::Integer(1), "text", "a"), doc_at(stream(11), EntityId::Integer(2), "text", "b")];
-    let erase_one = async |parent: &mut MultiDatabase| { parent.writes().transact(&erase(9, 1)).await.unwrap(); };
+    let erase_one = async |parent: &mut MultiDatabase| { parent.apply_transaction(&erase(9, 1)).await.unwrap(); };
     replaying_child(rows, pg_at(PgPosition::Stream { lsn: 12 }), erase_one, None).await
 }
 
@@ -191,7 +191,7 @@ async fn a_fresh_snapshot_after_a_stream_reinsert_of_an_erased_id_reads_it_as_pr
 #[tokio::test]
 async fn a_partitioned_log_reset_to_earliest_after_an_erase_reads_the_erased_row_as_absent_until_past_the_binds_high_water_mark() {
     let rows = vec![doc(0, 1, "text", "a"), doc(1, 2, "text", "b")];
-    let erase_one = async |parent: &mut MultiDatabase| { parent.writes().transact(&erase(9, 1)).await.unwrap(); };
+    let erase_one = async |parent: &mut MultiDatabase| { parent.apply_transaction(&erase(9, 1)).await.unwrap(); };
     let (_cell, mut child, bound_at) = replaying_child_until(rows, at(0, 2), erase_one, None, Some(at(0, 3))).await;
 
     let below = vec![doc(0, 1, "replayed", "a"), doc(1, 2, "replayed", "b"), doc(2, 1, "replayed", "a again")];

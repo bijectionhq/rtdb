@@ -12,7 +12,7 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
     let string = |id: &str| EntityId::String(id.into());
     let rows = vec![doc_of(0, string("sa"), "text", "a"), doc_of(1, string("sb"), "text", "b"), doc_of(2, string("x"), "text", "x")];
     let erase_s = async |parent: &mut MultiDatabase| {
-        parent.writes().transact(&erasable(8)).await.unwrap();
+        parent.apply_transaction(&erasable(8)).await.unwrap();
         let predicate = rtdb_types::adapter_erase::EraseRows {
             selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)

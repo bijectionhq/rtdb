@@ -67,7 +67,7 @@ impl ErasureWork<'_> {
                 ops: vec![Op::RevokeCustodyGroup { group, inventory_sha256: inventory.sha256 }],
                 otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
             };
-            self.database.writes().transact(&request).await?;
+            self.database.apply_transaction(&request).await?;
         }
         Ok(())
     }

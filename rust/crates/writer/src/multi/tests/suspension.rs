@@ -11,7 +11,7 @@ rtdb_testkit::suspended_writer_fixture!();
 async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
-    let refused = writer.writes().transact(&put(4, 4, "after")).await.unwrap_err();
+    let refused = writer.apply_transaction(&put(4, 4, "after")).await.unwrap_err();
     assert_eq!(refused.code, SUSPENDED, "a native write");
     assert_eq!(refused.context.get("fence-position").and_then(|at| at.as_u64()), Some(fence));
     assert_eq!(writer.writes().adapter_writer().await.unwrap_err().code, SUSPENDED, "an adapter submit binds no writer");
@@ -82,9 +82,9 @@ async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_inc
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.writes().transact(&put(1, 1, "before")).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let fence = writer.head().cut().basis.position();
-    writer.writes().transact(&put(2, 2, "slipped through")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "slipped through")).await.unwrap();
     let incidents = rtdb_maintenance::gc::writer_incidents::suspension_non_erase_record();
     let planted = writer.write_view().erasures_only_since(fence).await.unwrap_err();
     assert_eq!(planted.code, crate::SUSPENSION_NON_ERASE_RECORD);
@@ -107,7 +107,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
         "pre-fence puts do not enter the suspension scan",
     );
     assert_eq!(writer.drop_limit(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
-    let erased = writer.writes().transact(&request(9, Op::Erase {
+    let erased = writer.apply_transaction(&request(9, Op::Erase {
         table: table(), ids: vec![EntityId::Binary(b"subject".to_vec())], permit_digest: None,
     })).await.unwrap();
     let Some(SegmentReading::Erasure { from, end }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
@@ -120,7 +120,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     assert_eq!(writer.write_view().read_suspended(ReadTo::Rolled, None).await.unwrap(), None, "no rolled segment is unread");
 
     writer.seat_lifecycle().admit_writes(WriterAdmission::Serving { retired_through: 0 });
-    let slipped = writer.writes().transact(&put(5, 5, "slipped through")).await.unwrap().basis.position();
+    let slipped = writer.apply_transaction(&put(5, 5, "slipped through")).await.unwrap().basis.position();
     writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
         scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 }, fence: Some(TerminalCut { position: fence, time_micros: None }), retired_through: 0,
     });

@@ -24,9 +24,9 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
     let refused = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_types::NOT_ERASABLE, "a table that never declared itself erasable refuses the erase");
 
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
     let first = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
-    writer.writes().transact(&put(3, 3, "after")).await.unwrap();
+    writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
     let retried = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     assert_eq!(retried, first, "an identical retry returns the original cut and erase_by");
     assert!(first.erase_by >= first.system_time);
@@ -39,12 +39,12 @@ async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
 
     let first = crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     let at_cut = writer.write_view().adapter_frame_digest(first.basis.position()).await.unwrap();
     assert_eq!(first.frame_digest, Some(at_cut));
-    writer.writes().transact(&put(3, 3, "after")).await.unwrap();
+    writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
     assert_eq!(crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap().frame_digest, Some(at_cut));
 
     let nothing = rtdb_types::adapter_erase::EraseRows {
@@ -63,12 +63,12 @@ async fn an_adapter_erase_retry_answers_its_recorded_frame_rather_than_the_logs(
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
     let erase = adapter_erase(9, IssuerAndDescendants);
-    let receipt = writer.writes().transact(&request(9, Op::Erase {
+    let receipt = writer.apply_transaction(&request(9, Op::Erase {
         table: table(), ids: vec![EntityId::Binary(b"subject".to_vec())], permit_digest: Some([7; 32]),
     })).await.unwrap();
-    writer.writes().transact(&put(3, 3, "after")).await.unwrap();
+    writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
     record_erase_frame(&writer, &erase.key, [5; 32]).await;
 
     let erased = crate::passes::adapter_erase::erase_rows(&mut writer, erase).await.unwrap();
@@ -83,7 +83,7 @@ async fn an_adapter_erase_retry_whose_receipt_is_no_longer_retained_is_refused_k
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
     let erase = adapter_erase(9, IssuerAndDescendants);
     record_erase_frame(&writer, &erase.key, [5; 32]).await;
     let head = writer.head().cut().basis;
@@ -101,19 +101,19 @@ async fn an_erase_attempt_that_committed_before_recording_its_frame_is_never_era
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
     let erase = adapter_erase(9, IssuerAndDescendants);
     record_attempt(&mut writer, &erase.key).await.unwrap();
-    writer.writes().transact(&request(9, Op::Erase {
+    writer.apply_transaction(&request(9, Op::Erase {
         table: table(), ids: vec![EntityId::Binary(b"subject".to_vec())], permit_digest: Some([7; 32]),
     })).await.unwrap();
-    writer.writes().transact(&put(3, 3, "after")).await.unwrap();
+    writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
 
     assert!(!never_committed(&mut writer, &erase.key).await.unwrap(),
         "the log holds the attempt's commit, so a retry that finds no receipt is refused rather than erasing again");
     let other = adapter_erase(10, IssuerAndDescendants);
     record_attempt(&mut writer, &other.key).await.unwrap();
-    writer.writes().transact(&put(4, 4, "later")).await.unwrap();
+    writer.apply_transaction(&put(4, 4, "later")).await.unwrap();
     assert!(never_committed(&mut writer, &other.key).await.unwrap(), "an attempt that stopped before committing is retried");
 }
 
@@ -124,7 +124,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
     crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     let uncertain = adapter_erase(10, IssuerAndDescendants);
     record_erase_frame(&writer, &uncertain.key, [5; 32]).await;
@@ -149,10 +149,10 @@ async fn an_erase_attempt_that_stopped_before_committing_erases_on_its_retry() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
     let erase = adapter_erase(9, IssuerAndDescendants);
     record_attempt(&mut writer, &erase.key).await.unwrap();
-    writer.writes().transact(&put(3, 3, "after")).await.unwrap();
+    writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
 
     crate::passes::adapter_erase::erase_rows(&mut writer, erase).await.expect("no attempt committed, so the retry erases");
     assert_eq!(visible_adapter_rows(&writer).await, 0);
@@ -165,7 +165,7 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut parent, 1, b"subject").await;
-    parent.writes().transact(&erasable(2)).await.unwrap();
+    parent.apply_transaction(&erasable(2)).await.unwrap();
     parent.flush_writer().flush().await.unwrap().expect("live rows are due");
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
@@ -193,7 +193,7 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut parent, 1, b"subject").await;
-    parent.writes().transact(&erasable(2)).await.unwrap();
+    parent.apply_transaction(&erasable(2)).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
@@ -210,7 +210,7 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
     put_adapter_key(&mut writer, 2, b"zzz").await;
-    writer.writes().transact(&erasable(3)).await.unwrap();
+    writer.apply_transaction(&erasable(3)).await.unwrap();
     assert_eq!(visible_adapter_rows(&writer).await, 2);
 
     let predicate = |key| rtdb_types::adapter_erase::EraseRows {
@@ -230,7 +230,7 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
-    writer.writes().transact(&erasable(3)).await.unwrap();
+    writer.apply_transaction(&erasable(3)).await.unwrap();
     let predicate = |key, end: &[u8]| rtdb_types::adapter_erase::EraseRows {
         selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(end.to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
@@ -254,7 +254,7 @@ async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_th
     put_adapter_key(&mut writer, 1, b"one").await;
     put_adapter_key(&mut writer, 6, b"two").await;
     put_adapter_key(&mut writer, 7, b"three").await;
-    writer.writes().transact(&erasable(2)).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
     let erase = |retry, key: &[u8]| rtdb_types::adapter_erase::EraseRows {
         selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(key.to_vec())]),
         ..adapter_erase(retry, IssuerAndDescendants)
@@ -282,7 +282,7 @@ async fn an_erased_byte_table_key_reads_absent() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
     submit(&mut writer, epoch, write).await;
-    writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+    writer.apply_transaction(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
     crate::passes::adapter_erase::erase_rows(&mut writer, rtdb_types::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
         selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants,
@@ -300,7 +300,7 @@ async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_positi
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
     submit(&mut writer, epoch, write).await;
-    writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+    writer.apply_transaction(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
     let erased = crate::passes::adapter_erase::erase_rows(&mut writer, rtdb_types::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
         selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants,

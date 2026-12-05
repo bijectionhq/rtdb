@@ -52,7 +52,7 @@ impl Writes<'_> {
         Ok(self.database.write_view().supports_funded_appointment())
     }
 
-    pub(super) async fn transact_funded_serial(
+    pub(super) async fn execute_funded(
         &mut self, request: &Transact, scope: Option<ScopedTransact<'_>>, owner: [u8; 32], command: FundingCommand,
         managed: Option<&workload::ManagedAppointment>,
     ) -> Result<Receipt> {

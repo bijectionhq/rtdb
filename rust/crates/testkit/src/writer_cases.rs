@@ -85,7 +85,7 @@ macro_rules! writer_case_helpers {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
             let worker = cell.storage.job_builder();
             let cancellation = tokio_util::sync::CancellationToken::new();
-            writer.writes().transact(&put(key, i64::from(key), "drain")).await.unwrap();
+            writer.apply_transaction(&put(key, i64::from(key), "drain")).await.unwrap();
             writer.flush_writer().flush().await.unwrap();
             let root = writer.flush_read().job_root().unwrap();
             for request in cell.storage.compaction_requests(db_id, root).await.unwrap() {
@@ -94,7 +94,7 @@ macro_rules! writer_case_helpers {
                 }
             }
             for key in [key + 1, key + 2] {
-                writer.writes().transact(&put(key, i64::from(key), "drain")).await.unwrap();
+                writer.apply_transaction(&put(key, i64::from(key), "drain")).await.unwrap();
                 writer.flush_writer().flush().await.unwrap();
             }
         }
@@ -213,7 +213,7 @@ macro_rules! writer_case_helpers {
             let database_id = writer.database_id();
             let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
             let claim = [3; 16];
-            let generation = writer.writes().transact(&Transact::claim_store_writer(database_id, fence, claim)).await.unwrap().basis.position();
+            let generation = writer.apply_transaction(&Transact::claim_store_writer(database_id, fence, claim)).await.unwrap().basis.position();
             for (n, key) in keys.iter().enumerate() {
                 let append = StoreAppend {
                     writes: vec![StoreWrite { key: key.to_vec(), value: Some(b"kept".to_vec()), key_stamp: None, value_stamp: None }],
@@ -223,7 +223,7 @@ macro_rules! writer_case_helpers {
                     guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
                     ..request(100 + u8::try_from(n).unwrap(), Op::Store(append))
                 };
-                let receipt = writer.writes().transact(&store).await.unwrap();
+                let receipt = writer.apply_transaction(&store).await.unwrap();
                 assert!(matches!(receipt.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{receipt:?}");
             }
         }
@@ -251,17 +251,17 @@ macro_rules! erased_family_fixture {
             cell.at(1_000);
             cell.create(DATABASE).await;
             let mut parent = cell.writer(DATABASE, 1).await;
-            parent.writes().transact(&put(1, 1, "inherited")).await.unwrap();
-            parent.writes().transact(&put(2, 2, "kept")).await.unwrap();
+            parent.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+            parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
             let (at, root) = parent.forks().retained_root(None).await.unwrap();
             parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
             cell.child(DATABASE, at, root).await;
             let mut child = cell.writer(CHILD, 1).await;
             cell.at(2_000);
-            child.writes().transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
+            child.apply_transaction(&put(3, 1, "the child's own, before the erase")).await.unwrap();
             child.forks().retained_root(None).await.unwrap();
             cell.at(3_000);
-            parent.writes().transact(&erase(4, 1)).await.unwrap();
+            parent.apply_transaction(&erase(4, 1)).await.unwrap();
             parent.forks().retained_root(None).await.unwrap();
             (cell, parent, child)
         }
@@ -301,7 +301,7 @@ macro_rules! byte_submission_fixture {
 
         async fn writer_with_history(cell: &Cell) -> (MultiDatabase, u64) {
             let mut writer = cell.writer(DATABASE, 1).await;
-            writer.writes().transact(&put(1, 1, "history")).await.unwrap();
+            writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             (writer, epoch)
         }
@@ -321,8 +321,8 @@ macro_rules! suspended_writer_fixture {
             cell.create(DATABASE).await;
             let mut writer = cell.writer(DATABASE, 1).await;
             put_adapter_key(&mut writer, 1, b"subject").await;
-            writer.writes().transact(&erasable(2)).await.unwrap();
-            writer.writes().transact(&put(3, 3, "before")).await.unwrap();
+            writer.apply_transaction(&erasable(2)).await.unwrap();
+            writer.apply_transaction(&put(3, 3, "before")).await.unwrap();
             let fence = writer.head().cut().basis.position();
             writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
                 scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },

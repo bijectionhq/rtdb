@@ -237,22 +237,23 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
 async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
     let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let request = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submit);
-    let expired = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MIN).await.unwrap_err();
+    let pipeline = crate::WritePipeline::new(writer);
+    let expired = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
     assert_eq!(expired.code, "rtdb.auth/workload-grant");
 
-    let committed = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MAX).await.unwrap();
+    let committed = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MAX).await.unwrap();
     assert!(!committed.replayed);
-    let replayed = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MAX).await.unwrap();
+    let replayed = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MAX).await.unwrap();
     assert!(replayed.replayed);
-    let expired_retry = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MIN).await.unwrap_err();
+    let expired_retry = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
     assert_eq!(expired_retry.code, "rtdb.auth/workload-grant");
 
-    writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
-    let mut successor = cell.writer(DATABASE, 2).await;
-    let stale = successor.writes().transact_at_epoch(&request, epoch, Timestamp::MAX).await.unwrap_err();
+    pipeline.adapter_handoff(Some(epoch)).await.unwrap();
+    let successor = crate::WritePipeline::new(cell.writer(DATABASE, 2).await);
+    let stale = successor.transact_at_epoch(request, epoch, Timestamp::MAX).await.unwrap_err();
     assert_eq!(stale.code, rtdb_types::WRITER_EPOCH_STALE);
 }
 
@@ -292,7 +293,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert_eq!(head.version, HeadVersion(handed.version), "the head still names the handed-off writer");
     let segment = head.value.segment().expect("awake");
     assert!(cell.logs.handle(1).query(&segment).await.unwrap().fenced, "the old writer fenced its own segment");
-    assert!(writer.writes().transact(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
+    assert!(writer.apply_transaction(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
 
     let claimed = cell.logs.handle(2)
         .seal(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await
@@ -328,7 +329,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     cell.create(DATABASE).await;
     let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
     let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
-    writer.writes().transact(&put(1, 1, "history")).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let seal = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
     let before = writer_equivocated();
@@ -359,7 +360,7 @@ async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declarat
     submit(&mut writer, epoch, write).await;
 
     let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() });
-    let declared = writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
+    let declared = writer.apply_transaction(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
 }
 
@@ -378,8 +379,8 @@ async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again(
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    writer.writes().transact(&put(2, 2, "witnessed")).await.unwrap();
-    writer.writes().transact(&put(3, 3, "folds the witness")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "witnessed")).await.unwrap();
+    writer.apply_transaction(&put(3, 3, "folds the witness")).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().is_some_and(|lo| lo.0 > applied.system_time.0), "the keepers' witness folded");
 
     let retried = submit(&mut writer, epoch, first).await;

@@ -1620,12 +1620,12 @@ mod tests {
             cells: StructFields::from([("title".into(), Cell::Value(Value::Utf8("other".into())))]),
             ..rows[0].clone()
         });
-        let first = writer.writes().transact(&initial).await.unwrap();
+        let first = writer.apply_transaction(&initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
         let original = cut::read(&writer.head().into(), writer.head().cut(), &notes()).await.unwrap();
         let follower = Arc::new(Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
-        let second = writer.writes().transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
+        let second = writer.apply_transaction(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
@@ -2781,7 +2781,7 @@ mod tests {
     async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_runs_ahead_with_row_writes() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         for key in 2..6 {
-            successor.writes().transact(&note(key, i64::from(key), "later")).await.unwrap();
+            successor.apply_transaction(&note(key, i64::from(key), "later")).await.unwrap();
         }
 
         let mirrored = writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
@@ -2796,7 +2796,7 @@ mod tests {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         successor.set_history_window(Duration::from_micros(1)).await.unwrap();
         for key in 2..6 {
-            successor.writes().transact(&note(key, i64::from(key), "later")).await.unwrap();
+            successor.apply_transaction(&note(key, i64::from(key), "later")).await.unwrap();
             successor.flush_writer().flush().await.unwrap();
         }
 
@@ -2828,8 +2828,8 @@ mod tests {
     #[tokio::test]
     async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_reads_the_row_erased() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
-        successor.writes().transact(&erase_note(2, 1)).await.unwrap();
-        successor.writes().transact(&note(3, 3, "later")).await.unwrap();
+        successor.apply_transaction(&erase_note(2, 1)).await.unwrap();
+        successor.apply_transaction(&note(3, 3, "later")).await.unwrap();
 
         assert!(writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none());
         let view = writer.query().open(notes_at(At::Exactly(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
@@ -3070,8 +3070,8 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let kept = writer.writes().transact(&note(1, 1, "kept")).await.unwrap();
-        writer.writes().transact(&note(2, 2, "undone")).await.unwrap();
+        let kept = writer.apply_transaction(&note(1, 1, "kept")).await.unwrap();
+        writer.apply_transaction(&note(2, 2, "undone")).await.unwrap();
         let parked = writer.seat_lifecycle().park_cold().await.unwrap();
         let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
@@ -3267,7 +3267,7 @@ mod tests {
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
-        writer.writes().transact(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+        writer.apply_transaction(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
         clock.store(110, Ordering::SeqCst);
         let submit = adapter::Submit {
             database_id: adapter::log_database_id(writer.database_id()).0,
@@ -3282,7 +3282,7 @@ mod tests {
         let written = writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap().basis.position();
         clock.store(120, Ordering::SeqCst);
         let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None };
-        let erased = writer.writes().transact(&single(3, erase)).await.unwrap().basis.position();
+        let erased = writer.apply_transaction(&single(3, erase)).await.unwrap().basis.position();
 
         let driver = &Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = &CancellationToken::new();

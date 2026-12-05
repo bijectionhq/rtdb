@@ -7,11 +7,11 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.writes().transact(&put(1, 1, "first")).await.unwrap();
-    writer.writes().transact(&put(2, 2, "second")).await.unwrap();
-    writer.writes().transact(&erase(3, 1)).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    writer.apply_transaction(&erase(3, 1)).await.unwrap();
     writer.options.erase_ledger_bytes = rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES;
-    let error = writer.writes().transact(&erase(4, 2)).await.unwrap_err();
+    let error = writer.apply_transaction(&erase(4, 2)).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (rtdb_types::AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
         "two erased iids cost more than the bytes of one");
     let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
@@ -64,9 +64,9 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
         .any(|record| matches!(record, Record::Punctured { issuer, erase } if *issuer == DATABASE && *erase == position));
 
     cell.at(5_000);
-    parent.writes().transact(&put(7, 9, "after the puncture")).await.unwrap();
+    parent.apply_transaction(&put(7, 9, "after the puncture")).await.unwrap();
     parent.forks().retained_root(None).await.unwrap();
-    child.writes().transact(&put(8, 9, "after the puncture")).await.unwrap();
+    child.apply_transaction(&put(8, 9, "after the puncture")).await.unwrap();
     child.forks().retained_root(None).await.unwrap();
     assert!(logged(&parent) && logged(&child), "each writer of the subtree logs the puncture at its next root");
     for database in [DATABASE, CHILD] {

@@ -53,10 +53,9 @@
         "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
-        "the serial receipt waits on durable revocation debt": "(?s)let\\s+revoked\\s+=\\s+obligation_sink::revoked_groups\\(request\\);.*?\\}\\s+else\\s+if\\s+!revoked\\.is_empty\\(\\)\\s+\\{.*?let\\s+owed\\s+=\\s+self\\.database\\.erasure\\(\\)\\.owe_committed_revocations\\(\\&revoked\\)\\.await;.*?owed\\?;\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.project_receipt\\(result\\?,\\s+scope\\)\\.await",
         "the batch predicate rejects every custody revocation": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+obligation_sink::revoked_groups\\(\\&self\\.request\\)\\.is_empty\\(\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
         "the writer routes only batchable commands to a burst": "Command::Transact\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s*Box::pin\\(burst\\(&mut database,\\s+&status,",
-        "a nonbatchable command waits for the serial method before it replies": "Command::Transact\\(work\\)\\s+=>\\s+\\{\\s+let\\s+result\\s+=\\s+Box::pin\\(async\\s+\\{\\s+database\\s+\\.writes\\(\\)\\s+\\.transact_in\\(\\&work\\.request,\\s+work\\.scope\\.as_ref\\(\\)\\.map\\(Scope::authority\\)\\)\\s+\\.await\\s+\\}\\)\\s+\\.await;\\s+status\\.publish\\(&database\\);\\s+let\\s+_\\s+=\\s+work\\.reply\\.send\\(result\\);",
+        "a nonbatchable command waits for the serial method before it replies": "Command::Transact\\(work\\)\\s+=>\\s+\\{\\s+let order = work\\.scope\\.as_ref\\(\\)\\.map_or\\(TransactionOrder::Local, \\|scope\\| TransactionOrder::Scoped\\(scope\\.authority\\(\\)\\)\\);\\s+let result = Box::pin\\(database\\.apply_serial_transaction\\(&work\\.request, order\\)\\)\\.await;\\s+status\\.publish\\(&database\\);\\s+let _ = work\\.reply\\.send\\(result\\);",
         "a command arriving during an append joins only if it is batchable": "Some\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+group\\s+=\\s+vec!\\[work\\];\\s+fill\\(input,\\s+barrier,\\s+\\&mut\\s+group,\\s+CAPACITY\\s+\\-\\s+occupied\\);\\s+stage_batch\\(database,\\s+\\&mut\\s+staged,\\s+group\\)\\.await;\\s+\\}\\s+Some\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),",
         "filling a burst stops at a nonbatchable command": "Ok\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+queued\\.push\\(work\\),\\s+Ok\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),"
       }
@@ -75,6 +74,14 @@
       ],
       "require": {
         "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_types::custody_release::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/pipeline/serial.rs"
+      ],
+      "require": {
+        "the serial receipt waits on durable revocation debt": "(?s)let revoked = obligation_sink::revoked_groups\\(request\\);\\s+if !revoked\\.is_empty\\(\\) \\{.*?let owed = self\\.erasure\\(\\)\\.owe_committed_revocations\\(&revoked\\)\\.await;.*?self\\.erasure\\(\\)\\.arm_obligations\\(\\)\\.await;\\s+owed\\?;\\s+\\}\\s+self\\.write_view\\(\\)\\.project_receipt\\(receipt, order\\.scope\\(\\)\\)\\.await"
       }
     }
   ]

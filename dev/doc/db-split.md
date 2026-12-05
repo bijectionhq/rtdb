@@ -67,6 +67,7 @@ A Monitor Object exposes progress that another task can wait for and read again.
 | `multi/park.rs` | Passive park cut, fence, root publication and final epoch release. |
 | `multi/pipeline.rs` | Active owner of attached database state, choosing ordered commands, priority controls and completed flush uploads. |
 | `multi/pipeline/ports.rs` | Passive request ports for the actor, returning values and capabilities to the cell. |
+| `multi/pipeline/serial.rs` | Passive execution of a single transaction with local, scoped or epoch-bound admission. |
 | `multi/quarantine.rs` | Passive writer withdrawal on equivocation and checked recovery-bound recording. |
 | `multi/reclaim.rs` | Passive completion of committed erase receipts, key-destroy work and publication of successor views. |
 | `multi/restore.rs` | Passive retained cut selection, restore append, and private successor publication. |

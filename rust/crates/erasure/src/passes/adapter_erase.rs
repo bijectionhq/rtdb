@@ -161,7 +161,7 @@ impl AdapterErase<'_> {
                 if let Some(predicate) = &predicate {
                     self.db.erasure().seal_predicate(&key, predicate).await?;
                 }
-                (self.db.writes().transact(&Transact {
+                (self.db.apply_transaction(&Transact {
                     key: key.clone(),
                     require: vec![],
                     window: Window::default(),
