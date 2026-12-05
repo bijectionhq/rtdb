@@ -123,6 +123,7 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
         run.result.unwrap(),
         Ok(Versioned {
             version: HeadVersion(1),
+            annex: Bytes::new(),
             value: Head::Cold {
                 root: Bytes::from_static(b"empty"),
                 through: Lsn(0),

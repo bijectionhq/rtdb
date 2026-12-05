@@ -143,7 +143,7 @@ pub enum Unbound {
 
 pub fn unbound(current: Option<&Versioned<Head>>) -> Unbound {
     match current {
-        Some(Versioned { version, value: Head::Cold { through, .. } }) => Unbound::End { version: *version, through: *through },
+        Some(Versioned { version, value: Head::Cold { through, .. }, .. }) => Unbound::End { version: *version, through: *through },
         Some(Versioned { value: Head::End { cause, .. }, .. }) if dropped(cause) => Unbound::Disposal,
         _ => Unbound::Nothing,
     }

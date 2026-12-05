@@ -140,19 +140,19 @@ mod tests {
     fn an_end_mismatch_is_head_moved_and_another_decision_is_terminal() {
         assert_eq!(refused(&memo(), Refusal::EndMismatch { actual: Lsn(5) }), Some(Answer::HeadMoved { position: Lsn(5) }));
         let other = TerminalMemo { successor: Uuid::from_u128(10), ..memo() };
-        let current = Box::new(Versioned { value: ended(other.encode().bytes().clone(), 4), version: HeadVersion(3) });
+        let current = Box::new(Versioned { value: ended(other.encode().bytes().clone(), 4), version: HeadVersion(3), annex: Bytes::new() });
         assert_eq!(refused(&memo(), Refusal::Ended { current: current.clone() }),
             Some(Answer::Terminal { successor: other.successor, end: Lsn(4) }));
         assert_eq!(refused(&memo(), Refusal::HeadMoved { current }), Some(Answer::Terminal { successor: other.successor, end: Lsn(4) }));
-        let same = Box::new(Versioned { value: ended(memo().encode().bytes().clone(), 4), version: HeadVersion(3) });
+        let same = Box::new(Versioned { value: ended(memo().encode().bytes().clone(), 4), version: HeadVersion(3), annex: Bytes::new() });
         assert_eq!(refused(&memo(), Refusal::Ended { current: same }), Some(Answer::Sealed { end: Lsn(4) }));
-        let dropped = Box::new(Versioned { value: ended(Bytes::new(), 4), version: HeadVersion(3) });
+        let dropped = Box::new(Versioned { value: ended(Bytes::new(), 4), version: HeadVersion(3), annex: Bytes::new() });
         assert_eq!(refused(&memo(), Refusal::Ended { current: dropped }), Some(Answer::Gone));
         let moved = Head::End {
             end: Lsn(4), root: None, chain: EMPTY_CHAIN, basis: RootBasis::Empty,
             cause: EndCause::Moved { to: (PoolId::new("other").unwrap(), logkeeper_contract::DbId(1)) }, last_masking: Lsn(0),
         };
-        assert_eq!(refused(&memo(), Refusal::Ended { current: Box::new(Versioned { value: moved, version: HeadVersion(3) }) }),
+        assert_eq!(refused(&memo(), Refusal::Ended { current: Box::new(Versioned { value: moved, version: HeadVersion(3), annex: Bytes::new() }) }),
             Some(Answer::Gone));
         assert_eq!(refused(&memo(), Refusal::Busy), None);
     }

@@ -11,6 +11,7 @@ fn root() -> Bytes { Bytes::from_static(b"root") }
 fn cold(version: u64) -> Versioned<Head> {
     Versioned {
         version: HeadVersion(version),
+        annex: Bytes::new(),
         value: Head::Cold { root: root(), through: Lsn(3), chain: [0; 32], basis: RootBasis::Empty, last_masking: Lsn(0) },
     }
 }
@@ -18,6 +19,7 @@ fn cold(version: u64) -> Versioned<Head> {
 fn ended_by(cause: EndCause) -> Versioned<Head> {
     Versioned {
         version: HeadVersion(9),
+        annex: Bytes::new(),
         value: Head::End { end: Lsn(3), root: Some(root()), chain: [0; 32], basis: RootBasis::Empty, cause, last_masking: Lsn(0) },
     }
 }

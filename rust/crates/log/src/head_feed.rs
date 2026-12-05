@@ -469,7 +469,7 @@ impl HeadFeed {
                     let (record, writer_epoch, cut, _) = decode(head).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
                     if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
                     Some(HeadObservation {
-                        head: logkeeper_contract::Versioned { value: record.head, version: record.version },
+                        head: record.into(),
                         writer_epoch, cut,
                     })
                 };
@@ -555,7 +555,7 @@ mod tests {
         HeadRecord {
             db: DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(id) },
             feed_key: FeedKey::new(key.to_vec()).unwrap(),
-            version: HeadVersion(version), nonce: u128::from(version),
+            version: HeadVersion(version), nonce: u128::from(version), annex: Bytes::new(),
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         }
     }

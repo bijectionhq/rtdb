@@ -993,6 +993,10 @@ impl Heads for Hooked {
             Ok(sealed)
         })
     }
+
+    fn set_annex<'a>(&'a self, db: &'a DbRef, expected: HeadVersion, annex: Bytes) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+        self.inner.set_annex(db, expected, annex)
+    }
 }
 
 impl Reads for Hooked {

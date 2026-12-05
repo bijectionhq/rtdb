@@ -180,7 +180,7 @@ impl ScopedHeadRegisters {
             _ => Refusal::Corrupted,
         })?;
         if record.db != *db { return Err(Refusal::Corrupted); }
-        Ok(HeadObservation { head: Versioned { version: record.version, value: record.head }, writer_epoch, cut })
+        Ok(HeadObservation { head: record.into(), writer_epoch, cut })
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
@@ -201,8 +201,7 @@ impl ScopedHeadRegisters {
         if identity.is_some_and(|identity| identity != (pending.retry, pending.predecessor_epoch)) { return Ok(None); }
         let base = pending.base(db).ok_or(Refusal::Corrupted)?;
         let (working, _, _, _) = decode(pending.working).filter(|(head, _, _, _)| head.db == *db).ok_or(Refusal::Corrupted)?;
-        let versioned = |record: HeadRecord| Versioned { version: record.version, value: record.head };
-        Ok(Some((versioned(base), versioned(working), pending.predecessor_epoch)))
+        Ok(Some((base.into(), working.into(), pending.predecessor_epoch)))
     }
 
     /// Releases the parked predecessor if validation declined the rewind before installing a segment.
@@ -497,7 +496,7 @@ mod tests {
     fn a_head_without_the_unique_write_tag_is_refused() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0,
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -511,7 +510,7 @@ mod tests {
     fn a_head_with_a_scope_but_without_the_recorded_cut_format_is_refused() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0,
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let mut legacy = b"rtdb/head-scope/v1\0".to_vec();
@@ -525,7 +524,7 @@ mod tests {
     fn a_head_without_the_private_restore_format_is_refused() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0,
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let mut bytes = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
@@ -539,7 +538,7 @@ mod tests {
         let registers = ScopedHeadRegisters::new(store.clone());
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
-            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0,
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         };
         let bytes = Bytes::from(record.bytes());
