@@ -1849,3 +1849,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(plan): model scan access as a closed enum` (eg-s8/w3d4c). Built: no. Run `cargo test --locked -p rtdb-plan --lib optimize::tests`, `cargo test --locked -p rtdb-query --test scan`, and `cargo test --locked -p rtdb-node --test search` from `rust/`.
 
 - `docs(architecture): plan the types crate ownership cut` (w5a-plan). Built: no. Documentation and graph projection only, with no deferred Cargo command for this commit.
+- `fix(resolve): observe the installed witness clock through the resolver port` (w5f-tidy). Built: no. Run `cargo test --locked -p rtdb-resolve --lib the_observer_reads_the_installed_witness_clock`.

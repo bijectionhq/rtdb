@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::decision_clock::DecisionObservation;
 use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_fold::read::Read;
@@ -56,7 +57,14 @@ mod footprint;
 
 #[async_trait]
 pub trait DecisionObserver: Send + Sync {
-    async fn observe(&self) -> Result<rtdb_format::decision_clock::DecisionObservation>;
+    async fn observe(&self) -> Result<DecisionObservation>;
+}
+
+#[async_trait]
+impl DecisionObserver for rtdb_tx::WitnessDecisionClock {
+    async fn observe(&self) -> Result<DecisionObservation> {
+        rtdb_tx::DecisionClock::observe(self).await
+    }
 }
 
 #[derive(Clone)]
@@ -864,11 +872,21 @@ mod tests {
         assert_eq!(port.plans.len(), kept + 2, "a plan holding compiled regular-expression forms, or keyed by a long statement, is not kept");
     }
 
-    struct FixedDecisionClock(rtdb_format::decision_clock::DecisionObservation);
+    #[tokio::test]
+    async fn the_observer_reads_the_installed_witness_clock() {
+        let domain = [7; 16];
+        let instant = Timestamp(950);
+        let witnesses = Arc::new(rtdb_testkit::placed::FixedWitnesses { lower: instant, upper: Timestamp(960) });
+        let observer: Arc<dyn DecisionObserver> = Arc::new(rtdb_tx::WitnessDecisionClock::new(witnesses, domain));
+
+        assert_eq!(observer.observe().await.unwrap(), DecisionObservation { domain, epoch: 1, sequence: 1, instant });
+    }
+
+    struct FixedDecisionClock(DecisionObservation);
 
     #[async_trait]
     impl DecisionObserver for FixedDecisionClock {
-        async fn observe(&self) -> Result<rtdb_format::decision_clock::DecisionObservation> { Ok(self.0) }
+        async fn observe(&self) -> Result<DecisionObservation> { Ok(self.0) }
     }
 
     #[tokio::test]
