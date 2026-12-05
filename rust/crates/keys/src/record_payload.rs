@@ -23,7 +23,7 @@ impl RecordPayload {
         Ok(Self(bytes))
     }
 
-    pub fn plaintext(&self) -> &[u8] {
+    fn plaintext(&self) -> &[u8] {
         &self.0[32..]
     }
 
@@ -32,7 +32,7 @@ impl RecordPayload {
         FrameOpening { header, record_leaf: self.leaf() }
     }
 
-    pub fn leaf(&self) -> [u8; 32] {
+    fn leaf(&self) -> [u8; 32] {
         record_leaf(self.salt(), self.plaintext())
     }
 
@@ -44,7 +44,7 @@ impl RecordPayload {
         hiding_digest(self.salt(), self.plaintext())
     }
 
-    pub fn seal(&self, keyring: &impl SealingKeyring, seal: UnitSeal, name: &ObjectKey) -> Result<Bytes> {
+    fn seal(&self, keyring: &impl SealingKeyring, seal: UnitSeal, name: &ObjectKey) -> Result<Bytes> {
         let length = u32::try_from(self.0.len()).map_err(|_| invalid_payload())?;
         let layout = PageLayout::new(vec![vec![Chunk { length, of: ChunkOf::Page }]])?;
         unit::seal(keyring, seal, name, &layout, self.0.as_ref())?.map_err(|_| {
@@ -52,9 +52,7 @@ impl RecordPayload {
         })
     }
 
-    /// The caller checks the position-bound proof against the signed batch before opening.
-    /// A successor seals this verified value under its new key, preserving the original salt.
-    pub fn open(
+    fn open(
         keyring: &Keyring, name: &ObjectKey, bytes: &[u8], header: &FrameHeader, commit: &[u8; 32],
     ) -> Result<Option<Self>> {
         let bytes = match unit::open(keyring, name, bytes) {
@@ -78,13 +76,33 @@ fn invalid_payload() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_keyrings::{ManualClock, memory_keyrings};
     use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch,
         PoolId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
     use rtdb_types::kernel::LineageId;
+    use std::sync::Arc;
 
     fn coordinate(ordinal: u16) -> (UnitSeal, ObjectKey) {
         (UnitSeal { lineage: LineageId([2; 16]), keyring: [3; 16], object: ordinal },
             ObjectKey::new(format!("test-record/{ordinal}")).unwrap())
+    }
+
+    #[tokio::test]
+    async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_opening() {
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
+        let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
+        let position = 1;
+        let plain = b"record".as_slice();
+        let payload = RecordPayload::new(plain).unwrap();
+        let opening = payload.opening(10, FrameKind::Batch, None);
+        let commit = opening.commitment().unwrap();
+        let ciphertext = keys.seal(position, &payload).await.unwrap();
+
+        let opened = keys.open(position, &opening.header, &commit, &ciphertext).await.unwrap();
+        assert_eq!(opened.as_deref(), Some(plain));
+
+        keys.puncture(position, &ciphertext).await.unwrap();
+        assert!(keys.open(position, &opening.header, &commit, &ciphertext).await.unwrap().is_none());
     }
 
     #[test]
@@ -170,11 +188,13 @@ impl RecordKeys {
         payload.seal(&assigned, assigned.seal, &name)
     }
 
-    pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
+    /// Returns the verified plaintext of an unpunctured record after the caller has checked its position against the signed batch.
+    pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<Bytes>> {
         let name = self.name(position)?;
         let seal = self.unit_seal(&name, bytes)?;
         let keys = self.keys.fresh(&name, seal).await?;
-        RecordPayload::open(&keys, &name, bytes, header, commit)
+        let Some(payload) = RecordPayload::open(&keys, &name, bytes, header, commit)? else { return Ok(None); };
+        Ok(Some(Bytes::copy_from_slice(payload.plaintext())))
     }
 
     pub async fn puncture(&self, position: u64, bytes: &[u8]) -> Result<()> {

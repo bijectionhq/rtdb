@@ -21,12 +21,11 @@ impl RecordProtection for LogRecordProtection {
     }
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>> {
-        let Some(payload) = self.keys.open(at.0, &opening.header, commit, sealed).await? else { return Ok(None); };
-        let plain = payload.plaintext();
-        if !rtdb_tx::log_entry::agrees_with_header(self.keys.database(), plain, &opening.header)? {
+        let Some(plain) = self.keys.open(at.0, &opening.header, commit, sealed).await? else { return Ok(None); };
+        if !rtdb_tx::log_entry::agrees_with_header(self.keys.database(), &plain, &opening.header)? {
             return Err(rtdb_types::Anomaly::fault("rtdb.log/plain-commitment", "The recorded metadata disagrees with the decrypted frame"));
         }
-        Ok(Some(Bytes::copy_from_slice(plain)))
+        Ok(Some(plain))
     }
 
     async fn puncture(&self, at: Lsn, sealed: &[u8]) -> Result<()> {

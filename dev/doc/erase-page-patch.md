@@ -129,7 +129,10 @@ The point directory holds page and row addresses and the page directory digests,
 A frame's random 32-byte salt lives with the plaintext in its payload under the erasable per-record key K_rec.
 The position-bound commitment authenticates separate header and record leaves.
 A reader verifies the commitment against the writer's signed batch before accepting decrypted content.
-A successor for a surviving record preserves its salt verbatim when encrypting the payload under the successor key.
-Puncturing K_rec makes the old payload and salt unreadable under the punctured key view while the Logkeeper ciphertext can persist under K_S until segment drop.
+The writer seals the frame payload once on the write path.
+`redact_event_page` and `patch_block` rewrite Arrow pages, which carry neither frame salts nor frame commitments.
+The log side punctures per-record keys through `puncture_segment_records` for covered segments.
+Puncturing K_rec makes the payload and salt unreadable under the punctured key view.
+Logkeeper retains the original frame commitments until segment drop, and the ciphertext can persist under K_S until then.
 An evidence pack retains the public header, opaque record leaf and batch position.
 Recorded time can survive erasure as write metadata because the header carries no subject or user identifier and its salted digest is hiding.

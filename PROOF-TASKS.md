@@ -934,18 +934,22 @@ No prover runs until the final pass: a written task names its checker command in
 - Mutations: delete a reverse reference at the first child publish, ignore an open edge during disposal, skip a sharing sibling, retire the first pack below the history floor, or release a disposed child’s pack while a descendant lives.
 
 ## H3/H5 RTDB plaintext frame commitment and erasure
-- status: blocked (production successor for the erasable frame payload)
-- question: Which production successor opens a surviving frame under its original signed commitment and re-seals that same payload, including its salt, under the successor key?
-  `RecordPayload::open` checks the digest and commitment, and `RecordPayload::seal` seals the full salt-prefixed payload.
-  The only call that opens a payload and seals it under a successor key is in `puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor_commitments`.
-  `LogRecordProtection::open` exposes just the plaintext bytes, `DbLog::open_frame` returns the checked plaintext for replay, and `redact_event_page` and `patch_block` rebuild Arrow rows without a frame payload or salt.
-  The production log puncture path in `WriteView::puncture_segment_records` instead punctures every record of a covered segment before the segment drops.
-  A helper-level preservation law has no checked production successor to bind.
-- files: `rust/crates/types/src/frame_header.rs` (`FrameHeader::commitment`, `record_leaf`, `hiding_digest`), `rust/crates/keys/src/record_payload.rs` (`RecordPayload::seal`, `RecordPayload::open`), `rust/crates/log/src/db_log.rs` (`DbLog::open_frame`, `DbLog::commitment_fault`), `rust/crates/tx/src/log_entry.rs` (`agrees_with_header`).
-  Bind the read-before-apply check at `DbLog::open_frame` and its checked reopen at the record successor.
+- status: todo
+- question: Which production successor opens a surviving frame under its original signed commitment and re-seals that same payload under a successor key?
+- answered: (design partner, 2026-12-05) Frames are sealed once on the write path.
+  Erasure rewrites Arrow pages and punctures per-record keys, with covered segments handled by `puncture_segment_records`.
+- files: `rust/crates/types/src/frame_header.rs` (`FrameHeader::commitment`, `record_leaf`, `hiding_digest`), `rust/crates/keys/src/record_payload.rs` (`RecordPayload::seal`, `RecordPayload::open`, `RecordKeys::open`, `RecordKeys::puncture`), `rust/crates/log/src/db_log.rs` (`DbLog::frame`, `DbLog::open_frame`, `DbLog::commitment_fault`, `DbLog::puncture_frame`), `rust/crates/tx/src/log_entry.rs` (`agrees_with_header`).
+  Bind the write and read paths through `rust/crates/writer/src/record_protection.rs` (`LogRecordProtection`).
+  Bind segment puncture at `rust/crates/writer/src/multi/cut_evidence.rs` (`WriteView::puncture_segment_records`) and page redaction at `rust/crates/erasure/src/passes/erasure/page_values.rs` (`redact_event_page`, `patch_block`).
+  Bind Logkeeper retention at `keeper/src/core/live.rs` (`trim`, `plain_commit`) and `keeper/src/core/trim.rs` (`drop_segment`) in the pinned Logkeeper source.
+- obligation (sealed once):
+  1. `RecordPayload::seal` runs only on the write path, and no production path opens a frame and re-seals its payload.
+  2. Puncturing a record's K_rec through erasure or segment puncture makes its payload and salt unreadable under the punctured key view.
+  3. `redact_event_page` and `patch_block` rebuild Arrow pages without storing any frame salt or commitment.
+  4. Logkeeper keeps the original frame commitments until segment drop.
 - obligation: Every honest writer's commitment recomputes from the authenticated header and decrypted payload at its original position, and every decrypting reader checks it against the stored commitment under the signed batch root before returning content.
-  A page successor preserves every survivor's commitment by copying the random salt verbatim with the plaintext into its newly encrypted payload.
-  An erased record's commitment hides its content because the salt lives inside the payload encrypted under the erasable per-record key K_rec.
-  Puncturing K_rec makes that payload and salt unreadable at once under the punctured key view, even while Logkeeper retains ciphertext under K_S until segment drop.
+  Bind the read-before-apply check at `DbLog::open_frame`.
+  An erased record's commitment hides its content because the salt lives inside the payload encrypted under K_rec.
   The disclosed header contains no subject or user identifier, and its salted digest is hiding, so recorded time can remain public write metadata.
-- mutation-controls: skip the reader check; a successor that regenerates a survivor's salt.
+- mutation-controls: Skip the reader check in `DbLog::open_frame`.
+  In `RecordKeys::open`, insert `let _ = self.seal(position, &payload).await?;` immediately before `Ok(Some(Bytes::copy_from_slice(payload.plaintext())))` to re-seal a payload on a production read.

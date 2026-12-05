@@ -1183,6 +1183,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(adapter): reserve retired heads fields` (proto-reserve): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib heads_` and `cargo test --locked -p rtdb-host --features hosted --lib heads`.
 - `dev(proto): reject deprecated protobuf options` (proto-reserve): built: no. Run `python3 -I -B dev/lint-proto-schema.py --self-test`.
 
+- `refactor(keys): log frame payloads are sealed once` (eg-s8/sealed-once): built: no. Run `cargo test --locked -p rtdb-keys --lib record_payload::tests` and `cargo test --locked -p rtdb-writer --lib rows_after_the_root_replay_from_the_log_into_the_live_index`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

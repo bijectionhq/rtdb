@@ -1316,7 +1316,10 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- Every frame's header carries recorded time and a hiding frame digest.
     -- Recorded time can survive erasure as write metadata because headers carry no subject or user identifier and their digests are hiding.
     -- A retained opening consists of the header, the opaque record leaf and the path under an Exact seal.
-    -- A record's random salt lives in its ciphertext under the erasable record key, and a successor copies the salt verbatim for each survivor.
+    -- The writer seals each log frame payload once, with its random salt inside the ciphertext under the erasable record key K_rec.
+    -- When erasure or segment puncture destroys K_rec, the payload and salt are unreadable under the punctured key view.
+    -- Erasure rewrites Arrow pages, which carry neither frame salts nor frame commitments.
+    -- Logkeeper retains the original frame commitments until segment drop.
     -- A reader refuses a decrypted payload whose commitment disagrees with the signed root and raises the writer fault incident.
     -- A named adapter read position carries Exact evidence, and a head lookup can request either seal kind.
     -- A custody receipt keeps its evidence before it is sent and returns it for every retry.
