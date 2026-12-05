@@ -27,7 +27,6 @@ pub enum Column {
 
 pub type ArrowVector = (ArrayRef, Arc<ArrowField>, Option<LogicalType>);
 pub type StoredVector = (ArrayRef, Arc<ArrowField>, Option<LogicalType>, Option<Arc<MemoryReservation>>);
-type FragmentVector<'a> = (&'a ArrayRef, &'a Arc<ArrowField>, &'a Option<LogicalType>, &'a Arc<MemoryReservation>);
 
 #[derive(Clone, Copy)]
 pub struct FundedArrowCell<'a> {
@@ -154,6 +153,10 @@ pub struct PageSpans {
 }
 
 impl PageSpans {
+    pub fn new(ends: Vec<usize>, reservation: Arc<MemoryReservation>) -> Self {
+        Self { ends, reservation }
+    }
+
     fn position(&self, row: usize) -> (usize, usize) {
         let page = self.ends.partition_point(|&end| end <= row);
         let start = page.checked_sub(1).map_or(0, |previous| self.ends[previous]);
@@ -938,61 +941,6 @@ impl ColumnBatch {
         Ok(Self { columns, len: self.len, reservation, appended })
     }
 
-    pub fn with_spill_record(&self, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>,
-        write: impl FnOnce(&arrow_array::RecordBatch) -> Result<()>) -> Result<bool> {
-        let Some((record, _scratch)) = self.prepare_physical_record(schema, memory, true)? else { return Ok(false); };
-        write(&record)?;
-        Ok(true)
-    }
-
-    pub fn physical_record(&self, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>)
-        -> Result<Option<(arrow_array::RecordBatch, Arc<MemoryReservation>)>> {
-        self.prepare_physical_record(schema, memory, false)
-    }
-
-    fn prepare_physical_record(&self, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>, for_spill: bool)
-        -> Result<Option<(arrow_array::RecordBatch, Arc<MemoryReservation>)>> {
-        if self.columns.len() != schema.len() { return Ok(None); }
-        let mut reservation = memory.reserve(rtdb_plan::schema_allocation_bound(schema)?.checked_add(8192).ok_or_else(size_error)?)?;
-        let mut fields = Vec::with_capacity(self.columns.len());
-        let mut arrays = Vec::with_capacity(self.columns.len());
-        for (column, output) in self.columns.iter().zip(schema.fields()) {
-            let (vector, scratch) = match column {
-                Column::Arrow { array, field, logical } => ((Arc::clone(array), Arc::clone(field), logical.clone()), None),
-                Column::Selected(selected) => match selected.uniform_fragment_vector(0..self.len, memory)? {
-                    Some((vector, scratch)) => (vector, Some(scratch)),
-                    None => return Ok(None),
-                },
-                Column::Values(values) => {
-                    let (column, scratch) = pack_evaluated_column(values, memory)?;
-                    let Column::Arrow { array, field, logical } = column else { return Ok(None); };
-                    ((array, field, logical), Some(scratch))
-                }
-            };
-            let (array, field, logical) = vector;
-            if !logical.as_ref().is_some_and(|logical| *logical != LogicalType::Nothing && stable_read_layout(logical, &field)) {
-                return Ok(None);
-            }
-            let lease = Arc::get_mut(&mut reservation).expect("The spill page owns its reservation");
-            let bytes = if for_spill {
-                // The writer borrows this page, so only its new arrays and field descriptors need a charge here.
-                if let Some(mut scratch) = scratch {
-                    lease.absorb(Arc::get_mut(&mut scratch).expect("A newly packed vector owns its reservation"))?;
-                }
-                field.size()
-            } else {
-                array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?
-            };
-            lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-            fields.push(field.as_ref().clone().with_name(output.name.clone()));
-            arrays.push(array);
-        }
-        let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(self.len));
-        let schema = Arc::new(arrow_schema::Schema::new(fields));
-        let batch = arrow_array::RecordBatch::try_new_with_options(schema, arrays, &options).map_err(|error| invalid("spill-layout", error))?;
-        Ok(Some((batch, reservation)))
-    }
-
     /// Gathers nonempty positions in already resolved batches without building row objects.
     pub fn take_rows(
         sources: &[impl std::borrow::Borrow<Self>], rows: &[(usize, usize)], positions: &[usize], memory: &Arc<MemoryBudget>,
@@ -1274,100 +1222,6 @@ impl ColumnBatch {
         let picks = spans.iter().cloned().enumerate().flat_map(|(index, span)| span.map(move |row| (index, row))).collect::<Vec<_>>();
         let positions = (0..width).collect::<Vec<_>>();
         Self::take_rows(&sources, &picks, &positions, memory).map(Some)
-    }
-
-    pub fn from_spill_fragments(mut sources: Vec<Self>, width: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let outside_source = || invalid("column-gather", "Row position is outside its source batch");
-        if sources.is_empty() { return Err(invalid("invalid-spill", "Spilled page has no Arrow fragments")); }
-        if sources.iter().any(|source| source.columns.len() < width) { return Err(outside_source()); }
-        if sources.len() == 1 { return Ok(sources.pop().expect("One spill fragment remains")); }
-
-        let rows = sources.iter().try_fold(0usize, |rows, source| {
-            rows.checked_add(source.len).ok_or_else(|| invalid("invalid-spill", "Spilled page row count overflow"))
-        })?;
-        if rows == 0 { return Err(outside_source()); }
-        let nonempty = sources.iter().filter(|source| source.len != 0);
-        let count = nonempty.clone().count();
-        let mut expansion = None;
-        let bytes = width.checked_mul(size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-        let mut reservation = memory.reserve(bytes)?;
-        let lease = Arc::get_mut(&mut reservation).expect("The spill page owns its metadata");
-        let mut columns = Vec::with_capacity(width);
-        for position in 0..width {
-            let vectors = nonempty.clone().map(|source| source.spill_fragment_vector(position));
-            let mut first_layout = None;
-            let mut keep_spans = false;
-            let mut compatible = true;
-            let mut bytes = count.checked_mul(size_of::<Option<StoredVector>>())
-                .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-            for (source, vector) in nonempty.clone().zip(vectors.clone()) {
-                let Some(vector) = vector else {
-                    compatible = false;
-                    break;
-                };
-                let layout = vector.map(|(_, field, logical, _)| (field, logical));
-                keep_spans |= *first_layout.get_or_insert(layout) != layout
-                    || matches!(&source.columns[position], Column::Selected(_));
-                if let Some((array, _, logical, _)) = vector {
-                    keep_spans |= nested_layout(array.data_type()) || array.data_type() == &DataType::Null;
-                    bytes = bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?)
-                        .ok_or_else(size_error)?;
-                }
-            }
-            if compatible && keep_spans {
-                if expansion.is_none() {
-                    let span_bytes = count.checked_mul(size_of::<usize>())
-                        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-                    let reservation = memory.reserve(span_bytes)?;
-                    let mut end = 0;
-                    let ends = nonempty.clone().map(|source| { end += source.len; end }).collect();
-                    expansion = Some(RowExpansion::PageSpans(Arc::new(PageSpans { ends, reservation })));
-                }
-                lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-                let mut vectors_out = Vec::with_capacity(count);
-                vectors_out.extend(vectors.map(|vector| {
-                    vector.expect("The spill fragment has a full vector").map(|(array, field, logical, owner)| {
-                        (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)))
-                    })
-                }));
-                let cells = SelectedRows::Expanded {
-                    expansion: expansion.as_ref().expect("The spill page owns its spans").clone(),
-                    rows: 0..rows,
-                    input: None,
-                };
-                columns.push(Column::Selected(SelectedColumn { sources: Arc::new(vectors_out), cells }));
-            } else {
-                let cells = sources.iter().enumerate().flat_map(|(index, source)| {
-                    (0..source.len).map(move |row| Some((index, row)))
-                });
-                let (column, _scratch) = gather_column_cells(|index| &sources[index], cells, rows, position, false, memory)?;
-                lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
-                columns.push(column);
-            }
-        }
-        Self::settled(columns, rows, reservation)
-    }
-
-    fn spill_fragment_vector(&self, position: usize) -> Option<Option<FragmentVector<'_>>> {
-        let owner = self.column_reservation(position);
-        match &self.columns[position] {
-            Column::Arrow { array, field, logical } if array.len() == self.len => {
-                let absent = array.data_type() == &DataType::Null && field.is_nullable() && logical.as_ref() != Some(&LogicalType::Nothing);
-                Some((!absent).then_some((array, field, logical, owner)))
-            }
-            Column::Selected(selected) if selected.cells.len() == self.len => {
-                let (source, rows) = selected.cells.contiguous(0..self.len)?;
-                if rows.start != 0 { return None; }
-                match selected.sources.get(source)?.as_ref() {
-                    Some((array, field, logical, custody)) if array.len() == self.len => {
-                        Some(Some((array, field, logical, custody.as_ref().unwrap_or(owner))))
-                    }
-                    Some(_) => None,
-                    None => Some(None),
-                }
-            }
-            _ => None,
-        }
     }
 
     pub fn take_rows_with_custody(

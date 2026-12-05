@@ -1,25 +1,29 @@
+use std::mem::size_of;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-use arrow_array::RecordBatch;
+use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::Buffer;
 use arrow_ipc::{
     MetadataVersion,
     reader::{StreamDecoder, read_record_batch},
     writer::{CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions, write_message},
 };
-use arrow_schema::{ArrowError, SchemaRef};
+use arrow_schema::{ArrowError, DataType, Field as ArrowField, SchemaRef};
 use ctr::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::RecordSpans;
-use rtdb_types::Result;
+use rtdb_types::{LogicalType, Result};
 #[cfg(test)]
 use rtdb_types::AnomalyKind;
 use rtdb_keys::storage::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_query_columnar::{ColumnBatch, FragmentBytes, decode_batches, encode_batch};
+use rtdb_query_columnar::{
+    Column, ColumnBatch, FragmentBytes, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector,
+    decode_batches, encode_batch, gather_column_cells, nested_layout, size_error, with_borrowed_record,
+};
 use crate::invalid;
 
 const IPC_ALIGNMENT: usize = 64;
@@ -264,7 +268,7 @@ impl SpillWriter {
     /// otherwise as its fragments. A budget or quota that cannot hold the page fails the query.
     pub fn write_columns(&mut self, batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<()> {
         if batch.len == 0 { return self.write_frame(&[0]); }
-        if batch.with_spill_record(schema, memory, |record| {
+        if with_borrowed_record(batch, schema, memory, |record| {
             let schema_bytes = rtdb_plan::schema_allocation_bound(schema)?;
             self.write_arrow(Some(1), record, schema_bytes, memory, "spill-columns")
         })? {
@@ -279,6 +283,102 @@ impl SpillWriter {
     pub fn finish(mut self) -> Result<Arc<SpillFile>> {
         self.file.flush().map_err(io_error)?;
         Ok(self.retained)
+    }
+}
+
+type FragmentVector<'a> = (&'a ArrayRef, &'a Arc<ArrowField>, &'a Option<LogicalType>, &'a Arc<MemoryReservation>);
+
+fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+    let outside_source = || invalid("column-gather", "Row position is outside its source batch");
+    if sources.is_empty() { return Err(invalid("invalid-spill", "Spilled page has no Arrow fragments")); }
+    if sources.iter().any(|source| source.columns.len() < width) { return Err(outside_source()); }
+    if sources.len() == 1 { return Ok(sources.pop().expect("One spill fragment remains")); }
+
+    let rows = sources.iter().try_fold(0usize, |rows, source| {
+        rows.checked_add(source.len).ok_or_else(|| invalid("invalid-spill", "Spilled page row count overflow"))
+    })?;
+    if rows == 0 { return Err(outside_source()); }
+    let nonempty = sources.iter().filter(|source| source.len != 0);
+    let count = nonempty.clone().count();
+    let mut expansion = None;
+    let bytes = width.checked_mul(size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    let mut reservation = memory.reserve(bytes)?;
+    let lease = Arc::get_mut(&mut reservation).expect("The spill page owns its metadata");
+    let mut columns = Vec::with_capacity(width);
+    for position in 0..width {
+        let vectors = nonempty.clone().map(|source| spill_fragment_vector(source, position));
+        let mut first_layout = None;
+        let mut keep_spans = false;
+        let mut compatible = true;
+        let mut bytes = count.checked_mul(size_of::<Option<StoredVector>>())
+            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        for (source, vector) in nonempty.clone().zip(vectors.clone()) {
+            let Some(vector) = vector else {
+                compatible = false;
+                break;
+            };
+            let layout = vector.map(|(_, field, logical, _)| (field, logical));
+            keep_spans |= *first_layout.get_or_insert(layout) != layout
+                || matches!(&source.columns[position], Column::Selected(_));
+            if let Some((array, _, logical, _)) = vector {
+                keep_spans |= nested_layout(array.data_type()) || array.data_type() == &DataType::Null;
+                bytes = bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?)
+                    .ok_or_else(size_error)?;
+            }
+        }
+        if compatible && keep_spans {
+            if expansion.is_none() {
+                let span_bytes = count.checked_mul(size_of::<usize>())
+                    .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+                let reservation = memory.reserve(span_bytes)?;
+                let mut end = 0;
+                let ends = nonempty.clone().map(|source| { end += source.len; end }).collect();
+                expansion = Some(RowExpansion::PageSpans(Arc::new(PageSpans::new(ends, reservation))));
+            }
+            lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
+            let mut vectors_out = Vec::with_capacity(count);
+            vectors_out.extend(vectors.map(|vector| {
+                vector.expect("The spill fragment has a full vector").map(|(array, field, logical, owner)| {
+                    (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)))
+                })
+            }));
+            let cells = SelectedRows::Expanded {
+                expansion: expansion.as_ref().expect("The spill page owns its spans").clone(),
+                rows: 0..rows,
+                input: None,
+            };
+            columns.push(Column::Selected(SelectedColumn { sources: Arc::new(vectors_out), cells }));
+        } else {
+            let cells = sources.iter().enumerate().flat_map(|(index, source)| {
+                (0..source.len).map(move |row| Some((index, row)))
+            });
+            let (column, _scratch) = gather_column_cells(|index| &sources[index], cells, rows, position, false, memory)?;
+            lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
+            columns.push(column);
+        }
+    }
+    ColumnBatch::settled(columns, rows, reservation)
+}
+
+fn spill_fragment_vector(batch: &ColumnBatch, position: usize) -> Option<Option<FragmentVector<'_>>> {
+    let owner = batch.column_reservation(position);
+    match &batch.columns[position] {
+        Column::Arrow { array, field, logical } if array.len() == batch.len => {
+            let absent = array.data_type() == &DataType::Null && field.is_nullable() && logical.as_ref() != Some(&LogicalType::Nothing);
+            Some((!absent).then_some((array, field, logical, owner)))
+        }
+        Column::Selected(selected) if selected.cells.len() == batch.len => {
+            let (source, rows) = selected.cells.contiguous(0..batch.len)?;
+            if rows.start != 0 { return None; }
+            match selected.sources.get(source)?.as_ref() {
+                Some((array, field, logical, custody)) if array.len() == batch.len => {
+                    Some(Some((array, field, logical, custody.as_ref().unwrap_or(owner))))
+                }
+                Some(_) => None,
+                None => Some(None),
+            }
+        }
+        _ => None,
     }
 }
 
@@ -382,7 +482,7 @@ impl SpillReader {
                 let bytes = rtdb_columnar::retain_buffer(&Buffer::from_vec(bytes), &charge);
                 drop(charge);
                 let batches = decode_batches(bytes, &self.memory)?;
-                ColumnBatch::from_spill_fragments(batches, width, &self.memory).map(Some)
+                reassemble_fragments(batches, width, &self.memory).map(Some)
             }
             _ => Err(invalid("invalid-spill", "Invalid spill page header")),
         }
@@ -862,7 +962,7 @@ fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() 
     let backing = MemoryBudget::new(1 << 20);
     let memory = MemoryBudget::new(4096);
     let short = ColumnBatch::empty_with_width(0, &backing).unwrap();
-    let error = ColumnBatch::from_spill_fragments(vec![short], 1, &memory).err().unwrap();
+    let error = reassemble_fragments(vec![short], 1, &memory).err().unwrap();
     assert_eq!(error.code, "rtdb.query/column-gather");
     let page = |array: ArrayRef| {
         let schema = Arc::new(Schema::new(vec![Field::new("x", array.data_type().clone(), true)]));
@@ -880,7 +980,7 @@ fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() 
         page(Arc::new(Int64Array::from(vec![None, Some(42)]))),
         page(Arc::new(NullArray::new(1))),
     ];
-    let replay = ColumnBatch::from_spill_fragments(fragments, 1, &memory).unwrap();
+    let replay = reassemble_fragments(fragments, 1, &memory).unwrap();
     assert_eq!(replay.len, rows + 3);
     assert_eq!(replay.columns.len(), 1);
     let column = &replay.columns[0];

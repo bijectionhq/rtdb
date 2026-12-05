@@ -61,7 +61,7 @@ mod batch_contract;
 mod apply_contract;
 
 mod fragment;
-pub use fragment::{FragmentBytes, decode_batches, decode_batches_observed, encode_batch};
+pub use fragment::{FragmentBytes, decode_batches, decode_batches_observed, encode_batch, owned_record, with_borrowed_record};
 
 #[cfg(test)]
 mod fragment_contract;

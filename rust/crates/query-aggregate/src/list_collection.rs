@@ -81,7 +81,7 @@ pub fn collect_lists(
     child_field.name = item.name().clone();
     child_field.data_type = rtdb_columnar::from_field(item)?;
     let schema = rtdb_plan::Schema::new(vec![child_field])?;
-    let record = if batch.len == 0 { None } else { match batch.physical_record(&schema, memory) {
+    let record = if batch.len == 0 { None } else { match rtdb_query_columnar::owned_record(batch, &schema, memory) {
         Ok(record) => record,
         Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => None,
         Err(error) => return Err(error),

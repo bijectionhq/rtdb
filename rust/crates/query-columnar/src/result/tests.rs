@@ -394,7 +394,7 @@ fn document_result_gathers_vectors_beside_a_selected_keyword_alias() {
         id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
         qualified_only: false, unnamed: false, data_type: target,
     }]).unwrap();
-    assert!(picked.physical_record(&schema, &memory).unwrap().is_none());
+    assert!(crate::owned_record(&picked, &schema, &memory).unwrap().is_none());
     let output = column_batch(&schema, &memory, picked).unwrap();
     assert_eq!(output.batch().column(0).to_data(), expected.to_data());
     drop((input, plain, output));
