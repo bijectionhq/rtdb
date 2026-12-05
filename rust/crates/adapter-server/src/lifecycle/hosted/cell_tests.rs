@@ -1045,6 +1045,52 @@ async fn fork_replay_returns_the_identical_child_cut_and_exact_seal_after_a_lost
 }
 
 #[tokio::test]
+async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() {
+    use rtdb_cell::registers::retry::ForkRetry;
+    use rtdb_store::directory::registers::named::{Provisioned, TenantAccess};
+
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let parent = backend.create(create("orders", 1)).await.unwrap();
+    let first = exact_fork(&local.node, "orders", db_of(&parent.database_id), 2).await;
+    let sibling = proto::ForkRequest {
+        retry_key: fork_retry_key(&local.node, 3).await,
+        child_database_id: Bytes::from_static(&[103; 16]),
+        feed_key: Bytes::from_static(b"custody/sibling"),
+        ..first.clone()
+    };
+    let child = db_of(&sibling.child_database_id);
+    let id = RetryId::new("alice", &sibling.retry_key);
+    let request = Request::Fork(sibling.clone()).digest();
+    let pool = pool("p");
+    let tier = Tier::Standard;
+    let record = RetryRecord {
+        request: request.clone(), planned: Some(child), outcome: None, expires_at: i64::MAX,
+        fork: Some(ForkRetry { pool: pool.clone(), tier }),
+    };
+    assert!(matches!(registers.retries().put_retry(api.cell.retry_pool(), &id, None, &record).await.unwrap(),
+        PutOutcome::Applied(_)));
+    let named = NamedRecord {
+        feed_key: sibling.feed_key.to_vec(),
+        provisioned: Some(Provisioned { owner: id, request, pool, tier, history: child.0, access: TenantAccess::Hidden, is_fork: true }),
+        ..NamedRecord::new(child.to_string())
+    };
+    assert!(matches!(registers.shared().named_records().create_named(&Cell::new("c"), child, &named).await.unwrap(),
+        PutOutcome::Applied(_)));
+
+    local.fail_after_acting.store(1, Ordering::SeqCst);
+    assert_eq!(backend.fork(first.clone()).await, Err(Reason::Unavailable(Empty {})));
+    assert_eq!(backend.fork(replay(&first)).await.unwrap().database_id, first.child_database_id);
+    assert_eq!(backend.fork(replay(&sibling)).await, Err(Reason::Unavailable(Empty {})));
+    assert!(matches!(local.node.db(child).head().await, Err(logkeeper_contract::Refusal::NotFound)));
+
+    let wrong_feed = proto::ForkRequest { feed_key: Bytes::from_static(b"custody/other"), ..replay(&sibling) };
+    assert_eq!(backend.fork(wrong_feed).await, Err(Reason::KeyConflict(Empty {})));
+    assert_eq!(api.bind("bob").fork(replay(&sibling)).await, Err(Reason::NoDecision(Empty {})));
+}
+
+#[tokio::test]
 async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_retry_key() {
     use proto::fork_request::Filter;
 

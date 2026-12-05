@@ -1334,6 +1334,8 @@ enum LifecycleMode {
 
 // rtdb.adapter.v1.fork. The reserved child is parked and has no route until Attach.
 // Replay returns the original receipt until the Store expires the retry key.
+// Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
+// An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
 // An expired key always returns ForkNeverAdmitted, including in ORDER mode.
 message ForkRequest {
   reserved 1, 3, 4;

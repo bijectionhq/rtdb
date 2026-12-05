@@ -136,6 +136,7 @@ contract DomainCollection {
         -- The pool node creates `fork-attachment/<pool>/<db>` with the name and exact grants under the child's reservation pool.
         -- A tenant can resolve the child after Attach installs its grants and binds its name.
         -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.
+        -- Replay authenticates the original request including the feed key, recovers an already sealed birth if its receipt is pending, and leaves an unsealed birth pending without ordering or waking the child.
         -- Fork keys carry their issuance time, which the Store checks against witnessed time at admission.
         -- A fork key expires one retry window after issuance.
         -- After witnessing expiry the Store advances the pool's retired issuance watermark by compare-and-set and deletes the receipt by tag.

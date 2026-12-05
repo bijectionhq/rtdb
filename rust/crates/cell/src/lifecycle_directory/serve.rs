@@ -21,7 +21,7 @@ use crate::head_evidence::NameGone;
 use crate::lifecycle::Planned;
 use crate::lifecycle_retries::{Attempt, Begun, ForkReceipt};
 use crate::seam::SourceDeclaration;
-use crate::wire::{Act, RestoreReceipt, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
+use crate::wire::{Act, Acted, RestoreReceipt, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 
 const ADMIN_PRINCIPAL: &str = "\0rtdb.admin.v1";
 
@@ -40,6 +40,13 @@ pub enum Birth<'a> {
 pub struct ParentCut {
     pub cut: TerminalCut,
     pub evidence: Vec<u8>,
+}
+
+struct ForkOrder<'a> {
+    parent: Db,
+    proof: ParentCut,
+    filter: Option<ForkFilter>,
+    feed_key: &'a [u8],
 }
 
 pub struct SourceBinding {
@@ -151,7 +158,7 @@ enum DropSubject {
 enum Mutation<'a> {
     Create { name: &'a str, birth: Birth<'a>, source: Result<Option<SourceDeclaration>>, window_micros: Option<u64> },
     Drop { subject: DropSubject, caller_label: &'a [u8] },
-    Fork { parent: Db, proof: ParentCut, filter: Option<ForkFilter>, order: Order, feed_key: &'a [u8] },
+    Fork(ForkOrder<'a>),
     Restore { scope: Scope, cut: Result<TerminalCut>, keep_as: Option<&'a str>, request_bytes: Vec<u8> },
     BindSource { db: Result<Db>, source: Result<SourceBinding> },
     UnbindSource { db: Result<Db> },
@@ -190,10 +197,12 @@ impl CellLifecycle {
             Command::Fork { child, parent, cut, filter, order, feed_key } => {
                 let child = child?;
                 if let Some(filter) = &filter { filter.check()?; }
-                let proof = cut?;
-                if parent.as_ref().is_ok_and(|parent| *parent == child) { return Err(LifecycleRefusal::Forbidden); }
-                let order = order?;
-                (id, fingerprint, Plan::Fixed(child), Mutation::Fork { parent: parent?, proof, filter, order, feed_key })
+                let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
+                if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }
+                if matches!(order?, Order::Replay) {
+                    return self.replay_fork(caller, &id, &fingerprint, child, &fork, format).await;
+                }
+                (id, fingerprint, Plan::Fixed(child), Mutation::Fork(fork))
             }
             Command::Attach { child, name, grants } => {
                 return self.attach_fork(caller, &id, child?, name, grants, format).await.map(Served::Fresh);
@@ -226,13 +235,13 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, fingerprint: &str, plan: Plan, mutation: &Mutation<'_>,
         format: &impl ReceiptFormat,
     ) -> ServingResult<Served> {
-        let fork_pool = if let Mutation::Fork { parent, order, .. } = mutation {
+        let is_fork = matches!(mutation, Mutation::Fork(_));
+        let fork_pool = if let Mutation::Fork(fork) = mutation {
             match self.retries.fork_retry(id).await? {
                 ForkReceipt::Recorded(recorded) => recorded.value.fork.map(|fork| (fork.pool, fork.tier)),
                 ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
-                ForkReceipt::Missing if matches!(order, Order::Replay) => return Err(LifecycleRefusal::NoDecision),
                 ForkReceipt::Missing => {
-                    let parent = self.resolve(caller, *parent).await??;
+                    let parent = self.resolve(caller, fork.parent).await??;
                     Some((parent.pool, parent.tier))
                 }
             }
@@ -266,10 +275,10 @@ impl CellLifecycle {
         if match &outcome { Ok(_) => true, Err(reason) => reason.settled() } {
             let encoded = format.encode(&outcome)?;
             let saved = self.retries.record_outcome(id, &record, encoded).await;
-            if matches!(&outcome, Ok(Outcome::Dropped { .. })) || matches!(mutation, Mutation::Fork { .. }) {
+            if matches!(&outcome, Ok(Outcome::Dropped { .. })) || is_fork {
                 match saved {
                     Ok(PutOutcome::Applied(_)) => {}
-                    Ok(PutOutcome::Conflict) => return self.replay(id, fingerprint, mutation).await,
+                    Ok(PutOutcome::Conflict) => return self.replay(id, fingerprint, is_fork).await,
                     Err(error) => return Err(error.into()),
                 }
             } else if let Err(error) = saved {
@@ -279,8 +288,8 @@ impl CellLifecycle {
         outcome.map(Served::Fresh)
     }
 
-    async fn replay(&self, id: &RetryId, fingerprint: &str, mutation: &Mutation<'_>) -> ServingResult<Served> {
-        let record = if matches!(mutation, Mutation::Fork { .. }) {
+    async fn replay(&self, id: &RetryId, fingerprint: &str, is_fork: bool) -> ServingResult<Served> {
+        let record = if is_fork {
             match self.retries.fork_retry(id).await.map_err(|_| LifecycleRefusal::Unavailable)? {
                 ForkReceipt::Recorded(record) => record.value,
                 ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
@@ -303,8 +312,8 @@ impl CellLifecycle {
                 self.create(caller, id, name, birth, source.clone()?, *window_micros, planned, &record.request).await
             }
             Mutation::Drop { subject, caller_label } => self.drop_database(caller, subject, caller_label, id, attempt).await,
-            Mutation::Fork { parent, proof, filter, feed_key, .. } => {
-                self.prepare_fork(id, *parent, proof, filter.as_ref(), feed_key, planned, record).await
+            Mutation::Fork(fork) => {
+                self.prepare_fork(id, fork, planned, record).await
             }
             Mutation::Restore { scope, cut, keep_as, request_bytes } => {
                 self.restore(caller, id, scope.reference()?, cut.clone()?, *keep_as, request_bytes, planned).await
@@ -405,32 +414,76 @@ impl CellLifecycle {
         Ok(Outcome::Dropped { db, record })
     }
 
+    async fn replay_fork(
+        &self, caller: &Caller, id: &RetryId, fingerprint: &str, child: Db, fork: &ForkOrder<'_>,
+        format: &impl ReceiptFormat,
+    ) -> ServingResult<Served> {
+        let record = match self.retries.fork_retry(id).await? {
+            ForkReceipt::Missing => return Err(LifecycleRefusal::NoDecision),
+            ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
+            ForkReceipt::Recorded(record) => record,
+        };
+        if record.value.request != fingerprint || record.value.planned != Some(child) {
+            return Err(LifecycleRefusal::KeyConflict);
+        }
+        let pool = &record.value.fork.as_ref().ok_or_else(unplanned)?.pool;
+        if !caller.admits(pool) { return Err(LifecycleRefusal::Forbidden); }
+        if let Some(outcome) = record.value.outcome { return Ok(Served::Recorded(outcome)); }
+
+        let named = self.registers.shared().named_records().named(&self.cell, child).await?
+            .ok_or(LifecycleRefusal::Unavailable)?;
+        let belongs = named.value.provisioned.as_ref().is_some_and(|reservation| {
+            reservation.is_fork && reservation.owner == *id && reservation.request == fingerprint && reservation.pool == *pool
+        });
+        if !belongs || named.value.feed_key != rtdb_log::feed_key::at_birth(fork.feed_key, child.0) {
+            return Err(LifecycleRefusal::KeyConflict);
+        }
+        let acted = self.act(pool, Some(child), &Act::ReadForkBirth { child }).await?;
+        let outcome = self.fork_outcome(pool, child, fork, &acted)?;
+        let encoded = format.encode(&Ok(outcome))?;
+        match self.retries.record_outcome(id, &record, encoded.clone()).await? {
+            PutOutcome::Applied(_) => Ok(Served::Recorded(encoded)),
+            PutOutcome::Conflict => self.replay(id, fingerprint, true).await,
+        }
+    }
+
     async fn prepare_fork(
-        &self, id: &RetryId, db: Db, parent: &ParentCut, filter: Option<&ForkFilter>, feed_key: &[u8], planned: Option<Planned>, record: &RetryRecord,
+        &self, id: &RetryId, fork: &ForkOrder<'_>, planned: Option<Planned>, record: &RetryRecord,
     ) -> ServingResult<Outcome> {
+        let ForkOrder { parent, proof, filter, feed_key } = fork;
         let child = planned.ok_or_else(unplanned)?.db();
         let retry = record.fork.as_ref().ok_or_else(unplanned)?;
         let pool = &retry.pool;
         let tier = retry.tier;
         let birth = BirthReservation { database: child, feed_key, owner: id, request: &record.request, pool: pool.clone(), tier };
         self.reserve_birth(birth, ReservedBirth::Fork).await?;
-        let ParentCut { cut, evidence } = parent;
+        let ParentCut { cut, evidence } = proof;
         let expires_at = record.expires_at;
         let act = match filter {
-            None => Act::PrepareFork { parent: db, child, cut: *cut, evidence: evidence.clone(), tier, expires_at },
-            Some(filter) => Act::PrepareFilteredFork { parent: db, child, cut: *cut, evidence: evidence.clone(), tier, expires_at, filter: filter.clone() },
+            None => Act::PrepareFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), tier, expires_at },
+            Some(filter) => Act::PrepareFilteredFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), tier, expires_at, filter: filter.clone() },
         };
-        let acted = self.act(pool, Some(db), &act).await?;
+        let acted = self.act(pool, Some(*parent), &act).await?;
         if self.answer(pool, "", None, &acted).await?? != Some(child) { return Err(LifecycleRefusal::Unavailable); }
+        self.fork_outcome(pool, child, fork, &acted)
+    }
+
+    fn fork_outcome(&self, pool: &Pool, child: Db, fork: &ForkOrder<'_>, acted: &Acted) -> ServingResult<Outcome> {
         let sealed = acted.sealed.as_ref().ok_or(LifecycleRefusal::Unavailable)?;
         let birth = SealedBirth::decode(sealed)?;
         let header = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_log::seal_pack::malformed)?;
-        if header.cut.child != child.0 || header.cut.parent != db.0 || header.cut.position != cut.position
-            || header.cut.time_micros != cut.time_micros || header.filter_digest.is_some() != filter.is_some()
+        let scope = acted.require_scope(child)?;
+        let cut = fork.proof.cut;
+        let genesis = &birth.witness.genesis;
+        if header.cut.child != child.0 || header.cut.parent != fork.parent.0 || header.cut.position != cut.position
+            || header.cut.time_micros != cut.time_micros || header.filter_digest.is_some() != fork.filter.is_some()
+            || scope.pool != *pool || scope.cell != self.cell
+            || genesis.db.pool.as_str() != pool.as_str() || genesis.db.cell.as_str() != self.cell.as_str()
+            || genesis.feed_key.as_bytes() != rtdb_log::feed_key::at_birth(fork.feed_key, child.0).as_slice()
         {
             return Err(rtdb_log::seal_pack::malformed().into());
         }
-        Ok(Outcome::Forked { scope: acted.require_scope(child)?.clone(), birth: Box::new(birth) })
+        Ok(Outcome::Forked { scope: scope.clone(), birth: Box::new(birth) })
     }
 
     async fn attach_fork(

@@ -208,20 +208,20 @@ impl CellLifecycle {
         Ok(Outcome::Created { db: child })
     }
 
-    pub(crate) async fn confirm_fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
+    pub(crate) async fn read_fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
         let log = self.db_log(child);
-        if let Some(registers) = &log.scoped_heads {
-            if let Some(birth) = registers.fork_birth(&log.db).await.map_err(rtdb_log::log_anomaly)? {
-                return birth.encode().map(Some);
-            }
-            self.wake(child, false).await?;
-            return registers.fork_birth(&log.db).await.map_err(rtdb_log::log_anomaly)?
-                .map(|birth| birth.encode()).transpose();
+        let Some(head) = self.head(child).await? else { return Ok(None); };
+        log.fork_birth_evidence(&head.value).await?.map(|birth| birth.encode()).transpose()
+    }
+
+    pub(crate) async fn confirm_fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
+        if self.db_log(child).scoped_heads.is_some()
+            && let Some(birth) = self.read_fork_birth(child).await?
+        {
+            return Ok(Some(birth));
         }
         self.wake(child, false).await?;
-        let Some(segment) = self.head(child).await?.and_then(|current| current.value.segment()) else { return Ok(None); };
-        let batch = log.frame_batch(&segment, segment.genesis.base).await?;
-        rtdb_log::sealed_frame::SealedBirth::from_batch(batch)?.encode().map(Some)
+        self.read_fork_birth(child).await
     }
 
     pub(crate) async fn attach_fork(&self, name: &str, db: Db, tier: crate::registers::route::Tier) -> Result<Outcome> {

@@ -106,6 +106,9 @@ A fork's birth header includes the child database id, parent cut and, for a filt
 The adapter's `Forked` reply and the pool feed's `FORKED` event carry the child's signed singleton birth batch with genesis inline.
 Both follow the successful seal of that batch.
 The birth record's encrypted payload holds the selection and the same salt used for the record leaf.
+To replay a fork, send the original request including its feed key under the original principal and retry key.
+`REPLAY_ONLY` recovers the receipt if the child has sealed its birth, and returns `Unavailable` for an admitted request still awaiting a birth seal.
+Replay leaves an unborn or parked child in its current state.
 
 To check a selection, send the child database id to `rtdb.adapter.v1.fork_filter_opening` on a node serving the child's pool.
 A feed grant must cover the child's immutable feed key, or the caller must have current read access to the child.

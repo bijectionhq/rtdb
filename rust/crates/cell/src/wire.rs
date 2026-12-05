@@ -68,6 +68,7 @@ pub enum Act {
         filter: rtdb_value::lineage::ForkFilter,
     },
     AttachFork { name: String, db: Db, tier: Tier },
+    ReadForkBirth { child: Db },
     ReadForkTime,
     ReadServingScope { name: String, db: Db },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
@@ -229,7 +230,7 @@ impl Act {
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. } | Self::EditDeadline { name, .. } | Self::SealTerminal { name, .. } | Self::ReplayTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
-            Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkTime => "fork",
+            Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkBirth { .. } | Self::ReadForkTime => "fork",
         }
     }
 }
@@ -415,6 +416,10 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             Acted { sealed, ..plain(outcome) }
         }
         Act::AttachFork { name, db, tier } => plain(lifecycle.attach_fork(&name, db, tier).await?),
+        Act::ReadForkBirth { child } => match lifecycle.read_fork_birth(child).await? {
+            Some(sealed) => Acted { sealed: Some(sealed), ..plain(Outcome::Created { db: child }) },
+            None => plain(Outcome::Done),
+        },
         Act::ReadForkTime => {
             Acted { fork_time_micros: Some(lifecycle.fork_time().await?), ..plain(Outcome::Done) }
         }
