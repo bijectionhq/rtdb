@@ -143,6 +143,7 @@ impl ServerDriver {
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?)?);
         registrations.push(crate::sealing_metrics::register_refused_retries(&metrics)?);
+        registrations.push(crate::timer_metrics::register(&metrics)?);
         let mut addresses = ListenerAddresses::default();
         let mut pgwire = Vec::new();
         if let Some(settings) = &config.server {

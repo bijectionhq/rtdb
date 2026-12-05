@@ -15,7 +15,8 @@
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`](pool_domain::PoolDomainRecord): the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
 //! | `due/<pool>/queue/<shard>/<at>/<kind>/<id>/<generation>` | An invitation to fire a timer | a node of that pool | create only; delete once done |
 //! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS; delete the empty index by tag |
-//! | `due/<pool>/split/<shard>` | The shard has two children | a node of that pool | create only |
+//! | `due/<pool>/shards` | Versioned timer shard topology | a node of that pool | CAS |
+//! | `due/<pool>/summary/<shard>` | The next deadline and invitations being published | a node of that pool | CAS |
 //! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
 //! | `deadline/<pool>/slots/<db>` | Armed deadline roles and a pending change | a node of that pool | CAS |
 //! | `deadline-receipt/<cell>/<db>/<operation>` | An immutable deadline edit receipt | the cell's nodes | create only |
@@ -71,10 +72,13 @@ pub fn ring_position(key: &str) -> String {
 #[derive(Clone)]
 pub struct Registers {
     shared: SharedRegisters,
+    timer_maps: Arc<due::ShardMaps>,
 }
 
 impl Registers {
-    pub fn new(store: Arc<dyn ObjectStore>) -> Self { Self { shared: SharedRegisters::new(store) } }
+    pub fn new(store: Arc<dyn ObjectStore>) -> Self {
+        Self { shared: SharedRegisters::new(store), timer_maps: Arc::default() }
+    }
 
     pub fn shared(&self) -> &SharedRegisters { &self.shared }
 
@@ -83,7 +87,7 @@ impl Registers {
     }
 
     pub fn timers(&self) -> due::DueRegisters<'_> {
-        due::DueRegisters { store: self.shared.objects() }
+        due::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps }
     }
 
     pub fn members(&self) -> member::MemberRegisters<'_> {

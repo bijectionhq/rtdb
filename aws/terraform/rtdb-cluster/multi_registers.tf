@@ -15,12 +15,12 @@
 #                                                                       role deletes it only by break-glass
 #                                                                       (`allow_domain_rebind`)
 #   due/<pool>/queue/<shard>/...   timer invitations                   that pool's nodes; create-only, then delete
-#   due/<pool>/split/<shard>       split markers                       that pool's nodes; create-only
+#   due/<pool>/shards              versioned timer shard map           that pool's nodes; CAS
+#   due/<pool>/summary/<shard>    next-due summaries                  that pool's nodes; CAS
 #   due/<pool>/by-db/<id>          pending timers for one subject      that pool's nodes; CAS, then delete by tag
 #   deadline/<pool>/slots/<db>    armed deadline roles                 that pool's nodes; CAS
 #   deadline-receipt/<cell>/...   deadline edit receipts               the cell's nodes; create-only
 #   source-watch/<pool>/...       source streams, offsets and waits   that pool's nodes; CAS, then delete waits
-#   due/<pool>/migration/...       completed timer format import       that pool's nodes; create-only
 #   dropped/<pool>/<db>             first Drop receipt             that pool's nodes; create-only, then delete
 #   route/<cell>/v2/<hh>/<name>       name → pool and tier               nodes create; operators create, swap or delete
 #   named/<cell>/<db>                birth, reservation and loss        nodes create; operators record or retract losses
@@ -58,7 +58,7 @@
 # `fork-attachment/`, `parked-seal/`, `quarantine/`, `suspension/`, `terminal/`, `terminal-seal/` and `masking-mark/` that carries
 # neither, for every principal (r4 Q18). Aliases and the pool's domain binding go through the register module's
 # compare-and-set (rust/crates/directory registers.rs `cas`, s3.rs: `If-None-Match: *` or `If-Match`), never a
-# blind put. Queue invitations and shard splits use create-only writes. Deletes (fired timers, a drained member's hint) are not conditioned in IAM; the code deletes only what it
+# blind put. Queue invitations use create-only writes. Deletes (fired timers, a drained member's hint) are not conditioned in IAM; the code deletes only what it
 # read and owns. No role may delete a `head/` or `name/` register: `End` and a dropped name are values, not
 # absences. Only the break-glass `allow_domain_rebind` lets the control role delete a pool's `domain/<pool>/domain`.
 # IAM cannot confine a member write to the writer's own node id (the id is the ECS task id, not in the role), so a
@@ -105,7 +105,7 @@ locals {
         local.multi_node_create_only_prefixes,
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", local.multi_route_prefix, local.multi_named_prefix, "fork-attachment/${unit.pool}/", "retry/${unit.pool}/v3/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
-      swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-pending", "headfeed-summary"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v3/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
+      swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-pending", "headfeed-summary"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v3/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "due/${unit.pool}/shards", "due/${unit.pool}/summary/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
       delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/", "membership/${unit.pool}/"]

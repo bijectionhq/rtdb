@@ -1,5 +1,5 @@
 {
- "format_version": 147,
+ "format_version": 148,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1331,6 +1331,7 @@
    "rtdb.replica.commit.staged_to_durable",
    "rtdb.sql.interactive.conflict",
    "rtdb.storage.refused_retry",
+   "rtdb.timer.failures",
    "rtdb.tx.readback.apply",
    "rtdb.tx.replica.append",
    "rtdb.tx.resolve",

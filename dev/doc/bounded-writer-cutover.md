@@ -616,6 +616,7 @@ The register of formats:
 | 145 | Erase acknowledgements carry the ledger entry position and the masking mark observed after key publication and mark advancement. Readers refuse format 144 stores and acknowledgements missing either field. |
 | 146 | Scoped head format 8 and private restore format 5 retain an unpublished head transition identifier across quiet writes. Pool repair lanes discover format 1 intents and publish committed transitions in shard batches. Shard state format 3 records the in-flight batch and a measured append rate. Readers refuse format 145 stores and the previous scoped head, restore and shard state encodings. |
 | 147 | Head feed summary format 1 records the latest publication watermark per top-level subtree. Shard batches leave durable rollup invitations. Caught-up watch intervals carry a watermark checkpoint alongside their shard positions. Readers refuse format 146 stores and unknown summary formats. |
+| 148 | Timer registers use format 3 for marker indexes, queue invitations and publication summaries, with a format 1 versioned shard map. Readers refuse format 147 stores and format 2 timer indexes. With writers stopped, retire old split keys, queue invitations and subject indexes, then re-arm outstanding obligations in the new queues before admitting traffic. |
 
 For the format 136 cutover, stop the old writers before rewriting birth records or enabling the create-only node policy.
 Rewrite `named/` records with envelope format 4, preserving feed keys and declared-loss links.

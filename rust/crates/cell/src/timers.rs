@@ -16,11 +16,10 @@
 //! item per `(db_id, reason)`, and here nothing is overwritten. A stale or duplicate marker only wakes a database whose
 //! fold then says it owes nothing.
 //!
-//! **The runner.** Each pool node runs [`Runner::pass`]: for each of the 256 hashed prefixes it is `rank(hh)[0]` of,
-//! decided from its published membership snapshot, it lists the markers due and fires each one by re-reading the head and sending the act into the pool
-//! ([`Requests`]). A marker is deleted only after its act ran, or its subject showed nothing is owed.
+//! Each shard's ranked owner lists its queue when its summary is due, then fires the markers by re-reading the head
+//! and sending the act into the pool ([`Requests`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Duration;
 
 use rtdb_store::directory::{Db, Millis, Pool};
@@ -42,6 +41,21 @@ use rtdb_identity::Clock as _;
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
 /// due at the witness's gap, not at the expiry.
 const PIN_EXPIRES: &str = "expires:";
+
+const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
+pub const TIMER_FAILURE_SERIES: usize = DueKind::ALL.len() * FAILURE_BUCKETS.len();
+static TIMER_FAILURES: [AtomicU64; TIMER_FAILURE_SERIES] = [const { AtomicU64::new(0) }; TIMER_FAILURE_SERIES];
+
+fn record_timer_failure(kind: DueKind, attempt: u8) {
+    let bucket = usize::from(attempt >= crate::registers::due::CAPPED_ATTEMPT);
+    TIMER_FAILURES[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn timer_failure_totals() -> impl Iterator<Item = (&'static str, &'static str, u64)> {
+    DueKind::ALL.into_iter().flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
+        .zip(&TIMER_FAILURES)
+        .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
+}
 
 /// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
 pub(crate) fn fresh_nonce() -> [u8; 32] {
@@ -249,10 +263,6 @@ impl Runner {
     pub async fn pass(&self, membership: &Membership, now: Millis) -> Result<usize> {
         let Some(snapshot) = membership.pool(&self.pool) else { return Ok(0); };
         let timers = self.registers.timers();
-        if !timers.migration_complete(&self.pool).await? {
-            if !snapshot.ranks_first(&self.me.node, &format!("due/{}/migration", self.pool), now) { return Ok(0); }
-            timers.migrate(&self.pool).await?;
-        }
         let owned: Vec<_> = timers.shards(&self.pool).await?.into_iter()
             .filter(|(shard, _)| snapshot.ranks_first(&self.me.node, &format!("due/{}/queue/{}", self.pool, shard.as_str()), now))
             .collect();
@@ -282,13 +292,14 @@ impl Runner {
     async fn pass_shard(&self, shard: &DueShard, split: bool, now: Millis) -> Result<usize> {
         let timers = self.registers.timers();
         let batch = self.batch.max(1);
-        let work = timers.due(&self.pool, shard, Millis::MAX, batch.saturating_mul(2)).await?;
+        let Some(work) = timers.due_batch(&self.pool, shard, now, batch.saturating_add(1)).await? else { return Ok(0); };
         let split = split || (work.len() > batch && timers.split(&self.pool, shard).await?);
-        let work = if split { &work[..] } else { &work[..work.partition_point(|work| work.marker.at <= now)] };
+        let work = &work[..work.len().min(batch)];
         let (a, b, c, d) = tokio::join!(
             self.fire_lane(work, split, 0, now), self.fire_lane(work, split, 1, now),
             self.fire_lane(work, split, 2, now), self.fire_lane(work, split, 3, now),
         );
+        timers.refresh_summary(&self.pool, shard).await?;
         Ok(a + b + c + d)
     }
 
@@ -309,7 +320,9 @@ impl Runner {
                         Err(error) => {
                             tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
                                 "A timer's act failed; rescheduling");
-                            timers.rearm_failed(work, now.saturating_add(1_000)).await?;
+                            if let Some(attempt) = timers.rearm_failed(work, now).await? {
+                                record_timer_failure(work.marker.kind, attempt);
+                            }
                         }
                     }
                 }

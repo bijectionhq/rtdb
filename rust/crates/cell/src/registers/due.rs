@@ -1,18 +1,22 @@
 //! Pool-scoped due work. A subject register records its exact pending markers, and each shard has a deadline-ordered
 //! queue of invitations to fire them. The subject register owns each marker's payload and current queue location.
 
-use std::collections::BTreeMap;
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use parking_lot::Mutex;
 
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Db, cas_at, component, encode_at, list_all, read_at};
+use super::{Db, Tagged, cas_at, component, decode_at, encode_at, read_at};
 use rtdb_store::directory::{Millis, Pool};
 use rtdb_store::directory::RegisterObjects;
-use rtdb_store::{Condition, PutOutcome};
+use rtdb_store::{Condition, PutOutcome, TaggedRead};
 
-const DUE_FORMAT: u32 = 2;
+const DUE_FORMAT: u32 = 3;
+const SHARD_MAP_FORMAT: u32 = 1;
+pub(crate) const CAPPED_ATTEMPT: u8 = 10;
 const ROOT_BITS: usize = 4;
 const MAX_SHARD_BITS: usize = 32;
 
@@ -22,11 +26,6 @@ const MAX_SHARD_BITS: usize = 32;
 pub struct DueShard(String);
 
 impl DueShard {
-    fn parse(prefix: &str) -> Option<Self> {
-        ((ROOT_BITS..=MAX_SHARD_BITS).contains(&prefix.len()) && prefix.bytes().all(|bit| matches!(bit, b'0' | b'1')))
-            .then(|| Self(prefix.into()))
-    }
-
     fn children(&self) -> Option<[Self; 2]> {
         (self.0.len() < MAX_SHARD_BITS).then(|| [Self(format!("{}0", self.0)), Self(format!("{}1", self.0))])
     }
@@ -219,6 +218,7 @@ impl From<SubjectMemberBody> for SubjectMember {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MarkerBody {
+    failures: u8,
     name: Option<String>,
     segment: Option<SegmentSubject>,
     deadline: Millis,
@@ -275,11 +275,50 @@ fn queue_prefix(pool: &Pool, shard: &DueShard) -> String {
     format!("due/{pool}/queue/{}/", shard.as_str())
 }
 
-fn split_prefix(pool: &Pool) -> String { format!("due/{pool}/split/") }
-fn split_key(pool: &Pool, shard: &DueShard) -> String { format!("{}{}", split_prefix(pool), shard.as_str()) }
+fn shard_map_key(pool: &Pool) -> Result<String> {
+    component("pool", pool.as_str())?;
+    Ok(format!("due/{pool}/shards"))
+}
+
+fn summary_key(pool: &Pool, shard: &DueShard) -> String {
+    format!("due/{pool}/summary/{}", shard.as_str())
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ShardMap {
+    splits: BTreeSet<DueShard>,
+}
+
+impl ShardMap {
+    fn route(&self, marker: &DueMarker) -> DueShard {
+        let mut shard = marker.prefix();
+        while self.splits.contains(&shard) {
+            let Some(child) = shard.child(marker) else { break };
+            shard = child;
+        }
+        shard
+    }
+}
+
+pub(super) type ShardMaps = Mutex<BTreeMap<Pool, Arc<Tagged<ShardMap>>>>;
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ShardSummary {
+    next_due: Option<Millis>,
+    publishing: BTreeMap<String, Millis>,
+}
+
+impl ShardSummary {
+    fn due(&self, now: Millis) -> bool {
+        self.next_due.is_some_and(|at| at <= now) || self.publishing.values().any(|&at| at <= now)
+    }
+}
 
 pub struct DueRegisters<'a> {
     pub(super) store: &'a RegisterObjects,
+    pub(super) maps: &'a ShardMaps,
 }
 
 impl DueRegisters<'_> {
@@ -288,12 +327,12 @@ impl DueRegisters<'_> {
     }
 
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_body(marker, MarkerBody { name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into() }).await
+        self.arm_body(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into() }).await
     }
 
     pub async fn arm_segment(&self, marker: &DueMarker, armed_by: &str, subject: &SegmentSubject) -> Result<()> {
         if !marker.kind.is_segment() { return Err(invalid_key(&marker.key())); }
-        self.arm_body(marker, MarkerBody { name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into() }).await
+        self.arm_body(marker, MarkerBody { failures: 0, name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into() }).await
     }
 
     async fn arm_body(&self, marker: &DueMarker, body: MarkerBody) -> Result<()> {
@@ -304,11 +343,8 @@ impl DueRegisters<'_> {
             if let Some(entry) = observed.as_ref().and_then(|index| index.value.get(&item)) {
                 return self.enqueue(marker, entry).await;
             }
-            let mut shard = marker.prefix();
-            while self.store.get_tagged(&split_key(&marker.pool, &shard)).await?.is_some() {
-                let Some(child) = shard.child(marker) else { break };
-                shard = child;
-            }
+            let topology = self.shard_map(&marker.pool).await?;
+            let shard = topology.as_ref().map_or_else(|| marker.prefix(), |map| map.value.route(marker));
             let entry = IndexedMarker { generation: uuid::Uuid::new_v4(), shard, body: body.clone() };
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
             index.insert(item.clone(), entry.clone());
@@ -321,8 +357,29 @@ impl DueRegisters<'_> {
     async fn enqueue(&self, marker: &DueMarker, entry: &IndexedMarker) -> Result<()> {
         let normalized = DueMarker { at: marker.at.max(0), ..marker.clone() };
         let key = DueWork { marker: normalized, shard: entry.shard.clone(), generation: entry.generation }.key();
-        self.store.put_if(&key, encode_at(DUE_FORMAT, &())?, Condition::Absent).await?;
-        Ok(())
+        let summary = summary_key(&marker.pool, &entry.shard);
+        // A runner can publish the invitation itself if the armer stops between the summary and queue writes.
+        self.change_summary(&summary, |value| { value.publishing.insert(key.clone(), marker.at.max(0)); }).await?;
+        self.publish(&summary, &key, marker.at.max(0)).await
+    }
+
+    async fn publish(&self, summary: &str, key: &str, at: Millis) -> Result<()> {
+        self.store.put_if(key, encode_at(DUE_FORMAT, &())?, Condition::Absent).await?;
+        self.change_summary(summary, |value| {
+            value.publishing.remove(key);
+            value.next_due = Some(value.next_due.map_or(at, |prior| prior.min(at)));
+        }).await
+    }
+
+    async fn change_summary(&self, key: &str, change: impl Fn(&mut ShardSummary)) -> Result<()> {
+        loop {
+            let observed = read_at(self.store, key, DUE_FORMAT).await?;
+            let (mut value, tag) = observed.map_or_else(|| (ShardSummary::default(), None), |prior| (prior.value, Some(prior.tag)));
+            change(&mut value);
+            if cas_at(self.store, key, tag.as_ref(), &value, DUE_FORMAT).await?.applied().is_some() {
+                return Ok(());
+            }
+        }
     }
 
     async fn entry(&self, marker: &DueMarker) -> Result<Option<IndexedMarker>> {
@@ -349,60 +406,31 @@ impl DueRegisters<'_> {
         Ok(self.store.get_tagged(&work.key()).await?.is_some())
     }
 
-    pub async fn migration_complete(&self, pool: &Pool) -> Result<bool> {
-        Ok(self.store.get_tagged(&format!("due/{pool}/migration/format-2")).await?.is_some())
-    }
-
-    pub async fn migrate(&self, pool: &Pool) -> Result<()> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct LegacyMarker {
-            format: u32,
-            kind: DueKind,
-            armed_by: String,
-            name: Option<String>,
-            segment: Option<SegmentSubject>,
-        }
-
-        component("pool", pool.as_str())?;
-        for prefix in 0..=u8::MAX {
-            let prefix = format!("due/{pool}/{prefix:02x}/");
-            loop {
-                let keys = self.store.list(&prefix, None, 64).await?;
-                if keys.is_empty() { break; }
-                for key in keys {
-                    let Some((bytes, _)) = self.store.get_tagged(&key).await? else { continue };
-                    let parts: Vec<_> = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(&key))?.split('/').collect();
-                    let [at, kind, id] = parts.as_slice() else { return Err(invalid_key(&key)) };
-                    let marker = DueMarker::from_index(pool, id, &format!("{at}/{kind}")).ok_or_else(|| invalid_key(&key))?;
-                    let body: LegacyMarker = serde_json::from_slice(&bytes)
-                        .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
-                    if body.format != 1 || body.kind != marker.kind {
-                        return Err(Anomaly::incorrect("rtdb.directory/format-unsupported", format!("Cannot import {key}")));
-                    }
-                    self.arm_body(&marker, MarkerBody { name: body.name, segment: body.segment,
-                        deadline: marker.at, armed_by: body.armed_by }).await?;
-                    self.store.delete(&key).await?;
-                }
+    async fn shard_map(&self, pool: &Pool) -> Result<Option<Arc<Tagged<ShardMap>>>> {
+        let key = shard_map_key(pool)?;
+        let cached = self.maps.lock().get(pool).cloned();
+        let read = match &cached {
+            Some(map) => self.store.read_tagged(&key, &map.tag).await?,
+            None => self.store.get_tagged(&key).await?.map_or(TaggedRead::Missing, |(bytes, tag)| TaggedRead::Changed(bytes, tag)),
+        };
+        match read {
+            TaggedRead::Missing => Ok(None),
+            TaggedRead::Unchanged => Ok(cached),
+            TaggedRead::Changed(bytes, tag) => {
+                let value = decode_at(SHARD_MAP_FORMAT, &bytes)?;
+                let updated = Arc::new(Tagged { value, tag });
+                self.maps.lock().insert(pool.clone(), Arc::clone(&updated));
+                Ok(Some(updated))
             }
         }
-        self.store.put_if(&format!("due/{pool}/migration/format-2"), encode_at(DUE_FORMAT, &())?, Condition::Absent).await?;
-        Ok(())
     }
 
-    /// Lists the shard tree. Internal shards still accept invitations from writers that raced with a split.
     pub async fn shards(&self, pool: &Pool) -> Result<Vec<(DueShard, bool)>> {
-        component("pool", pool.as_str())?;
-        let prefix = split_prefix(pool);
-        let mut splits = std::collections::BTreeSet::new();
-        for key in list_all(self.store, &prefix).await? {
-            let shard = key.strip_prefix(&prefix).and_then(DueShard::parse).ok_or_else(|| invalid_key(&key))?;
-            splits.insert(shard);
-        }
+        let map = self.shard_map(pool).await?;
         let mut shards = Vec::new();
         let mut remaining = DueShard::roots();
         while let Some(shard) = remaining.pop() {
-            let children = splits.contains(&shard).then(|| shard.children()).flatten();
+            let children = map.as_ref().filter(|map| map.value.splits.contains(&shard)).and_then(|_| shard.children());
             let split = children.is_some();
             if let Some(children) = children { remaining.extend(children); }
             shards.push((shard, split));
@@ -411,21 +439,49 @@ impl DueRegisters<'_> {
     }
 
     pub async fn split(&self, pool: &Pool, shard: &DueShard) -> Result<bool> {
-        component("pool", pool.as_str())?;
         if shard.children().is_none() { return Ok(false); }
-        self.store.put_if(&split_key(pool, shard), encode_at(DUE_FORMAT, &())?, Condition::Absent).await?;
-        Ok(true)
+        let key = shard_map_key(pool)?;
+        loop {
+            let observed = self.shard_map(pool).await?;
+            let mut splits = observed.as_ref().map_or_else(BTreeSet::new, |map| map.value.splits.clone());
+            if !splits.insert(shard.clone()) { return Ok(true); }
+            if cas_at(self.store, &key, observed.as_ref().map(|map| &map.tag), &ShardMap { splits }, SHARD_MAP_FORMAT)
+                .await?.applied().is_some()
+            {
+                return Ok(true);
+            }
+        }
     }
 
     pub async fn due(&self, pool: &Pool, shard: &DueShard, until: Millis, limit: usize) -> Result<Vec<DueWork>> {
+        Ok(self.due_batch(pool, shard, until, limit).await?.unwrap_or_default())
+    }
+
+    pub(crate) async fn due_batch(&self, pool: &Pool, shard: &DueShard, until: Millis, limit: usize) -> Result<Option<Vec<DueWork>>> {
         component("pool", pool.as_str())?;
+        let summary = summary_key(pool, shard);
+        let Some(observed) = read_at::<ShardSummary>(self.store, &summary, DUE_FORMAT).await? else { return Ok(None); };
+        if !observed.value.due(until) { return Ok(None); }
+        for (key, at) in observed.value.publishing.into_iter().filter(|(_, at)| *at <= until).take(limit) {
+            self.publish(&summary, &key, at).await?;
+        }
         let mut due = Vec::new();
         for key in self.store.list(&queue_prefix(pool, shard), None, limit).await? {
             let work = DueWork::parse(pool, shard, &key)?;
             if work.marker.at > until { break; }
             due.push(work);
         }
-        Ok(due)
+        Ok(Some(due))
+    }
+
+    pub(crate) async fn refresh_summary(&self, pool: &Pool, shard: &DueShard) -> Result<()> {
+        let key = summary_key(pool, shard);
+        let Some(mut observed) = read_at::<ShardSummary>(self.store, &key, DUE_FORMAT).await? else { return Ok(()); };
+        let queue = self.store.list(&queue_prefix(pool, shard), None, 1).await?;
+        observed.value.next_due = queue.first().map(|key| DueWork::parse(pool, shard, key)).transpose()?.map(|work| work.marker.at);
+        // A concurrent publication has already left an earlier bound in the summary.
+        cas_at(self.store, &key, Some(&observed.tag), &observed.value, DUE_FORMAT).await?;
+        Ok(())
     }
 
     /// Publish the new invitation before removing the old one. If a mover stops after the CAS, the old invitation
@@ -475,15 +531,20 @@ impl DueRegisters<'_> {
         Ok(())
     }
 
-    pub async fn rearm_failed(&self, work: &DueWork, at: Millis) -> Result<()> {
-        let Some(entry) = self.entry(&work.marker).await?.filter(|entry| entry.generation == work.generation) else { return Ok(()) };
+    pub async fn rearm_failed(&self, work: &DueWork, now: Millis) -> Result<Option<u8>> {
+        let Some(mut entry) = self.entry(&work.marker).await?.filter(|entry| entry.generation == work.generation) else { return Ok(None) };
+        let failures = entry.body.failures.saturating_add(1);
+        entry.body.failures = failures;
+        let delay = (1_000_i64 << (failures.min(CAPPED_ATTEMPT) - 1)).min(300_000);
+        let at = now.saturating_add(delay).max(work.marker.at.saturating_add(1));
         let id = match work.marker.kind {
             DueKind::Deadline | DueKind::DeadlineEdit => work.marker.id.clone(),
             _ => format!("{}.{}", work.marker.subject(), work.generation.simple()),
         };
         let later = DueMarker { at, id, ..work.marker.clone() };
         self.arm_body(&later, entry.body).await?;
-        self.clear_generation(&work.marker, work.generation).await
+        self.clear_generation(&work.marker, work.generation).await?;
+        Ok(Some(failures))
     }
 
     pub async fn settle(&self, work: &DueWork) -> Result<()> { self.clear_generation(&work.marker, work.generation).await }
@@ -566,7 +627,8 @@ mod tests {
     #[tokio::test]
     async fn settling_the_last_timer_deletes_its_index_and_a_stale_settle_spares_the_rearmed_timer() {
         let store = RegisterObjects::new(Arc::new(MemoryStore::default()));
-        let timers = DueRegisters { store: &store };
+        let maps = ShardMaps::default();
+        let timers = DueRegisters { store: &store, maps: &maps };
         let pool = Pool::new("p");
         let marker = DueMarker::of_segment(pool.clone(), 20, DueKind::Fence, 1);
         timers.arm(&marker, "n").await.unwrap();
@@ -585,8 +647,9 @@ mod tests {
         let pool = Pool::new("p");
         let subject = db(1).to_string();
         let key = subject_key(&pool, &subject).unwrap();
-        store.put_if(&key, encode_at(1, &MarkerIndex::new()).unwrap(), Condition::Absent).await.unwrap();
-        let error = DueRegisters { store: &store }.markers_of(&pool, &subject).await.unwrap_err();
+        store.put_if(&key, encode_at(2, &MarkerIndex::new()).unwrap(), Condition::Absent).await.unwrap();
+        let maps = ShardMaps::default();
+        let error = DueRegisters { store: &store, maps: &maps }.markers_of(&pool, &subject).await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }
 
@@ -612,21 +675,65 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cutover_imports_a_legacy_segment_timer_with_its_subject() {
-        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
-        let timers = DueRegisters { store: &store };
+    async fn a_shard_map_with_an_unknown_envelope_is_refused() {
+        let store = RegisterObjects::new(Arc::new(MemoryStore::default()));
+        let maps = ShardMaps::default();
+        let timers = DueRegisters { store: &store, maps: &maps };
         let pool = Pool::new("p");
-        let marker = DueMarker::of_segment(pool.clone(), 5, DueKind::Fence, 7);
-        let key = format!("due/p/{:02x}/{:016}/fence/{}", due_prefix(&marker.id), marker.at, marker.id);
-        let bytes = serde_json::to_vec(&serde_json::json!({
-            "format": 1, "kind": "fence", "armed_by": "x",
-            "segment": {"db": db(9), "members": [{"keeper": "3", "zone": "a", "key": "0a".repeat(32)}]},
-        })).unwrap();
-        store.put_if(&key, bytes, Condition::Absent).await.unwrap();
-        timers.migrate(&pool).await.unwrap();
-        assert!(timers.migration_complete(&pool).await.unwrap());
-        assert!(timers.armed(&marker).await.unwrap());
-        assert_eq!(timers.marker_segment(&marker).await.unwrap().unwrap().db, db(9));
-        assert!(store.get_tagged(&key).await.unwrap().is_none());
+        store.put_if(&shard_map_key(&pool).unwrap(), encode_at(0, &ShardMap::default()).unwrap(),
+            Condition::Absent).await.unwrap();
+        assert_eq!(timers.shards(&pool).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn a_future_summary_skips_listing_the_queue() {
+        let registers = Registers::new(Arc::new(NoList(MemoryStore::default())));
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        timers.arm(&marker, "n").await.unwrap();
+        assert!(timers.due(&pool, &marker.prefix(), 19, 8).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_runner_publishes_an_interrupted_invitation_from_the_summary() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        timers.arm(&marker, "n").await.unwrap();
+        let shard = marker.prefix();
+        let work = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();
+        let key = work.key();
+        let summary = summary_key(&pool, &shard);
+        timers.change_summary(&summary, |value| {
+            value.next_due = None;
+            value.publishing.insert(key.clone(), 20);
+        }).await.unwrap();
+        timers.store.delete(&key).await.unwrap();
+        assert!(!timers.armed(&marker).await.unwrap());
+        let restored = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();
+        assert_eq!(restored.key(), key);
+        assert!(timers.current(&restored).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn repeated_failures_back_off_and_keep_the_original_deadline() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let subject = db(1).to_string();
+        let mut marker = DueMarker { pool: pool.clone(), at: 20, kind: DueKind::Deadline,
+            id: format!("{subject}.{:032x}", 2) };
+        timers.arm(&marker, "n").await.unwrap();
+        for (index, delay) in [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000,
+            300_000, 300_000].into_iter().enumerate()
+        {
+            let work = timers.due(&pool, &marker.prefix(), marker.at, 1).await.unwrap().pop().unwrap();
+            assert_eq!(timers.rearm_failed(&work, marker.at).await.unwrap(), Some(index as u8 + 1));
+            marker.at += delay;
+            assert_eq!(timers.markers_of(&pool, &subject).await.unwrap(), [marker.clone()]);
+            assert_eq!(timers.marker_deadline(&marker).await.unwrap(), 20);
+        }
     }
 }
