@@ -32,6 +32,7 @@ pub trait NodeActs: Send + Sync {
 pub struct NodeHandler {
     pub node: Arc<dyn NodeActs>,
     pub flight: Option<Arc<dyn FlightIngress>>,
+    pub feed_notices: Option<Arc<rtdb_cell::feed_notices::PeerNotices>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
@@ -83,6 +84,15 @@ impl Handler for NodeHandler {
                     AnomalyCategory::Unavailable, "rtdb.multi/adapter-relay", "This member cannot relay Flight",
                 ))
             }
+            Request::WatchFeedShard { shard } => {
+                if let Some(notices) = &self.feed_notices {
+                    notices.watch_shard(&peer, shard, stream).await;
+                    return;
+                }
+                no_feed_notifier()
+            }
+            Request::WakeFeedShard { shard, notice } => self.feed_notices.as_ref()
+                .map_or_else(no_feed_notifier, |notices| notices.wake_shard(&peer, shard, notice)),
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
@@ -96,6 +106,10 @@ impl Handler for NodeHandler {
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }
+}
+
+fn no_feed_notifier() -> Answer {
+    Answer::refused(&Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/feed-notifier", "This member has no feed notifier"))
 }
 
 fn done(result: Result<()>) -> Answer {

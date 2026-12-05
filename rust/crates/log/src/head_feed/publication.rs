@@ -221,7 +221,6 @@ impl HeadFeed {
     ) -> Result<(), RegisterError> {
         let mut batch = state.batch.take().ok_or_else(corrupted)?;
         if !batch.visible {
-            let prepared_tail = state.tail;
             let items = futures::future::try_join_all(batch.ids.iter().map(|id| async move {
                 self.publication(&publication_key(pool, *id)).await
             })).await?;
@@ -230,9 +229,11 @@ impl HeadFeed {
                 return if self.state(key).await?.1 != condition { Ok(()) } else { Err(corrupted()) };
             }
             let mut writes = Vec::new();
+            let mut changes = Vec::new();
             for (intent, _) in items.into_iter().flatten() {
                 if intent.expected.is_some() { return Err(corrupted()); }
-                let (_, feed_key, _, _, _) = decode_entry(&intent.entry).ok_or_else(corrupted)?;
+                let (database, feed_key, _, _, _) = decode_entry(&intent.entry).ok_or_else(corrupted)?;
+                changes.push((Bytes::copy_from_slice(feed_key), database.0));
                 state.tail = state.tail.checked_add(1).ok_or_else(corrupted)?;
                 state.record_at(shard, feed_key, batch.second);
                 writes.push((entry_key(pool, shard, state.tail), intent.entry));
@@ -247,7 +248,7 @@ impl HeadFeed {
                 Err(RegisterError::Lost) => return Ok(()),
                 Err(error) => return Err(error),
             }
-            if state.tail != prepared_tail { self.signal_change(); }
+            for (feed_key, database) in changes { self.notifier().publish(pool, &feed_key, database); }
             state.batch = None;
         }
         self.mark_summary(pool, shard, state.tail).await?;

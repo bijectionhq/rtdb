@@ -6,7 +6,6 @@ use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbId, DbRef, Head, PoolId, Refusal, Scope};
 use rtdb_types::{deadline::valid_role, feed_key::{FeedInterval, MAX_FEED_KEY}};
-use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::scoped_head::{HeadObservation, decode, read_error};
@@ -18,6 +17,9 @@ pub use publication::{REPAIR_LANES, repair_prefix};
 use publication::{BATCH_SIZE, Batch};
 pub use summary::summary_repair_prefix;
 use summary::valid_summary_cursor;
+
+pub mod notifier;
+use notifier::FeedNotifier;
 
 const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v3\0";
 const ROOTS_SHARD: &str = "roots";
@@ -32,7 +34,7 @@ pub trait FeedRegisters: RegisterStore {
     fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>>;
 }
 
-pub struct HeadFeed(Arc<dyn FeedRegisters>, Notify);
+pub struct HeadFeed(Arc<dyn FeedRegisters>, Arc<FeedNotifier>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -285,11 +287,9 @@ fn decode_entry(mut bytes: &[u8]) -> Option<(DbId, &[u8], ChangeKind, &[u8], &[u
 }
 
 impl HeadFeed {
-    pub fn new(store: Arc<dyn FeedRegisters>) -> Self { Self(store, Notify::new()) }
+    pub fn new(store: Arc<dyn FeedRegisters>) -> Self { Self(store, Arc::default()) }
 
-    pub fn change_signal(&self) -> &Notify { &self.1 }
-
-    pub(crate) fn signal_change(&self) { self.1.notify_waiters(); }
+    pub fn notifier(&self) -> &Arc<FeedNotifier> { &self.1 }
 
     pub async fn feed_key(&self, db: &DbRef) -> Result<Vec<u8>, RegisterError> {
         let key = self.0.feed_key(db).await?;
@@ -425,8 +425,10 @@ impl HeadFeed {
     ) -> Result<Option<Tag>, RegisterError> {
         let turn = state.pending.as_ref().ok_or_else(corrupted)?;
         let mut next = State { tail: state.tail, activity: state.activity.clone(), ..State::default() };
+        let mut change = None;
         if (applied.is_some() || decision_already_durable) && !turn.entry.is_empty() {
-            decode_entry(&turn.entry).ok_or_else(corrupted)?;
+            let (database, key, _, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
+            if shard != ROOTS_SHARD { change = Some((key, database.0)); }
             next.tail = next.tail.checked_add(1).ok_or_else(corrupted)?;
             let entry = entry_key(pool, shard, next.tail);
             let published = self.write_entry(&entry, turn.entry.clone()).await?;
@@ -438,7 +440,7 @@ impl HeadFeed {
         }
         match self.0.put(state_key, next.bytes()?, expected).await {
             Ok(_) => {
-                if next.tail != state.tail { self.signal_change(); }
+                if let Some((key, database)) = change { self.1.publish(pool, key, database); }
                 Ok(applied)
             }
             Err(RegisterError::Lost) if applied.is_some() => Ok(applied),
@@ -865,12 +867,10 @@ mod tests {
         let feed = HeadFeed::new(Arc::new(Registers::default()));
         let scope = scope();
         let db = head(&scope, 1, b"a", 1).db;
-        let signal = feed.change_signal().notified();
-        tokio::pin!(signal);
-        signal.as_mut().enable();
+        let mut listener = feed.notifier().listen_database(&scope.pool, &db.db.0.to_be_bytes(), db.db.0);
         let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
         feed.publish_due(&db, &due).await.unwrap();
-        assert!(futures::poll!(&mut signal).is_ready());
+        assert!(futures::poll!(Box::pin(listener.changed())).is_ready());
         let pages = feed.pages(&scope, &[FeedInterval { start: Vec::new(), end: None }], &BTreeMap::new(), 1).await.unwrap();
         assert_eq!(pages[0].through, 1);
         assert_eq!(DeadlineDue::decode(&pages[0].entries[0].detail), Some(due));

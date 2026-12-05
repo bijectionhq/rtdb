@@ -136,9 +136,10 @@ impl PoolWatch {
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
         let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
-        let feed = node.access.feed_signal(&self.pool).ok_or(Reason::Unavailable(Empty {}))?;
+        let ranges = Arc::<[FeedInterval]>::from(ranges);
+        let mut feed = node.access.feed_signal(&self.pool, Arc::clone(&ranges)).ok_or(Reason::Unavailable(Empty {}))?;
         let page = page::wait_for_change(
-            feed.changes(), request.wait_millis, request.position.clone(),
+            async || feed.changed().await, request.wait_millis, request.position.clone(),
             |position| {
                 let request = proto::PoolWatchRequest { position, ..request.clone() };
                 self.poll_interval(node, principal, request, None)

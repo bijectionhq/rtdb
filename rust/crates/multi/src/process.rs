@@ -329,6 +329,15 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
             agent_options.peer_cache = join(peer, cancellation.clone(), &mut tasks).await?;
         }
     }
+    let feed_notices = settings.logs.head_feed.as_ref().map(|feed| {
+        rtdb_cell::feed_notices::PeerNotices::new(
+            pool.clone(), feed, Arc::clone(&membership), settings.identity.clone(), settings.runtime_clock,
+        )
+    }).transpose()?;
+    if let Some(notices) = feed_notices.clone() {
+        let cancellation = cancellation.clone();
+        tasks.spawn(async move { notices.run(cancellation).await; Ok(()) });
+    }
     let agent = Agent::new(AgentParts {
         clock: settings.runtime_clock,
         identity: settings.identity.clone(), registers: settings.registers.clone(),
@@ -350,7 +359,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
-    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, roots_rotated });
+    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, feed_notices, roots_rotated });
     tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, lifecycle, peer_address, client_address, cancellation, tasks })
 }

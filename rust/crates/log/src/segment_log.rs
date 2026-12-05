@@ -619,7 +619,9 @@ impl SegmentLog {
             seat.witnessed.committed(at, appended.end);
             seat.witnessed.witnessed(appended.end, appended.witnessed.clone());
             if let Some(feed) = seat.log.scoped_heads.as_ref().and_then(|heads| heads.feed.as_ref()) {
-                feed.signal_change();
+                let stand = seat.stand();
+                let genesis = &stand.segment.genesis;
+                feed.notifier().publish(&genesis.db.pool, genesis.feed_key.as_bytes(), genesis.db.db.0);
             }
             witnessed = Some(match witnessed.take() {
                 None => appended.witnessed,

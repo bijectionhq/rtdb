@@ -48,6 +48,7 @@ pub mod due;
 pub mod edge;
 pub mod format_gate;
 pub mod fresh;
+pub mod feed_notices;
 pub mod history;
 pub mod managed_workload;
 pub mod ordered_reads;

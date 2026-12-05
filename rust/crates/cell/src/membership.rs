@@ -61,6 +61,10 @@ impl PoolSnapshot {
         self.nodes.iter().filter(move |candidate| candidate.record.expires_at > now)
     }
 
+    pub(crate) fn contains_node(&self, node: &NodeId, now: Millis) -> bool {
+        self.node_positions.get(node).is_some_and(|&index| self.nodes[index].record.expires_at > now)
+    }
+
     pub fn rank(&self, key: &str, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
         order(key, self.clockwise(key).take(K).cloned().collect(), now, format)
     }

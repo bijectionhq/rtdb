@@ -122,7 +122,7 @@ fn head_feed_is_scoped_to_its_configured_pool() {
     let access = &fixture.heads.access;
     assert!(access.watch_log("pool").unwrap().is_some());
     assert!(access.watch_log("another").unwrap().is_none());
-    assert!(access.feed_signal("another").is_none());
+    assert!(access.feed_signal("another", Arc::from([])).is_none());
     assert!(access.grant_rotations("another").is_none());
 }
 
@@ -138,6 +138,8 @@ struct Fixture {
     heads: Arc<NodeHeads>,
     roots: Arc<WatchRoots>,
 }
+
+pub(super) fn fixture_heads() -> Arc<NodeHeads> { Fixture::new().heads }
 
 #[derive(Default)]
 struct WatchRoots(std::sync::Mutex<Vec<FetchedRoot>>);

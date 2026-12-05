@@ -1306,10 +1306,14 @@ rule DisposeNativeApplication {
 -- A full page echoes its last batch seal as the exclusive continuation if the requested cut is still ahead.
 -- An anchor below the archive floor is retired.
 -- A watch may wait for a matching change or published deadline for up to 30 seconds.
+-- A node shares one notification stream for each notifier shard it watches.
+-- Head publication and acknowledged log appends wake the matching shard's watchers across nodes.
+-- A pending range wait reads on a matching notification or a five-second liveness recheck.
 -- A pending wait owns its read position in memory and leaves database residency to the normal rules.
 -- Each process opens one bidirectional watch session per pool.
 -- Subscribe and Unsubscribe commands name a session-local subscription id.
 -- Each subscription admits its target using a certificate-bound capability.
+-- Each subscription registers its database against the feed shard and waits for publication or relay recovery at the tail.
 -- Watch sessions charge a session budget and the node's watch budget.
 -- A subscription that cannot reserve memory receives a definite refusal.
 -- The head range retains its last 8,192 entries. A gap in any source produces CursorExpired for the page.

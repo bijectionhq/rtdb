@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use logkeeper_contract::{DbRef, Head, Lsn, Refusal};
-use rtdb_log::{DatabaseLog, head_feed::HeadFeed};
+use logkeeper_contract::{DbRef, Head, Lsn, PoolId, Refusal};
+use rtdb_log::{DatabaseLog, head_feed::{HeadFeed, notifier::FeedListener}};
 use rtdb_store::directory::{Cell, Db, Pool};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
 use rtdb_types::{Anomaly, Result, sealed_frame::SealedFrames};
 use rtdb_types::frame_header::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
-use tokio::sync::Notify;
+use rtdb_types::feed_key::FeedInterval;
 use uuid::Uuid;
 
 use crate::PoolLogs;
@@ -116,8 +116,14 @@ impl HeadAccess {
         Ok(Some(PoolWatchLog::new(self.logs.of(&Pool::new(pool))?, Arc::clone(feed))))
     }
 
-    pub fn feed_signal(&self, pool: &str) -> Option<FeedSignal> {
-        self.head_feed(pool).map(|feed| FeedSignal(Arc::clone(feed)))
+    pub fn feed_signal(&self, pool: &str, ranges: Arc<[FeedInterval]>) -> Option<FeedSignal> {
+        let feed = self.head_feed(pool)?;
+        Some(FeedSignal(feed.notifier().listen_ranges(&PoolId::new(pool)?, ranges)))
+    }
+
+    pub fn database_feed_signal(&self, pool: &str, key: &[u8], database: Uuid) -> Option<FeedSignal> {
+        let feed = self.head_feed(pool)?;
+        Some(FeedSignal(feed.notifier().listen_database(&PoolId::new(pool)?, key, database.as_u128())))
     }
 
     pub fn grant_rotations(&self, pool: &str) -> Option<GrantRotations> {
@@ -140,10 +146,10 @@ impl HeadAccess {
     }
 }
 
-pub struct FeedSignal(Arc<HeadFeed>);
+pub struct FeedSignal(FeedListener);
 
 impl FeedSignal {
-    pub fn changes(&self) -> &Notify { self.0.change_signal() }
+    pub async fn changed(&mut self) { self.0.changed().await; }
 }
 
 pub struct SealHistoryRead(DatabaseLog);

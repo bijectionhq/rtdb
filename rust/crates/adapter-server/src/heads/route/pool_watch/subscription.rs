@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, time::Duration};
+use std::collections::VecDeque;
 
 use prost::Message;
 use crate::protocol::Subscription;
@@ -30,6 +30,7 @@ struct Subscriber {
     ended: bool,
     memory: Arc<rtdb_types::MemoryBudget>,
     retained: Option<Arc<rtdb_types::MemoryReservation>>,
+    signal: rtdb_cell::head_access::FeedSignal,
 }
 
 impl PoolWatch {
@@ -55,6 +56,8 @@ impl PoolWatch {
         let from = request.from.as_ref().map(|cut| cut.position)
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
         let interval = self.confirm_interval(&node, &principal, id).await?;
+        let signal = node.access.database_feed_signal(&self.pool, &interval.start, id)
+            .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
             || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
@@ -64,7 +67,7 @@ impl PoolWatch {
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
             node, principal, database: id, database_id: request.database_id, interval: store_interval(interval), from, resume, scope,
-            pending: VecDeque::new(), ended: false, memory, retained: None,
+            pending: VecDeque::new(), ended: false, memory, retained: None, signal,
         };
         Ok(futures::stream::try_unfold(subscriber, |mut subscriber| async move {
             subscriber.next().await.map(|event| event.map(|event| (event, subscriber)))
@@ -148,7 +151,7 @@ impl Subscriber {
             self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())?);
             drop(read);
             if self.pending.is_empty() && at_tail {
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                self.signal.changed().await;
             }
         }
     }
@@ -259,12 +262,14 @@ mod tests {
             proto::ScopeRef { database_id: database_id.clone(), writer_epoch: scope.r#ref.writer_epoch },
             pool.as_str(), host.lifecycle.cell().as_str(),
         );
+        let signals = crate::heads::route::tests::fixture_heads();
+        let signal = signals.access.database_feed_signal(pool.as_str(), &database_id, db.0).unwrap();
         let mut subscriber = Subscriber {
             node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, None, host.lifecycle.cell().clone())),
             principal: crate::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
-            memory: rtdb_types::MemoryBudget::new(1 << 20), retained: None,
+            memory: rtdb_types::MemoryBudget::new(1 << 20), retained: None, signal,
         };
 
         host.lifecycle.park(db).await.unwrap();
