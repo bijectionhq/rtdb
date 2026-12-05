@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-operators): own columnar unnest assembly` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query --lib list_tests and cargo test --locked -p rtdb-query-operators --lib unnest.
+
 - `refactor(query-operators): own literal row materialization` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-operators --lib literals and cargo test --locked -p rtdb-query --test operators.
 - `dev(columnar): record the union layout error code` (w4e-txsource). Built: no. The vocabulary gate checks the regenerated persisted-name inventory.
 

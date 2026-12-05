@@ -7,7 +7,7 @@ use rtdb_types::numeric::integer;
 use rtdb_plan::{ApplyKind, Expr, NamedExpr, Relation, RelationNode, Schema, SetOperator};
 use rtdb_types::{LogicalType, Result, Value};
 
-use rtdb_query_columnar::FilteredUnnestCounts;
+use rtdb_query_operators::unnest::FilteredUnnestCounts;
 use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
@@ -879,7 +879,7 @@ impl rtdb_query_columnar::BatchCursor for BatchFilteredUnnest {
             let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
-            if plan.scalar_arguments.iter().all(|&pos| batch.compatible_unnest_argument(pos, &plan.schema.fields()[pos].data_type))
+            if plan.scalar_arguments.iter().all(|&pos| rtdb_query_operators::unnest::compatible_unnest_argument(&batch, pos, &plan.schema.fields()[pos].data_type))
                 && let Some((output, counts)) = rtdb_query_operators::expressions::expand_filtered_list(&batch, plan.list, &plan.schema, &plan.predicate, plan.ordinality.as_deref(), &execution.expressions()).await?
             {
                 if let Some(total) = &mut self.counts {

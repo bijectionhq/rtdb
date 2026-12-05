@@ -1,3 +1,4 @@
+use crate::unnest::FilteredUnnestCounts;
 //! Column-at-a-time pages: a scan gathers the cells its visible rows resolve to into one column per output field,
 //! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
 #[cfg(test)]
@@ -20,7 +21,7 @@ use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_query_columnar::{
-    BatchCursor, BoxBatchCursor, Column, ColumnBatch, FilteredUnnestCounts, FundedArrowCell, PredicateSelection,
+    BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, PredicateSelection,
     SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, conform,
     finish_expression_page, owned_projection_bytes, pack_evaluated_column, poll_nested_batch,
     projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result,
@@ -463,21 +464,21 @@ mod tests {
         let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 2, memory.reserve(4096).unwrap()).unwrap();
 
         let pressure = memory.reserve(memory.available_bytes()).unwrap();
-        assert!(matches!(batch.list_expansion(0, Some(&logical), false, false, context.as_ref()),
+        assert!(matches!(crate::unnest::list_expansion(&batch, 0, &logical, context.as_ref()),
             Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted)));
         drop(pressure);
         let wrong_width = LogicalType::List {
             kind: ListKind::FixedSizeList(1), element: Box::new(LogicalType::Scalar(ScalarType::I64)),
         };
-        assert!(batch.list_expansion(0, Some(&wrong_width), false, false, context.as_ref()).unwrap().is_none());
+        assert!(crate::unnest::list_expansion(&batch, 0, &wrong_width, context.as_ref()).unwrap().is_none());
         let empty_variable = ListArray::from_iter_primitive::<Int64Type, _, _>([Some(Vec::<Option<i64>>::new())]);
         let field = Arc::new(ArrowField::new("tags", empty_variable.data_type().clone(), true));
         let other = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(empty_variable), field, logical: None }],
             1, memory.reserve(4096).unwrap()).unwrap();
-        assert!(other.list_expansion(0, Some(&logical.clone().maybe()), false, false, context.as_ref()).unwrap().is_none());
+        assert!(crate::unnest::list_expansion(&other, 0, &logical.clone().maybe(), context.as_ref()).unwrap().is_none());
         drop(other);
 
-        let expansion = batch.list_expansion(0, Some(&logical), false, false, context.as_ref()).unwrap().unwrap();
+        let expansion = crate::unnest::list_expansion(&batch, 0, &logical, context.as_ref()).unwrap().unwrap();
         let elements = expansion.elements(&expansion.runs);
         drop((owned, batch));
 
@@ -510,7 +511,7 @@ mod tests {
             let field = Arc::new(rtdb_columnar::to_field("items", &logical).unwrap());
             let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }], 3, memory.reserve(4096).unwrap()).unwrap();
             let batch = batch.select(&[false, true, true], &memory).unwrap();
-            let output = batch.expand_list(0, Some("ordinal"), true, context.as_ref()).unwrap().unwrap();
+            let output = crate::unnest::expand_list(&batch, 0, Some("ordinal"), true, context.as_ref()).unwrap().unwrap();
             drop(batch);
             assert_eq!(output.len, 3);
             assert_eq!(output.columns[0].value(0).unwrap(), Value::Null);
@@ -5211,7 +5212,7 @@ pub async fn expand_filtered_list(batch: &ColumnBatch, position: usize, schema: 
     ordinality: Option<&str>, execution: &ExpressionExecution) -> Result<Option<(ColumnBatch, FilteredUnnestCounts)>> {
     let context = execution.context.as_ref();
     let expected = &schema.fields()[position].data_type;
-    let Some(expansion) = batch.list_expansion(position, Some(expected), false, false, context)? else {
+    let Some(expansion) = crate::unnest::list_expansion(batch, position, expected, context)? else {
         return Ok(None);
     };
     let candidates = &expansion.runs;
@@ -5228,7 +5229,7 @@ pub async fn expand_filtered_list(batch: &ColumnBatch, position: usize, schema: 
                 let end = start + (candidate_count - start).min(FILTERED_UNNEST_CANDIDATE_ROWS);
                 candidates.candidate_window(start..end, context.memory())?
             };
-            let window_batch = batch.finish_filtered_unnest(&expansion, &window, ordinality, context)?;
+            let window_batch = crate::unnest::finish_filtered_unnest(batch, &expansion, &window, ordinality, context)?;
             let selection = admitted_predicate_selection(&window_batch, predicate, schema, execution, compiled.as_ref(), None).await?;
             counts.survivors += selection.count() as u64;
             if selection.count() == candidate_count && candidates.group_count() == batch.len {
@@ -5238,7 +5239,7 @@ pub async fn expand_filtered_list(batch: &ColumnBatch, position: usize, schema: 
         }
     }
     survivors.fill_unmatched_until(batch.len, context)?;
-    let output = batch.finish_filtered_unnest(&expansion, &Arc::new(survivors), ordinality, context)?;
+    let output = crate::unnest::finish_filtered_unnest(batch, &expansion, &Arc::new(survivors), ordinality, context)?;
     Ok(Some((output, counts)))
 }
 #[cfg(test)]

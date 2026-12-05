@@ -172,7 +172,23 @@ pub struct UnnestRows {
     reservation: Arc<MemoryReservation>,
 }
 
+pub struct UnnestRun {
+    pub parent: usize,
+    pub child: Option<(usize, usize)>,
+    pub ordinal_start: usize,
+    pub len: usize,
+}
+
 impl UnnestRows {
+    pub fn runs(&self) -> impl Iterator<Item = UnnestRun> + '_ {
+        self.groups.iter().enumerate().map(|(index, group)| UnnestRun {
+            parent: group.parent,
+            child: group.child,
+            ordinal_start: group.ordinal_start,
+            len: group.end - self.group_start(index),
+        })
+    }
+
     pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
         Ok(Self { groups: Vec::new(), reservation: memory.reserve(256)? })
     }
@@ -271,27 +287,6 @@ impl UnnestRows {
     }
 }
 
-
-#[derive(Default)]
-pub struct FilteredUnnestCounts {
-    pub candidates: u64,
-    pub survivors: u64,
-}
-
-pub struct UnnestExpansion {
-    pub runs: Arc<UnnestRows>,
-    sources: Arc<Vec<Option<StoredVector>>>,
-    custody: Arc<MemoryReservation>,
-}
-
-impl UnnestExpansion {
-    fn elements(&self, runs: &Arc<UnnestRows>) -> Column {
-        let cells = SelectedRows::Expanded {
-            expansion: RowExpansion::UnnestChildren(Arc::clone(runs)), rows: 0..runs.len(), input: None,
-        };
-        Column::Selected(SelectedColumn { sources: Arc::clone(&self.sources), cells })
-    }
-}
 
 impl SelectedRows {
     pub fn len(&self) -> usize {
@@ -728,283 +723,6 @@ impl ColumnBatch {
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
         let reservation = memory.reserve(bytes)?;
         Ok(Self { columns: Vec::with_capacity(width), len, reservation, appended: Vec::with_capacity(width) })
-    }
-
-    pub fn expand_list(&self, position: usize, ordinality: Option<&str>, outer: bool, context: &dyn BatchWork)
-        -> Result<Option<Self>> {
-        self.expand_list_column((&self.columns[position], self.column_reservation(position)), ordinality, outer, context)
-    }
-
-    pub fn expand_list_column(&self, list: (&Column, &Arc<MemoryReservation>), ordinality: Option<&str>, outer: bool,
-        context: &dyn BatchWork) -> Result<Option<Self>> {
-        let Some(expansion) = self.list_column_expansion(list, None, ordinality.is_some(), outer, context)? else {
-            return Ok(None);
-        };
-        let runs = Arc::clone(&expansion.runs);
-        if runs.len() == 0 {
-            let width = self.columns.len().checked_add(1 + usize::from(ordinality.is_some())).ok_or_else(size_error)?;
-            return Self::empty_with_width(width, context.memory()).map(Some);
-        }
-        let elements = expansion.elements(&runs);
-        self.finish_unnest(runs, (elements, expansion.custody), ordinality, outer, context).map(Some)
-    }
-
-    pub fn list_expansion(&self, position: usize, expected: Option<&LogicalType>, narrow_ordinality: bool, outer: bool,
-        context: &dyn BatchWork) -> Result<Option<UnnestExpansion>> {
-        self.list_column_expansion((&self.columns[position], self.column_reservation(position)), expected, narrow_ordinality, outer, context)
-    }
-
-    fn list_column_expansion(&self, (list, list_owner): (&Column, &Arc<MemoryReservation>), expected: Option<&LogicalType>,
-        narrow_ordinality: bool, outer: bool,
-        context: &dyn BatchWork) -> Result<Option<UnnestExpansion>> {
-        let skip_empty_variable_lists = expected.is_some_and(|ty| {
-            let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-            !matches!(ty, LogicalType::List { kind: ListKind::FixedSizeList(_), .. })
-        });
-        let memory = context.memory();
-        let mut selection = memory.reserve(4096)?;
-        let mut inputs = HashMap::new();
-        let mut layouts = HashSet::new();
-        let mut sources = vec![None];
-        let mut runs = UnnestRows::new(memory)?;
-        for row in 0..self.len {
-            context.check_cancelled_at(row)?;
-            let vector = match list {
-                Column::Arrow { array, field, logical } => Some((array, field, logical.as_ref(), row, list_owner)),
-                Column::Selected(selected) => selected.source(row)?.map(|((array, field, logical, custody), offset)| {
-                    (array, field, logical.as_ref(), offset, custody.as_ref().unwrap_or(list_owner))
-                }),
-                Column::Values(_) => return Ok(None),
-            };
-            let (source, start, count) = match vector {
-                None => (0, 0, 0),
-                Some((array, field, logical, offset, custody)) => {
-                    if skip_empty_variable_lists && array.as_any().downcast_ref::<ListArray>().is_some_and(|list| {
-                        let offsets = list.value_offsets();
-                        offsets[offset] == offsets[offset + 1]
-                    }) {
-                        continue;
-                    }
-                    let layout = (Arc::as_ptr(field), logical.map(std::ptr::from_ref));
-                    if !layouts.contains(&layout) {
-                        let lease = Arc::get_mut(&mut selection).expect("Unnest owns the selection reservation");
-                        let bytes = field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-                        lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-                        let inferred = if logical.is_none() && expected.is_some() { rtdb_columnar::from_field(field).ok() } else { None };
-                        let Some(logical) = logical.or(inferred.as_ref()) else { return Ok(None); };
-                        let readable = readable_list_type(logical, field, expected.is_none())
-                            || (expected.is_some() && readable_mixed_unnest_layout(logical, field, true));
-                        if expected.is_some_and(|expected| expected.join(logical) != *expected)
-                            || !stable_read_layout(logical, field) || !readable
-                        {
-                            return Ok(None);
-                        }
-                        layouts.insert(layout);
-                    }
-                    let (array, offset) = if matches!(array.data_type(), DataType::Union(_, arrow_schema::UnionMode::Dense)) {
-                        let cell = rtdb_columnar::ArrowCell { array: array.as_ref(), field, row: offset }.physical()?;
-                        if !matches!(cell.array.data_type(), DataType::List(_)) { continue; }
-                        (cell.array, cell.row)
-                    } else {
-                        (array.as_ref(), offset)
-                    };
-                    if array.is_null(offset) || array.data_type() == &DataType::Null {
-                        (0, 0, 0)
-                    } else {
-                        let (field, values, start, count) = match array.data_type() {
-                            DataType::List(field) => {
-                                use arrow_array::cast::AsArray;
-                                let list = array.as_list::<i32>();
-                                let offsets = list.value_offsets();
-                                let start = offsets[offset] as usize;
-                                (field, list.values(), start, offsets[offset + 1] as usize - start)
-                            }
-                            DataType::FixedSizeList(field, width) => {
-                                let list = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or_else(|| {
-                                    rtdb_types::Anomaly::fault("rtdb.query/fixed-list-layout", "Fixed-size list field has an incompatible Arrow array")
-                                })?;
-                                let width = usize::try_from(*width).map_err(|_| {
-                                    rtdb_types::Anomaly::fault("rtdb.query/fixed-list-width", "Fixed-size list width is negative")
-                                })?;
-                                // Arrow slices rebase the child array, and value_offset narrows its index to i32.
-                                let start = offset.checked_mul(width)
-                                    .filter(|&start| start.checked_add(width).is_some_and(|end| end <= list.values().len()))
-                                    .ok_or_else(|| rtdb_types::Anomaly::fault(
-                                        "rtdb.query/fixed-list-span", "Fixed-size list child span exceeds its Arrow array",
-                                    ))?;
-                                (field, list.values(), start, width)
-                            }
-                            _ => return Ok(None),
-                        };
-                        if count == 0 {
-                            if outer { runs.push(row, None, narrow_ordinality, memory)?; }
-                            continue;
-                        }
-                        let key = (Arc::as_ptr(values).cast::<()>(), Arc::as_ptr(field));
-                        let source = if let Some(&source) = inputs.get(&key) {
-                            source
-                        } else {
-                            let lease = Arc::get_mut(&mut selection).expect("Unnest owns the selection reservation");
-                            let bytes = field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-                            lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-                            let source = sources.len();
-                            let logical = rtdb_columnar::from_field(field)?;
-                            sources.push(Some((Arc::clone(values), Arc::clone(field), Some(logical), Some(Arc::clone(custody)))));
-                            inputs.insert(key, source);
-                            source
-                        };
-                        (source, start, count)
-                    }
-                }
-            };
-            if count != 0 {
-                let end = start.checked_add(count).ok_or_else(size_error)?;
-                runs.push(row, Some((source, start..end)), narrow_ordinality, memory)?;
-            } else if outer {
-                runs.push(row, None, narrow_ordinality, memory)?;
-            }
-        }
-        Ok(Some(UnnestExpansion { runs: Arc::new(runs), sources: Arc::new(sources), custody: selection }))
-    }
-
-    pub fn compatible_unnest_argument(&self, position: usize, expected: &LogicalType) -> bool {
-        let admits = |field: &ArrowField, logical: Option<&LogicalType>| {
-            let inferred = if logical.is_none() { rtdb_columnar::from_field(field).ok() } else { None };
-            logical.or(inferred.as_ref()).is_some_and(|actual| {
-                expected.join(actual) == *expected && stable_read_layout(actual, field)
-            })
-        };
-        match &self.columns[position] {
-            Column::Arrow { field, logical, .. } => admits(field, logical.as_ref()),
-            Column::Selected(column) => column.sources.iter().flatten().all(|(_, field, logical, _)| admits(field, logical.as_ref())),
-            Column::Values(_) => false,
-        }
-    }
-
-    pub fn finish_filtered_unnest(&self, expansion: &UnnestExpansion, runs: &Arc<UnnestRows>, ordinality: Option<&str>,
-        context: &dyn BatchWork) -> Result<Self> {
-        let memory = context.memory();
-        let mut output = self.expand_unnest_parents(runs, 1 + usize::from(ordinality.is_some()), context)?;
-        output.append_funded_column(expansion.elements(runs), Arc::clone(&expansion.custody), memory)?;
-        if let Some(name) = ordinality {
-            let bytes = runs.len().checked_mul(size_of::<i64>() + 1)
-                .and_then(|bytes| bytes.checked_add(name.len())).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-            let custody = memory.reserve(bytes)?;
-            let mut values = arrow_array::builder::Int64Builder::with_capacity(runs.len());
-            for (index, group) in runs.groups.iter().enumerate() {
-                context.check_cancelled_at(index)?;
-                if group.child.is_none() {
-                    values.append_null();
-                    continue;
-                }
-                for ordinal in 0..group.end - runs.group_start(index) {
-                    context.check_cancelled_at(ordinal)?;
-                    let original = i64::try_from(group.ordinal_start + ordinal + 1)
-                        .map_err(|_| invalid("ordinality-overflow", "List ordinal exceeds signed64 bits"))?;
-                    values.append_value(original);
-                }
-            }
-            let field = Arc::new(ArrowField::new(name, DataType::Int64, true));
-            let logical = Some(LogicalType::Scalar(ScalarType::I64).maybe());
-            output.append_column(Column::Arrow { array: Arc::new(values.finish()), field, logical }, custody, memory)?;
-        }
-        Ok(output)
-    }
-
-    fn expand_unnest_parents(&self, runs: &Arc<UnnestRows>, dependent_width: usize, context: &dyn BatchWork) -> Result<Self> {
-        let memory = context.memory();
-        let rows = runs.len();
-        let width = self.columns.len().checked_add(dependent_width).ok_or_else(size_error)?;
-        let mut output = Self::with_column_capacity(rows, width, memory)?;
-        let parents = RowExpansion::UnnestParents(Arc::clone(runs));
-        for (position, column) in self.columns.iter().enumerate() {
-            context.check_cancelled()?;
-            let (column, charge) = match column {
-                Column::Values(values) => {
-                    let base = runs.groups.len().checked_mul(size_of::<Value>()).ok_or_else(size_error)?;
-                    let bytes = runs.groups.iter().try_fold(base, |bytes, group| {
-                        bytes.checked_add(values[group.parent].retained_bytes()?).ok_or_else(size_error)
-                    })?;
-                    let scratch = memory.reserve(bytes)?;
-                    let values = runs.groups.iter().map(|group| values[group.parent].clone()).collect::<Vec<_>>();
-                    let (packed, owner) = pack_evaluated_column(&values, memory)?;
-                    drop((values, scratch));
-                    expanded_column(&packed, &owner, &RowExpansion::UnnestGroups(Arc::clone(runs)), rows, memory)?
-                }
-                column => expanded_column(column, self.column_reservation(position), &parents, rows, memory)?,
-            };
-            output.append_column(column, charge, memory)?;
-        }
-        Ok(output)
-    }
-
-    fn finish_unnest(&self, runs: Arc<UnnestRows>, (elements, custody): (Column, Arc<MemoryReservation>),
-        ordinality: Option<&str>, outer: bool, context: &dyn BatchWork) -> Result<Self> {
-        let memory = context.memory();
-        let rows = runs.len();
-        let mut output = self.expand_unnest_parents(&runs, 1 + usize::from(ordinality.is_some()), context)?;
-        output.append_column(elements, custody, memory)?;
-        if let Some(name) = ordinality {
-            let bytes = rows.checked_mul(size_of::<i32>() + 1)
-                .and_then(|bytes| bytes.checked_add(name.len())).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-            let charge = memory.reserve(bytes)?;
-            let mut builder = Int32Builder::with_capacity(rows);
-            for (index, group) in runs.groups.iter().enumerate() {
-                context.check_cancelled_at(index)?;
-                if group.child.is_none() {
-                    builder.append_null();
-                    continue;
-                }
-                let count = group.end - runs.group_start(index);
-                for ordinal in 0..count {
-                    context.check_cancelled_at(ordinal)?;
-                    builder.append_value((ordinal + 1) as i32);
-                }
-            }
-            let array = Arc::new(builder.finish());
-            let field = Arc::new(ArrowField::new(name, DataType::Int32, outer));
-            let logical = LogicalType::Scalar(ScalarType::I32);
-            let column = Column::Arrow { array, field, logical: Some(if outer { logical.maybe() } else { logical }) };
-            output.append_column(column, charge, memory)?;
-        }
-        context.check_cancelled()?;
-        Ok(output)
-    }
-
-    pub fn expand_evaluated_lists(&self, runs: UnnestRows, children: &[Self], ordinality: Option<&str>, outer: bool,
-        context: &dyn BatchWork) -> Result<Option<Self>> {
-        if runs.len() == 0 { return Ok(None); }
-        let memory = context.memory();
-        let runs = Arc::new(runs);
-        let (elements, custody) = if children.iter().all(|child| matches!(&child.columns[0], Column::Arrow { .. })) {
-            let bytes = (children.len() + 1).checked_mul(size_of::<Option<StoredVector>>())
-                .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-            let bytes = children.iter().try_fold(bytes, |bytes, child| {
-                let Column::Arrow { logical, .. } = &child.columns[0] else { unreachable!() };
-                bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?).ok_or_else(size_error)
-            })?;
-            let custody = memory.reserve(bytes)?;
-            let mut sources = Vec::with_capacity(children.len() + 1);
-            sources.push(None);
-            for (index, child) in children.iter().enumerate() {
-                context.check_cancelled_at(index)?;
-                let Column::Arrow { array, field, logical } = &child.columns[0] else { unreachable!() };
-                sources.push(expansion_source(array, field, logical, child.column_reservation(0)));
-            }
-            let cells = SelectedRows::Expanded { expansion: RowExpansion::UnnestChildren(Arc::clone(&runs)), rows: 0..runs.len(), input: None };
-            (Column::Selected(SelectedColumn { sources: Arc::new(sources), cells }), custody)
-        } else {
-            let cells = runs.groups.iter().enumerate().flat_map(|(index, group)| {
-                let child = group.child.map(|(source, start)| {
-                    let child = &children[source - 1];
-                    (&child.columns[0], child.column_reservation(0), start)
-                });
-                (0..group.end - runs.group_start(index))
-                    .map(move |offset| child.map(|(column, owner, start)| (column, owner, start + offset)))
-            });
-            take_arrow_rows(cells, runs.len(), true, memory, Some(context))?
-        };
-        self.finish_unnest(runs, (elements, custody), ordinality, outer, context).map(Some)
     }
 
     pub fn append_column(&mut self, column: Column, mut reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>) -> Result<()> {
@@ -1979,7 +1697,7 @@ pub fn distinct_charges<'a>(leases: impl IntoIterator<Item = &'a Arc<MemoryReser
     leases.try_fold(first, |bytes, lease| bytes.checked_add(count(lease, &mut seen, scratch)?).ok_or_else(size_error))
 }
 
-pub(crate) fn expansion_source(array: &ArrayRef, field: &Arc<ArrowField>, logical: &Option<LogicalType>, owner: &Arc<MemoryReservation>) -> Option<StoredVector> {
+pub fn expansion_source(array: &ArrayRef, field: &Arc<ArrowField>, logical: &Option<LogicalType>, owner: &Arc<MemoryReservation>) -> Option<StoredVector> {
     let absent = array.data_type() == &DataType::Null && field.is_nullable() && logical.as_ref() != Some(&LogicalType::Nothing);
     (!absent).then(|| (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner))))
 }
@@ -2775,7 +2493,7 @@ pub fn stable_read_layout(logical: &LogicalType, field: &ArrowField) -> bool {
     stable_values(logical) && rtdb_columnar::execution_type(logical) == *logical && rtdb_columnar::from_field(field).is_ok_and(|ty| ty == *logical)
 }
 
-fn readable_list_type(logical: &LogicalType, field: &ArrowField, numeric_unions: bool) -> bool {
+pub fn readable_list_type(logical: &LogicalType, field: &ArrowField, numeric_unions: bool) -> bool {
     fn readable(field: &ArrowField) -> bool {
         match field.data_type() {
             DataType::Null => field.is_nullable(),
@@ -2791,34 +2509,6 @@ fn readable_list_type(logical: &LogicalType, field: &ArrowField, numeric_unions:
         (LogicalType::List { kind: kind @ (ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set), .. },
          DataType::List(child) | DataType::FixedSizeList(child, _)) => readable(child)
             || (numeric_unions && *kind != ListKind::Set && readable_numeric_union(child)),
-        _ => false,
-    }
-}
-
-fn readable_mixed_unnest_layout(logical: &LogicalType, field: &ArrowField, lists: bool) -> bool {
-    if !field.metadata().is_empty() { return false; }
-    let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-    match field.data_type() {
-        DataType::List(child) if lists => {
-            let LogicalType::List { kind: ListKind::List, element } = logical else { return false; };
-            readable_mixed_unnest_layout(element, child, false)
-        }
-        DataType::Union(fields, arrow_schema::UnionMode::Dense) => fields.iter().all(|(_, child)| {
-            !matches!(child.data_type(), DataType::Union(..))
-                && rtdb_columnar::from_field(child).is_ok_and(|actual| {
-                    // A named leg can override the physical type in a logical read of the same cell.
-                    let name_agrees = match logical {
-                        LogicalType::Union(legs) => legs.iter().all(|leg| {
-                            !rtdb_columnar::leg_name(leg).is_ok_and(|name| name == *child.name())
-                                || *leg == actual || leg.clone().maybe() == actual
-                        }),
-                        _ => true,
-                    };
-                    name_agrees && readable_mixed_unnest_layout(&actual, child, lists)
-                })
-        }),
-        DataType::Null => field.is_nullable(),
-        DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => true,
         _ => false,
     }
 }

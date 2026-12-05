@@ -58,7 +58,7 @@ fn direct_unnest_borrows_variable_and_fixed_child_ranges_with_their_original_cus
     let (parent, _charge) = rtdb_query_columnar::pack_evaluated_column(&[10, 20, 30, 40].map(Value::I64), memory).unwrap();
     let input = ColumnBatch::settled(vec![parent, list], 4, memory.reserve(8192).unwrap()).unwrap();
     drop(_charge);
-    let output = input.expand_list(1, Some("n"), true, context).unwrap().unwrap();
+    let output = rtdb_query_operators::unnest::expand_list(&input, 1, Some("n"), true, context).unwrap().unwrap();
     drop(input);
 
     let Column::Selected(elements) = &output.columns[2] else { panic!("Expected borrowed child spans"); };
@@ -321,7 +321,7 @@ fn computed_unnest_keeps_compatible_child_spans_and_gathers_mixed_children_in_or
         runs.push(0, Some((1, 0..2)), true, memory).unwrap();
         runs.push(1, None, true, memory).unwrap();
         runs.push(2, Some((2, 0..1)), true, memory).unwrap();
-        let output = parent.expand_evaluated_lists(runs, &children, Some("n"), true, context).unwrap().unwrap();
+        let output = rtdb_query_operators::unnest::expand_evaluated_lists(&parent, runs, &children, Some("n"), true, context).unwrap().unwrap();
         if let Column::Arrow { array, .. } = &children[0].columns[0] {
             let Column::Selected(elements) = &output.columns[1] else { panic!("Expected borrowed child spans"); };
             let ((source, _, _), span) = elements.fragment_source(0..2).unwrap();
@@ -360,7 +360,7 @@ fn unnest_descriptors_scale_with_the_number_of_lists() {
     let charge = memory.reserve(array.get_array_memory_size() + 1024).unwrap();
     let input = ColumnBatch::settled(vec![Column::Arrow { array, field, logical }], 1, charge).unwrap();
     let before = memory.used_bytes();
-    let output = input.expand_list(0, None, false, context).unwrap().unwrap();
+    let output = rtdb_query_operators::unnest::expand_list(&input, 0, None, false, context).unwrap().unwrap();
     assert_eq!(output.len, count as usize);
     assert!(memory.used_bytes() - before < 16 * 1024);
     drop(input);

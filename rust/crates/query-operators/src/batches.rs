@@ -212,14 +212,14 @@ impl BatchCursor for BatchUnnest {
         while let Some(batch) = poll_nested_batch(self.input.as_mut()).await? {
             let ordinality = self.ordinality.as_deref();
             let output = if let Some(position) = self.position {
-                batch.expand_list(position, ordinality, self.outer, context.as_ref())?
+                crate::unnest::expand_list(&batch, position, ordinality, self.outer, context.as_ref())?
             } else {
                 let constructed = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
                     Some(column) => Some(column),
                     None => rtdb_query_functions::list_column(&self.expr, &self.schema, &batch, &self.execution.projection_inputs())?,
                 };
                 if let Some((column, owner)) = constructed {
-                    let expanded = batch.expand_list_column((&column, &owner), ordinality, self.outer, context.as_ref())?;
+                    let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
                     Some(expanded.ok_or_else(|| rtdb_types::Anomaly::fault("rtdb.query/list-result", "An Arrow list constructor produced an unreadable list"))?)
                 } else {
                     None
@@ -285,7 +285,7 @@ impl BatchUnnest {
             };
             children.push(child);
         }
-        let output = batch.expand_evaluated_lists(runs, &children, self.ordinality.as_deref(), self.outer, context);
+        let output = crate::unnest::expand_evaluated_lists(&batch, runs, &children, self.ordinality.as_deref(), self.outer, context);
         drop((children, inventory));
         output
     }
