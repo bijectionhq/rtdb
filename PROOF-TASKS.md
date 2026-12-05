@@ -356,7 +356,7 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the register's transitions form `Deciding → {Refused, Sealed}`, `Refused → Deciding`, `Sealed → Dropped`, `Dropped → Dropped` and nothing else; `replay` is `Some` exactly on `Sealed` and `Dropped` and names the same decision on both; `TerminalMemo::encode` is never empty and `decode ∘ encode = id`; `LogEnded::checked` succeeds exactly on a `Terminal` end with an empty memo, or on a `Terminal` end whose memo decodes to the decision a `TerminalDropped` names at its expected position.
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
-- status (already-ended recovery and checked admission): claimed: codex-rtdb 2026-12-05T01:54:44+01:00
+- status (already-ended recovery and checked admission): written 5f9bbd6817
 - status (expected time at a restore marker): blocked (the parked time lookup returns the restore cap)
 - question: Should the expected terminal time at a cold restore marker be the restore cap, or the result of `fold::persisted::recorded_time` at that position?
   `CellLifecycle::seal_terminal` calls `cold_cut_time`, which loads the newest root and calls `restore_cap_time`.
