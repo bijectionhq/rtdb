@@ -56,15 +56,3 @@ pub(crate) fn interval(text: &str) -> Result<IntervalParts> {
     }
     Ok(parts)
 }
-
-pub(crate) fn duration_text(nanos: i128) -> String {
-    rtdb_java_date::format_iso_duration(nanos)
-}
-pub(crate) fn interval_text(parts: IntervalParts) -> String {
-    let mut output = String::from("P");
-    if parts.months / 12 != 0 { output.push_str(&format!("{}Y", parts.months / 12)); }
-    if parts.months % 12 != 0 { output.push_str(&format!("{}M", parts.months % 12)); }
-    if parts.days != 0 { output.push_str(&format!("{}D", parts.days)); }
-    if parts.nanos != 0 { output.push_str(&duration_text(i128::from(parts.nanos))[1..]); }
-    output
-}

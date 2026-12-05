@@ -22,7 +22,6 @@ rtdb-format.workspace = true
 rtdb-query-columnar.workspace = true
 rtdb-columnar.workspace = true
 rtdb-expr.workspace = true
-rtdb-java-date.workspace = true
 rtdb-plan.workspace = true
 rtdb-query-aggregate.workspace = true
 rtdb-query-functions.workspace = true
@@ -30,6 +29,7 @@ rtdb-types.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
+rtdb-java-date.workspace = true
 rtdb-testkit.workspace = true
 rtdb-session.workspace = true
 tokio.workspace = true

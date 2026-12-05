@@ -89,7 +89,7 @@ impl Drop for CursorTrace {
 }
 pub(crate) fn operator_trace(relation: &Relation, context: &Arc<QueryContext>) -> Option<CursorTrace> {
     if !operator_evidence_enabled(context) { return None; }
-    let kind = rtdb_query_operators::operator_name(relation);
+    let kind = rtdb_plan::operator_name(relation);
     let extra = match relation.node() { RelationNode::Scan(scan) => scan.table.name.table.schema.len().saturating_add(scan.table.name.table.table.len()), _ => 0 };
     let _name = context.memory.reserve(extra.saturating_add(1024)).ok()?;
     let name = match relation.node() { RelationNode::Scan(scan) => format!("query.cursor.scan.{}.{}", scan.table.name.table.schema, scan.table.name.table.table), _ => format!("query.cursor.{kind}") };

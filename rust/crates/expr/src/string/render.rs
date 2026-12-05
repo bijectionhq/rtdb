@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 use arrow_array::Array;
+use rtdb_java_date::temporal_text::{date, duration, interval, nanos, time, timestamp, timestamp_range};
 use rtdb_types::{Anomaly, ListView, NumericCell, Result, TimeUnit, Value};
 use crate::{admission::Admission, numeric::overflow, temporal::IntervalParts, EvaluationScope};
 
@@ -64,8 +65,11 @@ pub(crate) fn text(value: &Value) -> Result<String> {
         Value::DateMilli(millis) => date(millis.div_euclid(rtdb_types::MILLIS_PER_DAY))?,
         Value::Time { value, unit, .. } => time(nanos(*value, *unit))?,
         Value::Timestamp { value, unit, timezone } => timestamp(nanos(*value, *unit), timezone.as_deref())?,
-        Value::Duration { value, unit } => crate::temporal_text::duration_text(i128::from(i64::try_from(nanos(*value, *unit)).map_err(|_| overflow())?)),
-        value if IntervalParts::of(value).is_some() => crate::temporal_text::interval_text(IntervalParts::of(value).ok_or_else(overflow)?),
+        Value::Duration { value, unit } => duration(nanos(*value, *unit))?,
+        value if IntervalParts::of(value).is_some() => {
+            let parts = IntervalParts::of(value).ok_or_else(overflow)?;
+            interval(parts.months, parts.days, parts.nanos)
+        }
         Value::Transit(bytes) => crate::transit_object::cast_text(bytes, Admission::Standalone)?,
         value => reader(value, 0)?,
     })
@@ -92,9 +96,12 @@ fn reader(value: &Value, depth: usize) -> Result<String> {
         Value::DateMilli(millis) => tagged("time/date", &date(millis.div_euclid(rtdb_types::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => tagged("time/time", &time(nanos(*value, *unit))?),
         Value::Timestamp { value, unit, timezone } => tagged(if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" }, &timestamp(nanos(*value, *unit), timezone.as_deref())?),
-        Value::Duration { value, unit } => tagged("time/duration", &crate::temporal_text::duration_text(nanos(*value, *unit))),
-        value if IntervalParts::of(value).is_some() => tagged("xt/interval", &crate::temporal_text::interval_text(IntervalParts::of(value).ok_or_else(overflow)?)),
-        Value::TimestampTzRange { lower, upper } => format!("[{} {}]", tagged("time/zoned-date-time", &timestamp(nanos(*lower, TimeUnit::Microsecond), Some("UTC"))?), tagged("time/zoned-date-time", &timestamp(nanos(*upper, TimeUnit::Microsecond), Some("UTC"))?)),
+        Value::Duration { value, unit } => tagged("time/duration", &rtdb_java_date::format_iso_duration(nanos(*value, *unit))),
+        value if IntervalParts::of(value).is_some() => {
+            let parts = IntervalParts::of(value).ok_or_else(overflow)?;
+            tagged("xt/interval", &interval(parts.months, parts.days, parts.nanos))
+        }
+        Value::TimestampTzRange { lower, upper } => timestamp_range(*lower, *upper)?,
         Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) => list(value.list_view().unwrap(), depth)?,
         Value::Struct(fields) => record(fields.iter(), depth)?,
         Value::Map { entries, .. } => format!("{{{}}}", entries.iter().map(|(key, value)| Ok(format!("{} {}", object(key, depth + 1)?, object(value, depth + 1)?))).collect::<Result<Vec<_>>>()?.join(", ")),
@@ -189,32 +196,6 @@ fn quoted(value: &str) -> String {
 fn tagged(tag: &str, value: &str) -> String { format!("#{tag} {}", quoted(value)) }
 fn printed_float(value: f64, single: Option<f32>) -> String { if value.is_nan() { "##NaN".into() } else if value == f64::INFINITY { "##Inf".into() } else if value == f64::NEG_INFINITY { "##-Inf".into() } else { super::float_text(value, single) } }
 fn hex(value: &[u8]) -> String { const HEX: &[u8] = b"0123456789abcdef"; let mut text = String::with_capacity(value.len() * 2); for byte in value { text.push(HEX[(byte >> 4) as usize] as char); text.push(HEX[(byte & 15) as usize] as char); } text }
-fn nanos(value: i64, unit: TimeUnit) -> i128 { i128::from(value) * (1_000_000_000 / i128::from(unit.units_per_second())) }
-
-fn timestamp(nanos: i128, zone: Option<&str>) -> Result<String> {
-    let (offset, suffix) = if let Some(zone) = zone {
-        let normalized = crate::normalize_timezone(zone)?;
-        let offset = crate::timezone::zone(&normalized)?.offset_at(i64::try_from(nanos.div_euclid(1_000_000_000)).map_err(|_| overflow())?)?.seconds();
-        let absolute = offset.abs();
-        let mut suffix = if offset == 0 { "Z".into() } else { format!("{}{:02}:{:02}{}", if offset < 0 { '-' } else { '+' }, absolute / 3600, absolute / 60 % 60, if absolute % 60 == 0 { String::new() } else { format!(":{:02}", absolute % 60) }) };
-        if normalized != "Z" && !normalized.starts_with(['+', '-']) { suffix.push('['); suffix.push_str(&normalized); suffix.push(']'); }
-        (offset, suffix)
-    } else { (0, String::new()) };
-    let local = nanos + i128::from(offset) * 1_000_000_000;
-    Ok(format!("{}T{}{}", date(i64::try_from(local.div_euclid(86_400_000_000_000)).map_err(|_| overflow())?)?, time(local.rem_euclid(86_400_000_000_000))?, suffix))
-}
-fn time(nanos: i128) -> Result<String> {
-    if !(0..86_400_000_000_000).contains(&nanos) { return Err(overflow()); }
-    let seconds = nanos / 1_000_000_000; let fraction = nanos % 1_000_000_000;
-    let mut value = format!("{:02}:{:02}", seconds / 3600, seconds / 60 % 60);
-    if seconds % 60 != 0 || fraction != 0 { value.push_str(&format!(":{:02}", seconds % 60)); }
-    if fraction != 0 { let digits = if fraction % 1_000_000 == 0 { 3 } else if fraction % 1000 == 0 { 6 } else { 9 }; value.push('.'); value.push_str(&format!("{fraction:09}")[..digits]); }
-    Ok(value)
-}
-fn date(days: i64) -> Result<String> {
-    Ok(rtdb_types::CivilDate::from_epoch_day(days)?.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

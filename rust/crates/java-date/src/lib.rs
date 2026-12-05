@@ -23,6 +23,7 @@ pub mod java_date;
 mod clojure_index;
 mod sql_time;
 mod duration_text;
+pub mod temporal_text;
 #[cfg(feature = "java-regex")]
 pub mod java_regex;
 pub mod java_text;

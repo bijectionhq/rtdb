@@ -108,7 +108,7 @@ impl Time {
     pub(super) fn wire(&self) -> Result<T> {
         let (tag,text) = match self {
             Self::Period(value) => ("time/period",value.text()),
-            Self::Duration(value) => ("time/duration",crate::temporal_text::duration_text(*value)),
+            Self::Duration(value) => ("time/duration",rtdb_java_date::format_iso_duration(*value)),
             Self::Date(value) => ("time/date",value.to_string()),
             Self::LocalTime(value) => ("time/time",local_time(*value)),
             Self::LocalDateTime(value) => ("time/date-time",local_datetime(*value)),
@@ -122,7 +122,7 @@ impl Time {
             Self::MonthDay { month,day } => ("time/month-day",format!("--{month:02}-{day:02}")),
             Self::DayOfWeek(value) => ("time/day-of-week",DAYS[usize::from(*value)].into()),
             Self::Month(value) => ("time/month",MONTHS[usize::from(*value)].into()),
-            Self::Interval { months,days,nanos } => ("xtdb/interval",crate::temporal_text::interval_text(crate::temporal::IntervalParts { months: *months,days: *days,nanos: *nanos })),
+            Self::Interval { months,days,nanos } => ("xtdb/interval",rtdb_java_date::temporal_text::interval(*months, *days, *nanos)),
             Self::Range { from,to } => return Ok(tagged("xtdb/tstz-range",T::Array([from,to].into_iter().map(|value|value.map(|value|Self::ZonedDateTime(value).wire()).unwrap_or(Ok(T::Null))).collect::<Result<_>>()?))),
             Self::LegacyDate(value) => return Ok(tagged("m",T::Integer(*value))),
         };

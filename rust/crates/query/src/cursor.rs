@@ -24,7 +24,7 @@ use rtdb_query_operators::{EmittedRelation, RuntimeSchema, declared_field_types,
 pub struct PreparedQuery { relation: Arc<Relation>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
     compiled: Arc<CompiledQuery>, join_statistics: Option<Arc<JoinStatistics>> }
 #[derive(Clone)]
-enum QueryOutput { Rows, Plan(Arc<rtdb_query_operators::ExplainPlan>), Analyze(Schema) }
+enum QueryOutput { Rows, Plan(Arc<rtdb_plan::ExplainPlan>), Analyze(Schema) }
 
 pub(crate) fn persisted_table(table: &rtdb_types::TableRef) -> bool {
     !crate::inspection::is_inspection(table) && rtdb_query_operators::system::definition(table).is_none()
@@ -103,7 +103,7 @@ impl PreparedQuery {
         };
         let output = match mode {
             None => QueryOutput::Rows,
-            Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_query_operators::ExplainPlan::new(&relation, memory)?),
+            Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_plan::ExplainPlan::new(&relation, memory)?),
             Some(rtdb_plan::ExplainMode::Analyze) => QueryOutput::Analyze(rtdb_plan::explain_analyze_schema()?),
         };
         relation.validate()?;
@@ -1011,7 +1011,7 @@ impl QueryCursor {
 
 enum ReportRows {
     Owned { rows: std::vec::IntoIter<Vec<Value>>, _reservation: Arc<MemoryReservation> },
-    Plan { plan: Arc<rtdb_query_operators::ExplainPlan>, _reservation: Arc<MemoryReservation> },
+    Plan { plan: Arc<rtdb_plan::ExplainPlan>, _reservation: Arc<MemoryReservation> },
 }
 impl Drop for QueryCursor { fn drop(&mut self) { self.context.cancellation.cancel(); self.finish_trace(); } }
 
