@@ -16,16 +16,21 @@ use crate::wire::Act;
 
 const EXPIRE_EVERY: Duration = Duration::from_secs(300);
 
+#[derive(Clone, Copy)]
+pub(super) enum Attempt {
+    First,
+    Retry,
+}
+
 /// A retry record as `begin` found or made it.
-pub enum Begun {
+pub(super) enum Begun {
     /// The request finished before: its outcome, encoded.
     Recorded(String),
     Expired,
-    /// Drive the request; `again` when an earlier attempt may have acted.
-    Drive { record: Tagged<RetryRecord>, again: bool },
+    Drive { record: Tagged<RetryRecord>, attempt: Attempt },
 }
 
-pub struct LifecycleRetries {
+pub(super) struct LifecycleRetries {
     registers: Registers,
     retry_pool: Pool,
     acts: Arc<dyn Acts>,
@@ -69,7 +74,7 @@ impl LifecycleRetries {
                 Some(record) if record.value.fork.as_ref().is_some_and(|fork| fork.expired) => return Ok(Begun::Expired),
                 Some(record) => return Ok(match record.value.outcome.clone() {
                     Some(outcome) => Begun::Recorded(outcome),
-                    None => Begun::Drive { record, again: true },
+                    None => Begun::Drive { record, attempt: Attempt::Retry },
                 }),
                 None => {
                     let now = match &fork_pool {
@@ -85,7 +90,7 @@ impl LifecycleRetries {
                     match self.registers().retries().put_retry(&self.retry_pool, id, None, &value).await? {
                         PutOutcome::Applied(tag) => {
                             self.registers().retries().arm_retry(&timer, &self.armed_by).await?;
-                            return Ok(Begun::Drive { record: Tagged { value, tag }, again: false });
+                            return Ok(Begun::Drive { record: Tagged { value, tag }, attempt: Attempt::First });
                         }
                         // A concurrent first attempt stored it: read it as a retry does.
                         PutOutcome::Conflict => continue,
@@ -185,6 +190,6 @@ impl LifecycleRetries {
 
 }
 
-pub fn retry_prefixes(pool: &Pool, snapshot: &PoolSnapshot, node: &NodeId, now: Millis) -> Vec<u8> {
+pub(super) fn retry_prefixes(pool: &Pool, snapshot: &PoolSnapshot, node: &NodeId, now: Millis) -> Vec<u8> {
     (0..=u8::MAX).filter(|prefix| snapshot.ranks_first(node, &format!("due/{pool}/retry-v3/{prefix:02x}"), now)).collect()
 }

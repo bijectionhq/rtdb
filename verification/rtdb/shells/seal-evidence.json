@@ -311,10 +311,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
+        "rust/crates/cell/src/lifecycle_directory/serve.rs"
       ],
       "require": {
-        "a new terminal order resolves only through its serving database": "\\} else \\{\\s*let resolved = self\\.resolve\\(caller, &request\\.database_id\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\?;\\s*let act = Act::SealTerminal \\{ name: resolved\\.name\\.clone\\(\\), decision, replay: false \\};\\s*let acted = self\\.directory\\.act\\(&resolved\\.pool, Some\\(resolved\\.db\\), &act\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*\\(acted, Some\\(resolved\\)\\)"
+        "a new terminal order resolves only through its serving database": "Order::Decide\\s*=>\\s*\\{\\s*let\\s+resolved\\s*=\\s*self\\.resolve\\(caller,\\s*db\\)\\.await\\?\\?;\\s*let\\s+act\\s*=\\s*Act::SealTerminal\\s*\\{\\s*name:\\s*resolved\\.name\\.clone\\(\\),\\s*decision,\\s*replay:\\s*false\\s*\\};\\s*let\\s+acted\\s*=\\s*self\\.act\\(&resolved\\.pool,\\s*Some\\(db\\),\\s*&act\\)\\.await\\?;"
       }
     }
   ]

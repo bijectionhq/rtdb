@@ -1,770 +1,363 @@
-//! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `attach`, `restore`, `seal_terminal`, `bind_source`,
-//! `unbind_source`, `suspend`, `read_suspension`, `resume`) on
-//! the control process, as `crate::protocol::LifecycleBackend`.
-//!
-//! The Flight node binds this API to the authenticated principal and its own pool.
-//! It drives an act locally and follows redirects to the current writer inside that pool.
-//! The node that runs a name-binding act writes its route by create-only put or compare-and-set.
-//!
-//! | Action | Before the act | Act | Answer |
-//! | --- | --- | --- | --- |
-//! | create | reserve the database and install grants | `CreateReserved` | `Created`, after publishing the route |
-//! | drop | resolve the id | `Drop` | `Dropped` |
-//! | fork | resolve the parent and reserve the hidden child | `PrepareFork` | `Forked` with the parent cut and Exact evidence |
-//! | attach | check the fork decision and install grants | `AttachFork` | `Created`, after publishing the route |
-//! | restore | resolve the id; with `keep_undone`, route it | `Restore{keep_as, kept}` | `RestoreDone{marker?, kept}`, after `named/<kept>` |
-//! | bind_source | resolve the id | `BindSource{retry_key, source, cursor?}` on the writer | `SourceBound{bound_at}` |
-//! | unbind_source | resolve the id | `UnbindSource{retry_key}` on the writer | `SourceUnbound` |
-//! | seal_terminal | resolve a new order by name and a replay by its database id and recorded scope | `SealTerminal` or `ReplayTerminal` on a node of the decision's pool | `TerminalSealed`, or `HeadMoved`, `NotForkedAt`, `Terminal`, `NoDecision` |
-//! | suspend | resolve the scope's id | `Suspend{writer_epoch, retry_key}` on a node of the pool | `SuspensionReceipt`, or `Suspended`, `Fenced`, `Gone` |
-//! | read_suspension | resolve the scope's id | none: the suspension register, read here | the receipt, the scope as asked when nothing suspends it, or `Suspended`, `Gone` |
-//! | resume | resolve the scope's id | `Resume{writer_epoch, retry_key}` on a node of the pool | `ResumptionReceipt`, or `Suspended`, `NoDecision`, `Gone` |
-//! | `rtdb.admin.v1` CreateDeployment | refuse rtdb_store::PutOutcome;
-use an id another name binds | as create, born under the request's id | `Created{db}` |
-//! | `rtdb.admin.v1` DeleteDeployment | resolve the name, bound or dropped | as drop | `Dropped{db, unreadable_by}` |
-//!
-//! A suspend and a resume are keyed by the client's retry key twice over: their retry record here, and the suspension
-//! register, which answers a retry under the same key and scope with the decision it holds (`CellLifecycle::suspend`).
-//! A refusal `Suspended` leaves the key holding no decision, since the suspension it names may be resumed.
-//!
-//! A create's `SourceSpec` rides its `Create` act: the new database's writer binds it before the name binds, so the
-//! create exists bound or not at all ([`CellLifecycle::create_as`](rtdb_cell::lifecycle::CellLifecycle::create_as)).
-//! A source command reaches the writer as an act, as a history-window change does, waking a parked database; the
-//! writer appends its own `BindSource` or `UnbindSource` under a key derived from the request's retry record, so a
-//! retried request answers from the writer's receipt as well as from its own record. A `SourceSpec` names its
-//! credential in the key home and carries no secret.
-//!
-//! `named/<cell>/<db>` carries a birth name and, for reserved databases, its tenant access.
-//! An attached fork takes its name and grants from `fork-attachment/<pool>/<db>` in its reservation pool.
-//! Readers confirm the current binding in `name/<pool>/v2/<hh>/<name>`.
-//! A restore that undoes nothing (at or past the head's time) succeeds with no marker.
-//!
-//! **The admin verbs.** `rtdb.admin.v1` names a deployment, not a database id, and its caller keeps no retry key, so the
-//! pool keeps the retry record under [`ADMIN_PRINCIPAL`], keyed by the database id the request names (the
-//! name, for a create that names none). A deployment's id is so claimed for one name across every administrator: a
-//! create of another name under it is refused, and a retry answers the first call's decision. A delete's record is
-//! keyed by the database it drops, so a retry answers the same `Dropped`, deadline included.
-//!
-//! Tier and window are fixed at birth, as the admin API fixes them: a create takes the cell lifecycle options’ tier and the
-//! request's window (else the tier's default); a fork and a kept fork take the parent's tier and window.
-//!
-//! **Retry keys, per principal.** A node's principal is its pool's: the same principal sent from two pools keeps two
-//! records. Before it acts, a request stores the create-only register
-//! `retry/<pool>/v3/<hh>/<principal digest>/<key>`, after its expiry timer `due/<pool>/retry-v3/...` (timer before decision).
-//! Its value is the request's digest, the database the request planned (a create's, a fork's, a restore's kept fork),
-//! and, once known, the outcome. The same key and request answers the recorded outcome, or re-drives an unfinished
-//! request with the same planned database, so it finishes its own attempt rather than make another. The same key with
-//! another request is refused [`RETRY_KEY_REUSED`](rtdb_cell::control::RETRY_KEY_REUSED) (`KeyConflict` on the wire). The timer expires the key after
-//! [`RETRY_FOR`](rtdb_cell::control::RETRY_FOR). Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotWriter`) are
-//! not recorded, so a retry drives the request again.
-//!
-//! A fork's receipt is replayable until its retry record expires by compare-and-set.
-//! Attach installs access and publishes the name for a child admitted under the same principal's retry key.
-//!
-//! **Outcomes.** `Created` is `Created`; `Redirect{writer}` is `Redirect` to the writer's member; `Elsewhere{pool}` is
-//! `Gone{MOVED, rescope.pool}`; `Gone` is `Gone{DROPPED}`, or `Gone{LOST, rescope.database_id = successor}` when the
-//! name binds the successor `named/<db>` records for a declared loss (another database bound to the name is
-//! `Gone{REBOUND}`). An unknown id is `Gone` with no cause. Anomalies map through `crate::protocol::anomaly_refusal`,
-//! then: `rtdb/name-taken` is `NameTaken{name}`, never `Forbidden`, and forbidden requests are `Forbidden`; incorrect ones (a window past the tier's cap)
-//! are `Unsupported{feature: <code>}`; the rest `Unavailable`.
+//! Translates hosted lifecycle requests and renders the cell's decisions.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use bytes::Bytes;
 use prost::Message;
-use crate::protocol::proto::{self, Empty};
-use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Redirect, Unsupported};
-use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
-use super::{Done, LifecycleService, Request, Verb, custody_seal, decode_reply, decided, encode_reply, fork_evidence, hex, refusal, unavailable, unhex, suspension_receipt, resumption_receipt};
-#[cfg(test)]
-use super::{ControlLifecycle, placed_ref};
 use rtdb_cell::lifecycle_directory::{
-    BirthReservation, Caller, Cell, Db, DeadlineCommand, DeadlineEdit, DropOrigin, ForkPlacement, LifecycleDirectory,
-    LifecycleRefusal, Pool, Put, ReservedBirth, Resolved, RetryId, RetryRecord, ScopeRef, SuspensionState,
-    TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence,
+    Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut,
+    TerminalDecision, TerminalEvidence,
+    serve::{Birth, Command, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, RestoreRefusal, Scope, Served,
+        ServingResult, SourceBinding},
 };
-use logkeeper_contract::KeyDigest;
-use rtdb_native_api::admin::v1 as admin;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use sha2::{Digest, Sha256};
-use rtdb_cell::lifecycle_retries::{Begun, LifecycleRetries};
-
-use rtdb_cell::decide::{PLANNED_ENDED, check_window};
-use rtdb_cell::lifecycle::Planned;
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::wire::{Act, Acted, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
+use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
+use rtdb_native_api::admin::v1 as admin;
+use rtdb_types::{Anomaly, Result};
+
+use crate::protocol::proto::{self, Empty};
+use crate::protocol::proto::refusal::{GoneCause, Reason, Redirect, Unsupported};
+use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
+use super::{
+    Done, Request, Verb, custody_seal, decode_reply, encode_reply, fork_evidence, hex, refusal,
+    resumption_receipt, suspension_receipt, unavailable, unhex,
+};
+#[cfg(test)]
+use super::{BoundLifecycle, placed_ref};
 #[cfg(test)]
 use rtdb_store::directory::registers::suspension::{Resume, Suspension};
 
-/// The principal every `rtdb.admin.v1` create and delete keeps its retry record under, whoever sent it. No
-/// authenticated principal's id holds a NUL.
-pub const ADMIN_PRINCIPAL: &str = "\0rtdb.admin.v1";
-
-/// The lifecycle API, with retry records in its pool.
-pub struct LifecycleApi {
-    directory: LifecycleDirectory,
+pub(super) struct LifecycleApi {
+    cell: Arc<CellLifecycle>,
 }
 
 impl LifecycleApi {
-    pub fn new(directory: LifecycleDirectory) -> Arc<Self> {
-        Arc::new(Self { directory })
-    }
-
-    pub fn retries(&self) -> &LifecycleRetries { self.directory.retries() }
+    pub(super) fn new(cell: Arc<CellLifecycle>) -> Arc<Self> { Arc::new(Self { cell }) }
 
     #[cfg(test)]
     fn for_test(
         registers: rtdb_store::directory::Registers, cell: Cell, acts: Arc<dyn rtdb_cell::control::Acts>,
         options: rtdb_cell::lifecycle_directory::LifecycleOptions, clock: &'static dyn rtdb_types::HostClock,
     ) -> Arc<Self> {
-        Self::new(LifecycleDirectory::new(registers, cell, acts, options, clock))
+        Self::new(Arc::new(CellLifecycle::new(registers, cell, acts, options, clock)))
     }
 
-    /// The backend one exchange is served with, for the principal its router authenticated, acting for every pool.
     #[cfg(test)]
-    fn bind(self: &Arc<Self>, principal: impl Into<String>) -> ControlLifecycle<Self> {
+    fn bind(self: &Arc<Self>, principal: impl Into<String>) -> BoundLifecycle {
         self.bind_for(Caller::Control, principal)
     }
 
-    /// As [`LifecycleApi::bind`], acting only for what `caller` may.
     #[cfg(test)]
-    fn bind_for(self: &Arc<Self>, caller: Caller, principal: impl Into<String>) -> ControlLifecycle<Self> {
-        ControlLifecycle::new(Arc::clone(self), caller, principal.into())
+    fn bind_for(self: &Arc<Self>, caller: Caller, principal: impl Into<String>) -> BoundLifecycle {
+        BoundLifecycle::new(Arc::clone(self), caller, principal.into())
     }
 
-    /// `rtdb.admin.v1.CreateDeployment`: the lifecycle create of the deployment, born under the request's database id
-    /// when it names one, under [`ADMIN_PRINCIPAL`]'s retry record for that id. The first attempt claims the id
-    /// ([`Planned::Claimed`]), so the node refuses `Forbidden` an id anything already holds and `Gone` one that ended,
-    /// judged from the id's head, birth root and tombstone, never from `named/`; a chosen id is never planned again.
-    pub async fn create_deployment(&self, caller: &Caller, request: &admin::CreateDeploymentRequest) -> Reply<Done> {
-        let chosen = match request.database_id.as_deref().map(chosen_id).transpose() {
-            Ok(chosen) => chosen,
-            Err(error) => return Err(refusal(&error)),
+    pub(super) async fn create_deployment(&self, caller: &Caller, request: &admin::CreateDeploymentRequest) -> Reply<Done> {
+        let chosen = request.database_id.as_deref().map(chosen_id).transpose().map_err(|error| refusal(&error))?;
+        let seed = Request::Create(proto::CreateRequest { name: request.deployment.clone(), ..Default::default() });
+        let request = CellRequest {
+            retry_key: &[], fingerprint: &seed.digest(),
+            command: Command::Create {
+                name: &request.deployment, birth: Ok(Birth::Deployment(chosen)), source: Ok(None), window_micros: None,
+            },
         };
-        let retry_key = match chosen {
-            Some(db) => admin_key(b"create/id", db.0.as_bytes()),
-            None => admin_key(b"create/name", request.deployment.as_bytes()),
-        };
-        let create = proto::CreateRequest { name: request.deployment.clone(), retry_key, ..Default::default() };
-        let planning = chosen.map_or(Planning::Fresh, Planning::Chosen);
-        self.decide(caller, &RetryId::new(ADMIN_PRINCIPAL, &create.retry_key), &Request::Create(create), Some(planning)).await
+        self.exchange(caller, "", request, WireReplies::CreateDeployment).await
     }
 
-    /// `rtdb.admin.v1.DeleteDeployment`: the lifecycle drop of the database the deployment's name binds, or last bound
-    /// when an earlier delete dropped it, under [`ADMIN_PRINCIPAL`]'s retry record for that database.
-    pub async fn delete_deployment(&self, caller: &Caller, request: &admin::DeleteDeploymentRequest) -> Reply<Done> {
-        let db = match self.directory.deployment_database(caller, &request.deployment).await {
-            Ok(Ok(db)) => db,
-            Ok(Err(reason)) => return Err(lifecycle_refusal(reason)),
-            Err(error) => return Err(refusal(&error)),
+    pub(super) async fn delete_deployment(&self, caller: &Caller, request: &admin::DeleteDeploymentRequest) -> Reply<Done> {
+        let request = CellRequest {
+            retry_key: &[], fingerprint: "",
+            command: Command::DeleteDeployment { name: &request.deployment },
         };
-        let retry_key = admin_key(b"delete/id", db.0.as_bytes());
-        let id = RetryId::new(ADMIN_PRINCIPAL, &retry_key);
-        self.decide(caller, &id, &Request::Delete { database_id: *db.0.as_bytes(), retry_key }, None).await
+        self.exchange(caller, "", request, WireReplies::DeleteDeployment).await
     }
 
-    /// One lifecycle request under its retry key, for `principal` as `caller` sent it.
-    pub async fn serve(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
-        // A terminal seal's decision is the terminal register's, keyed by the decision itself: it keeps no retry record.
-        if let Some(db) = request.subject().and_then(|subject| chosen_id(subject).ok()) {
-            self.directory.require_access(db, principal).await
-                .map_err(|error| refusal(&error))?.map_err(lifecycle_refusal)?;
+    async fn exchange(&self, caller: &Caller, principal: &str, request: CellRequest<'_>, wire: WireReplies<'_>) -> Reply<Done> {
+        match self.cell.serve(caller, principal, request, &wire).await {
+            Ok(Served::Fresh(outcome)) => wire.render(&outcome).unwrap_or_else(|error| Err(refusal(&error))),
+            Ok(Served::Recorded(outcome)) => unhex(&outcome).and_then(|bytes| decode_reply(wire.verb(), &bytes)).ok_or_else(unavailable)?,
+            Err(reason) => Err(lifecycle_refusal(&reason)),
         }
-        if let Request::SealTerminal(request) = &request {
-            return self.seal_terminal(caller, request).await.map(Done::TerminalSealed);
-        }
-        if let Request::ReadSuspension(request) = &request {
-            return self.read_suspension(caller, request).await.map(Done::SuspensionRead);
-        }
-        let id = RetryId::new(&caller.principal(principal), request.retry_key());
-        if let Request::Suspend(suspend) = &request {
-            self.retries().begin(&id, &request.digest(), None, None).await.map_err(|error| refusal(&error))?;
-            return self.suspend(caller, suspend).await.unwrap_or_else(|error| Err(refusal(&error)));
-        }
-        if let Request::Attach(attach) = &request {
-            return self.attach(caller, &id, attach).await.unwrap_or_else(|error| Err(refusal(&error)));
-        }
-        let planning = match &request {
-            Request::Create(create) => {
-                chosen_id(&create.history_id).map_err(|error| refusal(&error))?;
-                Some(Planning::Chosen(chosen_id(&create.database_id).map_err(|error| refusal(&error))?))
-            }
-            Request::Fork(fork) => Some(Planning::Chosen(chosen_id(&fork.child_database_id).map_err(|error| refusal(&error))?)),
-            _ => request.plans().then_some(Planning::Fresh),
-        };
-        self.decide(caller, &id, &request, planning).await
     }
-
-    /// Decides `request` under the retry record `id`: answers its recorded outcome, or drives it with the database
-    /// `planning` plans and records what it decided.
-    async fn decide(&self, caller: &Caller, id: &RetryId, request: &Request, planning: Option<Planning>) -> Reply<Done> {
-        let verb = request.verb();
-        let fork_pool = if let Request::Fork(fork) = request {
-            fork_filter(fork).map_err(|error| refusal(&error))?;
-            let evidence = fork_evidence(fork.parent_cut.as_ref(), fork.parent_seal.as_ref()).map_err(|error| refusal(&error))?;
-            if evidence.0.database_id == fork.child_database_id {
-                return Err(Reason::Forbidden(Empty {}));
-            }
-            let replay = request.replays()?;
-            let recorded = self.retries().fork_retry(id).await.map_err(|error| refusal(&error))?;
-            match recorded {
-                Some(recorded) => recorded.value.fork.map(|fork| (fork.pool, fork.tier)),
-                None if replay => return Err(Reason::NoDecision(Empty {})),
-                None => {
-                    let parent = self.resolve(caller, &evidence.0.database_id).await.map_err(|error| refusal(&error))??;
-                    Some((parent.pool, parent.tier))
-                }
-            }
-        } else {
-            None
+    pub(super) async fn dispatch(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
+        let call = CellRequest {
+            retry_key: request.retry_key(), fingerprint: &request.digest(), command: command(&request),
         };
-        let (mut record, again) = match self.retries().begin(id, &request.digest(), planning.map(Planning::db), fork_pool).await {
-            Ok(Begun::Recorded(outcome)) => {
-                return request.recorded_reply(&outcome);
-            }
-            Ok(Begun::Expired) => return Err(fork_never_admitted()),
-            Ok(Begun::Drive { record, again }) => (record, again),
-            Err(error) => return Err(refusal(&error)),
-        };
-        let planned = record.value.planned.map(|db| match planning {
-            Some(Planning::Chosen(_)) if !again => Planned::Claimed(db),
-            _ => Planned::Recorded(db),
-        });
-        let mut driven = self.drive(caller, id, request, planned, &record.value, again).await;
-        // The earlier attempt's planned head was ended by its timer before its name bound: it made nothing, so plan
-        // another database and drive once more. A chosen id is the caller's, and its database ended.
-        if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
-            driven = match planning {
-                Some(Planning::Chosen(_)) => Ok(Err(gone(GoneCause::Dropped))),
-                _ => match self.retries().replan(id, &record).await {
-                    Ok(replanned) => {
-                        record = replanned;
-                        self.drive(caller, id, request, record.value.planned.map(Planned::Recorded), &record.value, false).await
-                    }
-                    Err(error) => Err(error),
-                },
-            };
-        }
-        let reply = driven.unwrap_or_else(|error| Err(refusal(&error)));
-        if decided(&reply) {
-            let saved = self.retries().record_outcome(id, &record, hex(&encode_reply(verb, &reply))).await;
-            if matches!(&reply, Ok(Done::Dropped(_))) || verb == Verb::Fork {
-                match saved {
-                    Ok(PutOutcome::Applied(_)) => {}
-                    Ok(PutOutcome::Conflict) => return self.replay(id, request).await,
-                    Err(error) => return Err(refusal(&error)),
-                }
-            } else if let Err(error) = saved {
-                tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
-            }
-        }
-        reply
+        self.exchange(caller, principal, call, WireReplies::Adapter(&request)).await
     }
+}
 
-    /// The decision `id` holds for `request` after applying any witnessed expiry.
-    async fn replay(&self, id: &RetryId, request: &Request) -> Reply<Done> {
-        let observed = if request.verb() == Verb::Fork {
-            self.retries().fork_retry(id).await
-        } else {
-            self.retries().recorded(id).await
-        };
-        let record = match observed {
-            Ok(Some(record)) => record.value,
-            Ok(None) => return Err(Reason::NoDecision(Empty {})),
-            Err(_) => return Err(unavailable()),
-        };
-        if record.request != request.digest() { return Err(Reason::KeyConflict(Empty {})); }
-        if record.fork.as_ref().is_some_and(|fork| fork.expired) { return Err(fork_never_admitted()); }
-        let outcome = record.outcome.ok_or_else(unavailable)?;
-        request.recorded_reply(&outcome)
+fn command(request: &Request) -> Command<'_> {
+    match request {
+        Request::Create(request) => Command::Create {
+            name: &request.name,
+            birth: reserved_birth(request),
+            source: request.source.as_ref().map(declaration).transpose(), window_micros: request.window_micros,
+        },
+        Request::Drop(request) => Command::Drop { scope: scope_ref(request.scope.as_ref()), caller_label: &request.caller_label },
+        Request::Fork(request) => Command::Fork {
+            child: chosen_id(&request.child_database_id),
+            parent: database_id(request.parent_cut.as_ref().map_or(&[], |cut| cut.database_id.as_ref())),
+            cut: fork_parent(request), filter: fork_filter(request), order: order(request.mode), feed_key: &request.feed_key,
+        },
+        Request::Attach(request) => Command::Attach {
+            child: chosen_id(&request.child_database_id), name: &request.name, grants: &request.grants,
+        },
+        Request::Restore(request) => Command::Restore {
+            scope: scope_ref(request.scope.as_ref()), cut: restore_target(request),
+            keep_as: request.keep_undone.as_ref().map(|keep| keep.keep_as.as_str()),
+            request_bytes: request.encode_to_vec(),
+        },
+        Request::BindSource(request) => Command::BindSource { db: database_id(&request.database_id), source: source_binding(request) },
+        Request::UnbindSource(request) => Command::UnbindSource { db: database_id(&request.database_id) },
+        Request::EditDeadline(request) => Command::EditDeadline {
+            db: database_id(&request.database_id), slot: &request.slot, edit: deadline_edit(request),
+        },
+        Request::SealTerminal(request) => Command::SealTerminal {
+            db: database_id(&request.database_id), decision: terminal_decision(request), order: order(request.mode),
+        },
+        Request::Suspend(request) => Command::Suspend { scope: scope_ref(request.scope.as_ref()) },
+        Request::ReadSuspension(request) => Command::ReadSuspension { scope: scope_ref(request.scope.as_ref()) },
+        Request::Resume(request) => Command::Resume { scope: scope_ref(request.scope.as_ref()) },
     }
+}
 
-    /// Drives one request with its planned database. `again` when an earlier attempt may have acted.
-    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Planned>, record: &RetryRecord, again: bool) -> Result<Reply<Done>> {
-        match request {
-            Request::Create(request) => self.create(caller, id, request, planned, &record.request).await,
-            Request::Drop(request) => {
-                let scope = scope_ref(request.scope.as_ref())?;
-                self.drop_database(caller, &scope.database_id, Some(scope.writer_epoch), &request.caller_label, id, again).await
-            }
-            Request::Delete { database_id, .. } => self.drop_database(caller, database_id, None, &[], id, again).await,
-            Request::Fork(request) => self.fork(id, request, planned, record).await,
-            Request::Attach(_) => Ok(Err(unavailable())),
-            Request::Restore(request) => self.restore(caller, id, request, planned).await,
-            Request::BindSource(request) => self.bind_source(caller, id, request).await,
-            Request::UnbindSource(request) => self.unbind_source(caller, id, request).await,
-            Request::EditDeadline(request) => self.edit_deadline(caller, id, request).await,
-            Request::SealTerminal(request) => Ok(self.seal_terminal(caller, request).await.map(Done::TerminalSealed)),
-            Request::Suspend(request) => self.suspend(caller, request).await,
-            Request::ReadSuspension(request) => Ok(self.read_suspension(caller, request).await.map(Done::SuspensionRead)),
-            Request::Resume(request) => self.resume(caller, request).await,
+fn reserved_birth(request: &proto::CreateRequest) -> Result<Birth<'_>> {
+    let history = chosen_id(&request.history_id)?;
+    let db = chosen_id(&request.database_id)?;
+    Ok(Birth::Reserved { db, history, feed_key: &request.feed_key, grants: &request.grants })
+}
+
+fn order(mode: i32) -> ServingResult<Order> {
+    match proto::LifecycleMode::try_from(mode) {
+        Ok(proto::LifecycleMode::Order) => Ok(Order::Decide),
+        Ok(proto::LifecycleMode::ReplayOnly) => Ok(Order::Replay),
+        Err(_) => Err(LifecycleRefusal::Unsupported("mode")),
+    }
+}
+
+fn fork_filter(request: &proto::ForkRequest) -> Option<rtdb_types::lineage::ForkFilter> {
+    use proto::fork_request::Filter;
+    use rtdb_types::lineage::ForkFilter;
+    request.filter.as_ref().map(|filter| match filter {
+        Filter::KeyPrefix(prefix) => ForkFilter::Prefix(prefix.to_vec()),
+        Filter::KeyRange(range) => ForkFilter::Range { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) },
+    })
+}
+
+fn fork_parent(request: &proto::ForkRequest) -> Result<ParentCut> {
+    let (parent, evidence) = fork_evidence(request.parent_cut.as_ref(), request.parent_seal.as_ref())?;
+    Ok(ParentCut { cut: TerminalCut { position: parent.position, time_micros: parent.time_micros }, evidence })
+}
+
+fn restore_target(request: &proto::RestoreRequest) -> Result<TerminalCut> {
+    let scope = request.scope.as_ref().ok_or_else(missing_scope)?;
+    let to = request.to.as_ref().filter(|to| to.database_id == scope.database_id)
+        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/restore-cut", "Restore requires a cut of the scoped database"))?;
+    Ok(TerminalCut { position: to.position, time_micros: to.time_micros })
+}
+
+fn source_binding(request: &proto::BindSourceRequest) -> Result<SourceBinding> {
+    let spec = request.source.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-spec", "A bind_source names its source"))?;
+    Ok(SourceBinding { declaration: declaration(spec)?, cursor: request.cursor.as_ref().map(source_cursor).transpose()? })
+}
+
+fn deadline_edit(request: &proto::EditDeadlineRequest) -> Result<DeadlineEdit> {
+    use proto::edit_deadline_request::Edit;
+    match &request.edit {
+        Some(Edit::SetAtMillis(at)) => Ok(DeadlineEdit::Set(*at)),
+        Some(Edit::MoveAtMillis(at)) => Ok(DeadlineEdit::Move(*at)),
+        Some(Edit::Cancel(_)) => Ok(DeadlineEdit::Cancel),
+        None => Err(Anomaly::incorrect("rtdb.multi/deadline", "A deadline request names an edit")),
+    }
+}
+
+enum WireReplies<'a> {
+    Adapter(&'a Request),
+    CreateDeployment,
+    DeleteDeployment,
+}
+
+impl WireReplies<'_> {
+    fn verb(&self) -> Verb {
+        match self {
+            Self::Adapter(request) => request.verb(),
+            Self::CreateDeployment => Verb::Create,
+            Self::DeleteDeployment => Verb::DeleteDeployment,
         }
     }
 
-    async fn create(&self, caller: &Caller, id: &RetryId, request: &proto::CreateRequest, planned: Option<Planned>, digest: &str) -> Result<Reply<Done>> {
-        let source = request.source.as_ref().map(declaration).transpose()?;
-        let Some((pool, tier)) = self.directory.placement(caller) else {
-            return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.pool".into() })));
-        };
-        rtdb_types::lineage::validate_deployment_name(&request.name)?;
-        let window_secs = window_secs(request.window_micros)?;
-        if let Some(secs) = window_secs { check_window(tier, Duration::from_secs(secs))?; }
-        let planned = planned.ok_or_else(unplanned)?;
-        let db = planned.db();
-        let claimed = matches!(planned, Planned::Claimed(_));
-        let history = if request.history_id.is_empty() { db } else { chosen_id(&request.history_id)? };
-        let act = if request.database_id.is_empty() {
-            if claimed && self.directory.is_provisioned(db).await?
-            {
-                return Ok(Err(Reason::Forbidden(Empty {})));
-            }
-            Act::Create { name: request.name.clone(), tier: tier, window_secs, db: Some(db), source, claimed }
-        } else {
-            let birth = BirthReservation { database: db, feed_key: &request.feed_key, owner: id, request: digest, pool: pool.clone(), tier };
-            let deployment = ReservedBirth::Deployment { name: &request.name, history, grants: &request.grants };
-            self.directory.reserve_birth(birth, deployment).await?;
-            Act::CreateReserved { name: request.name.clone(), db, tier: tier, window_secs, source, claimed: false }
-        };
-        let acted = self.directory.act(&pool, None, &act).await?;
-        Ok(match self.answer(&pool, &request.name, None, &acted).await? {
-            Ok(Some(created)) if created == db => {
-                self.directory.name_database(&pool, created, &request.name).await?;
-                Ok(Done::Created(proto::Created {
-                    database_id: wire(created), scope: Some(scope_proto(acted.require_scope(created)?)), history_id: wire(history),
-                }))
-            }
-            Ok(Some(_)) => Err(unavailable()),
-            Ok(None) => Err(unavailable()),
-            Err(reason) => Err(reason),
-        })
-    }
-
-    async fn drop_database(
-        &self, caller: &Caller, database_id: &[u8], scope_epoch: Option<u64>, caller_label: &[u8], id: &RetryId, again: bool,
-    ) -> Result<Reply<Done>> {
-        if caller_label.len() > rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES {
-            return Err(Anomaly::incorrect("rtdb.multi/drop-caller-label", "A drop caller label may contain at most 256 bytes"));
-        }
-        let origin = DropOrigin { caller_label: caller_label.to_vec(), retry: Some(id.clone()), scope_epoch };
-        let resolved = match self.resolve(caller, database_id).await? {
-            Ok(resolved) => resolved,
-            Err(reason @ Reason::Gone(Gone { cause, .. }))
-                if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 =>
-            {
-                let db = chosen_id(database_id)?;
-                if again
-                    && let Some(pool) = self.directory.routed_pool(db).await?.filter(|pool| caller.admits(pool))
-                    && let Some(dropped) = self.dropped(&pool, db, &origin).await?
-                {
-                    return Ok(Ok(dropped));
-                }
-                return Ok(Err(reason));
-            }
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let act = Act::DropBound {
-            name: resolved.name.clone(), db: resolved.db,
-            origin: origin.clone(),
-        };
-        let acted = self.directory.act(&resolved.pool, Some(resolved.db), &act).await?;
-        Ok(match self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await? {
-            Ok(_) => self.dropped(&resolved.pool, resolved.db, &origin).await?.ok_or_else(|| gone(GoneCause::Dropped)),
-            Err(reason) => Err(reason),
-        })
-    }
-
-    /// Reads the first drop's reply only for its original authenticated request.
-    async fn dropped(&self, pool: &Pool, db: Db, origin: &DropOrigin) -> Result<Option<Done>> {
-        Ok(self.directory.dropped(pool, db, origin).await?.map(|record| Done::Dropped(proto::Dropped {
-            database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros,
-            caller_label: Some(record.origin.caller_label.into()),
-        })))
-    }
-
-    async fn fork(&self, id: &RetryId, request: &proto::ForkRequest, planned: Option<Planned>, record: &RetryRecord) -> Result<Reply<Done>> {
-        let (parent, evidence) = fork_evidence(request.parent_cut.as_ref(), request.parent_seal.as_ref())?;
-        let parent_db = chosen_id(&parent.database_id)?;
-        let child = planned.ok_or_else(unplanned)?.db();
-        let retry = record.fork.as_ref().ok_or_else(unplanned)?;
-        let pool = &retry.pool;
-        let tier = retry.tier;
-        let birth = BirthReservation { database: child, feed_key: &request.feed_key, owner: id, request: &record.request, pool: pool.clone(), tier };
-        self.directory.reserve_birth(birth, ReservedBirth::Fork).await?;
-        let cut = TerminalCut { position: parent.position, time_micros: parent.time_micros };
-        let expires_at = record.expires_at;
-        let act = match fork_filter(request)? {
-            None => Act::PrepareFork { parent: parent_db, child, cut, evidence, tier, expires_at },
-            Some(filter) => Act::PrepareFilteredFork { parent: parent_db, child, cut, evidence, tier, expires_at, filter },
-        };
-        let acted = self.directory.act(pool, Some(parent_db), &act).await?;
-        Ok(match self.answer(pool, "", None, &acted).await? {
-            Ok(Some(db)) if db == child => {
-                let Some(evidence) = acted.sealed.as_ref() else { return Ok(Err(unavailable())); };
-                let birth = rtdb_types::sealed_frame::SealedBirth::decode(evidence)?;
-                let header = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;
-                if header.cut.child != child.0 || header.cut.parent != parent_db.0 || header.cut.position != parent.position
-                    || header.cut.time_micros != parent.time_micros || header.filter_digest.is_some() != request.filter.is_some()
-                {
+    fn render(&self, outcome: &Outcome) -> Result<Reply<Done>> {
+        Ok(Ok(match outcome {
+            Outcome::Created { history, scope } => Done::Created(proto::Created {
+                database_id: wire(scope.r#ref.database_id), history_id: wire(*history), scope: Some(scope_proto(scope)),
+            }),
+            Outcome::Dropped { db, record } => Done::Dropped(proto::Dropped {
+                database_id: wire(*db), unreadable_by_micros: record.unreadable_by_micros,
+                caller_label: Some(Bytes::copy_from_slice(&record.origin.caller_label)),
+            }),
+            Outcome::Forked { scope, birth } => {
+                let Self::Adapter(Request::Fork(request)) = self else {
                     return Err(rtdb_types::seal_pack::malformed());
-                }
-                let birth = crate::protocol::seal_evidence::fork_birth(&birth)?;
-                Ok(Done::Forked(proto::Forked {
-                    database_id: wire(child), at: Some(parent.clone()), sealed: request.parent_seal.clone(),
-                    scope: Some(scope_proto(acted.require_scope(child)?)),
-                    birth: Some(birth),
-                }))
+                };
+                let birth = crate::protocol::seal_evidence::fork_birth(birth)?;
+                Done::Forked(proto::Forked {
+                    database_id: wire(scope.r#ref.database_id), at: request.parent_cut.clone(), sealed: request.parent_seal.clone(),
+                    scope: Some(scope_proto(scope)), birth: Some(birth),
+                })
             }
-            Ok(_) => Err(unavailable()),
-            Err(reason) => Err(reason),
-        })
-    }
-
-    async fn attach(&self, caller: &Caller, id: &RetryId, request: &proto::AttachRequest) -> Result<Reply<Done>> {
-        let db = chosen_id(&request.child_database_id)?;
-        rtdb_types::lineage::validate_deployment_name(&request.name)?;
-        let ForkPlacement { pool, tier, history } = match self.directory.attach(caller, db, id, &request.name, &request.grants, |outcome| {
-            let admitted = unhex(outcome).and_then(|bytes| decode_reply(Verb::Fork, &bytes));
-            matches!(admitted, Some(Ok(Done::Forked(forked))) if forked.database_id == request.child_database_id)
-        }).await? {
-            Ok(placement) => placement,
-            Err(reason) => return Ok(Err(lifecycle_refusal(reason))),
-        };
-        let act = Act::AttachFork { name: request.name.clone(), db, tier };
-        let acted = self.directory.act(&pool, Some(db), &act).await?;
-        Ok(match self.answer(&pool, &request.name, None, &acted).await? {
-            Ok(Some(child)) if child == db => {
-                Ok(Done::Created(proto::Created {
-                    database_id: wire(child), history_id: wire(Db(history)), scope: Some(scope_proto(acted.require_scope(child)?)),
-                }))
-            }
-            Ok(_) => Err(unavailable()),
-            Err(reason) => Err(reason),
-        })
-    }
-
-    async fn restore(&self, caller: &Caller, id: &RetryId, request: &proto::RestoreRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
-        let planned = planned.map(Planned::db);
-        let scope = scope_ref(request.scope.as_ref())?;
-        let to = request.to.as_ref().filter(|to| to.database_id == scope.database_id)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/restore-cut", "Restore requires a cut of the scoped database"))?;
-        let resolved = match self.resolve(caller, &scope.database_id).await? {
-            Ok(resolved) => resolved,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let keep_as = request.keep_undone.as_ref().map(|keep| keep.keep_as.clone());
-        let kept = match &keep_as {
-            Some(keep_as) => {
-                rtdb_types::lineage::validate_deployment_name(keep_as)?;
-                let kept = planned.ok_or_else(unplanned)?;
-                if !self.directory.reserve_restore(id, &resolved, kept, keep_as).await? {
-                    return Ok(Err(Reason::KeyConflict(Empty {})));
-                }
-                Some(kept)
-            }
-            None => None,
-        };
-        let retry_digest = Sha256::new().chain_update(writer_key(id)).chain_update(request.encode_to_vec()).finalize().into();
-        let act = Act::Restore {
-            name: resolved.name.clone(), scope: ScopeRef { database_id: resolved.db, writer_epoch: scope.writer_epoch },
-            to: TerminalCut { position: to.position, time_micros: to.time_micros }, retry_digest: Some(retry_digest),
-            keep_as: keep_as.clone(), kept,
-        };
-        let acted = match self.directory.act(&resolved.pool, Some(resolved.db), &act).await {
-            Ok(acted) => acted,
-            Err(error) => return Ok(Err(match error.code.as_str() {
-                rtdb_types::CUT_RETIRED => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(to.clone()) }),
-                rtdb_types::CUT_UNSEALABLE => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(to.clone()) }),
-                "rtdb.adapter/seal-unavailable" => Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(to.clone()) }),
-                _ => refusal(&error),
-            })),
-        };
-        Ok(match self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await? {
-            Ok(_) => {
-                if let (Some(keep_as), Some(kept)) = (&keep_as, acted.kept) {
-                    self.directory.name_database(&resolved.pool, kept, keep_as).await?;
-                }
-                let Some(receipt) = acted.restored else { return Ok(Err(unavailable())) };
-                let (restored, cut_evidence, marker_evidence) = match receipt.restored {
+            Outcome::Restored { db, kept, receipt } => {
+                let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
                     Some(cut) => (
                         Some(proto::ChangesRestored {
                             cap: Some(cut.mark.cap), at: Some(cut.mark.at), cap_time_micros: cut.mark.cap_time_micros,
                         }),
                         Some(proto::RestoreCutEvidence {
                             surviving_cut: Some(proto::Cut {
-                                database_id: wire(resolved.db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
+                                database_id: wire(*db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
                             }),
                             source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
                             proof: Some(restore_cut_proof(cut.mark.cap, cut.mark.cap_time_micros, &cut.proof)?),
                         }),
                         Some(proto::RestoreMarkerEvidence {
                             cut: Some(proto::Cut {
-                                database_id: wire(resolved.db), position: cut.mark.at, time_micros: cut.mark.cap_time_micros,
+                                database_id: wire(*db), position: cut.mark.at, time_micros: cut.mark.cap_time_micros,
                             }),
                             exact: Some(restore_cut_anchor(&cut.marker)?),
                         }),
                     ),
                     None => (None, None, None),
                 };
-                Ok(Done::Restored(proto::RestoreDone {
-                    restored, cut_evidence, marker_evidence, kept_database_id: acted.kept.map(wire),
+                Done::Restored(proto::RestoreDone {
+                    restored, cut_evidence, marker_evidence, kept_database_id: kept.map(wire),
                     predecessor: Some(scope_proto(&receipt.predecessor)), successor: Some(scope_proto(&receipt.successor)),
-                }))
-            }
-            Err(reason) => Err(reason),
-        })
-    }
-
-    async fn bind_source(&self, caller: &Caller, id: &RetryId, request: &proto::BindSourceRequest) -> Result<Reply<Done>> {
-        let spec = request.source.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-spec", "A bind_source names its source"))?;
-        let source = declaration(spec)?;
-        let cursor = request.cursor.as_ref().map(source_cursor).transpose()?;
-        let resolved = match self.resolve(caller, &request.database_id).await? {
-            Ok(resolved) => resolved,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let act = Act::BindSource { name: resolved.name.clone(), retry_key: writer_key(id), source, cursor };
-        let acted = self.directory.act(&resolved.pool, Some(resolved.db), &act).await?;
-        Ok(match self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await? {
-            Ok(_) => match acted.bound_at {
-                Some(bound_at) => Ok(Done::SourceBound(proto::SourceBound { database_id: request.database_id.clone(), bound_at })),
-                None => Err(unavailable()),
-            },
-            Err(reason) => Err(reason),
-        })
-    }
-
-    async fn unbind_source(&self, caller: &Caller, id: &RetryId, request: &proto::UnbindSourceRequest) -> Result<Reply<Done>> {
-        let resolved = match self.resolve(caller, &request.database_id).await? {
-            Ok(resolved) => resolved,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let act = Act::UnbindSource { name: resolved.name.clone(), retry_key: writer_key(id) };
-        let acted = self.directory.act(&resolved.pool, Some(resolved.db), &act).await?;
-        Ok(match self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await? {
-            Ok(_) => Ok(Done::SourceUnbound(proto::SourceUnbound { database_id: request.database_id.clone() })),
-            Err(reason) => Err(reason),
-        })
-    }
-
-    async fn edit_deadline(&self, caller: &Caller, id: &RetryId, request: &proto::EditDeadlineRequest) -> Result<Reply<Done>> {
-        use proto::edit_deadline_request::Edit;
-        let edit = match &request.edit {
-            Some(Edit::SetAtMillis(at)) => DeadlineEdit::Set(*at),
-            Some(Edit::MoveAtMillis(at)) => DeadlineEdit::Move(*at),
-            Some(Edit::Cancel(_)) => DeadlineEdit::Cancel,
-            None => return Err(Anomaly::incorrect("rtdb.multi/deadline", "A deadline request names an edit")),
-        };
-        let resolved = match self.resolve(caller, &request.database_id).await? {
-            Ok(resolved) => resolved,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let digest = Sha256::digest(writer_key(id));
-        let token = uuid::Uuid::from_bytes(digest[..16].try_into().expect("a SHA-256 digest has sixteen bytes"));
-        let act = Act::EditDeadline {
-            name: resolved.name.clone(), db: resolved.db, command: DeadlineCommand { slot: request.slot.clone(), token, edit },
-        };
-        let acted = self.directory.act(&resolved.pool, Some(resolved.db), &act).await?;
-        Ok(self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await?.map(|_| {
-            let event_id = if edit == DeadlineEdit::Cancel { Bytes::new() } else { Bytes::copy_from_slice(token.as_bytes()) };
-            Done::DeadlineEdited(proto::DeadlineEdited { database_id: request.database_id.clone(), slot: request.slot.clone(), event_id })
-        }))
-    }
-
-    /// The serving cell orders the terminal decision at the expected head and retains its evidence for replay.
-    async fn seal_terminal(&self, caller: &Caller, request: &proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
-        let replay = match proto::LifecycleMode::try_from(request.mode) {
-            Ok(mode) => mode == proto::LifecycleMode::ReplayOnly,
-            Err(_) => return Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
-        };
-        let decision = terminal_decision(request).map_err(|error| refusal(&error))?;
-        let (acted, resolved) = if replay {
-            let db = chosen_id(&request.database_id).map_err(|error| refusal(&error))?;
-            let acted = self.directory.replay_terminal(caller, db, decision).await
-                .map_err(|error| refusal(&error))?.map_err(lifecycle_refusal)?;
-            (acted, None)
-        } else {
-            let resolved = self.resolve(caller, &request.database_id).await.map_err(|error| refusal(&error))??;
-            let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay: false };
-            let acted = self.directory.act(&resolved.pool, Some(resolved.db), &act).await.map_err(|error| refusal(&error))?;
-            (acted, Some(resolved))
-        };
-        let cut = |position: u64, time_micros: Option<i64>| proto::Cut { database_id: request.database_id.clone(), position, time_micros };
-        match acted.terminal {
-            Some(TerminalAnswer::Sealed { decision: sealed, evidence }) => {
-                use proto::terminal_sealed::Evidence;
-                let final_cut = cut(sealed.expected.position, sealed.expected.time_micros);
-                let cause = match &sealed.cause {
-                    TerminalCause::Successor(successor) => proto::terminal_sealed::Cause::SuccessorDatabaseId(wire(*successor)),
-                    TerminalCause::Split { children } => proto::terminal_sealed::Cause::Split(terminal_split(children)),
-                };
-                let (evidence, writer_epoch, fenced_chain) = match evidence {
-                    Some(TerminalEvidence::Exact(sealed)) => (
-                        custody_seal(Some(&sealed)).map_err(|error| refusal(&error))?.map(Evidence::Exact), None, Bytes::new(),
-                    ),
-                    Some(TerminalEvidence::FenceBacked { writer_epoch, chain, parked }) => (
-                        Some(Evidence::FenceBacked(crate::protocol::seal_evidence::fence_backed(parked))),
-                        Some(writer_epoch), Bytes::copy_from_slice(&chain),
-                    ),
-                    None => (None, None, Bytes::new()),
-                };
-                Ok(proto::TerminalSealed {
-                    database_id: request.database_id.clone(), cause: Some(cause), r#final: Some(final_cut),
-                    capture_digest: Bytes::copy_from_slice(&sealed.capture_digest), evidence, writer_epoch, fenced_chain,
                 })
             }
-            Some(TerminalAnswer::Terminal(stands)) => {
-                let TerminalCause::Successor(successor) = stands.cause else { return Err(gone(GoneCause::Ended)); };
-                let final_cut = cut(stands.expected.position, stands.expected.time_micros);
-                Err(Reason::Terminal(proto::refusal::Terminal { successor_database_id: wire(successor), r#final: Some(final_cut) }))
-            }
-            Some(TerminalAnswer::HeadMoved { position, time_micros }) => {
-                Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(cut(position, time_micros)) }))
-            }
-            Some(TerminalAnswer::NotForkedAt { fork_cut }) => Err(Reason::NotForkedAt(proto::refusal::NotForkedAt {
-                fork_cut: fork_cut.map(|at| cut(at.position, at.time_micros)),
-            })),
-            Some(TerminalAnswer::SplitChildRejected { child, cause }) => {
-                use proto::refusal::split_child_rejected::Cause;
-                use rtdb_cell::wire::SplitChildRefusal;
-                let cause = match cause {
-                    SplitChildRefusal::NotReserved => Cause::NotReserved,
-                    SplitChildRefusal::WrongCut => Cause::WrongCut,
-                    SplitChildRefusal::WrongFilter => Cause::WrongFilter,
-                };
-                Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected { child_database_id: wire(child), cause: cause.into() }))
-            }
-            Some(TerminalAnswer::Ended) => Err(gone(GoneCause::Ended)),
-            Some(TerminalAnswer::Gone) => Err(gone(GoneCause::Unspecified)),
-            Some(TerminalAnswer::NoDecision) => Err(Reason::NoDecision(Empty {})),
-            // The act did not reach the decision: a redirect, a move, a drop, as any act answers them.
-            None => {
-                let Some(resolved) = resolved else { return Err(unavailable()) };
-                match self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await {
-                    Ok(Err(reason)) => Err(reason),
-                    Ok(Ok(_)) => Err(unavailable()),
-                    Err(error) => Err(refusal(&error)),
+            Outcome::SourceBound { db, bound_at } => Done::SourceBound(proto::SourceBound { database_id: wire(*db), bound_at: *bound_at }),
+            Outcome::SourceUnbound { db } => Done::SourceUnbound(proto::SourceUnbound { database_id: wire(*db) }),
+            Outcome::DeadlineEdited { db, slot, event } => Done::DeadlineEdited(proto::DeadlineEdited {
+                database_id: wire(*db), slot: slot.clone(), event_id: event.map_or_else(Bytes::new, |id| Bytes::copy_from_slice(id.as_bytes())),
+            }),
+            Outcome::Terminal { db, answer } => return terminal_reply(*db, answer).map(|reply| reply.map(Done::TerminalSealed)),
+            Outcome::Suspended { pool, cell, suspension } => {
+                let receipt = suspension_receipt(suspension.into(), pool.as_str(), cell.as_str())?;
+                match self.verb() {
+                    Verb::ReadSuspension => Done::SuspensionRead(SuspensionRead::Suspended(receipt)),
+                    _ => Done::Suspended(receipt),
                 }
             }
-        }
-    }
-
-    /// `rtdb.adapter.v1.suspend`: the database's node suspends it on its suspension register and parks it
-    /// ([`rtdb_cell::lifecycle::CellLifecycle::suspend`]).
-    async fn suspend(&self, caller: &Caller, request: &proto::SuspendRequest) -> Result<Reply<Done>> {
-        let scope = scope_ref(request.scope.as_ref())?;
-        let resolved = match self.resolve(caller, &scope.database_id).await? {
-            Ok(resolved) => resolved,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let act = Act::Suspend { name: resolved.name.clone(), scope: ScopeRef { database_id: resolved.db, writer_epoch: scope.writer_epoch }, retry_key: request.retry_key.to_vec() };
-        let acted = self.directory.act(&resolved.pool, Some(resolved.db), &act).await?;
-        Ok(match acted.suspension {
-            Some(SuspensionAnswer::Suspended { suspension }) => Ok(Done::Suspended(suspension_receipt((&suspension).into(), resolved.pool.as_str(), self.directory.cell().as_str())?)),
-            Some(SuspensionAnswer::Refused { refusal }) => Err(suspension_refusal(&refusal, &resolved.pool, self.directory.cell())),
-            Some(SuspensionAnswer::Resumed { .. }) => Err(unavailable()),
-            None => self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await?.and(Err(unavailable())),
-        })
-    }
-
-    /// `rtdb.adapter.v1.resume`: the database's node clears its suspension and wakes it under a new writer epoch
-    /// ([`rtdb_cell::lifecycle::CellLifecycle::resume`]).
-    async fn resume(&self, caller: &Caller, request: &proto::ResumeRequest) -> Result<Reply<Done>> {
-        let scope = scope_ref(request.scope.as_ref())?;
-        let resolved = match self.resolve(caller, &scope.database_id).await? {
-            Ok(resolved) => resolved,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let act = Act::Resume { name: resolved.name.clone(), scope: ScopeRef { database_id: resolved.db, writer_epoch: scope.writer_epoch }, retry_key: request.retry_key.to_vec() };
-        let acted = self.directory.act(&resolved.pool, Some(resolved.db), &act).await?;
-        Ok(match acted.suspension {
-            Some(SuspensionAnswer::Resumed { resume, successor_epoch }) => Ok(Done::Resumed(resumption_receipt((&resume).into(), successor_epoch, resolved.pool.as_str(), self.directory.cell().as_str())?)),
-            Some(SuspensionAnswer::Refused { refusal }) => Err(suspension_refusal(&refusal, &resolved.pool, self.directory.cell())),
-            Some(SuspensionAnswer::Suspended { .. }) => Err(unavailable()),
-            None => self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await?.and(Err(unavailable())),
-        })
-    }
-
-    /// `rtdb.adapter.v1.read_suspension`: the suspension register, read here, waking nothing.
-    async fn read_suspension(&self, caller: &Caller, request: &proto::ReadSuspensionRequest) -> Reply<SuspensionRead> {
-        let scope = scope_ref(request.scope.as_ref()).map_err(|error| refusal(&error))?;
-        let resolved = match self.resolve(caller, &scope.database_id).await {
-            Ok(Ok(resolved)) => resolved,
-            Ok(Err(reason)) => return Err(reason),
-            Err(error) => return Err(refusal(&error)),
-        };
-        let pool = &resolved.pool;
-        let cell = self.directory.cell();
-        match self.directory.read_suspension(resolved.db, scope.writer_epoch).await.map_err(|error| refusal(&error))? {
-            SuspensionState::Suspended(suspension) => suspension_receipt((&suspension).into(), pool.as_str(), cell.as_str())
-                .map(SuspensionRead::Suspended).map_err(|error| refusal(&error)),
-            SuspensionState::Running(reference) => Ok(SuspensionRead::Running(placed_scope(reference, pool, cell))),
-            SuspensionState::Refused(refused) => Err(suspension_refusal(&refused, pool, cell)),
-            SuspensionState::Settling => Err(unavailable()),
-        }
-    }
-
-    /// The name, pool and tier an adapter database id names, if the name still binds it; else the `Gone` to answer.
-    /// A database of a pool `caller` may not act for is `Forbidden`, whether or not the name still binds it.
-    async fn resolve(&self, caller: &Caller, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
-        let db = Db(uuid::Uuid::from_slice(database_id)
-            .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
-        Ok(self.directory.resolve(caller, db).await?.map_err(lifecycle_refusal))
-    }
-
-    /// An act's outcome as the adapter answers it: the database it made, if any, or the refusal. `subject` is the
-    /// database the act was about and its `named/` record.
-    async fn answer(&self, pool: &Pool, name: &str, subject: Option<&Resolved>, acted: &Acted) -> Result<Reply<Option<Db>>> {
-        Ok(self.directory.answer(pool, name, subject, acted).await?.map_err(lifecycle_refusal))
-    }
-
-}
-
-#[async_trait::async_trait]
-impl LifecycleService for LifecycleApi {
-    type Caller = Caller;
-
-    async fn dispatch(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
-        self.serve(caller, principal, request).await
-    }
-
-    async fn create_deployment(&self, caller: &Caller, request: &admin::CreateDeploymentRequest) -> Reply<Done> {
-        LifecycleApi::create_deployment(self, caller, request).await
-    }
-
-    async fn delete_deployment(&self, caller: &Caller, request: &admin::DeleteDeploymentRequest) -> Reply<Done> {
-        LifecycleApi::delete_deployment(self, caller, request).await
+            Outcome::Running(scope) => Done::SuspensionRead(SuspensionRead::Running(scope_proto(scope))),
+            Outcome::Resumed { pool, cell, resume, successor_epoch } => {
+                Done::Resumed(resumption_receipt(resume.into(), *successor_epoch, pool.as_str(), cell.as_str())?)
+            }
+        }))
     }
 }
 
-fn lifecycle_refusal(reason: LifecycleRefusal) -> Reason {
+impl ReceiptFormat for WireReplies<'_> {
+    fn encode(&self, outcome: &ServingResult<Outcome>) -> Result<String> {
+        let reply = match outcome {
+            Ok(outcome) => self.render(outcome)?,
+            Err(reason) => Err(lifecycle_refusal(reason)),
+        };
+        Ok(hex(&encode_reply(self.verb(), &reply)))
+    }
+
+    fn admits_fork(&self, outcome: &str, child: Db) -> bool {
+        let admitted = unhex(outcome).and_then(|bytes| decode_reply(Verb::Fork, &bytes));
+        matches!(admitted, Some(Ok(Done::Forked(forked))) if forked.database_id.as_ref() == child.0.as_bytes())
+    }
+}
+
+fn terminal_reply(db: Db, answer: &TerminalAnswer) -> Result<Reply<proto::TerminalSealed>> {
+    let cut = |position, time_micros| proto::Cut { database_id: wire(db), position, time_micros };
+    Ok(match answer {
+        TerminalAnswer::Sealed { decision: sealed, evidence } => {
+            use proto::terminal_sealed::Evidence;
+            let final_cut = cut(sealed.expected.position, sealed.expected.time_micros);
+            let cause = match &sealed.cause {
+                TerminalCause::Successor(successor) => proto::terminal_sealed::Cause::SuccessorDatabaseId(wire(*successor)),
+                TerminalCause::Split { children } => proto::terminal_sealed::Cause::Split(terminal_split(children)),
+            };
+            let (evidence, writer_epoch, fenced_chain) = match evidence {
+                Some(TerminalEvidence::Exact(sealed)) => (custody_seal(Some(sealed))?.map(Evidence::Exact), None, Bytes::new()),
+                Some(TerminalEvidence::FenceBacked { writer_epoch, chain, parked }) => (
+                    Some(Evidence::FenceBacked(crate::protocol::seal_evidence::fence_backed(parked.clone()))),
+                    Some(*writer_epoch), Bytes::copy_from_slice(chain),
+                ),
+                None => (None, None, Bytes::new()),
+            };
+            Ok(proto::TerminalSealed {
+                database_id: wire(db), cause: Some(cause), r#final: Some(final_cut),
+                capture_digest: Bytes::copy_from_slice(&sealed.capture_digest), evidence, writer_epoch, fenced_chain,
+            })
+        }
+        TerminalAnswer::Terminal(stands) => {
+            let TerminalCause::Successor(successor) = &stands.cause else { return Ok(Err(gone(GoneCause::Ended))); };
+            let final_cut = cut(stands.expected.position, stands.expected.time_micros);
+            Err(Reason::Terminal(proto::refusal::Terminal { successor_database_id: wire(*successor), r#final: Some(final_cut) }))
+        }
+        TerminalAnswer::HeadMoved { position, time_micros } => {
+            Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(cut(*position, *time_micros)) }))
+        }
+        TerminalAnswer::NotForkedAt { fork_cut } => Err(Reason::NotForkedAt(proto::refusal::NotForkedAt {
+            fork_cut: fork_cut.map(|at| cut(at.position, at.time_micros)),
+        })),
+        TerminalAnswer::SplitChildRejected { child, cause } => {
+            use proto::refusal::split_child_rejected::Cause;
+            use rtdb_cell::wire::SplitChildRefusal;
+            let cause = match cause {
+                SplitChildRefusal::NotReserved => Cause::NotReserved,
+                SplitChildRefusal::WrongCut => Cause::WrongCut,
+                SplitChildRefusal::WrongFilter => Cause::WrongFilter,
+            };
+            Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected { child_database_id: wire(*child), cause: cause.into() }))
+        }
+        TerminalAnswer::Ended => Err(gone(GoneCause::Ended)),
+        TerminalAnswer::Gone => Err(gone(GoneCause::Unspecified)),
+        TerminalAnswer::NoDecision => Err(Reason::NoDecision(Empty {})),
+    })
+}
+
+fn lifecycle_refusal(reason: &LifecycleRefusal) -> Reason {
     match reason {
-        LifecycleRefusal::Gone(gone) => crate::heads::name_gone(gone),
+        LifecycleRefusal::Gone(gone) => crate::heads::name_gone(gone.clone()),
         LifecycleRefusal::Forbidden => Reason::Forbidden(Empty {}),
         LifecycleRefusal::Unavailable => unavailable(),
         LifecycleRefusal::NoDecision => Reason::NoDecision(Empty {}),
-        LifecycleRefusal::ForkNeverAdmitted => fork_never_admitted(),
+        LifecycleRefusal::ForkNeverAdmitted => Reason::ForkNeverAdmitted(Empty {}),
         LifecycleRefusal::KeyConflict => Reason::KeyConflict(Empty {}),
         LifecycleRefusal::Redirect(member) => Reason::Redirect(Redirect {
             node: member.as_ref().map(|member| member.node.clone()),
-            addr: member.and_then(|member| member.addr),
+            addr: member.as_ref().and_then(|member| member.addr.clone()),
         }),
+        LifecycleRefusal::Unsupported(feature) => Reason::Unsupported(Unsupported { feature: (*feature).to_owned() }),
+        LifecycleRefusal::RestoreCut { db, cut, reason } => {
+            let cut = Some(proto::Cut { database_id: wire(*db), position: cut.position, time_micros: cut.time_micros });
+            match reason {
+                RestoreRefusal::Retired => Reason::CutRetired(proto::refusal::CutRetired { cut }),
+                RestoreRefusal::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut }),
+                RestoreRefusal::SealUnavailable => Reason::SealUnavailable(proto::refusal::SealUnavailable { cut }),
+            }
+        }
+        LifecycleRefusal::Suspension { pool, cell, refusal } => suspension_refusal(refusal, pool, cell),
+        LifecycleRefusal::Anomaly(error) => refusal(error),
     }
 }
 
-fn fork_never_admitted() -> Reason { Reason::ForkNeverAdmitted(Empty {}) }
+fn database_id(bytes: &[u8]) -> Result<Db> {
+    uuid::Uuid::from_slice(bytes).map(Db).map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))
+}
 
-fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_types::lineage::ForkFilter>> {
-    use proto::fork_request::Filter;
-    use rtdb_types::lineage::ForkFilter;
-    request.filter.as_ref().map(|filter| {
-        let selection = match filter {
-            Filter::KeyPrefix(prefix) => ForkFilter::Prefix(prefix.to_vec()),
-            Filter::KeyRange(range) => ForkFilter::Range { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) },
-        };
-        selection.check()?;
-        Ok(selection)
-    }).transpose()
+fn missing_scope() -> Anomaly {
+    Anomaly::incorrect("rtdb.multi/serving-scope", "A scoped request names its database and writer epoch")
+}
+
+fn scope_ref(scope: Option<&proto::ScopeRef>) -> Scope {
+    match scope {
+        Some(scope) => Scope { database: database_id(&scope.database_id).map_err(|_| missing_scope()), writer_epoch: scope.writer_epoch },
+        None => Scope { database: Err(missing_scope()), writer_epoch: 0 },
+    }
 }
 
 fn terminal_split(children: &[(Db, [u8; 32])]) -> proto::TerminalSplit {
@@ -810,42 +403,9 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
     Ok(TerminalDecision { cause, expected: TerminalCut { position: expected.position, time_micros: expected.time_micros }, capture_digest })
 }
 
-fn unplanned() -> Anomaly { Anomaly::fault("rtdb.multi/unplanned", "A create or fork reached its act with no planned database") }
-
-fn fresh() -> Db { Db(uuid::Uuid::new_v4()) }
-
-/// How a request that makes a database chooses its id.
-#[derive(Clone, Copy, Debug)]
-enum Planning {
-    /// A new random id, and another if the planned database ended before its name bound.
-    Fresh,
-    /// The caller's id, never replaced.
-    Chosen(Db),
-}
-
-impl Planning {
-    fn db(self) -> Db {
-        match self {
-            Planning::Fresh => fresh(),
-            Planning::Chosen(db) => db,
-        }
-    }
-}
-
-/// An admin create's database id: 16 nonzero bytes.
 fn chosen_id(bytes: &[u8]) -> Result<Db> {
     uuid::Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil()).map(Db)
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/database-id", "A deployment's database id is 16 nonzero bytes"))
-}
-
-/// An admin verb's retry key: the SHA-256 of what it is derived from, under the verb's own domain.
-fn admin_key(kind: &[u8], from: &[u8]) -> Bytes {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.admin.v1.retry-key\0");
-    hash.update(kind);
-    hash.update(b"\0");
-    hash.update(from);
-    Bytes::copy_from_slice(&hash.finalize())
 }
 
 fn wire(db: Db) -> Bytes { Bytes::copy_from_slice(db.0.as_bytes()) }
@@ -880,21 +440,6 @@ fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_types::source::Sou
     })
 }
 
-/// The key a source command's writer appends it under: the request's retry record's, so two principals' keys never
-/// meet in the writer's receipts.
-fn writer_key(id: &RetryId) -> Vec<u8> { format!("{}.{}", id.principal, id.key).into_bytes() }
-
-/// A window in whole seconds, as the act carries it.
-fn window_secs(micros: Option<u64>) -> Result<Option<u64>> {
-    match micros {
-        Some(micros) if micros == 0 || micros % 1_000_000 != 0 => Err(Anomaly::incorrect(
-            "rtdb.multi/history-window", format!("A history window is a positive whole number of seconds; {micros} µs was asked"),
-        )),
-        Some(micros) => Ok(Some(micros / 1_000_000)),
-        None => Ok(None),
-    }
-}
-
 fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_types::applied_cut::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
     use rtdb_types::{applied_cut::RestoreCutProof, sealed_frame::SealedBirth};
     use proto::restore_cut_evidence::Proof;
@@ -914,12 +459,6 @@ fn restore_cut_anchor(exact: &rtdb_types::applied_cut::RestoredCutSeal) -> Resul
         anchor: Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&exact.frame_digest) })),
         sealed: custody_seal(Some(&exact.sealed))?,
     })
-}
-
-/// The scope of a lifecycle request: a 16-byte database id and its writer epoch.
-fn scope_ref(scope: Option<&proto::ScopeRef>) -> Result<&proto::ScopeRef> {
-    scope.filter(|scope| scope.database_id.len() == 16 && scope.writer_epoch > 0)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/serving-scope", "A scoped request names its database and writer epoch"))
 }
 
 fn suspended_cut(db: Db, cut: &TerminalCut) -> proto::Cut {
@@ -979,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn a_suspension_refusal_is_suspended_fenced_gone_or_no_decision_and_suspended_is_never_recorded() {
+    fn a_suspension_refusal_is_suspended_fenced_gone_or_no_decision() {
         let scope = ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 };
         let refusal = |reason| suspension_refusal(reason, &Pool::new("p"), &Cell::new("c"));
         let Reason::Suspended(standing) = refusal(&SuspensionRefusal::Suspended { scope, fence: Some(TerminalCut { position: 7, time_micros: None }) })
@@ -988,16 +527,8 @@ mod tests {
         assert_eq!(refusal(&SuspensionRefusal::Fenced { epoch: Some(5) }), Reason::Fenced(proto::refusal::Fenced { epoch: Some(5) }));
         assert!(matches!(refusal(&SuspensionRefusal::Retired), Reason::Gone(_)));
         assert_eq!(refusal(&SuspensionRefusal::Nothing), Reason::NoDecision(Empty {}));
-        assert!(!decided(&Err(Reason::Suspended(standing))), "a resume may lift the suspension a refusal names");
     }
 
-    #[test]
-    fn windows_are_whole_seconds() {
-        assert_eq!(window_secs(Some(86_400_000_000)).unwrap(), Some(86_400));
-        assert_eq!(window_secs(None).unwrap(), None);
-        assert_eq!(window_secs(Some(1)).unwrap_err().code, "rtdb.multi/history-window");
-        assert_eq!(window_secs(Some(0)).unwrap_err().code, "rtdb.multi/history-window");
-    }
 
 }
 

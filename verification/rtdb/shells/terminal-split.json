@@ -38,10 +38,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
+        "rust/crates/cell/src/lifecycle_directory/serve.rs"
       ],
       "require": {
-        "a dropped terminal database replays through its retained decision": "let \\(acted, resolved\\) = if replay \\{\\s*let db = chosen_id\\(&request\\.database_id\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*let acted = self\\.directory\\.replay_terminal\\(caller, db, decision\\)\\.await\\s*\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\.map_err\\(lifecycle_refusal\\)\\?;\\s*\\(acted, None\\)"
+        "a dropped terminal database replays through its retained decision": "Order::Replay\\s*=>\\s*\\{[\\s\\S]*?self\\.replay_terminal\\(caller,\\s*db,\\s*decision\\)\\.await\\?\\?\\.terminal\\s*\\}\\s*Order::Decide\\s*=>"
       }
     },
     {

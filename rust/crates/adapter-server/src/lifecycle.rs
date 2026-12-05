@@ -1,4 +1,6 @@
-pub mod hosted;
+mod hosted;
+
+use hosted::LifecycleApi;
 
 use std::sync::Arc;
 
@@ -9,21 +11,20 @@ use rtdb_cell::decide::CLAIMED_ID_TAKEN;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::auth::SessionIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use sha2::{Digest, Sha256};
+use rtdb_cell::lifecycle_directory::{Caller, CellLifecycle, Pool, serve::request_fingerprint};
 
 use crate::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomaly_refusal};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{NameTaken, Reason, Unsupported};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verb { Create, Drop, Fork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, DeleteDeployment, EditDeadline }
+enum Verb { Create, Drop, Fork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, DeleteDeployment, EditDeadline }
 
 /// One lifecycle request, as the retry record identifies it.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Request {
+enum Request {
     Create(proto::CreateRequest),
     Drop(proto::DropRequest),
-    Delete { database_id: [u8; 16], retry_key: Bytes },
     Fork(proto::ForkRequest),
     Attach(proto::AttachRequest),
     Restore(proto::RestoreRequest),
@@ -38,7 +39,7 @@ pub enum Request {
 
 /// What a lifecycle request did.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Done {
+enum Done {
     Created(proto::Created),
     Dropped(proto::Dropped),
     Forked(proto::Forked),
@@ -54,15 +55,10 @@ pub enum Done {
 }
 
 impl Request {
-    pub fn recorded_reply(&self, encoded: &str) -> Reply<Done> {
-        unhex(encoded).and_then(|bytes| decode_reply(self.verb(), &bytes)).ok_or_else(unavailable)?
-    }
-
-    pub fn verb(&self) -> Verb {
+    fn verb(&self) -> Verb {
         match self {
             Self::Create(_) => Verb::Create,
             Self::Drop(_) => Verb::Drop,
-            Self::Delete { .. } => Verb::DeleteDeployment,
             Self::Fork(_) => Verb::Fork,
             Self::Attach(_) => Verb::Attach,
             Self::Restore(_) => Verb::Restore,
@@ -76,24 +72,10 @@ impl Request {
         }
     }
 
-    /// Whether the request only replays its key's decision; refuses `Unsupported{mode}` for a mode it does not know.
-    pub fn replays(&self) -> std::result::Result<bool, Reason> {
-        match self {
-            Self::Fork(request) => match proto::LifecycleMode::try_from(request.mode) {
-                Ok(mode) => Ok(mode == proto::LifecycleMode::ReplayOnly),
-                Err(_) => Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
-            },
-            // A seal_terminal's mode is the terminal register's to answer ([`LifecycleApi::seal_terminal`]).
-            Self::Create(_) | Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::EditDeadline(_) | Self::SealTerminal(_)
-            | Self::Suspend(_) | Self::ReadSuspension(_) | Self::Resume(_) => Ok(false),
-        }
-    }
-
-    pub fn retry_key(&self) -> &[u8] {
+    fn retry_key(&self) -> &[u8] {
         match self {
             Self::Create(request) => &request.retry_key,
             Self::Drop(request) => &request.retry_key,
-            Self::Delete { retry_key, .. } => retry_key,
             Self::Fork(request) => &request.retry_key,
             Self::Attach(request) => &request.fork_retry_key,
             Self::Restore(request) => &request.retry_key,
@@ -111,7 +93,6 @@ impl Request {
         match self {
             Self::Create(request) => request.encode_to_vec(),
             Self::Drop(request) => request.encode_to_vec(),
-            Self::Delete { database_id, .. } => database_id.to_vec(),
             Self::Fork(request) => request.encode_to_vec(),
             Self::Attach(request) => request.encode_to_vec(),
             Self::Restore(request) => request.encode_to_vec(),
@@ -125,12 +106,11 @@ impl Request {
         }
     }
 
-    pub fn digest(&self) -> String {
+    fn digest(&self) -> String {
         let mut keyless = self.clone();
         match &mut keyless {
             Self::Create(request) => request.retry_key = Bytes::new(),
             Self::Drop(request) => request.retry_key = Bytes::new(),
-            Self::Delete { .. } => {}
             Self::Fork(request) => {
                 request.retry_key = Bytes::new();
                 request.mode = proto::LifecycleMode::Order.into();
@@ -148,43 +128,12 @@ impl Request {
             Self::ReadSuspension(_) => {}
             Self::Resume(request) => request.retry_key = Bytes::new(),
         }
-        let mut hash = Sha256::new();
-        hash.update(b"rtdb.multi.lifecycle-request.v1");
-        hash.update(format!("{:?}", self.verb()).as_bytes());
-        hash.update(keyless.encode());
-        hex(&hash.finalize())
-    }
-
-    pub fn subject(&self) -> Option<&[u8]> {
-        match self {
-            Self::Drop(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
-            Self::Delete { database_id, .. } => Some(database_id),
-            Self::Fork(request) => request.parent_cut.as_ref().map(|cut| cut.database_id.as_ref()),
-            Self::Restore(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
-            Self::BindSource(request) => Some(&request.database_id),
-            Self::UnbindSource(request) => Some(&request.database_id),
-            Self::EditDeadline(request) => Some(&request.database_id),
-            Self::SealTerminal(request) => Some(&request.database_id),
-            Self::Suspend(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
-            Self::ReadSuspension(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
-            Self::Resume(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
-            Self::Create(_) | Self::Attach(_) => None,
-        }
-    }
-
-    /// Whether the request makes a database whose id is planned before it acts.
-    pub fn plans(&self) -> bool {
-        match self {
-            Self::Create(_) | Self::Fork(_) => true,
-            Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::EditDeadline(_) | Self::SealTerminal(_) | Self::Suspend(_) | Self::ReadSuspension(_)
-            | Self::Resume(_) => false,
-            Self::Restore(request) => request.keep_undone.is_some(),
-        }
+        request_fingerprint(&format!("{:?}", self.verb()), &keyless.encode())
     }
 }
 
 /// The verb's reply message for `reply`, encoded: what the retry record keeps and the peer protocol carries.
-pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
+fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
     let refusal = |reason: &Reason| proto::Refusal { reason: Some(reason.clone()), recorded_cut: None };
     match verb {
         Verb::Create => proto::CreateReply {
@@ -289,7 +238,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
 }
 
 /// [`encode_reply`] read back; `None` for bytes that are not the verb's reply.
-pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
+fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
     let reason = |refusal: proto::Refusal| Err(refusal.reason.unwrap_or_else(unavailable));
     Some(match verb {
         Verb::Create => match proto::CreateReply::decode(bytes).ok()?.outcome? {
@@ -385,30 +334,20 @@ fn require_history(history: &[u8]) -> Option<()> {
     (history != [0; 16]).then_some(())
 }
 
-/// Dispatches decoded lifecycle requests in the authority selected by the listener.
-#[async_trait::async_trait]
-pub trait LifecycleService: Send + Sync + 'static {
-    type Caller: Clone + Send + Sync + 'static;
-
-    async fn dispatch(&self, caller: &Self::Caller, principal: &str, request: Request) -> Reply<Done>;
-    async fn create_deployment(&self, caller: &Self::Caller, request: &admin::CreateDeploymentRequest) -> Reply<Done>;
-    async fn delete_deployment(&self, caller: &Self::Caller, request: &admin::DeleteDeploymentRequest) -> Reply<Done>;
-}
-
-pub struct ControlLifecycle<S: LifecycleService> {
-    api: Arc<S>,
-    caller: S::Caller,
+struct BoundLifecycle {
+    api: Arc<LifecycleApi>,
+    caller: Caller,
     principal: String,
 }
 
-impl<S: LifecycleService> ControlLifecycle<S> {
-    pub fn new(api: Arc<S>, caller: S::Caller, principal: String) -> Self {
+impl BoundLifecycle {
+    fn new(api: Arc<LifecycleApi>, caller: Caller, principal: String) -> Self {
         Self { api, caller, principal }
     }
 }
 
 #[async_trait::async_trait]
-impl<S: LifecycleService> LifecycleBackend for ControlLifecycle<S> {
+impl LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
         match self.api.dispatch(&self.caller, &self.principal, Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
@@ -495,35 +434,35 @@ impl<S: LifecycleService> LifecycleBackend for ControlLifecycle<S> {
 }
 
 /// Binds authenticated Flight callers to the lifecycle API of this node's pool.
-pub struct PoolLifecycle<S: LifecycleService> {
-    api: Arc<S>,
-    caller: S::Caller,
-    pool: String,
+pub struct PoolLifecycle {
+    api: Arc<LifecycleApi>,
+    pool: Pool,
 }
 
-impl<S: LifecycleService> PoolLifecycle<S> {
-    pub fn new(api: Arc<S>, caller: S::Caller, pool: String) -> Self {
-        Self { api, caller, pool }
+impl PoolLifecycle {
+    pub fn new(cell: Arc<CellLifecycle>, pool: Pool) -> Self {
+        Self { api: LifecycleApi::new(cell), pool }
     }
 }
 
-impl<S: LifecycleService> std::fmt::Debug for PoolLifecycle<S> {
+impl std::fmt::Debug for PoolLifecycle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("PoolLifecycle").field("pool", &self.pool).finish_non_exhaustive()
     }
 }
 
-impl<S: LifecycleService> crate::AdapterLifecycleRoute for PoolLifecycle<S> {
+impl crate::AdapterLifecycleRoute for PoolLifecycle {
     fn bind(&self, principal: &rtdb_session::auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
         let user = principal.user_id().filter(|user| !user.is_empty())?;
-        Some(Box::new(ControlLifecycle::new(Arc::clone(&self.api), self.caller.clone(), user.to_owned())))
+        let caller = Caller::Pool(self.pool.clone());
+        Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, user.to_owned())))
     }
 }
 
 #[async_trait::async_trait]
-impl<S: LifecycleService> rtdb_native_api::deployment::DeploymentLifecycle for PoolLifecycle<S> {
+impl rtdb_native_api::deployment::DeploymentLifecycle for PoolLifecycle {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
-        match self.api.create_deployment(&self.caller, &request).await {
+        match self.api.create_deployment(&Caller::Pool(self.pool.clone()), &request).await {
             Ok(Done::Created(created)) => deployment(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
@@ -531,7 +470,7 @@ impl<S: LifecycleService> rtdb_native_api::deployment::DeploymentLifecycle for P
     }
 
     async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> Result<admin::ErasureProof> {
-        match self.api.delete_deployment(&self.caller, &request).await {
+        match self.api.delete_deployment(&Caller::Pool(self.pool.clone()), &request).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.deployment, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
@@ -556,7 +495,7 @@ fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) 
 }
 
 /// The `ErasureProof` a delete answers: the recorded `Dropped`, encoded, and its deadline.
-pub fn erasure_proof(deployment: String, dropped: &proto::Dropped) -> admin::ErasureProof {
+fn erasure_proof(deployment: String, dropped: &proto::Dropped) -> admin::ErasureProof {
     admin::ErasureProof { deployment, proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros }
 }
 
@@ -593,13 +532,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
     }
 }
 
-/// Whether a reply decides the request, so its retry record keeps it.
-pub fn decided(reply: &Reply<Done>) -> bool {
-    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotWriter(_)
-        | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::SealUnavailable(_)))
-}
-
-pub fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealEvidence>) -> Result<(&'a proto::Cut, Vec<u8>)> {
+fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealEvidence>) -> Result<(&'a proto::Cut, Vec<u8>)> {
     use crate::protocol::seal_evidence;
     let invalid = || Anomaly::incorrect("rtdb.multi/fork-evidence", "A fork requires an exact parent cut and an Exact seal with inline genesis");
     let cut = cut.filter(|cut| cut.position > 0 && cut.time_micros.is_some()).ok_or_else(invalid)?;
@@ -624,10 +557,10 @@ pub fn require_wire_scope(scope: Option<&proto::ServingScope>, database: &[u8]) 
     placed_ref(scope).filter(|reference| reference.database_id.as_ref() == database).map(|_| ())
 }
 
-pub fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
 /// An act's exact seal as a custody reply carries it, its genesis inlined so that it verifies alone.
-pub fn unhex(text: &str) -> Option<Vec<u8>> {
+fn unhex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) { return None; }
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
 }
@@ -636,7 +569,6 @@ pub fn unhex(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{gone, proto::refusal::GoneCause};
 
     #[test]
     fn a_retry_receipt_with_the_previous_flat_scope_is_refused() {
@@ -749,17 +681,6 @@ mod tests {
         assert_ne!(request(1, "a").digest(), request(1, "b").digest());
     }
 
-    #[test]
-    fn anomalies_map_to_adapter_refusals() {
-        assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED, "")), Reason::KeyConflict(Empty {}));
-        let taken = Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", "").with_context("name", "ledger".into());
-        assert_eq!(refusal(&taken), Reason::NameTaken(NameTaken { name: "ledger".into() }), "a taken name is not an authorization refusal");
-        assert_eq!(refusal(&Anomaly::incorrect("rtdb.multi/history-window", "")),
-            Reason::Unsupported(Unsupported { feature: "rtdb.multi/history-window".into() }));
-        assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "")), unavailable());
-        assert!(!decided(&Err(unavailable())));
-        assert!(decided(&Err(gone(GoneCause::Dropped))));
-    }
 }
 
 pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {

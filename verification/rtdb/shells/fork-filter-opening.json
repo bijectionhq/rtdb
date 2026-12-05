@@ -101,7 +101,7 @@
         "rust/crates/adapter-server/src/lifecycle/hosted.rs"
       ],
       "require": {
-        "the fork receipt exposes the birth proof without the filter opening": "let\\s+birth\\s+=\\s+crate::protocol::seal_evidence::fork_birth\\(\\&birth\\)\\?;\\s+Ok\\(Done::Forked\\(proto::Forked\\s+\\{\\s+database_id:\\s+wire\\(child\\),\\s+at:\\s+Some\\(parent\\.clone\\(\\)\\),\\s+sealed:\\s+request\\.parent_seal\\.clone\\(\\),\\s+scope:\\s+Some\\(scope_proto\\(acted\\.require_scope\\(child\\)\\?\\)\\),\\s+birth:\\s+Some\\(birth\\),\\s+\\}\\)\\)",
+        "the fork receipt exposes the birth proof without the filter opening": "let\\s+birth\\s*=\\s*crate::protocol::seal_evidence::fork_birth\\(birth\\)\\?;\\s*Done::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*wire\\(scope\\.r#ref\\.database_id\\),\\s*at:\\s*request\\.parent_cut\\.clone\\(\\),\\s*sealed:\\s*request\\.parent_seal\\.clone\\(\\),\\s*scope:\\s*Some\\(scope_proto\\(scope\\)\\),\\s*birth:\\s*Some\\(birth\\),\\s*\\}\\)",
         "the split receipt copies the ordered child digests": "fn\\s+terminal_split\\(children:\\s+\\&\\[\\(Db,\\s+\\[u8;\\s+32\\]\\)\\]\\)\\s+\\->\\s+proto::TerminalSplit\\s+\\{\\s+proto::TerminalSplit\\s+\\{\\s+children:\\s+children\\.iter\\(\\)\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+proto::SplitChild\\s+\\{\\s+database_id:\\s+wire\\(\\*db\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\)\\.collect\\(\\),\\s+\\}\\s+\\}"
       }
     },

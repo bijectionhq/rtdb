@@ -1,12 +1,16 @@
 use rtdb_store::PutOutcome;
 use std::{sync::Arc, time::Duration};
 
+pub mod serve;
+
 pub use rtdb_store::directory::{Cell, Db, Pool};
-pub use rtdb_store::directory::registers::deadline::{DeadlineCommand, DeadlineEdit};
-pub use rtdb_store::directory::registers::dropped::DropOrigin;
+use rtdb_store::directory::{Millis, NodeId};
+pub use rtdb_store::directory::registers::deadline::DeadlineEdit;
+use rtdb_store::directory::registers::deadline::DeadlineCommand;
+use rtdb_store::directory::registers::dropped::DropOrigin;
 use rtdb_store::directory::registers::named::{ForkAttachment, NamedRecord, Provisioned};
-pub use rtdb_store::directory::registers::retry::{RetryId, RetryRecord};
-pub use rtdb_store::directory::registers::route::Tier;
+use rtdb_store::directory::registers::retry::{RetryId, RetryRecord};
+use rtdb_store::directory::registers::route::Tier;
 pub use rtdb_store::directory::registers::suspension::ScopeRef;
 pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence};
 
@@ -21,7 +25,9 @@ use crate::control::{Acts, RETRY_FOR, name_database};
 use crate::decide::{CLAIMED_ID_TAKEN, Outcome};
 use crate::head_evidence::{NameGone, name_gone};
 use crate::lifecycle_retries::LifecycleRetries;
+use crate::membership::Membership;
 use crate::peer::NodeRef;
+use tokio_util::sync::CancellationToken;
 use crate::wire::{Act, Acted, SuspensionRefusal};
 
 #[derive(Clone, Debug)]
@@ -74,11 +80,11 @@ impl Caller {
 }
 
 /// The database `name` binds, resolved from an adapter database id.
-pub struct Resolved {
-    pub db: Db,
-    pub name: String,
-    pub pool: Pool,
-    pub tier: Tier,
+struct Resolved {
+    db: Db,
+    name: String,
+    pool: Pool,
+    tier: Tier,
     named: NamedRecord,
 }
 
@@ -90,36 +96,41 @@ pub enum LifecycleRefusal {
     ForkNeverAdmitted,
     KeyConflict,
     Redirect(Option<NodeRef>),
+    Unsupported(&'static str),
+    RestoreCut { db: Db, cut: TerminalCut, reason: serve::RestoreRefusal },
+    Suspension { pool: Pool, cell: Cell, refusal: SuspensionRefusal },
+    Anomaly(Anomaly),
 }
 
-pub struct ForkPlacement {
-    pub pool: Pool,
-    pub tier: Tier,
-    pub history: Uuid,
+struct ForkPlacement {
+    pool: Pool,
+    tier: Tier,
+    history: Uuid,
 }
 
-pub enum SuspensionState {
+enum SuspensionState {
     Suspended(Suspension),
     Running(ScopeRef),
     Refused(SuspensionRefusal),
     Settling,
 }
 
-pub struct BirthReservation<'a> {
-    pub database: Db,
-    pub feed_key: &'a [u8],
-    pub owner: &'a RetryId,
-    pub request: &'a str,
-    pub pool: Pool,
-    pub tier: Tier,
+struct BirthReservation<'a> {
+    database: Db,
+    feed_key: &'a [u8],
+    owner: &'a RetryId,
+    request: &'a str,
+    pool: Pool,
+    tier: Tier,
 }
 
-pub enum ReservedBirth<'a> {
+enum ReservedBirth<'a> {
     Deployment { name: &'a str, history: Db, grants: &'a [String] },
     Fork,
 }
 
-pub struct LifecycleDirectory {
+/// Serves cell lifecycle requests through the placement nodes and owns their retry records.
+pub struct CellLifecycle {
     registers: Registers,
     cell: Cell,
     retries: LifecycleRetries,
@@ -127,34 +138,40 @@ pub struct LifecycleDirectory {
     options: LifecycleOptions,
 }
 
-impl LifecycleDirectory {
+impl CellLifecycle {
     pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions, clock: &'static dyn HostClock) -> Self {
         let retry_pool = options.pool.clone().unwrap_or_else(|| Pool::new("control"));
         let retries = LifecycleRetries::new(registers.clone(), retry_pool, Arc::clone(&acts), options.retry_for, options.armed_by.clone(), clock);
         Self { registers, cell, retries, acts, options }
     }
 
-    pub fn cell(&self) -> &Cell { &self.cell }
+    pub fn retry_pool(&self) -> &Pool { self.retries.pool() }
 
-    pub fn retries(&self) -> &LifecycleRetries { &self.retries }
+    pub async fn run_retry_expiry(&self, membership: &Membership, node: &NodeId, cancellation: CancellationToken) {
+        self.retries.run_expiry(membership, node, cancellation).await;
+    }
 
-    pub fn placement(&self, caller: &Caller) -> Option<(Pool, Tier)> {
+    pub async fn expire_retries(&self, prefixes: impl IntoIterator<Item = u8>, now: Millis) -> Result<usize> {
+        self.retries.expire_due(prefixes, now).await
+    }
+
+    fn placement(&self, caller: &Caller) -> Option<(Pool, Tier)> {
         caller.create_pool(&self.options).map(|pool| (pool, self.options.tier))
     }
 
-    pub async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
+    async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
         self.acts.act(pool, db, act).await
     }
 
-    pub async fn name_database(&self, pool: &Pool, db: Db, name: &str) -> Result<()> {
+    async fn name_database(&self, pool: &Pool, db: Db, name: &str) -> Result<()> {
         name_database(&self.registers, &self.cell, pool, db, name).await
     }
 
-    pub async fn is_provisioned(&self, db: Db) -> Result<bool> {
+    async fn is_provisioned(&self, db: Db) -> Result<bool> {
         Ok(self.registers.named_records().named(&self.cell, db).await?.is_some_and(|named| named.value.provisioned.is_some()))
     }
 
-    pub async fn require_access(&self, db: Db, principal: &str) -> Result<std::result::Result<(), LifecycleRefusal>> {
+    async fn require_access(&self, db: Db, principal: &str) -> Result<std::result::Result<(), LifecycleRefusal>> {
         let access = self.registers.named_records().binding(&self.cell, db).await?
             .and_then(|named| named.provisioned).map(|provisioned| provisioned.access);
         Ok(match access {
@@ -164,12 +181,12 @@ impl LifecycleDirectory {
         })
     }
 
-    pub async fn dropped(&self, pool: &Pool, db: Db, origin: &DropOrigin) -> Result<Option<DropRecord>> {
+    async fn dropped(&self, pool: &Pool, db: Db, origin: &DropOrigin) -> Result<Option<DropRecord>> {
         self.registers.quarantines().require_clear(&self.cell, db).await?;
         Ok(self.registers.drops().dropped(pool, db).await?.filter(|record| record.origin == *origin))
     }
 
-    pub async fn attach(
+    async fn attach(
         &self, caller: &Caller, db: Db, id: &RetryId, name: &str, grants: &[String], committed: impl FnOnce(&str) -> bool,
     ) -> Result<std::result::Result<ForkPlacement, LifecycleRefusal>> {
         let attachment = ForkAttachment { name: name.to_owned(), principals: grant_principals(grants)? };
@@ -201,7 +218,7 @@ impl LifecycleDirectory {
         Ok(Ok(ForkPlacement { pool, tier, history }))
     }
 
-    pub async fn reserve_restore(&self, id: &RetryId, target: &Resolved, kept: Db, keep_as: &str) -> Result<bool> {
+    async fn reserve_restore(&self, id: &RetryId, target: &Resolved, kept: Db, keep_as: &str) -> Result<bool> {
         let Some(mut provisioned) = target.named.provisioned.clone() else { return Ok(true); };
         provisioned.owner = id.clone();
         provisioned.history = kept.0;
@@ -213,7 +230,7 @@ impl LifecycleDirectory {
                 record.value.name == birth.name && record.value.provisioned == birth.provisioned))
     }
 
-    pub async fn replay_terminal(
+    async fn replay_terminal(
         &self, caller: &Caller, db: Db, decision: TerminalDecision,
     ) -> Result<std::result::Result<Acted, LifecycleRefusal>> {
         let terminals = self.registers.terminals();
@@ -234,7 +251,7 @@ impl LifecycleDirectory {
         Ok(Ok(self.acts.act(&kept.value.pool, Some(db), &act).await?))
     }
 
-    pub async fn read_suspension(&self, db: Db, writer_epoch: u64) -> Result<SuspensionState> {
+    async fn read_suspension(&self, db: Db, writer_epoch: u64) -> Result<SuspensionState> {
         let record = self.registers.suspensions().suspension(&self.cell, db).await?.map(|record| record.value);
         let reference = ScopeRef { database_id: db, writer_epoch };
         Ok(match record {
@@ -251,7 +268,7 @@ impl LifecycleDirectory {
         })
     }
 
-    pub async fn resolve(&self, caller: &Caller, db: Db) -> Result<std::result::Result<Resolved, LifecycleRefusal>> {
+    async fn resolve(&self, caller: &Caller, db: Db) -> Result<std::result::Result<Resolved, LifecycleRefusal>> {
         let Some(named) = self.registers.named_records().binding(&self.cell, db).await? else {
             return Ok(Err(LifecycleRefusal::Gone(NameGone::Unknown)));
         };
@@ -267,7 +284,7 @@ impl LifecycleDirectory {
         Ok(Ok(Resolved { db, name, pool: route.value.pool, tier: route.value.tier, named }))
     }
 
-    pub async fn answer(
+    async fn answer(
         &self, pool: &Pool, name: &str, subject: Option<&Resolved>, acted: &Acted,
     ) -> Result<std::result::Result<Option<Db>, LifecycleRefusal>> {
         Ok(match acted.outcome.outcome()? {
@@ -285,7 +302,7 @@ impl LifecycleDirectory {
 
     /// The database the deployment `name` binds, with its `named/` record written so the drop resolves it, or the one
     /// its `Dropped` record names; else the `Gone` to answer. A pool `caller` may not act for is `Forbidden`.
-    pub async fn deployment_database(&self, caller: &Caller, name: &str) -> Result<std::result::Result<Db, LifecycleRefusal>> {
+    async fn deployment_database(&self, caller: &Caller, name: &str) -> Result<std::result::Result<Db, LifecycleRefusal>> {
         rtdb_types::lineage::validate_deployment_name(name)?;
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else { return Ok(Err(LifecycleRefusal::Gone(NameGone::Unknown))) };
         let pool = route.value.pool;
@@ -302,12 +319,12 @@ impl LifecycleDirectory {
     }
 
     /// The pool the name `db`'s `named/` record names routes to.
-    pub async fn routed_pool(&self, db: Db) -> Result<Option<Pool>> {
+    async fn routed_pool(&self, db: Db) -> Result<Option<Pool>> {
         let Some(named) = self.registers.named_records().binding(&self.cell, db).await? else { return Ok(None) };
         Ok(self.registers.routes().route(&self.cell, &named.name).await?.map(|route| route.value.pool))
     }
 
-    pub async fn reserve_birth(&self, birth: BirthReservation<'_>, kind: ReservedBirth<'_>) -> Result<()> {
+    async fn reserve_birth(&self, birth: BirthReservation<'_>, kind: ReservedBirth<'_>) -> Result<()> {
         let BirthReservation { database, feed_key, owner, request, pool, tier } = birth;
         let (name, history, access, is_fork) = match kind {
             ReservedBirth::Deployment { name, history, grants } => {
