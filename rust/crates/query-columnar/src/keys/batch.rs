@@ -9,7 +9,7 @@ use rtdb_types::{AllocationScope, ListKind, LogicalType, MemoryBudget, MemoryRes
 use crate::{Column, ColumnBatch, FloatVector, ScalarColumn, ScalarKey, nonnull, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
-use crate::gather::{SelectionCustody, project_columns};
+use crate::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
 use super::equality::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
 
 #[derive(Clone, Copy)]
@@ -925,7 +925,7 @@ impl BatchKeyIndex {
         lease.shrink_to(batch_bytes)?;
         let sources: Vec<_> = batches.iter().map(|(batch, _)| batch).collect();
         let columns: Vec<_> = (0..width).collect();
-        ColumnBatch::take_rows_with_custody(&sources, &rows, &columns, true, context.memory())
+        gather_rows(&sources, &rows, &columns, GatherCustody::RetainSources, context.memory())
             .map(Some)
     }
 

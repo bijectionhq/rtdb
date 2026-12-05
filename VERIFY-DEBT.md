@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-columnar): expose funded gather separately from the batch` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib batch_contract and cargo test --locked -p rtdb-query-columnar --lib result and cargo test --locked -p rtdb-query --lib materialized.
+
 - `refactor(query): put retained key projections with their consumers` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib keys and cargo test --locked -p rtdb-query --lib membership_key_tests and cargo test --locked -p rtdb-query --lib ranked_keys.
 
 - `refactor(query-columnar): separate funded span operations from batches` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib batch_contract and cargo test --locked -p rtdb-query-aggregate --lib window.

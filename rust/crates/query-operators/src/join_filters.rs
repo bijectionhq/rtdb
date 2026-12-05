@@ -1,3 +1,5 @@
+#[cfg(test)]
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
@@ -697,7 +699,7 @@ mod tests {
             let source = ColumnBatch::settled(vec![Column::Arrow {
                 array, field: Arc::new(rtdb_columnar::to_field("_iid", &logical).unwrap()), logical: Some(logical),
             }], 2, custody).unwrap();
-            let selected = ColumnBatch::take_rows(&[&source], &[(0, 1), (0, 0)], &[0], &memory).unwrap();
+            let selected = gather_rows(&[&source], &[(0, 1), (0, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
             assert!(selected.columns[0].bound(1).unwrap() > memory.limit_bytes());
             let mut builder = PushdownBuilder {
                 keys: vec![Key {

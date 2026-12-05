@@ -1,3 +1,4 @@
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
@@ -87,7 +88,7 @@ impl BatchCursor for LabelScoped {
             if rows.is_empty() { continue; }
             if rows.len() == batch.len && batch.columns.len() == self.width { return Ok(Some(batch)); }
             let positions: Vec<usize> = (0..self.width).collect();
-            return ColumnBatch::take_rows(std::slice::from_ref(&batch), &rows, &positions, &self.memory).map(Some);
+            return gather_rows(std::slice::from_ref(&batch), &rows, &positions, GatherCustody::Compact, &self.memory).map(Some);
         }
         Ok(None)
     }

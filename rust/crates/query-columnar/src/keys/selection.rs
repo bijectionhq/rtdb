@@ -1,3 +1,4 @@
+use crate::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, ops::Range, sync::Arc};
 
 use rtdb_types::{AnomalyKind, LogicalType, MemoryBudget, MemoryReservation, Result};
@@ -21,13 +22,13 @@ pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: 
     }
     let positions: Vec<_> = (0..batch.columns.len()).collect();
     if rows.len() < batch.len {
-        match ColumnBatch::take_rows_with_custody(&[batch], rows, &positions, false, memory) {
+        match gather_rows(&[batch], rows, &positions, GatherCustody::Compact, memory) {
             Ok(output) => return Ok(output),
             Err(error) if error.is(AnomalyKind::ResourceExhausted) => {}
             Err(error) => return Err(error),
         }
     }
-    ColumnBatch::take_rows_with_custody(&[batch], rows, &positions, true, memory)
+    gather_rows(&[batch], rows, &positions, GatherCustody::RetainSources, memory)
 }
 
 fn select_key_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
@@ -93,6 +94,6 @@ pub fn compact_group_key_columns(batch: &ColumnBatch, rows: &[(usize, usize)], p
     let width = positions.map_or(batch.columns.len(), <[usize]>::len);
     let _positions = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
     let output_positions: Vec<_> = (0..width).collect();
-    let picked = ColumnBatch::take_rows_with_custody(&[batch], rows, positions.unwrap_or(&output_positions), true, memory)?;
+    let picked = gather_rows(&[batch], rows, positions.unwrap_or(&output_positions), GatherCustody::RetainSources, memory)?;
     project_columns(&picked, &output_positions, SelectionCustody::Detach, memory)
 }

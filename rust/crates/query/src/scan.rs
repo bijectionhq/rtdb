@@ -1,3 +1,4 @@
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use rtdb_observe::storage_trace::{self, QueryStage, StorageTrace};
 use crate::point_trace::{self, PointSample};
 
@@ -522,7 +523,7 @@ fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: 
     let slots = (0..rows.len()).zip(rows.iter().map(|(row, _)| row.row)).collect::<Vec<_>>();
     let sources: Vec<_> = rows.iter().map(|(row, _)| Arc::clone(&row.batch)).collect();
     let columns: Vec<_> = (0..scan.columns.len() - usize::from(position.is_some())).collect();
-    let mut output = rtdb_query_columnar::ColumnBatch::take_rows(&sources, &slots, &columns, memory)?;
+    let mut output = gather_rows(&sources, &slots, &columns, GatherCustody::Compact, memory)?;
     let Some(position) = position else { return Ok(Some(output)); };
     let reservation = memory.reserve(256 + rows.len() * 8)?;
     output.append_column(rtdb_query_columnar::Column::Arrow {
@@ -759,7 +760,7 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
             drop(ids);
             if !order.is_empty() {
                 self.remaining -= order.len();
-                let batch = ColumnBatch::take_rows(&batches, &order, &self.projection, memory);
+                let batch = gather_rows(&batches, &order, &self.projection, GatherCustody::Compact, memory);
                 if self.remaining == 0 {
                     drop(order);
                     drop(batches);
@@ -1225,7 +1226,7 @@ impl ScanVerifier<'_> {
         if let Some(reuse) = reuse
             && let Some(positions) = scan.columns.iter().map(|field| reuse.position(field.id)).collect::<Option<Vec<_>>>() {
             self.execution.context.check_cancelled()?;
-            return rtdb_query_columnar::ColumnBatch::take_rows(reuse.batches, reuse.rows, &positions, memory);
+            return gather_rows(reuse.batches, reuse.rows, &positions, GatherCustody::Compact, memory);
         }
         let mut inputs = BTreeMap::<_, BTreeSet<u32>>::new();
         for row in rows {

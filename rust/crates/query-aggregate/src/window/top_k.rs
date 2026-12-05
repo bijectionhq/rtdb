@@ -1,3 +1,4 @@
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{
     cmp::Ordering,
     collections::{BinaryHeap, VecDeque},
@@ -258,7 +259,7 @@ impl TopKWindow {
             if page.is_empty() { break; }
             let sources = page.iter().map(|(_, candidate)| candidate.batch.as_ref()).collect::<Vec<_>>();
             let picks = page.iter().enumerate().map(|(index, (_, candidate))| (index, candidate.row)).collect::<Vec<_>>();
-            let mut batch = ColumnBatch::take_rows(&sources, &picks, &self.positions, context.memory())?;
+            let mut batch = gather_rows(&sources, &picks, &self.positions, GatherCustody::Compact, context.memory())?;
             let (rank, reservation) = ordinal_column_by(page.len(), &self.rank_name, context, |row| page[row].0 as i64 + 1)?;
             batch.append_column(rank, reservation, context.memory())?;
             admit(&mut output_inventory, 2 * size_of::<ColumnBatch>(), self.options.memory_bytes)?;

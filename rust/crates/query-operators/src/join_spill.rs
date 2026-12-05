@@ -1,3 +1,4 @@
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, sync::Arc};
 
 use arrow_array::{Array, RecordBatch, RecordBatchOptions};
@@ -307,7 +308,7 @@ impl SpilledBlocks {
             for (picks, offsets) in partitions.into_iter().zip(&mut offsets) {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
-                let selected = ColumnBatch::take_rows(&[&batch], &picks, &positions, memory)?;
+                let selected = gather_rows(&[&batch], &picks, &positions, GatherCustody::Compact, memory)?;
                 let at = writer.position()?;
                 if compatible_schema(&self.schema.logical)
                     && let Some((record, _copied, _reservation)) = self.schema.record(&selected, context)? {

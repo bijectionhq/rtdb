@@ -1,5 +1,6 @@
 //! Equi-joins of batch inputs on column equalities.
 //! Build rows are indexed in input order and the probe gathers its matches from the saved column positions.
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -787,7 +788,7 @@ impl Spec {
                 selected.push((0, row), memory)?;
             }
         }
-        ColumnBatch::take_rows(&[&probe], &selected.rows, &columns, memory).map(Some)
+        gather_rows(&[&probe], &selected.rows, &columns, GatherCustody::Compact, memory).map(Some)
     }
 
     #[allow(clippy::too_many_arguments)]

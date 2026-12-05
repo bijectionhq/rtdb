@@ -1,3 +1,4 @@
+use crate::gather::{GatherCustody, gather_rows};
 use super::*;
 use arrow_array::Array;
 use rtdb_columnar::copy_array;
@@ -28,7 +29,7 @@ fn result_arrays_keep_their_projected_source_grants() -> Result<()> {
     input.append_column(nested, memory.reserve(112 * 1024)?, &memory)?;
     let scalar_charge = Arc::downgrade(input.column_reservation(0));
     let list_charge = Arc::downgrade(input.column_reservation(1));
-    let projected = input.duplicate_for_replay(&memory)?;
+    let projected = input.try_clone(&memory)?;
     drop(input);
 
     let schema = Schema::new([("scalar", integer), ("list", list)].into_iter().enumerate().map(|(index, (name, data_type))| {
@@ -114,8 +115,8 @@ fn spatial_probe_relayouts_only_selected_union_rows_under_a_small_grant() -> Res
     let array = copy_array(&text, &values)?;
     let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &text)?])), vec![array]).unwrap();
     let source = crate::ColumnBatch::from_owned(OwnedBatch::new(batch, &source_memory)?)?;
-    let picked = crate::ColumnBatch::take_rows_with_custody(
-        &[&source], &[(0, 1), (0, 1)], &[0], true, &selected_memory,
+    let picked = gather_rows(
+        &[&source], &[(0, 1), (0, 1)], &[0], GatherCustody::RetainSources, &selected_memory,
     )?;
     let field = to_field("v", &target)?;
     let (array, _reservation) = crate::relayout_spatial_probe_output(
@@ -144,7 +145,7 @@ fn result_conformance_uses_only_active_scalar_legs_of_mixed_selections() -> Resu
     };
     let first = input(mixed, &[Value::I64(19), Value::Utf8("first".into()), Value::Null])?;
     let second = input(text, &[Value::Utf8("x".repeat(1 << 20)), Value::Utf8("second".into())])?;
-    let select = |rows| ColumnBatch::take_rows_with_custody(&[&first, &second], rows, &[0], true, &output_memory);
+    let select = |rows| gather_rows(&[&first, &second], rows, &[0], GatherCustody::RetainSources, &output_memory);
     let schema = Schema::new(vec![rtdb_plan::Field {
         id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
         qualified_only: false, unnamed: false, data_type: target.clone(),
@@ -241,7 +242,7 @@ fn result_conformance_compacts_sparse_sources_before_widening_to_a_union() -> Re
     values[1] = Value::Utf8("winner".into());
     let input = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &text)?])), vec![copy_array(&text, &values)?]).unwrap();
     let input = ColumnBatch::from_owned(OwnedBatch::new(input, &source_memory)?)?;
-    let picked = ColumnBatch::take_rows_with_custody(&[&input], &[(0, 2), (0, 1), (0, 1)], &[0], true, &output_memory)?;
+    let picked = gather_rows(&[&input], &[(0, 2), (0, 1), (0, 1)], &[0], GatherCustody::RetainSources, &output_memory)?;
     let field = to_field("v", &target)?;
     let (output, _scratch) = relayout_output(&picked.columns[0], &target, &field, &output_memory)?.unwrap();
     let read = |row| rtdb_columnar::read_value(&field, output.as_ref(), row);
@@ -261,7 +262,7 @@ fn result_conformance_preserves_decimal_parameters_when_selecting_a_union_leg() 
     let source = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &mixed)?])),
         vec![copy_array(&mixed, &[Value::I64(19), value.clone()])?]).unwrap();
     let source = ColumnBatch::from_owned(OwnedBatch::new(source, &memory)?)?;
-    let select = || ColumnBatch::take_rows_with_custody(&[&source], &[(0, 1)], &[0], true, &memory);
+    let select = || gather_rows(&[&source], &[(0, 1)], &[0], GatherCustody::RetainSources, &memory);
     let schema = |data_type| Schema::new(vec![rtdb_plan::Field {
         id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
         qualified_only: false, unnamed: false, data_type,
@@ -295,7 +296,7 @@ fn query_output_gathers_only_selected_float_union_components_into_plain_lists() 
         let array = copy_array(&source, &values).unwrap();
         let input = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &source).unwrap()])), vec![array]).unwrap();
         let input = crate::ColumnBatch::from_owned(OwnedBatch::new(input, &memory).unwrap()).unwrap();
-        let picked = crate::ColumnBatch::take_rows_with_custody(&[&input], &[(0, 2), (0, 1)], &[0], true, &memory).unwrap();
+        let picked = gather_rows(&[&input], &[(0, 2), (0, 1)], &[0], GatherCustody::RetainSources, &memory).unwrap();
         let field = to_field("v", &target).unwrap();
         let typed = picked.columns[0].relayout_floats(picked.len, &field, &memory).unwrap();
         assert!(typed.is_some());
@@ -389,7 +390,7 @@ fn document_result_gathers_vectors_beside_a_selected_keyword_alias() {
         field: Arc::new(to_field("v", &keyword).unwrap()),
         logical: Some(keyword),
     }], 1, memory.reserve(4096).unwrap()).unwrap();
-    let picked = crate::ColumnBatch::take_rows_with_custody(&[&input, &plain], &[(0, 0), (1, 0)], &[0], true, &memory).unwrap();
+    let picked = gather_rows(&[&input, &plain], &[(0, 0), (1, 0)], &[0], GatherCustody::RetainSources, &memory).unwrap();
     let schema = Schema::new(vec![rtdb_plan::Field {
         id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
         qualified_only: false, unnamed: false, data_type: target,

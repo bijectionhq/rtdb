@@ -1,4 +1,5 @@
 //! Stable sorting of batch positions, with Arrow spill runs.
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
@@ -739,7 +740,7 @@ fn gather<'a>(
             (slot, row)
         })
         .collect::<Vec<_>>();
-    ColumnBatch::take_rows(&sources, &rows, columns, memory)
+    gather_rows(&sources, &rows, columns, GatherCustody::Compact, memory)
 }
 
 fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) -> Result<usize> {

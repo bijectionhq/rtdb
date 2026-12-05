@@ -140,7 +140,7 @@ impl BatchCursor for MemoryReference {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.context.check_cancelled()?;
         let Some(batch) = self.replay.pages.get(self.next) else { return Ok(None); };
-        let batch = batch.duplicate_for_replay(&self.context.memory)?;
+        let batch = batch.try_clone(&self.context.memory)?;
         self.next += 1;
         Ok(Some(batch))
     }
@@ -418,12 +418,12 @@ mod tests {
                 vec![Column::Values(vec![value.clone()])], 1, source.reserve(0).unwrap(),
             ).unwrap();
             let too_small = memory.scope_with_limit(1024);
-            let error = batch.duplicate_for_replay(&too_small).err().unwrap();
+            let error = batch.try_clone(&too_small).err().unwrap();
             assert_eq!(error.code, "rtdb/memory-budget-exceeded");
             assert_eq!(too_small.used_bytes(), 0);
 
             let copies = memory.scope_with_limit(8192);
-            let replayed = batch.duplicate_for_replay(&copies).unwrap();
+            let replayed = batch.try_clone(&copies).unwrap();
             drop(batch);
             assert_eq!(source.used_bytes() > 0, packed);
             assert!(copies.used_bytes() >= 2048);

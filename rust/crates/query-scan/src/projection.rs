@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(Arc::as_ptr(output.column_reservation(1)), original.as_ptr());
         assert_eq!(memory.used_bytes(), 8192 + 256 + 3 * size_of::<Column>() + 2 * size_of::<Arc<MemoryReservation>>()
             + output.columns[0].retained_bytes().unwrap() + output.columns[2].retained_bytes().unwrap());
-        let replay = output.duplicate_for_replay(&memory).unwrap();
+        let replay = output.try_clone(&memory).unwrap();
         drop(output);
         assert_eq!(Arc::as_ptr(replay.column_reservation(1)), original.as_ptr());
         drop(replay);

@@ -788,7 +788,7 @@ impl ColumnBatch {
         if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
         Ok(Self { columns, len, reservation, appended: Vec::new() })
     }
-    pub fn duplicate_for_replay(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn try_clone(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let width = self.columns.len();
         let base = width.checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
@@ -799,7 +799,7 @@ impl ColumnBatch {
                 })?,
                 Column::Selected(_) => 0,
                 Column::Values(values) => values.iter().try_fold(0usize, |bytes, value| {
-                    let shared = Self::replay_value_backing(value)?;
+                    let shared = Self::cloned_value_backing(value)?;
                     let owned = value.retained_bytes()?.checked_sub(shared).ok_or_else(size_error)?;
                     bytes.checked_add(owned).ok_or_else(size_error)
                 })?,
@@ -813,7 +813,7 @@ impl ColumnBatch {
             let shares_storage = match column {
                 Column::Arrow { .. } | Column::Selected(_) => true,
                 Column::Values(values) => values.iter().try_fold(false, |shared, value| {
-                    Ok::<_, rtdb_types::Anomaly>(shared || Self::replay_value_backing(value)? != 0)
+                    Ok::<_, rtdb_types::Anomaly>(shared || Self::cloned_value_backing(value)? != 0)
                 })?,
             };
             let owner = if shares_storage { self.column_reservation(position) } else { &reservation };
@@ -823,10 +823,10 @@ impl ColumnBatch {
         Ok(Self { columns, len: self.len, reservation, appended })
     }
 
-    fn replay_value_backing(value: &Value) -> Result<usize> {
+    fn cloned_value_backing(value: &Value) -> Result<usize> {
         fn sum<'a>(mut values: impl Iterator<Item = &'a Value>) -> Result<usize> {
             values.try_fold(0usize, |bytes, value| {
-                bytes.checked_add(ColumnBatch::replay_value_backing(value)?).ok_or_else(size_error)
+                bytes.checked_add(ColumnBatch::cloned_value_backing(value)?).ok_or_else(size_error)
             })
         }
 
@@ -927,35 +927,6 @@ impl ColumnBatch {
             appended.push(charge);
         }
         Ok(Self { columns, len: self.len, reservation, appended })
-    }
-
-    /// Gathers nonempty positions in already resolved batches without building row objects.
-    pub fn take_rows(
-        sources: &[impl std::borrow::Borrow<Self>], rows: &[(usize, usize)], positions: &[usize], memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        Self::take_rows_with_custody(sources, rows, positions, false, memory)
-    }
-
-    pub fn take_rows_with_custody(
-        sources: &[impl std::borrow::Borrow<Self>], rows: &[(usize, usize)], positions: &[usize],
-        retain_sources: bool, memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let source = |batch: usize| sources[batch].borrow();
-        if rows.is_empty() || sources.iter().map(|source| source.borrow()).any(|source| positions.iter().any(|&position| position >= source.columns.len()))
-            || rows.iter().any(|&(batch, row)| sources.get(batch).is_none_or(|source| row >= source.borrow().len))
-        {
-            return Err(invalid("column-gather", "Row position is outside its source batch"));
-        }
-        let mut reservation = memory.reserve(positions.len().saturating_mul(256).saturating_add(256))?;
-        let mut columns = Vec::with_capacity(positions.len());
-        for &position in positions {
-            let (column, _scratch) = gather_column_cells(source, rows.iter().copied().map(Some), rows.len(), position, retain_sources, memory)?;
-            let retained = column.retained_bytes()?;
-            let lease = Arc::get_mut(&mut reservation).expect("ordered gather owns its reservation");
-            lease.grow_to(lease.bytes().checked_add(retained).ok_or_else(size_error)?)?;
-            columns.push(column);
-        }
-        Self::settled(columns, rows.len(), reservation)
     }
 
     /// A page of rows as columns of values, charged as each column is built.
@@ -2085,7 +2056,7 @@ impl Column {
             Self::Selected(_) => Arc::clone(owner),
             Self::Values(values) => {
                 let (copied, shared) = values.iter().try_fold((0usize, false), |(bytes, shared), value| {
-                    let backing = ColumnBatch::replay_value_backing(value)?;
+                    let backing = ColumnBatch::cloned_value_backing(value)?;
                     let copied = value.retained_bytes()?.checked_sub(backing).ok_or_else(size_error)?;
                     Ok::<_, rtdb_types::Anomaly>((bytes.checked_add(copied).ok_or_else(size_error)?, shared || backing != 0))
                 })?;

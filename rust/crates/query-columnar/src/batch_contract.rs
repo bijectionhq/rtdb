@@ -1,3 +1,4 @@
+use crate::gather::{GatherCustody, gather_rows};
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, NullArray, UnionArray};
@@ -287,7 +288,7 @@ fn ordered_gather_composes_previous_selections_and_keeps_arrow_custody() {
     drop(buffers);
     let inputs = [first, second];
 
-    let gathered = ColumnBatch::take_rows(&inputs, &[(1, 1), (0, 0), (1, 0), (1, 1), (0, 0)], &[0], &memory).unwrap();
+    let gathered = gather_rows(&inputs, &[(1, 1), (0, 0), (1, 0), (1, 1), (0, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
     drop(inputs);
 
     let Column::Selected(selected) = &gathered.columns[0] else { panic!("Expected Arrow positions") };
@@ -329,7 +330,7 @@ fn ordered_gather_keeps_missing_fixed_binary_as_positions() {
     let page = |column| ColumnBatch::settled(vec![column], 1, memory.reserve(256).unwrap()).unwrap();
     let inputs = [page(column), page(null)];
 
-    let gathered = ColumnBatch::take_rows(&inputs, &[(1, 0), (0, 0)], &[0], &memory).unwrap();
+    let gathered = gather_rows(&inputs, &[(1, 0), (0, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
 
     assert!(matches!(gathered.columns[0], Column::Selected(_)));
     assert_eq!(gathered.columns[0].value(0).unwrap(), Value::Null);
@@ -347,7 +348,7 @@ fn a_flat_gather_admits_many_matches_at_arrow_width() {
     let page = ColumnBatch::settled(vec![column], 1, memory.reserve(256).unwrap()).unwrap();
     let rows = vec![(0, 0); 65_536];
 
-    let output = ColumnBatch::take_rows(&[page], &rows, &[0], &memory).unwrap();
+    let output = gather_rows(&[page], &rows, &[0], GatherCustody::Compact, &memory).unwrap();
 
     let Column::Arrow { array, .. } = &output.columns[0] else { panic!("Expected an Arrow vector") };
     let array = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();

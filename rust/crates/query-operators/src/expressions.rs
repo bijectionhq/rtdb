@@ -1,3 +1,5 @@
+#[cfg(test)]
+use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use crate::unnest::FilteredUnnestCounts;
 //! Column-at-a-time pages: a scan gathers the cells its visible rows resolve to into one column per output field,
 //! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
@@ -4073,7 +4075,7 @@ mod tests {
         let expression = Expr::Call {
             name: "_patch".into(), return_type: rtdb_plan::function_type_with_args("_patch", &args).unwrap(), args: args.clone(),
         };
-        let mut cursor = record_projection_cursor(batch.duplicate_for_replay(&memory).unwrap(), schema.clone(), vec![expression], &memory);
+        let mut cursor = record_projection_cursor(batch.try_clone(&memory).unwrap(), schema.clone(), vec![expression], &memory);
         assert!(rtdb_query_functions::patch_column(&args, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &cursor.execution.projection_inputs())
             .unwrap().is_some());
         drop(batch);
@@ -4373,15 +4375,15 @@ mod tests {
         let sources = [read(&first), read(&second), read(&Value::Null)];
         let mut output = field(0, ScalarType::I64);
         output.data_type = LogicalType::list(first.logical_type().join(&second.logical_type()));
-        let homogeneous = ColumnBatch::take_rows(&sources, &[(0, 0)], &[0], &memory).unwrap();
+        let homogeneous = gather_rows(&sources, &[(0, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
         let (column, _charge) = rtdb_query_aggregate::list_collection::collect_lists(&homogeneous, vec![0, 1], vec![true], &output, &memory).unwrap();
         assert!(matches!(column, Column::Arrow { .. }));
         assert_eq!(column.value(0).unwrap(), Value::list(vec![first.clone()]));
 
-        let heterogeneous = ColumnBatch::take_rows(&sources, &[(0, 0), (1, 0)], &[0], &memory).unwrap();
+        let heterogeneous = gather_rows(&sources, &[(0, 0), (1, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
         let (column, _charge) = rtdb_query_aggregate::list_collection::collect_lists(&heterogeneous, vec![0, 2], vec![true], &output, &memory).unwrap();
         assert_eq!(column.value(0).unwrap(), Value::list(vec![first.clone(), second]));
-        let sparse = ColumnBatch::take_rows(&sources, &[(0, 0), (2, 0)], &[0], &memory).unwrap();
+        let sparse = gather_rows(&sources, &[(0, 0), (2, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
         let (column, _charge) = rtdb_query_aggregate::list_collection::collect_lists(&sparse, vec![0, 2], vec![true], &output, &memory).unwrap();
         assert_eq!(column.value(0).unwrap(), Value::list(vec![first, Value::Null]));
     }
@@ -4439,7 +4441,7 @@ mod tests {
                 arrow(Arc::new(StringArray::from(vec!["first", "second"])), ScalarType::Utf8),
             ]),
         ];
-        let result = ColumnBatch::take_rows(&sources, &[(1, 1), (0, 0), (1, 0)], &[0, 1], &memory).unwrap();
+        let result = gather_rows(&sources, &[(1, 1), (0, 0), (1, 0)], &[0, 1], GatherCustody::Compact, &memory).unwrap();
         assert!(result.columns.iter().all(|column| matches!(column, Column::Arrow { .. })));
         assert_eq!(result.columns[0].value(0).unwrap(), Value::I64(40));
         assert_eq!(result.columns[0].value(1).unwrap(), Value::I64(10));
