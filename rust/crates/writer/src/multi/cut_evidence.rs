@@ -120,7 +120,7 @@ impl WriteView<'_> {
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let birth = self.birth_segment(segment);
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
-        if (!birth && through.0 < floor.position) || archive.contains(range).await? { return Ok(()); }
+        if through.0 < floor.position || archive.contains(range).await? { return Ok(()); }
         let mut after = segment.genesis.predecessor_end();
         let mut seals = Vec::new();
         let mut openings = Vec::new();
@@ -180,14 +180,15 @@ impl super::MultiDatabase {
     pub(super) async fn recover_archive_prefix(&mut self, opened: Lsn) -> Result<()> {
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
+        let head = seat.log.head().await.map_err(log_error)?;
+        let floor = RestorableFloor::from_head(&head).map_err(log_error)?;
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
             let through = opened.min(end);
             let mut next = segment.genesis.base;
             if next > through { continue; }
             let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database);
-            let birth = self.write_view().birth_segment(segment);
-            if archive.contains(archive_range(segment, end)).await? || (!birth && end.0 < archive.floor().await?) { continue; }
+            if end.0 < floor.position || archive.contains(archive_range(segment, end)).await? { continue; }
             while next <= through {
                 let page = seat.log.reads.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
                 let start = next;

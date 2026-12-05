@@ -31,7 +31,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "retained births decode under the same database and verified seal": "fn\\s+decode_birth\\(db:\\s+\\&DbRef,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+ReadResult<Option<rtdb_types::sealed_frame::SealedBirth>>\\s+\\{\\s+if\\s+bytes\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+birth\\s+=\\s+rtdb_types::sealed_frame::SealedBirth::decode\\(bytes\\)\\.map_err\\(\\|_\\|\\s+Refusal::Corrupted\\)\\?;\\s+if\\s+birth\\.witness\\.genesis\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+Ok\\(Some\\(birth\\)\\)\\s+\\}",
+        "retained births decode under the same database and verified seal": "fn\\s+decode_birth\\(db: &DbRef, bytes: &\\[u8\\]\\) -> ReadResult<Option<SealedBirth>> \\{\\s*if bytes\\.is_empty\\(\\) \\{ return Ok\\(None\\); \\}\\s*let birth = SealedBirth::decode\\(bytes\\)\\.map_err\\(\\|_\\| Refusal::Corrupted\\)\\?;\\s*if !birth\\.witness\\.genesis\\.db\\.same_database\\(db\\) \\{ return Err\\(Refusal::Corrupted\\); \\}\\s*Ok\\(Some\\(birth\\)\\)",
         "the forked feed event carries the encoded signed birth": "let\\s+evidence\\s+=\\s+birth\\.encode\\(\\)\\.map_err\\(\\|_\\|\\s+Refusal::Corrupted\\)\\?;[\\s\\S]*?match\\s+self\\.write_head\\(\\&head,\\s+\\&key,\\s+bytes,\\s+Condition::Matches\\(tag\\),\\s+Some\\(\\(ChangeKind::Forked,\\s+\\&evidence\\)\\)\\)\\.await\\s+\\{"
       }
     },

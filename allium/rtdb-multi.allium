@@ -146,9 +146,7 @@ contract DomainCollection {
 
     @invariant ForkBirthEvidenceOutlivesHistory
         -- The child archives its original singleton birth batch with its segment evidence before dropping that segment.
-        -- Its history floor leaves the birth pack available while the child can admit a fork.
-        -- Each child edge holds its parent's birth pack through disposal, until that edge's last live branch drops.
-        -- The disposed parent releases the pack once its final child edge leaves.
+        -- The child's scoped head retains the verified birth opening and Exact seal independently of segment pack collection.
 
     @invariant FilteredForkInheritsItsSelection
         -- A filtered fork prepares a child-owned catalog with the history of the byte keys in the requested prefix or half-open interval through its exact parent cut.
@@ -1410,7 +1408,7 @@ rule HeadsReadNeverWakes {
     -- A floor committed by an annex raise carries its Exact batch seal with inline genesis from the keeper or the retained segment pack.
     -- A database created empty starts at GenesisStart, with an empty segment id and chain until the first genesis exists.
     -- A fork child starts at the parent cut authenticated by its birth frame under the child's Exact seal.
-    -- A declared-loss successor starts at the surviving cut named by the loss declaration and backed by the predecessor's checked lost End.
+    -- A declared-loss successor starts at the surviving cut backed by the checked loss basis retained in its own head before it serves.
     -- The first completed raise replaces the inherited cut with the database's own retained floor.
     -- Root publication and parking keep the inherited floor while the proposed retention boundary is within the inherited positions.
     -- A read awaiting the birth seal returns a per-database Unavailable refusal.
@@ -1438,6 +1436,7 @@ rule RestorableFloorPrecedesCollection {
     -- A raise that loses to a seal re-observes the head and reapplies the advance under the same writer authority.
     -- A new writer recomputes the candidate from its own fold before a raise can authorize collection.
     -- A deletion of history below the floor requires the versioned head returned by the completed annex CAS or a linearizable head read confirming the committed floor.
+    -- An archived segment is collectable when its last batch ends strictly below the committed annex floor, or on disposal.
     -- A crash after the CAS leaves excess history until the next collection pass.
     when: RestorableFloorRaised(database, cut)
 
@@ -1861,6 +1860,10 @@ rule PoolMoveStaysInsideOneDomain {
     -- Leaving a domain is the planned cross-domain move (BoundedPreparedCutover), never a pool move.
     -- The successor pool's adopt arms there, before it adopts the head, every sweep, pin expiry, erasure and collect timer the database still has in the old pool, at the time each was due, since the old pool's runners settle a sweep or a pin expiry on the moved `End` without acting.
     -- The adopted head records the cut time resolved by the same lookup as terminal admission, and carries the moved cut's frame digest.
+    -- The destination checks the carried floor evidence against the moved cut before creating the head.
+    -- The destination creates the head and the source's committed annex together.
+    -- With an inherited floor, the destination publishes the original signed fork birth or the checked loss basis in its head and refuses creation without that evidence.
+    -- Heads and Rewind read the inherited floor from the destination head.
     -- See: directory/src/registers.rs (bind_pool_domain), cell/src/agent/member.rs, multi/src/control.rs (same_domain), cell/src/lifecycle/pool_move.rs (adopt_moved)
     when: PoolMoveRequested(database, from, to)
 

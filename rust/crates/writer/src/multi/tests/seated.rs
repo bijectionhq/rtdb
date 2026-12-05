@@ -671,10 +671,9 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
 }
 
 #[tokio::test]
-async fn a_fork_birth_batch_outlives_the_history_floor_and_a_dropped_child_until_its_last_branch_leaves() {
-    use rtdb_keys::storage::{
-        crypt::lineage, disposal::DisposalTombstone, root_registry::{read_registry, register_roots}, seal_archive::Archive,
-    };
+async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor_or_on_disposal() {
+    use rtdb_keys::storage::{crypt::lineage, disposal::DisposalTombstone, seal_archive::Archive};
+    use rtdb_log::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -702,25 +701,29 @@ async fn a_fork_birth_batch_outlives_the_history_floor_and_a_dropped_child_until
 
     let store = cell.store.as_ref();
     let archive = Archive::new(store, "test", CHILD);
-    let registry = read_registry(store, CHILD).await.unwrap().unwrap();
-    register_roots(store, CHILD, registry.epoch, registry.live, None, registry.pins, through + 1).await.unwrap();
     let reclaim = rtdb_erasure::Reclamation::over(cell.passes.storage());
+    let floor = RestorableFloor { position: through, time_micros: None };
+    let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor).await.unwrap();
     reclaim.collect_db(&child).await.unwrap();
     assert_eq!(archive.birth().await.unwrap(), Some((frame.clone(), original.clone())));
 
-    let branches = [Uuid::from_u128(71), Uuid::from_u128(72)];
-    for branch in branches {
-        lineage::record_child(store, CHILD, branch, lineage::Birth::Fork { at: through, as_of: None }).await.unwrap();
-    }
+    let mut writer = wake(&cell, &child, cold).await;
+    writer.writes().transact(&put(2, 1, "child")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let later = parked.root.through.0;
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert!(later > through);
+    let floor = RestorableFloor { position: later, time_micros: None };
+    child.raise_restorable_floor(child.observe_head().await.unwrap(), floor).await.unwrap();
+    assert_eq!(archive.birth().await.unwrap(), Some((frame, original)));
+    reclaim.collect_db(&child).await.unwrap();
+    assert_eq!(archive.birth().await.unwrap(), None);
+    assert!(archive.cut(later).await.unwrap().is_some());
+
+    lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }).await.unwrap();
     DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
     reclaim.collect_disposed(CHILD).await.unwrap();
-    lineage::forget_child(store, CHILD, branches[0]).await.unwrap();
-    reclaim.collect_disposed(CHILD).await.unwrap();
-    assert_eq!(archive.birth().await.unwrap(), Some((frame, original)));
-
-    lineage::forget_child(store, CHILD, branches[1]).await.unwrap();
-    reclaim.collect_disposed(CHILD).await.unwrap();
-    assert_eq!(archive.birth().await.unwrap(), None);
+    assert!(archive.cut(later).await.unwrap().is_none());
 }
 
 #[tokio::test]

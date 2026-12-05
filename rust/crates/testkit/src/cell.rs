@@ -789,6 +789,7 @@ impl Storage for FakeStorage {
         })
     }
 
+    fn birth_origin(&self, _db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> { ok(None) }
     fn birth_cut(&self, _db: Db) -> Fut<'_, SurvivingCut> { ok(ROOT_CUT) }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {

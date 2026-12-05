@@ -5,7 +5,7 @@
         "rust/crates/keys/src/storage/crypt/lineage.rs"
       ],
       "require": {
-        "the child’s manifest precedes its entry in the parent’s child index": "edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+match\\s+lineage\\.born_of\\s+\\{\\s+Some\\(recorded\\)\\s+if\\s+recorded\\s+==\\s+born\\s+=>\\s+false,\\s+Some\\(_\\)\\s+=>\\s+\\{\\s+other\\s+=\\s+true;\\s+false\\s+\\}\\s+None\\s+=>\\s+\\{\\s+lineage\\.born_of\\s+=\\s+Some\\(born\\);\\s+true\\s+\\}\\s+\\}\\)\\.await\\?;[\\s\\S]*?child_entry\\(parent,\\s*\"children\",\\s*child\\)\\?\\.write\\(store,\\s*framed\\(FORMAT,\\s*b\"\"\\)\\)\\.await\\?;",
+        "the child\u2019s manifest precedes its entry in the parent\u2019s child index": "edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+match\\s+lineage\\.born_of\\s+\\{\\s+Some\\(recorded\\)\\s+if\\s+recorded\\s+==\\s+born\\s+=>\\s+false,\\s+Some\\(_\\)\\s+=>\\s+\\{\\s+other\\s+=\\s+true;\\s+false\\s+\\}\\s+None\\s+=>\\s+\\{\\s+lineage\\.born_of\\s+=\\s+Some\\(born\\);\\s+true\\s+\\}\\s+\\}\\)\\.await\\?;[\\s\\S]*?child_entry\\(parent,\\s*\"children\",\\s*child\\)\\?\\.write\\(store,\\s*framed\\(FORMAT,\\s*b\"\"\\)\\)\\.await\\?;",
         "the successor lookup distinguishes a fork a different birth and a missing manifest": "if\\s+!has_child\\(store,\\s*parent,\\s*child\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(ChildBirth::NotForked\\);\\s+\\}\\s+Ok\\(match\\s+lineage\\(store,\\s+child\\)\\.await\\?\\.born_of\\s+\\{\\s+Some\\(Parent\\s+\\{\\s+database,\\s+birth:\\s+Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+\\}\\)\\s+if\\s+database\\s+==\\s+parent\\s+=>\\s+ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\},\\s+Some\\(_\\)\\s+=>\\s+ChildBirth::NotForked,\\s+None\\s+=>\\s+ChildBirth::Unrecorded,\\s+\\}\\)"
       }
     },
@@ -145,7 +145,7 @@
         "rust/crates/cell/src/lifecycle/pool_move.rs"
       ],
       "require": {
-        "pool adoption resolves the moved position through the terminal cut time lookup": "let\\s+old\\s+=\\s+from_log\\.observe_head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+checked\\(\\&from_log,\\s+\\&old\\.head\\.value\\)\\?;\\s+let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&old\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+moved\\s+=\\s+decide::moved_in\\(old\\.head\\.value,\\s+db,\\s+from,\\s+\\&self\\.options\\.pool\\)\\?;[\\s\\S]*?if\\s+self\\.head\\(db\\)\\.await\\?\\.is_none\\(\\)\\s+\\{\\s+let\\s+time\\s+=\\s+if\\s+moved\\.end\\.0\\s+==\\s+0\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.storage\\.cold_cut_time\\(db,\\s+moved\\.end\\.0\\)\\.await\\?\\s+\\};\\s+let\\s+cut\\s+=\\s+RecordedCut::adopted\\(time,\\s+old\\.cut\\.frame_digest\\);\\s+match\\s+log\\.adopt_moved\\(moved\\.root,\\s+moved\\.end,\\s+moved\\.chain,\\s+moved\\.basis,\\s+moved\\.last_masking,\\s+old\\.head\\.version,\\s+cut\\)\\.await\\s+\\{"
+        "pool adoption resolves the moved position through the terminal cut time lookup": "let\\s+old\\s+=\\s+from_log\\.observe_head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+checked\\(\\&from_log,\\s+\\&old\\.head\\.value\\)\\?;\\s+let\\s+moved\\s+=\\s+decide::moved_in\\(old\\.head\\.value\\.clone\\(\\),\\s+db,\\s+from,\\s+\\&self\\.options\\.pool\\)\\?;[\\s\\S]*?if\\s+self\\.head\\(db\\)\\.await\\?\\.is_none\\(\\)\\s+\\{\\s+let\\s+time\\s+=\\s+if\\s+moved\\.end\\.0\\s+==\\s+0\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.storage\\.cold_cut_time\\(db,\\s+moved\\.end\\.0\\)\\.await\\?\\s+\\};\\s+let\\s+cut\\s+=\\s+RecordedCut::adopted\\(time,\\s+old\\.cut\\.frame_digest\\);[\\s\\S]*?match\\s+log\\.adopt_moved\\(moved\\.root,\\s+moved\\.end,\\s+moved\\.chain,\\s+moved\\.basis,\\s+moved\\.last_masking,\\s+\\&old,\\s+cut,\\s+origin\\)\\.await\\s+\\{"
       }
     },
     {
@@ -153,7 +153,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "moved adoption scopes its evidence to the destination and exact position": "ADOPT_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\),\\s+through,\\s+cut\\),\\s+self\\.adopt\\(root,\\s+through,\\s+chain,\\s+basis,\\s+last_masking,\\s+after\\)\\)\\.await"
+        "moved adoption scopes its evidence to the destination and exact position": "let adoption = source\\.for_adoption\\(&self\\.db, through, version, cut, origin\\)\\?;\\s*let mut head = ADOPT\\.scope\\(adoption, create\\)\\.await\\?;\\s*head\\.annex = source\\.head\\.annex\\.clone\\(\\);"
       }
     },
     {
@@ -162,7 +162,15 @@
       ],
       "require": {
         "a positive moved end keeps its source cut": "let\\s+keeps_cut\\s+=\\s+matches!\\(next\\.head,\\s+Head::End\\s+\\{\\s+cause:\\s+logkeeper_contract::EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+logkeeper_contract::EndCause::Moved\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\);\\s+if\\s+at\\s+==\\s+Lsn\\(0\\)\\s+\\|\\|\\s+matches!\\(next\\.head,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+!keeps_cut\\s+\\{\\s+return\\s+Ok\\(RecordedCut::default\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+current\\.head\\.recorded\\(\\)\\s+==\\s+at\\s+\\{\\s+return\\s+Ok\\(\\*cut\\);\\s+\\}",
-        "a fresh cold adoption uses only the supplied cut at the matching destination and position": "if\\s+current\\.head\\.recorded\\(\\)\\s+==\\s+at\\s+\\{\\s+return\\s+Ok\\(\\*cut\\);\\s+\\}\\s+\\}\\s+else\\s+if\\s+matches!\\(next\\.head,\\s+Head::Cold\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+let\\s+Ok\\(Some\\(cut\\)\\)\\s+=\\s+ADOPT_CUT\\.try_with\\(\\|\\(db,\\s+position,\\s+cut\\)\\|\\s+\\{\\s+\\(\\*db\\s+==\\s+next\\.db\\s+\\&\\&\\s+\\*position\\s+==\\s+at\\)\\.then_some\\(\\*cut\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Ok\\(cut\\);\\s+\\}\\s+let\\s+Some\\(\\(log,\\s+codec\\)\\)\\s+=\\s+self\\.source\\.get\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(RecordedCut::default\\(\\)\\);\\s+\\};"
+        "a fresh cold adoption uses only the supplied cut at the matching destination and position": "if self\\.db != next\\.db \\|\\| self\\.through != next\\.head\\.recorded\\(\\) \\|\\| self\\.version != next\\.version[\\s\\S]*?let birth = decode_birth\\(&self\\.db, &self\\.birth\\)\\?;\\s*let loss = decode_loss\\(&self\\.db, &self\\.loss\\)\\?;[\\s\\S]*?if !has_floor \\{ return Err\\(Refusal::InvalidBasis\\); \\}[\\s\\S]*?if condition == Condition::Absent && next\\.version > HeadVersion\\(1\\) \\{\\s*let \\(next, birth, cut\\) = ADOPT\\.try_with\\(\\|adoption\\| \\{\\s*let birth = adoption\\.verify\\(&next\\)\\.map_err\\(unreadable\\)\\?;\\s*let next = HeadRecord \\{ annex: adoption\\.annex\\.clone\\(\\), \\.\\.next \\};\\s*let birth = encode_with_birth\\(next\\.version\\.0, adoption\\.cut, &next\\.bytes\\(\\), birth, next\\.version\\);[\\s\\S]*?return self\\.write_head\\(&next, key, birth, condition, event\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "a loss basis is published only from the checked lost end naming this successor": "fn record_declared_loss\\([^\\n]*\\{\\s*let Some\\(registers\\) = &self\\.scoped_heads else \\{ return Ok\\(\\(\\)\\); \\};\\s*predecessor\\.check_head\\(ended\\)\\?;\\s*let Head::End \\{ end, basis, cause: EndCause::Lost \\{ successor: Some\\(\\(pool, successor\\)\\) \\}, \\.\\. \\} = ended[\\s\\S]*?pool != &self\\.db\\.pool \\|\\| successor != &self\\.db\\.db\\s*\\|\\| \\*end != Lsn\\(floor\\.position\\) \\|\\| !proof\\.covers\\(floor\\.position\\)[\\s\\S]*?registers\\.publish_loss_basis\\(&self\\.db, floor, &proof\\)\\.await"
       }
     }
   ]

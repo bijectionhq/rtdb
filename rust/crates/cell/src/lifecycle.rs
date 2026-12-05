@@ -878,6 +878,7 @@ impl CellLifecycle {
         let (segment, genesis) = match decide::loss(name, db, current.value.clone(), successor, evidence) {
             Loss::Declare { segment, genesis } => (segment, genesis),
             Loss::Declared => {
+                self.keep_declared_loss(db, successor, &current.value).await?;
                 self.registers.names().put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
                 return Ok(Outcome::Created { db: successor });
             }
@@ -901,8 +902,8 @@ impl CellLifecycle {
             root: durable.root,
             durable: durable.point.checkpoint().cloned(),
         };
-        match self.seal_lost_head(db, current.version, evidence, Some(continued), deadline).await? {
-            Ok(_) => {}
+        let ended = match self.seal_lost_head(db, current.version, evidence, Some(continued), deadline).await? {
+            Ok(sealed) => sealed.into_head(),
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
             Err(Refusal::NotLost) => {
                 self.abandon_successor(name, successor).await;
@@ -913,7 +914,8 @@ impl CellLifecycle {
                 self.abandon_successor(name, successor).await;
                 return Err(log_error(error));
             }
-        }
+        };
+        self.keep_declared_loss(db, successor, &ended.value).await?;
         self.drop_writer(db).await;
         // Step 4.
         let observed = self.registers.names().name(&self.options.pool, name).await?;
@@ -922,6 +924,14 @@ impl CellLifecycle {
         }
         self.clear_fork_timer(successor).await;
         Ok(Outcome::Created { db: successor })
+    }
+
+    async fn keep_declared_loss(&self, db: Db, successor: Db, ended: &Head) -> Result<()> {
+        let log = self.db_log(successor);
+        if log.scoped_heads.is_none() { return Ok(()); }
+        let cut = self.storage.birth_cut(successor).await?;
+        let floor = rtdb_log::restorable_floor::RestorableFloor { position: cut.position, time_micros: cut.time_micros };
+        log.record_declared_loss(&self.db_log(db), ended, floor).await.map_err(log_error)
     }
 
     /// Clears the `fork` timer [`CellLifecycle::prepare_loss`] armed for a loss successor, found by the successor's id:

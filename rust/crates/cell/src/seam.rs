@@ -302,6 +302,7 @@ pub trait Storage: Send + Sync {
     /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
     /// placed and whether or not either is awake (`rtdb_keys::storage::crypt::lineage::child_birth`).
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth>;
+    fn birth_origin(&self, db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>>;
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>>;

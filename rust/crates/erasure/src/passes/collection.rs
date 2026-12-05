@@ -741,11 +741,6 @@ impl Reclamation<'_> {
                 .into_iter().collect(),
             None => BTreeSet::new(),
         };
-        let birth = if family.disposed && self.has_lineage_holds(db).await? {
-            archive.birth_key().await?
-        } else {
-            None
-        };
         let collectable = |tag: &rtdb_keys::storage::upload_tags::Tag| ended || match tag.db_writer {
             rtdb_keys::storage::upload_tags::TagWriter::Epoch(epoch) => epoch < registered,
             rtdb_keys::storage::upload_tags::TagWriter::EraseNamed => true,
@@ -762,8 +757,8 @@ impl Reclamation<'_> {
         }
         let kept = self.unrooted(db).await?;
         let ended: Vec<_> = ended.into_iter().filter(|(key, _)| {
-            birth.as_ref() != Some(*key) && (expired.contains(*key) || (!kept.contains(*key)
-                && (family.disposed || !rtdb_keys::storage::receipt_seals::owns(self.storage.domain_name(), db, key))))
+            expired.contains(*key) || (!kept.contains(*key)
+                && (family.disposed || !rtdb_keys::storage::receipt_seals::owns(self.storage.domain_name(), db, key)))
         }).collect();
         let candidates: Vec<ObjectKey> = ended.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&candidates).await?.into_iter().collect();
@@ -1045,11 +1040,6 @@ impl Reclamation<'_> {
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.
         let ledger_kept = self.has_lineage_holds(db_id).await?;
-        let birth = if ledger_kept {
-            rtdb_keys::storage::seal_archive::Archive::new(store, self.storage.domain_name(), db_id).birth_key().await?
-        } else {
-            None
-        };
         if !ledger_kept {
             prefixes.extend(super::erase_progress::prefixes(self.storage.domain_name(), db_id));
             prefixes.push(super::erasure::patch_prefix(self.storage.domain_name(), db_id));
@@ -1062,7 +1052,6 @@ impl Reclamation<'_> {
         let (mut deleted, mut kept) = (Vec::new(), ledger_kept);
         let mut reached = Vec::new();
         for key in listed {
-            if birth.as_ref() == Some(&key) { continue; }
             family.refresh(db_id).await?;
             if family.reader(db_id, &key, Readers::Any).await?.is_some() {
                 kept = true;

@@ -60,7 +60,7 @@
         "rust/crates/keys/src/storage/seal_archive.rs"
       ],
       "require": {
-        "a pack at the inclusive floor and the birth pack stay": "let\\s+birth\\s+=\\s+self\\.first_birth\\(\\&ranges\\)\\.await\\?\\.map\\(\\|\\(_,\\s+key\\)\\|\\s+key\\);\\s+Ok\\(ranges\\.iter\\(\\)\\.filter\\(\\|\\(range,\\s+key\\)\\|\\s+range\\.last\\s+<\\s+floor\\s+\\&\\&\\s+birth\\s+!=\\s+Some\\(key\\)\\)\\s+\\.map\\(\\|\\(_,\\s+key\\)\\|\\s+key\\.clone\\(\\)\\)\\.collect\\(\\)\\)"
+        "every pack at the inclusive floor stays": "pub async fn retired\\([^\\n]*\\{\\s*if floor == 0 \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*Ok\\(self\\.ranges\\(\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|\\(range, _\\)\\| range\\.last < floor\\)\\s*\\.map\\(\\|\\(_, key\\)\\| key\\)\\.collect\\(\\)\\)"
       }
     },
     {
@@ -68,7 +68,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "the committed floor is the only floor that can skip a pack": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s+if\\s+\\(!birth\\s+\\&\\&\\s+through\\.0\\s+<\\s+floor\\.position\\)\\s+\\|\\|\\s+archive\\.contains\\(range\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}"
+        "the committed floor is the only floor that can skip a pack": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s+if\\s+through\\.0\\s+<\\s+floor\\.position\\s+\\|\\|\\s+archive\\.contains\\(range\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}"
       }
     },
     {
@@ -108,7 +108,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the readback takes the head and annex from the requested database key": "pub\\s+async\\s+fn\\s+read\\(\\&self,\\s+db:\\s+\\&DbRef\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+let\\s+key\\s+=\\s+head_key\\(db\\);\\s+let\\s+\\(bytes,\\s+tag\\)\\s+=\\s+self\\.store\\.get\\(\\&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.ok_or\\(Refusal::NotFound\\)\\?;[\\s\\S]*?if\\s+record\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let\\s+visible\\s+=\\s+PendingRestore::decode\\(\\&bytes\\)\\.map_or\\(bytes\\.as_ref\\(\\),\\s+\\|pending\\|\\s+pending\\.working\\);\\s+let\\s+\\(birth,\\s+_\\)\\s+=\\s+split_birth\\(visible\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+let\\s+register\\s+=\\s+Some\\(ObservedRegister\\s+\\{\\s+key,\\s+raw:\\s+bytes\\.slice_ref\\(raw\\),\\s+birth:\\s+bytes\\.slice_ref\\(birth\\),\\s+tag,\\s+\\}\\);\\s+Ok\\(HeadObservation\\s+\\{\\s+head:\\s+record\\.into\\(\\),\\s+writer_epoch,\\s+cut,\\s+last_seal,\\s+register\\s+\\}\\)"
+        "the readback takes the head and annex from the requested database key": "pub\\s+async\\s+fn\\s+read\\(\\&self,\\s+db:\\s+\\&DbRef\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+let\\s+key\\s+=\\s+head_key\\(db\\);\\s+let\\s+\\(bytes,\\s+tag\\)\\s+=\\s+self\\.store\\.get\\(\\&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.ok_or\\(Refusal::NotFound\\)\\?;[\\s\\S]*?if\\s+record\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let\\s+visible\\s+=\\s+PendingRestore::decode\\(\\&bytes\\)\\.map_or\\(bytes\\.as_ref\\(\\),\\s+\\|pending\\|\\s+pending\\.working\\);\\s+let\\s+\\(birth,\\s+_\\)\\s+=\\s+split_birth\\(visible\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+let\\s+register\\s+=\\s+Some\\(ObservedRegister\\s+\\{\\s+key,\\s+raw:\\s+bytes\\.slice_ref\\(raw\\),\\s+birth:\\s+bytes\\.slice_ref\\(birth\\.fork\\),\\s+loss:\\s+bytes\\.slice_ref\\(birth\\.loss\\),\\s+tag,\\s+\\}\\);\\s+Ok\\(HeadObservation\\s+\\{\\s+head:\\s+record\\.into\\(\\),\\s+writer_epoch,\\s+cut,\\s+last_seal,\\s+register\\s+\\}\\)"
       }
     }
   ]

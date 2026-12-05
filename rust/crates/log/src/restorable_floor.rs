@@ -17,7 +17,7 @@ impl RestorableFloor {
         Self::decode(&head.annex).ok_or(Refusal::Corrupted)
     }
 
-    fn decode(bytes: &[u8]) -> Option<Self> {
+    pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.is_empty() { return Some(Self::default()); }
         let (position, time) = bytes.strip_prefix(TAG)?.split_first_chunk::<8>()?;
         let position = u64::from_be_bytes(*position);

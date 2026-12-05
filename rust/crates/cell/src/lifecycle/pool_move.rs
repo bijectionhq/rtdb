@@ -65,8 +65,7 @@ impl CellLifecycle {
         let from_log = self.logs.of(from)?.database(db.0);
         let old = from_log.observe_head().await.map_err(log_error)?;
         checked(&from_log, &old.head.value)?;
-        let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
-        let moved = decide::moved_in(old.head.value, db, from, &self.options.pool)?;
+        let moved = decide::moved_in(old.head.value.clone(), db, from, &self.options.pool)?;
         // Timers before the decision: what the database owes was armed in `A`, whose runners settle a sweep or pin
         // expiry on its `End` without acting, so it is owed here, at the time it was due.
         for marker in self.registers.timers().markers_of(from, &db.to_string()).await? {
@@ -79,14 +78,29 @@ impl CellLifecycle {
         if self.head(db).await?.is_none() {
             let time = if moved.end.0 == 0 { None } else { self.storage.cold_cut_time(db, moved.end.0).await? };
             let cut = RecordedCut::adopted(time, old.cut.frame_digest);
-            match log.adopt_moved(moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.head.version, cut).await {
+            let origin = if log.scoped_heads.is_some() {
+                let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
+                if floor.position > 0 {
+                    let witness = self.storage.kept_fork_seal(db, floor.position).await?.ok_or_else(|| {
+                        Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+                            "The moved floor's Exact seal is unavailable")
+                    })?;
+                    if !witness.genesis.db.same_database(&log.db)
+                        || !witness.seal.is_some_and(|seal| seal.holds(logkeeper_contract::Lsn(floor.position))
+                            && rtdb_types::writer_seal::VerifiedSeal::verify(&witness.genesis, &seal).is_ok())
+                    {
+                        return Err(log_error(Refusal::InvalidBasis));
+                    }
+                }
+                self.storage.birth_origin(db).await?
+            } else { None };
+            match log.adopt_moved(moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, &old, cut, origin).await {
                 Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
                 // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
                 Err(error @ WriteError::Unknown(_)) => if self.head(db).await?.is_none() { return Err(write_error(error)) },
                 Err(error) => return Err(write_error(error)),
             }
         }
-        log.raise_restorable_floor(log.observe_head().await.map_err(log_error)?, floor).await.map_err(write_error)?;
         self.bind(name, db).await?;
         Ok(Outcome::Done)
     }

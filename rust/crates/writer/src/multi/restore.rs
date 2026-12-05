@@ -480,10 +480,10 @@ pub async fn declared_loss_floor(log: &DatabaseLog, registers: &Registers) -> Re
     let loss = names.named(&cell, predecessor).await?.and_then(|record| record.value.loss)
         .filter(|loss| loss.successor == db).ok_or_else(missing_restore_evidence)?;
     let floor = RestorableFloor { position: loss.surviving.position, time_micros: loss.surviving.time_micros };
-    Ok(Some((floor, checked_loss_basis(log, predecessor.0, floor.position).await?)))
+    Ok(Some((floor, read_loss_predecessor(log, predecessor.0, floor.position).await?)))
 }
 
-async fn checked_loss_basis(log: &DatabaseLog, predecessor: Uuid, position: u64) -> Result<DeclaredLossBasis> {
+async fn read_loss_predecessor(log: &DatabaseLog, predecessor: Uuid, position: u64) -> Result<DeclaredLossBasis> {
     let lost = log.sibling(predecessor);
     let head = lost.head().await.map_err(log_anomaly)?.value;
     lost.check_head(&head).map_err(log_anomaly)?;
@@ -504,7 +504,7 @@ impl ForkHistory<'_> {
         if floor.position > 0 { return Ok((floor, None)); }
         let meta = &self.database.state().transactions.head().meta;
         if let Some(predecessor) = meta.succeeds_loss() {
-            let (floor, loss) = self.loss_floor(log, predecessor).await?;
+            let (floor, loss) = self.loss_floor(log, observed, predecessor).await?;
             return Ok((floor, Some(RestoreCutProof::DeclaredLoss(loss))));
         }
         let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
@@ -517,6 +517,7 @@ impl ForkHistory<'_> {
             let floor = RestorableFloor { position: cut.position, time_micros: cut.time_micros };
             return Ok((floor, Some(RestoreCutProof::ForkBirth(birth.encode()?))));
         }
+        if log.scoped_heads.is_some() { return Err(missing_restore_evidence()); }
 
         use rtdb_fold::placed_roots::{ForkCut, birth_object};
         let birth = birth_object(self.database.store.as_ref(), self.database.options.database).await?
@@ -532,7 +533,11 @@ impl ForkHistory<'_> {
         Ok((RestorableFloor { position, time_micros }, None))
     }
 
-    async fn loss_floor(&self, log: &DatabaseLog, predecessor: [u8; 16]) -> Result<(RestorableFloor, DeclaredLossBasis)> {
+    async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16]) -> Result<(RestorableFloor, DeclaredLossBasis)> {
+        if log.scoped_heads.is_some() {
+            return observed.checked_loss_basis(&log.db).map_err(log_anomaly)?
+                .filter(|(_, proof)| proof.predecessor == predecessor).ok_or_else(missing_restore_evidence);
+        }
         let database = &self.database;
         if let Some(registers) = database.options.domain_storage.directory_registers()
             && let Some((floor, proof)) = declared_loss_floor(log, registers).await?
@@ -547,7 +552,7 @@ impl ForkHistory<'_> {
         let cut = born.transactions.head().cut();
         let position = cut.basis.position();
         let floor = RestorableFloor { position, time_micros: (position > 0).then_some(cut.system_time.0) };
-        Ok((floor, checked_loss_basis(log, predecessor, position).await?))
+        Ok((floor, read_loss_predecessor(log, predecessor, position).await?))
     }
 
     async fn fork_birth_proof(&self, log: &DatabaseLog, observed: &HeadObservation, basis: u64) -> Result<Option<SealedBirth>> {

@@ -288,6 +288,15 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fork_child_rewinds_to_its_reported_inherited_floor_after_writes() {
+    rewind_fork_floor(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
+    rewind_fork_floor(true).await;
+}
+
+async fn rewind_fork_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
     use rtdb_store::directory::registers::terminal::TerminalCut;
     use rtdb_types::applied_cut::RestoreCutProof;
@@ -302,27 +311,41 @@ async fn a_fork_child_rewinds_to_its_reported_inherited_floor_after_writes() {
     node.put(child, &[(1, "changed by child"), (3, "inserted by child")]).await.unwrap();
     assert_eq!(node.session(child).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "changed by child"), (3, "inserted by child")]));
 
-    let observed = node.head_evidence(child).await.unwrap();
-    let ConfirmedKind::Awake { restorable_floor: FloorEvidence::Fork(birth), .. } = observed.kind
-        else { panic!("Heads reports the child's inherited floor"); };
+    let destination = if move_pools {
+        let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
+        let source = node.lifecycle().log().database(child.0);
+        node.move_to(child, "child", &destination).await.unwrap();
+        cell.register_store().delete(&logkeeper::head_key(&source.db)).await.unwrap();
+        Some(destination)
+    } else { None };
+    let serving = destination.as_ref().unwrap_or(&node);
+    let scope = serving.lifecycle().serving_scope(child).await.unwrap().r#ref;
+    let observed = serving.scoped_head_evidence(child, scope.writer_epoch).await.unwrap();
+    let birth = match observed.kind {
+        ConfirmedKind::Awake { restorable_floor: FloorEvidence::Fork(birth), .. } if !move_pools => birth,
+        ConfirmedKind::Parked { restorable_floor: FloorEvidence::Fork(birth), .. } if move_pools => birth,
+        _ => panic!("Heads reports the child's inherited floor"),
+    };
+    birth.verify().unwrap();
+    assert_eq!(birth.witness.genesis.db.pool.as_str(), POOL);
     let inherited = birth.frame.opening.header.birth.as_ref().unwrap().cut;
     let to = TerminalCut { position: inherited.position, time_micros: inherited.time_micros };
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
-    let scope = node.lifecycle().serving_scope(child).await.unwrap().r#ref;
     let below = TerminalCut { position: position - 1, time_micros: None };
-    let error = node.lifecycle().restore("child", scope, below, None, None, None).await.unwrap_err();
+    let error = serving.lifecycle().restore("child", scope, below, None, None, None).await.unwrap_err();
     assert_eq!(error.code, rtdb_types::CUT_RETIRED);
 
     let retry = Some([19; 32]);
-    let (outcome, _, receipt) = node.lifecycle().restore("child", scope, to, None, None, retry).await.unwrap();
+    let (outcome, _, receipt) = serving.lifecycle().restore("child", scope, to, None, None, retry).await.unwrap();
     assert_eq!(outcome, Outcome::Done);
     let receipt = receipt.unwrap();
     let restored = receipt.restored.as_ref().unwrap();
     assert_eq!(restored.mark.cap, position);
     assert_eq!(restored.proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
     assert_eq!(exact_seal(Some(restored.marker.sealed.clone()), restored.mark.at).last.0, restored.mark.at);
-    assert_eq!(node.lifecycle().restore("child", scope, to, None, None, retry).await.unwrap().2, Some(receipt));
-    assert_eq!(node.session(child).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "inherited")]));
+    assert_eq!(serving.lifecycle().restore("child", scope, to, None, None, retry).await.unwrap().2, Some(receipt));
+    assert_eq!(serving.session(child).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "inherited")]));
+    if let Some(destination) = destination { destination.kill().await; }
     node.kill().await;
 }
 
@@ -419,8 +442,17 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_loss_successor_rewinds_to_its_reported_basis_after_writes() {
+    rewind_loss_floor(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
+    rewind_loss_floor(true).await;
+}
+
+async fn rewind_loss_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
-    use rtdb_store::directory::registers::{named::{LossRecord, LossStage, NamedRecord}, terminal::TerminalCut};
+    use rtdb_store::directory::registers::terminal::TerminalCut;
     use rtdb_types::applied_cut::RestoreCutProof;
 
     let cell = Cell::new();
@@ -441,29 +473,35 @@ async fn a_loss_successor_rewinds_to_its_reported_basis_after_writes() {
     };
     let (Outcome::Created { db: successor }, Some(surviving)) = node.lifecycle().declare_lost_surviving("orders", &evidence).await.unwrap()
         else { panic!("the declaration makes a successor"); };
-    let names = node.lifecycle().registers().shared().named_records();
-    let location = node.lifecycle().cell();
-    let prior = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Decided }), ..NamedRecord::new("orders") };
-    match names.named(location, lost).await.unwrap() {
-        Some(named) => { names.replace_named(location, lost, &named.tag, &prior).await.unwrap().applied().unwrap(); }
-        None => { names.create_named(location, lost, &prior).await.unwrap().applied().unwrap(); }
-    }
-    let next = NamedRecord { succeeds: Some(lost), ..NamedRecord::new("orders") };
-    names.create_named(location, successor, &next).await.unwrap().applied().unwrap();
-
     node.put(successor, &[(1, "changed by successor"), (3, "inserted by successor")]).await.unwrap();
-    let observed = node.head_evidence(successor).await.unwrap();
-    let ConfirmedKind::Awake { restorable_floor: FloorEvidence::DeclaredLoss { floor, proof }, .. } = observed.kind
-        else { panic!("Heads reports the loss basis"); };
+    let destination = if move_pools {
+        let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
+        let predecessor = node.lifecycle().log().database(lost.0);
+        node.move_to(successor, "orders", &destination).await.unwrap();
+        cell.register_store().delete(&logkeeper::head_key(&predecessor.db)).await.unwrap();
+        Some(destination)
+    } else { None };
+    let serving = destination.as_ref().unwrap_or(&node);
+    let scope = serving.lifecycle().serving_scope(successor).await.unwrap().r#ref;
+    let observed = serving.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
+    let (floor, proof) = match observed.kind {
+        ConfirmedKind::Awake { restorable_floor: FloorEvidence::DeclaredLoss { floor, proof }, .. } if !move_pools => (floor, proof),
+        ConfirmedKind::Parked { restorable_floor: FloorEvidence::DeclaredLoss { floor, proof }, .. } if move_pools => (floor, proof),
+        _ => panic!("Heads reports the loss basis"),
+    };
     let to = TerminalCut { position: floor.position, time_micros: floor.time_micros };
     assert_eq!(to, TerminalCut { position: surviving.position, time_micros: surviving.time_micros });
-    let scope = node.lifecycle().serving_scope(successor).await.unwrap().r#ref;
-    let (outcome, _, receipt) = node.lifecycle().restore("orders", scope, to, None, None, None).await.unwrap();
+    assert_eq!(proof.predecessor, lost.0.into_bytes());
+    let below = TerminalCut { position: surviving.position - 1, time_micros: None };
+    let error = serving.lifecycle().restore("orders", scope, below, None, None, None).await.unwrap_err();
+    assert_eq!(error.code, rtdb_types::CUT_RETIRED);
+    let (outcome, _, receipt) = serving.lifecycle().restore("orders", scope, to, None, None, None).await.unwrap();
     assert_eq!(outcome, Outcome::Done);
     let restored = receipt.unwrap().restored.unwrap();
     assert_eq!(restored.mark.cap, surviving.position);
     assert_eq!(restored.proof, RestoreCutProof::DeclaredLoss(proof));
-    assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "durable")]));
+    assert_eq!(serving.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "durable")]));
+    if let Some(destination) = destination { destination.kill().await; }
     node.kill().await;
 }
 
@@ -868,6 +906,36 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
     second.lifecycle().adopt_moved("orders", &first.pool(), db).await.unwrap();
     assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(6), "a second adoption changes nothing");
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park dropped S1 under its checkpoint");
+    first.kill().await;
+    second.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
+    use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node_in(OTHER_POOL).await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    let (position, time) = first.put_recorded(db, &[(1, "kept")]).await.unwrap();
+    first.put(db, &[(2, "later")]).await.unwrap();
+    first.park(db).await.unwrap();
+    let source = first.lifecycle().log().database(db.0);
+    let floor = RestorableFloor { position, time_micros: Some(time) };
+    let raised = source.raise_restorable_floor(source.observe_head().await.unwrap(), floor).await.unwrap();
+
+    first.move_to(db, "orders", &second).await.unwrap();
+    let end = source.observe_head().await.unwrap();
+    let adopted = second.lifecycle().log().database(db.0).observe_head().await.unwrap();
+    assert_eq!(adopted.head.version.0, end.head.version.0 + 1);
+    assert_eq!(adopted.head.annex, raised.annex);
+    let observed = second.head_evidence(db).await.unwrap();
+    let ConfirmedKind::Parked { restorable_floor: FloorEvidence::Exact { floor: reported, witness }, .. } = observed.kind
+        else { panic!("Heads reports the raised floor"); };
+    assert_eq!(reported, floor);
+    assert!(witness.seal.unwrap().holds(Lsn(position)));
     first.kill().await;
     second.kill().await;
 }

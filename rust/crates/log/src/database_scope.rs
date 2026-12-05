@@ -10,7 +10,8 @@ use logkeeper_contract::{
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{LogLimits, scoped_head::{ADOPT_CUT, HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};
+use crate::{LogLimits, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};
+use rtdb_types::applied_cut::DeclaredLossBasis;
 use rtdb_types::log_address;
 
 /// One pool's log, as one node holds it: the four roles of the pool's log handle, the verifier every head read through
@@ -196,10 +197,37 @@ impl DatabaseLog {
     }
 
     pub async fn adopt_moved(
-        &self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion,
-        cut: RecordedCut,
+        &self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn,
+        source: &HeadObservation, cut: RecordedCut, origin: Option<BirthOrigin>,
     ) -> WriteResult<Versioned<Head>> {
-        ADOPT_CUT.scope((self.db.clone(), through, cut), self.adopt(root, through, chain, basis, last_masking, after)).await
+        let after = source.head.version;
+        let create = self.adopt(root, through, chain, basis, last_masking, after);
+        if self.scoped_heads.is_none() {
+            let floor = RestorableFloor::from_head(&source.head)?;
+            let head = create.await?;
+            return self.raise_restorable_floor(HeadObservation::from_parts(head, 0, after, cut), floor).await;
+        }
+        let version = HeadVersion(after.0.checked_add(1).ok_or(Refusal::Corrupted)?);
+        let adoption = source.for_adoption(&self.db, through, version, cut, origin)?;
+        let mut head = ADOPT.scope(adoption, create).await?;
+        head.annex = source.head.annex.clone();
+        Ok(head)
+    }
+
+    pub async fn record_declared_loss(&self, predecessor: &Self, ended: &Head, floor: RestorableFloor) -> ReadResult<()> {
+        let Some(registers) = &self.scoped_heads else { return Ok(()); };
+        predecessor.check_head(ended)?;
+        let Head::End { end, basis, cause: EndCause::Lost { successor: Some((pool, successor)) }, .. } = ended
+            else { return Err(Refusal::InvalidBasis); };
+        let mut bytes = Vec::new();
+        basis.put(&mut bytes);
+        let proof = DeclaredLossBasis { predecessor: predecessor.database().into_bytes(), basis: bytes };
+        if predecessor.db.cell != self.db.cell || pool != &self.db.pool || successor != &self.db.db
+            || *end != Lsn(floor.position) || !proof.covers(floor.position)
+        {
+            return Err(Refusal::InvalidBasis);
+        }
+        registers.publish_loss_basis(&self.db, floor, &proof).await
     }
 
     async fn adopt(&self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)

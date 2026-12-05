@@ -477,11 +477,20 @@ No prover runs until the final pass: a written task names its checker command in
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
 - status (inherited floor in Heads and restore admissibility): written 6e920c5905
-- status (inherited floor evidence after pool adoption): blocked (the new register lacks the source birth evidence)
-- question: Where does a scoped Heads or Rewind get the original inherited proof after a pool move with an empty annex?
-  `adopt_moved` copies the recorded cut and raises the source annex floor, but the destination create initializes the birth bytes empty.
-  `HeadObservation::fork_birth` reads those bytes from the destination head, and the archive fallback in Heads and Rewind is limited to unscoped logs.
-  `checked_loss_basis` looks for the predecessor's lost End in the destination pool, while the move only adopts the successor.
+- status (inherited floor evidence after pool adoption and archive collection): todo
+- answered: A pool move carries its floor evidence in the destination head's create.
+  An inherited fork carries the parent cut, filter digest and the child's Exact singleton birth seal, and an inherited loss carries the surviving cut and basis checked against the predecessor's lost End before the successor could serve.
+  Adoption validates the carried evidence against the moved cut and refuses an inherited floor with empty evidence.
+  A completed raise takes precedence and its annex is installed atomically with the destination head.
+  Scoped Heads and Rewind use the destination observation for inherited evidence.
+- answered: An archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal.
+  The rule applies to the birth pack while the independently retained fork birth in the scoped head continues to authenticate the inherited cut.
+- proof follow-up: Bind `AdoptedHead::verify` and the create-only put in `ScopedHeadRegisters::put` to the carried annex and the destination, version and position.
+  Mutation control replaces `let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);` with `let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), BirthEvidence::default(), next.version);`.
+  The mutated destination must fail the requirement to answer Heads and Rewind at the inherited fork cut after the source head is unavailable.
+  Bind `HeadObservation::checked_loss_basis` to the destination observation, with `DatabaseLog::record_declared_loss` checking the old End before the successor name binds.
+  Replace the birth-pack exemptions in the reverse-birth proof with independence of the scoped birth proof from pack collection at the floor or on disposal.
+  The shell mutation fixtures for terminal adoption and birth-pack collection must target the new create and strict archive predicates in `verification/rtdb/shells/{terminal-successor,restorable-floor,reverse-birth}.json`.
 - proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal`.
   Require both awake and parked floor-based deletions to consume the `Versioned<Head>` returned by the completed annex CAS, or a linearizable read confirming that the floor already committed.
   Bind the deletion's database and cutoff to that observation's annex and keep the restore basis and evidence at the inclusive floor.

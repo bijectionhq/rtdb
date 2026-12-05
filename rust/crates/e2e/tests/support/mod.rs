@@ -645,6 +645,10 @@ impl Node {
         self.heads.read(&self.pool, db.0, None).await
     }
 
+    pub async fn scoped_head_evidence(&self, db: Db, epoch: u64) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
+        self.heads.read(&self.pool, db.0, Some(epoch)).await
+    }
+
     /// The pool this node serves.
     pub fn pool(&self) -> Pool { Pool::new(self.pool.as_str()) }
 

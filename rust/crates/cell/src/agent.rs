@@ -788,6 +788,12 @@ impl Agent {
     /// `MultiDatabase::lost_parent`): only once the parent's checked `End` names it as its lost successor.
     async fn loss_declared(&self, db: Db, lost_parent: Option<uuid::Uuid>) -> Result<bool> {
         let Some(parent) = lost_parent else { return Ok(true) };
+        let log = self.log.database(db.0);
+        if log.scoped_heads.is_some() {
+            let observed = log.observe_head().await.map_err(log_error)?;
+            return Ok(observed.checked_loss_basis(&log.db).map_err(log_error)?
+                .is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()));
+        }
         Ok(self.lost_to(parent).await? == Some(db.0))
     }
 
@@ -1269,11 +1275,7 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let root = root?;
             let agent = self.agent()?;
-            let lost_end = match root.lost() {
-                Some(lost) => agent.lost_to(lost).await?,
-                None => None,
-            };
-            Ok(agent.databases.storage().admits_cold_root(db.0, &root, lost_end))
+            agent.loss_declared(db, root.lost()).await
         })
     }
 
@@ -1364,6 +1366,21 @@ impl Storage for NodeStorage {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
             rtdb_keys::storage::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
+        })
+    }
+
+    fn birth_origin(&self, db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> {
+        Box::pin(async move {
+            use rtdb_keys::storage::crypt::lineage::{Birth, lineage};
+            use rtdb_log::scoped_head::BirthOrigin;
+
+            let agent = self.agent()?;
+            let buffers = agent.databases.storage().buffers();
+            let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
+            Ok(manifest.born_of.map(|parent| match parent.birth {
+                Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
+                Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
+            }))
         })
     }
 

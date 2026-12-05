@@ -50,7 +50,12 @@ async fn restorable_floor(
         };
         return Ok(FloorEvidence::Exact { floor, witness });
     }
-    if let Some((floor, proof)) = rtdb_writer::declared_loss_floor(log, registers.shared()).await? {
+    let loss = if log.scoped_heads.is_some() {
+        head.checked_loss_basis(&log.db).map_err(log_error)?
+    } else {
+        rtdb_writer::declared_loss_floor(log, registers.shared()).await?
+    };
+    if let Some((floor, proof)) = loss {
         return Ok(FloorEvidence::DeclaredLoss { floor, proof });
     }
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {

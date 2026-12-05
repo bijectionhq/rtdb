@@ -45,10 +45,6 @@ impl<'a> Archive<'a> {
         Self { store, domain, database }
     }
 
-    pub async fn floor(&self) -> Result<u64> {
-        Ok(super::root_registry::read_registry(self.store, self.database).await?.map_or(0, |root| root.archive_floor))
-    }
-
     fn prefix(&self) -> String {
         format!("{}/packs/", receipt_seals::prefix(self.domain, self.database))
     }
@@ -86,14 +82,8 @@ impl<'a> Archive<'a> {
 
     pub async fn retired(&self, floor: u64) -> Result<Vec<ObjectKey>> {
         if floor == 0 { return Ok(Vec::new()); }
-        let ranges = self.ranges().await?;
-        let birth = self.first_birth(&ranges).await?.map(|(_, key)| key);
-        Ok(ranges.iter().filter(|(range, key)| range.last < floor && birth != Some(key))
-            .map(|(_, key)| key.clone()).collect())
-    }
-
-    pub async fn birth_key(&self) -> Result<Option<ObjectKey>> {
-        Ok(self.first_birth(&self.ranges().await?).await?.map(|(_, key)| key.clone()))
+        Ok(self.ranges().await?.into_iter().filter(|(range, _)| range.last < floor)
+            .map(|(_, key)| key).collect())
     }
 
     /// The first child frame's keyless opening and original singleton batch seal.
