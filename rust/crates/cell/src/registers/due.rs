@@ -392,6 +392,14 @@ pub struct DueRegisters<'a> {
     pub(super) notices: &'a TimerNotices,
 }
 
+pub(crate) const REPAIR_PAGE: usize = 128;
+
+pub(crate) struct DueRepairPage {
+    pub after: Option<String>,
+    pub through: Option<String>,
+    pub work: Vec<DueWork>,
+}
+
 impl DueRegisters<'_> {
     pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
         self.arm_named(marker, armed_by, None).await
@@ -543,6 +551,31 @@ impl DueRegisters<'_> {
             self.refresh_summary(pool, shard, None).await?;
         }
         Ok(work)
+    }
+
+    pub(crate) async fn repair_page(
+        &self, pool: &Pool, shard: &DueShard, mut after: Option<String>, indexed: Option<Millis>,
+    ) -> Result<DueRepairPage> {
+        let summary = summary_key(pool, shard);
+        let observed = read_at::<ShardSummary>(self.store, &summary, SUMMARY_FORMAT).await?;
+        let Some(observed) = observed.filter(|observed| !observed.value.empty()) else {
+            return Ok(DueRepairPage { after: None, through: None, work: Vec::new() });
+        };
+        let value = observed.value;
+        let earliest = value.next_due.into_iter().chain(value.publishing.first_key_value().map(|(_, at)| *at)).min();
+        for (key, at) in value.publishing.into_iter().take(REPAIR_PAGE) {
+            self.publish(&summary, &key, at).await?;
+        }
+        if earliest.is_some_and(|at| indexed.is_none_or(|indexed| at < indexed)) {
+            after = None;
+        }
+        let keys = self.store.list(&queue_prefix(pool, shard), after.as_deref(), REPAIR_PAGE).await?;
+        let through = keys.last().cloned().filter(|_| keys.len() == REPAIR_PAGE);
+        let work: Vec<_> = keys.iter().map(|key| DueWork::parse(pool, shard, key)).collect::<Result<_>>()?;
+        if after.is_none() && work.first().map(|work| work.marker.at) != value.next_due {
+            self.refresh_summary(pool, shard, None).await?;
+        }
+        Ok(DueRepairPage { after, through, work })
     }
 
     pub async fn split(&self, pool: &Pool, shard: &DueShard) -> Result<bool> {

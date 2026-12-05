@@ -1590,7 +1590,7 @@ rule PoolRunnerFiresDueTimerInvitations {
     -- Arm and cancel notices update the exact invitation generation in that index.
     -- The owner wakes at its indexed earliest deadline and takes only invitations that have become due.
     -- The owner splits a shard when its ready work exceeds the capacity of one batch.
-    -- Summary repair recovers interrupted publications and lost notices.
+    -- Bounded summary repair pages recover interrupted publications and lost notices independently of indexed firing.
     -- When both children are empty leaves, the parent closes their split generation before retiring their routes.
     -- A writer with an older route publishes through the parent if the child's generation has closed.
     -- A failed act keeps its original deadline and schedules another invitation with capped exponential backoff.

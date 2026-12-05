@@ -99,9 +99,10 @@
         "rust/crates/cell/src/timers/scheduler.rs"
       ],
       "require": {
-        "ownership rebuilds the exact invitation index": "if rebuild \\{\\s*match timers\\.rebuild\\(&self\\.pool, &shard\\)\\.await \\{\\s*Ok\\(work\\) => deadlines = work\\.into_iter\\(\\)\\.collect\\(\\)",
-        "the pool scheduler waits on its earliest invitation and takes only ready work": "let next = deadlines\\.first\\(\\)\\.map\\(\\|work\\| work\\.marker\\.at\\);\\s*tokio::select! \\{\\s*\\(\\) = wait_for_deadline\\(next, clock\\) => \\{[\\s\\S]*?while ready\\.len\\(\\) <= batch && deadlines\\.first\\(\\)\\.is_some_and\\(\\|work\\| work\\.marker\\.at <= now\\) \\{\\s*ready\\.extend\\(deadlines\\.pop_first\\(\\)\\);",
-        "arm and cancellation update the index by invitation generation": "event = notices\\.recv\\(\\) => match event \\{\\s*Ok\\(\\(work, true\\)\\) => \\{ deadlines\\.insert\\(work\\); \\}\\s*Ok\\(\\(work, false\\)\\) => \\{ deadlines\\.remove\\(&work\\); \\}"
+        "ownership rebuilds the exact invitation index": "match timers\\.rebuild\\(&self\\.pool, &shard\\)\\.await \\{\\s*Ok\\(work\\) => deadlines\\.extend\\(work\\.into_iter\\(\\)\\.map\\(\\|work\\| \\(work\\.key\\(\\), work\\)\\)\\)",
+        "the pool scheduler waits on its earliest invitation and takes only ready work": "let next = deadlines\\.first_key_value\\(\\)\\.map\\(\\|\\(_, work\\)\\| work\\.marker\\.at\\);\\s*tokio::select! \\{\\s*\\(\\) = wait_for_deadline\\(next, clock\\), if firing\\.is_empty\\(\\) => \\{[\\s\\S]*?while ready\\.len\\(\\) <= batch && deadlines\\.first_key_value\\(\\)\\.is_some_and\\(\\|\\(_, work\\)\\| work\\.marker\\.at <= now\\) \\{\\s*ready\\.extend\\(deadlines\\.pop_first\\(\\)\\.map\\(\\|\\(_, work\\)\\| work\\)\\);",
+        "arm and cancellation update the index by invitation generation": "event = notices\\.recv\\(\\) => match event \\{\\s*Ok\\(\\(work, armed\\)\\) => \\{\\s*let key = work\\.key\\(\\);[\\s\\S]*?if !armed \\{\\s*deadlines\\.remove\\(&key\\);\\s*\\} else if !in_flight\\.contains\\(&key\\) \\{\\s*deadlines\\.insert\\(key, work\\);",
+        "routine summary repair runs off the deadline loop": "_ = tick\\.tick\\(\\), if repair\\.is_empty\\(\\) => \\{[\\s\\S]*?repair\\.spawn\\(async move \\{\\s*let timers = registers\\.timers\\(\\);\\s*let page = timers\\.repair_page\\(&pool, &shard, cursor, next\\)\\.await\\?;"
       }
     },
     {
