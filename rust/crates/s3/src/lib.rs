@@ -232,10 +232,10 @@ impl S3Config {
         let client = build_client(ordinary)?;
         if kind == StoreKind::Classic {
             #[cfg(feature = "versioning")]
-            let (mode, deletion) = {
+            let (mode, deletion, fork_uploads) = {
                 let inventory = Arc::new(classic_inventory.expect("Classic inventory"));
                 let deletion = inventory.exact_allocation_deletion(&versioning.0);
-                (PublicationMode::ClassicS3 { versioning, inventory }, deletion)
+                (PublicationMode::ClassicS3 { versioning, inventory: inventory.clone() }, deletion, inventory)
             };
             #[cfg(not(feature = "versioning"))]
             let mode = PublicationMode::Plain;
@@ -245,7 +245,7 @@ impl S3Config {
             let store = match deletion {
                 Some(deletion) => store.with_exact_allocation_deletion(deletion),
                 None => store,
-            };
+            }.with_fork_uploads(fork_uploads);
             return Ok(Arc::new(store));
         }
         #[cfg(feature = "versioning")]

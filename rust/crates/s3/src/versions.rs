@@ -14,6 +14,7 @@ use rtdb_budget::kernel::Settled;
 use rtdb_store::strong_entity_tag;
 use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_unit_store::{IoRegion, valid_object_version};
+use tokio::io::AsyncReadExt;
 use rtdb_unit_store::remote::{ClassicUploadInventory, ExactAllocationDeletion, PublicationResult, PublicationUploads, provider_path};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{PhysicalObjectVersion, S3ObjectNamespace}},
@@ -743,17 +744,28 @@ impl VersionedInventory {
     }
 
     async fn complete_conditional(&self, path: &Path, upload: &str, bytes: Bytes, condition: &S3TombstoneCondition) -> rtdb_store::error::Result<PublicationResult> {
+        let part = self.upload_part(path, upload, 1, bytes).await?;
+        self.complete_parts(path, upload, vec![part], condition).await
+    }
+
+    async fn upload_part(&self, path: &Path, upload: &str, number: i32, bytes: Bytes) -> rtdb_store::error::Result<CompletedPart> {
         let key = path.as_ref();
         let part = self.client.upload_part().bucket(&self.namespace.bucket).key(key).upload_id(upload)
-            .part_number(1).checksum_algorithm(ChecksumAlgorithm::Sha256).body(ByteStream::from(bytes))
+            .part_number(number).checksum_algorithm(ChecksumAlgorithm::Sha256).body(ByteStream::from(bytes))
             .set_request_payer(self.request_payer.clone()).send().await
             .map_err(|error| publication_failure(path, error.to_string()))?;
         let tag = part.e_tag().ok_or_else(|| publication_failure(path, "S3 returned an uploaded part without an ETag"))?;
         let checksum = part.checksum_sha256().ok_or_else(|| publication_failure(path, "S3 returned an uploaded part without its checksum"))?;
+        Ok(CompletedPart::builder().part_number(number).e_tag(tag).checksum_sha256(checksum).build())
+    }
+
+    async fn complete_parts(
+        &self, path: &Path, upload: &str, parts: Vec<CompletedPart>, condition: &S3TombstoneCondition,
+    ) -> rtdb_store::error::Result<PublicationResult> {
         let parts = CompletedMultipartUpload::builder()
-            .parts(CompletedPart::builder().part_number(1).e_tag(tag).checksum_sha256(checksum).build())
+            .set_parts(Some(parts))
             .build();
-        let request = self.client.complete_multipart_upload().bucket(&self.namespace.bucket).key(key).upload_id(upload)
+        let request = self.client.complete_multipart_upload().bucket(&self.namespace.bucket).key(path.as_ref()).upload_id(upload)
             .multipart_upload(parts).set_request_payer(self.request_payer.clone());
         let request = match condition {
             S3TombstoneCondition::Absent => request.if_none_match("*"),
@@ -829,6 +841,24 @@ impl PublicationUploads for VersionedInventory {
 
     async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> rtdb_store::error::Result<PublicationResult> {
         self.complete_conditional(path, upload, bytes, &S3TombstoneCondition::Absent).await
+    }
+
+    async fn complete_file(
+        &self, path: &Path, upload: &str, mut file: tokio::fs::File, length: u64,
+    ) -> rtdb_store::error::Result<PublicationResult> {
+        if length == 0 { return self.complete(path, upload, Bytes::new()).await; }
+        // S3 accepts at most 10,000 parts and requires at least 5 MiB for each nonfinal part.
+        let part_size = length.div_ceil(10_000).max(5 << 20);
+        let mut parts = Vec::new();
+        let mut remaining = length;
+        while remaining != 0 {
+            let size = remaining.min(part_size);
+            let mut bytes = vec![0; usize::try_from(size).map_err(|error| publication_failure(path, error.to_string()))?];
+            file.read_exact(&mut bytes).await.map_err(|error| publication_failure(path, error.to_string()))?;
+            parts.push(self.upload_part(path, upload, parts.len() as i32 + 1, Bytes::from(bytes)).await?);
+            remaining -= size;
+        }
+        self.complete_parts(path, upload, parts, &S3TombstoneCondition::Absent).await
     }
 
     async fn abort(&self, path: &Path, upload: &str) -> rtdb_store::error::Result<()> {

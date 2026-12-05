@@ -5,7 +5,8 @@
         "rust/crates/cell/src/lifecycle/fork_staging.rs"
       ],
       "require": {
-        "the staging timer is durable before admission and the write precedes its completion": "self\\.arm\\(&due,\\s*Some\\(&token\\)\\)\\.await\\?;\\s*let\\s+writing\\s*=\\s*stages\\.start\\(preparing\\)\\.await\\?;[\\s\\S]*?let\\s+staged\\s*=\\s*write\\.await\\?;\\s*stages\\.finish\\(writing\\)\\.await\\?;"
+        "the staging timer is durable before admission and the write precedes its completion": "self\\.arm\\(&due,\\s*Some\\(&token\\)\\)\\.await\\?;\\s*let\\s+writing\\s*=\\s*stages\\.start\\(preparing\\)\\.await\\?;[\\s\\S]*?let\\s+staged\\s*=\\s*writing\\.run\\(write\\)\\.await\\?;\\s*writing\\.finish\\(\\)\\.await\\?;",
+        "due recovery closes admission on a signed lower bound before draining": "let\\s+time\\s*=\\s*KeeperWitness::new\\(&log\\)\\.time_witness\\(fresh_nonce\\(\\)\\)\\.await\\?;\\s*stages\\.close_expired\\(attempt,\\s*time\\.lower\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;[\\s\\S]*?self\\.storage\\.forks\\.drain_staging\\(child,\\s*attempt\\)\\.await\\?;"
       }
     },
     {
@@ -13,7 +14,8 @@
         "rust/crates/store/src/directory/registers/fork_staging.rs"
       ],
       "require": {
-        "a staging sweep can only remove the version that it observed settled": "if\\s+observed\\.value\\s*==\\s*ForkStagingPhase::Writing\\s*\\{\\s*return\\s+Err\\(staging_pending\\(\\)\\);\\s*\\}\\s*if\\s+!self\\.store\\.delete_tagged\\(&self\\.key\\(attempt\\),\\s*&observed\\.tag\\)\\.await\\?"
+        "a staging sweep can only remove the version that it observed settled": "if\\s+observed\\.value\\.has_writers\\(\\)\\s*\\{\\s*return\\s+Err\\(staging_pending\\(\\)\\);\\s*\\}\\s*if\\s+!self\\.store\\.delete_tagged\\(&self\\.key\\(attempt\\),\\s*&observed\\.tag\\)\\.await\\?",
+        "a writing attempt closes only after the witnessed deadline": "ForkStagingPhase::Writing\\s*\\{\\s*deadline,\\s*uploads\\s*\\}\\s*if\\s+witnessed_lower\\s*>\\s*\\*deadline\\s*=>\\s*\\{\\s*\\*phase\\s*=\\s*ForkStagingPhase::Draining\\s*\\{\\s*uploads:\\s*std::mem::take\\(uploads\\)\\s*\\}"
       }
     },
     {
@@ -21,8 +23,18 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal retains upload tags while a staging attempt is open": "let\\s+keep_upload_tags\\s*=\\s*self\\.storage\\.fork_staging\\(rtdb_store::directory::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?;[\\s\\S]*?self\\.collect_orphans\\(&mut\\s+family,\\s*&mut\\s+evidence,\\s*db_id,\\s*None,\\s*keep_upload_tags\\)\\.await\\?",
-        "full disposal waits for staging writers": "if\\s+keep_upload_tags\\s*\\{\\s*return\\s+Ok\\(\\(collected,\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}[\\s\\S]*?self\\.sweep_disposed\\(&mut\\s+family,\\s*&mut\\s+evidence,\\s*db_id\\)\\.await\\?"
+        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.storage\\.fork_staging\\(rtdb_store::directory::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*self\\.finish_disposal\\(db_id\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/remote/fork_publication.rs"
+      ],
+      "require": {
+        "the upload is recorded before the provider may receive its bytes": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*staging\\.admit\\(&upload\\)\\.await\\s*\\{[\\s\\S]*?return\\s+Err\\(unavailable\\(key,\\s*error\\)\\);\\s*\\}\\s*Ok\\(upload\\)[\\s\\S]*?let\\s+upload\\s*=\\s*self\\.admit_fork_upload\\(key,\\s*sha256\\(&bytes\\),\\s*bytes\\.len\\(\\)\\s*as\\s*u64,\\s*staging\\)\\.await\\?;[\\s\\S]*?provider\\.complete\\(&path,\\s*upload\\.multipart\\(\\)\\?,\\s*bytes\\.clone\\(\\)\\)\\.await\\?",
+        "the file upload is recorded before the provider may receive its bytes": "let\\s+upload\\s*=\\s*self\\.admit_fork_upload\\(key,\\s*digest\\.finalize\\(\\)\\.into\\(\\),\\s*length,\\s*staging\\)\\.await\\?;[\\s\\S]*?provider\\.complete_file\\(&path,\\s*upload\\.multipart\\(\\)\\?,\\s*file,\\s*length\\)\\.await\\?",
+        "the provider is fenced before absence can be used": "self\\.fork_provider\\(key\\)\\?\\.abort\\(&path,\\s*upload\\.multipart\\(\\)\\?\\)\\.await\\?;\\s*Ok\\(match\\s+self\\.read_fork_object\\(upload\\)\\.await\\?\\s*\\{\\s*Some\\(_\\)\\s*=>\\s*UploadOutcome::Written,\\s*None\\s*=>\\s*UploadOutcome::Abandoned,",
+        "a written outcome checks the provider bytes against the recorded digest": "if\\s+length\\s*==\\s*upload\\.length\\s*&&\\s*<\\[u8;\\s*32\\]>::from\\(digest\\.finalize\\(\\)\\)\\s*==\\s*upload\\.digest\\s*\\{\\s*Ok\\(Some\\(written\\)\\)"
       }
     },
     {

@@ -7,6 +7,7 @@ use crate::ledger::{LEDGER_KEY, Ledger, StoreLedgerRevision};
 use rtdb_budget::kernel::Settled;
 use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject};
 use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_store::{directory::registers::fork_staging::WritingForkStaging, fork_upload::{ForkUpload, UploadOutcome}};
 use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
 use async_trait::async_trait;
 use crate::provider_publication::ProviderPublication as _;
@@ -30,6 +31,7 @@ use crate::{publication_log::PublicationLog, valid_object_version};
 mod catalog;
 #[path = "remote_ledger.rs"]
 mod ledger_exchange;
+mod fork_publication;
 
 /// A provider may still be copying when its completion can no longer be established.
 #[derive(Debug, thiserror::Error)]
@@ -80,6 +82,10 @@ pub trait PublicationUploads: Send + Sync {
     async fn reserve(&self, path: &Path, attempt: uuid::Uuid) -> Result<String>;
     /// Makes the upload visible only if no object already holds that key.
     async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> Result<PublicationResult>;
+    /// The same publication from an already opened immutable file.
+    async fn complete_file(&self, path: &Path, _upload: &str, _file: tokio::fs::File, _length: u64) -> Result<PublicationResult> {
+        Err(Error::Closed(format!("The provider cannot publish a scoped file at {path}")))
+    }
     /// Cancels this upload and confirms that it retains no parts.
     async fn abort(&self, path: &Path, upload: &str) -> Result<()>;
     /// Resolves an exact attempt's completed version after the caller drains its upload.
@@ -190,6 +196,7 @@ impl RemoteStore {
                 path_prefix: prefix.map_or_else(String::new, |prefix| format!("{prefix}/")),
                 registers: None,
                 mode,
+                fork_uploads: None,
                 ledger_listing: None,
             }),
             io,
@@ -215,6 +222,11 @@ impl RemoteStore {
         let path = self.objects.path_for(&format!(".tmp/{key}"))?;
         self.catalog = Some(catalog::CatalogLedger::new(Arc::clone(&self.objects.client), key, path));
         Ok(self)
+    }
+
+    pub fn with_fork_uploads(mut self, uploads: Arc<dyn PublicationUploads>) -> Self {
+        Arc::make_mut(&mut self.objects).fork_uploads = Some(uploads);
+        self
     }
 
     pub fn reclamation_ledger(&self) -> rtdb_value::error::Result<crate::ledger::Ledger> {
@@ -291,11 +303,13 @@ impl RemoteStore {
         }
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         let io = self.io.clone();
+        let staging = WritingForkStaging::current().filter(|_| objects.registers.is_none());
         self.io.run_async_sized(bytes.len() as u64, async move {
-            let result = match condition {
-                Condition::AbsentOrIdentical => objects.put(&key, bytes, &io).await,
-                Condition::Absent => objects.create(&key, bytes).await,
-                Condition::Matches(tag) => objects.put_mode(&key, bytes, PutMode::Update(UpdateVersion {
+            let result = match (condition, staging) {
+                (Condition::AbsentOrIdentical, Some(staging)) => objects.put_fork(&key, bytes, &staging).await,
+                (Condition::AbsentOrIdentical, None) => objects.put(&key, bytes, &io).await,
+                (Condition::Absent, _) => objects.create(&key, bytes).await,
+                (Condition::Matches(tag), _) => objects.put_mode(&key, bytes, PutMode::Update(UpdateVersion {
                     e_tag: tag.entity_tag().map(str::to_owned), version: tag.generation().map(str::to_owned),
                 })).await,
             };
@@ -461,6 +475,11 @@ impl rtdb_store::ObjectStore for RemoteStore {
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
         self.put_conditional(key, bytes, condition).await
     }
+
+    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
+        let (objects, upload) = (Arc::clone(&self.objects), upload.clone());
+        self.io.run_async(async move { objects.observe_fork_upload(&upload).await }).await
+    }
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
         let delete = self.objects.registers.as_ref().map(|registers| registers.delete.clone())
             .ok_or_else(|| Error::Closed("The store does not support conditional deletion".into()))?;
@@ -472,6 +491,15 @@ impl rtdb_store::ObjectStore for RemoteStore {
         self.put_file_with_publication(key, source).await.map(drop)
     }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &std::path::Path) -> Result<Option<PhysicalObjectPublication>> {
+        if let Some(staging) = WritingForkStaging::current().filter(|_| self.objects.registers.is_none()) {
+            let (objects, key, source) = (Arc::clone(&self.objects), key.clone(), source.to_owned());
+            let file = std::fs::File::open(&source).map_err(|error| Error::io(&source, error))?;
+            return self.io.run_async(async move {
+                let written = objects.put_fork_file(&key, tokio::fs::File::from_std(file), &source, &staging).await?;
+                let tag = publication_tag(&key, &objects.path(&key)?, written, &objects.mode)?;
+                PutOutcome::Applied(tag).publication(&key)
+            }).await;
+        }
         if self.objects.mode.cell() {
             return Err(Error::Remote { key: key.to_string(), message: "Cell writes must supply the final sealed bytes".into() });
         }
@@ -636,6 +664,7 @@ struct RemoteObjects {
     path_prefix: String,
     registers: Option<RegisterProtocol>,
     mode: PublicationMode,
+    fork_uploads: Option<Arc<dyn PublicationUploads>>,
     ledger_listing: Option<Arc<dyn PaginatedListStore>>,
 }
 

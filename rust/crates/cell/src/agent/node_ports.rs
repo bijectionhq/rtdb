@@ -173,6 +173,13 @@ impl ForkStorage for NodeStorage {
         self.databases.storage().fork_staging(child)
     }
 
+    fn drain_staging(&self, child: Db, attempt: uuid::Uuid) -> Fut<'_, ()> {
+        Box::pin(async move {
+            let storage = self.databases.storage();
+            storage.fork_staging(child)?.drain(attempt, storage.store().as_ref()).await
+        })
+    }
+
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.databases.reader_database(LineageDbId(parent.0)).await?;

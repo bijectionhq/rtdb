@@ -53,6 +53,11 @@ pub trait ObjectStore: Send + Sync {
 
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome>;
 
+    /// Fences the exact fork upload and verifies the payload under its authenticated provider key.
+    async fn settle_fork_upload(&self, upload: &crate::fork_upload::ForkUpload) -> Result<crate::fork_upload::UploadOutcome> {
+        Err(upload.invalid_provider())
+    }
+
     /// Deletes the tagged object, or confirms it is already absent.
     async fn delete_tagged(&self, _key: &ObjectKey, _tag: &Tag) -> Result<bool> {
         Err(Error::Closed("The store does not support conditional deletion".into()))

@@ -112,6 +112,14 @@ data "aws_iam_policy_document" "bucket" {
       variable = "s3:x-amz-server-side-encryption"
       values   = ["aws:kms"]
     }
+    dynamic "condition" {
+      for_each = each.value.keys ? [] : [true]
+      content {
+        test     = "Null"
+        variable = "s3:x-amz-server-side-encryption"
+        values   = ["false"]
+      }
+    }
   }
   statement {
     sid       = "DenyOtherKmsKeys"
@@ -126,6 +134,38 @@ data "aws_iam_policy_document" "bucket" {
       test     = "StringNotEqualsIfExists"
       variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
       values   = [each.value.key]
+    }
+    dynamic "condition" {
+      for_each = each.value.keys ? [] : [true]
+      content {
+        test     = "Null"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values   = ["false"]
+      }
+    }
+  }
+  # Data multipart requests inherit the bucket's KMS default when no encryption headers are supplied.
+  dynamic "statement" {
+    for_each = each.value.keys ? [] : [true]
+    content {
+      sid       = "DenyExplicitEncryptionWithoutDomainKey"
+      effect    = "Deny"
+      actions   = ["s3:PutObject"]
+      resources = ["${each.value.bucket.arn}/*"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "s3:x-amz-server-side-encryption"
+        values   = ["aws:kms"]
+      }
+      condition {
+        test     = "Null"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values   = ["true"]
+      }
     }
   }
   statement {
@@ -224,7 +264,7 @@ resource "aws_s3_bucket_policy" "primary" {
   for_each   = local.primary_buckets
   bucket     = each.value.bucket.id
   policy     = data.aws_iam_policy_document.bucket["primary_${each.key}"].json
-  depends_on = [aws_s3_bucket_public_access_block.primary]
+  depends_on = [aws_s3_bucket_public_access_block.primary, aws_s3_bucket_server_side_encryption_configuration.primary]
 }
 
 resource "aws_s3_bucket_policy" "replica" {

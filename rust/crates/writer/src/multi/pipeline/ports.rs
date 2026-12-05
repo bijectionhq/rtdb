@@ -187,13 +187,20 @@ impl WritePipeline {
         &self, child: Uuid, from: ForkFrom, window: Option<Duration>, window_cap: Duration,
         selection: Option<(ForkFilter, Cut)>,
     ) -> Result<ColdImage> {
+        let staging = rtdb_store::directory::registers::fork_staging::WritingForkStaging::current();
         self.after_cut(move |db| Box::pin(async move {
-            let mut forks = db.forks();
-            let origin = forks.fork_root(child, from).await?;
-            let window = window.unwrap_or(origin.point.window).min(window_cap);
-            match selection {
-                Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut).await,
-                None => origin.cold(window),
+            let image = async move {
+                let mut forks = db.forks();
+                let origin = forks.fork_root(child, from).await?;
+                let window = window.unwrap_or(origin.point.window).min(window_cap);
+                match selection {
+                    Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut).await,
+                    None => origin.cold(window),
+                }
+            };
+            match staging {
+                Some(staging) => staging.run(image).await,
+                None => image.await,
             }
         })).await
     }

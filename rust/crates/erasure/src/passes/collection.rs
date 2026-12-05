@@ -651,7 +651,9 @@ impl Reclamation<'_> {
         let mut family = Reachability::of(self, db).await?;
         let mut evidence = self.collection_evidence(db, through).await?;
         let mut collected = self.settle_records(&mut family, &mut evidence, db, records, keep_upload_tags).await?;
-        collected.deleted += self.collect_orphans(&mut family, &mut evidence, db, head, keep_upload_tags).await?;
+        if !keep_upload_tags {
+            collected.deleted += self.collect_orphans(&mut family, &mut evidence, db, head).await?;
+        }
         if let Some(head) = head {
             let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
             collected.deleted += root_objects::retire_root_objects(
@@ -880,7 +882,6 @@ impl Reclamation<'_> {
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(
         &self, family: &mut Reachability<'_>, evidence: &mut CollectionEvidence<'_>, db: Uuid, head: Option<&Versioned<Head>>,
-        keep_upload_tags: bool,
     ) -> Result<usize> {
         let store = self.storage.store().as_ref();
         let tags = rtdb_unit_store::upload_tags::of(store, db).await?;
@@ -919,25 +920,19 @@ impl Reclamation<'_> {
         for (key, tags) in ended {
             family.refresh(db).await?;
             if family.reader(db, key, Readers::Any).await?.is_some() || self.is_current_root_object(family, db, key).await? {
-                if !keep_upload_tags { rtdb_unit_store::upload_tags::untag(store, tags).await?; }
+                rtdb_unit_store::upload_tags::untag(store, tags).await?;
                 continue;
             }
             if !evidence.permits_removal(key).await? { continue; }
-            // An upload tag goes in before its object. Keep it even when the object has not arrived yet.
-            if keep_upload_tags && rtdb_unit_store::unit_name::is_unit(key) && !seals.contains_key(key) { continue; }
             let punctured = self.puncture_then_delete(family, db, key, seals.get(key).copied()).await?;
-            if !keep_upload_tags {
-                rtdb_unit_store::upload_tags::untag(store, tags).await?;
-                rings.extend(tags.iter().filter_map(|tag| tag.ring));
-            }
+            rtdb_unit_store::upload_tags::untag(store, tags).await?;
+            rings.extend(tags.iter().filter_map(|tag| tag.ring));
             deleted.push((key.clone(), punctured));
         }
         let count = deleted.len();
-        if !keep_upload_tags {
-            self.puncture_retired(db, &deleted, rings).await?;
-            let retired = deleted.iter().map(|(key, _)| key).filter(|key| expired.contains(*key)).collect();
-            archive.forget_deleted(&retired).await?;
-        }
+        self.puncture_retired(db, &deleted, rings).await?;
+        let retired = deleted.iter().map(|(key, _)| key).filter(|key| expired.contains(*key)).collect();
+        archive.forget_deleted(&retired).await?;
         Ok(count)
     }
 
@@ -1019,15 +1014,16 @@ impl Reclamation<'_> {
 
     async fn collect_disposal(&self, db_id: Uuid) -> Result<(Collected, DisposalProgress)> {
         let store = self.storage.store().as_ref();
-        // The fork's disposition and head fence are already closed. An admitted writer had to publish its
-        // attempt before either it or the fence could win. Keep its discovery records until it stops writing.
-        let keep_upload_tags = self.storage.fork_staging(rtdb_store::directory::Db(db_id))?.has_writers().await?;
         self.discharge_before_disposal(db_id).await?;
+        // The deadline worker must observe or fence every admitted upload before we delete objects or their tags.
+        if self.storage.fork_staging(rtdb_store::directory::Db(db_id))?.has_writers().await? {
+            return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+        }
         self.finish_disposal(db_id).await?;
         let mut family = Reachability::of(self, db_id).await?;
         let mut evidence = self.collection_evidence(db_id, None).await?;
-        let mut collected = self.settle_records(&mut family, &mut evidence, db_id, retirements::pending(store, db_id).await?, keep_upload_tags).await?;
-        collected.deleted += self.collect_orphans(&mut family, &mut evidence, db_id, None, keep_upload_tags).await?;
+        let mut collected = self.settle_records(&mut family, &mut evidence, db_id, retirements::pending(store, db_id).await?, false).await?;
+        collected.deleted += self.collect_orphans(&mut family, &mut evidence, db_id, None).await?;
         collected.bytes_held_unknown = evidence.bytes_held_unknown();
         if collected.pending > 0 {
             // The disposal record waits on the objects a live database still reaches, condemned ones among them.
@@ -1040,9 +1036,6 @@ impl Reclamation<'_> {
             }
             let until = condemned.map_or_else(|| self.next_disposal_pass(), |condemned| condemned.min(self.next_disposal_pass()));
             return Ok((collected, DisposalProgress::Remaining { until }));
-        }
-        if keep_upload_tags {
-            return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
         if let Some(until) = self.disposal_pending(db_id).await? {
             return Ok((collected, DisposalProgress::Remaining { until }));

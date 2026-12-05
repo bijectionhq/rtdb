@@ -647,6 +647,10 @@ impl rtdb_store::ObjectStore for UnitStore {
         self.inner.put_if(key, bytes, precondition).await
     }
 
+    async fn settle_fork_upload(&self, upload: &rtdb_store::fork_upload::ForkUpload) -> Result<rtdb_store::fork_upload::UploadOutcome> {
+        self.inner.settle_fork_upload(upload).await
+    }
+
     async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> {
         raw_family(key)?;
         self.inner.delete_tagged(key, tag).await

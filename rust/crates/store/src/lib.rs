@@ -1,6 +1,7 @@
 //! Byte-level object storage and conditional registers.
 
 pub mod directory;
+pub mod fork_upload;
 
 mod directory_io;
 mod object;
@@ -11,7 +12,7 @@ pub use io::{ObjectStore, OpaqueUnitWriter, read_expecting, read_fresh_exact, un
 pub use object::{
     ExpectedObject, FrameRange, ObjectObservation, ObjectRead,
     ObjectVersionHold, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, digest_mismatch, file_sha256,
-    sha256, strong_entity_tag, wrong_size,
+    reader_sha256, sha256, strong_entity_tag, wrong_size,
 };
 
 pub mod store_watch_drain;

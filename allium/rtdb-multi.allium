@@ -136,7 +136,10 @@ contract DomainCollection {
         -- One `fork-disposition/<pool>/<db>` CAS chooses attachment with its exact name and grants, or discard of that reserved fork.
         -- Discard ends an installed hidden child or fences an unborn child at its head key and retains the original disposal receipt.
         -- Every admitted fork staging attempt durably arms its own collector before it can modify storage.
-        -- Disposal keeps upload tags while an admitted attempt can still write. An observation made before its writes settled cannot acknowledge their collection.
+        -- Every admitted physical write names its provider key, digest and revocable upload.
+        -- Once a keeper witness passes the attempt's deadline, due work closes admission before fencing any outstanding upload and observing its object.
+        -- A matching digest settles as written. A fenced upload with no matching object settles as abandoned.
+        -- Disposal keeps objects and upload tags while an attempt is open or draining.
         -- An unborn receipt may return while that durable work still owns the fenced child's staging. An installed child's disposal receipt waits for reclamation.
         -- A tenant can resolve the child after Attach installs its grants and binds its name.
         -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.

@@ -1847,7 +1847,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let cell = Cell::new();
     let staged = cell.storage.fork_staging(Db(CHILD)).unwrap();
     let attempt = Uuid::from_u128(42);
-    let writer = staged.start(staged.prepare(attempt).await.unwrap()).await.unwrap();
+    let writer = staged.start(staged.prepare(attempt, 50).await.unwrap()).await.unwrap();
     let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
     let retirement = RetireUnborn {
         child: rtdb_log::log_address::db_ref(&scope, CHILD),
@@ -1867,12 +1867,15 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
 
     object.write(store, bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(matches!(store.head_fresh(object.key()).await, Err(rtdb_store::error::Error::MissingObject(_))));
+    assert!(store.head_fresh(object.key()).await.is_ok());
     assert!(upload_tags::of(store, CHILD).await.unwrap().contains_key(object.key()));
 
-    staged.finish(writer).await.unwrap();
+    drop(writer);
+    staged.close_expired(attempt, 51).await.unwrap();
+    staged.drain(attempt, store).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(upload_tags::of(store, CHILD).await.unwrap().is_empty());
+    assert!(matches!(store.head_fresh(object.key()).await, Err(rtdb_store::error::Error::MissingObject(_))));
 }
 
 #[tokio::test]

@@ -1383,7 +1383,8 @@ message ForkReply {
 // rtdb.adapter.v1.discard_fork takes the original ForkRequest in ORDER mode.
 // The original scoped provisioning principal and immutable reservation authenticate disposal.
 // Each admitted staging attempt arms its own durable collection before writing any child storage.
-// Disposal can answer Unavailable while a staging write is unresolved. Retry the original request.
+// After the named staging deadline, RTDB fences outstanding uploads and checks their digests against the provider.
+// Disposal can answer Unavailable while that settlement or reclamation runs. Retry the original request.
 // An unborn receipt can settle while durable collection still owns the fenced child's staging.
 // A retry returns the saved receipt even after the fork retry key expires.
 message ForkDiscardReply {

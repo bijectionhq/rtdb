@@ -101,6 +101,10 @@ pub fn digest_mismatch(key: &ObjectKey) -> Error {
 
 pub fn file_sha256(path: &Path) -> Result<([u8; 32], u64)> {
     let mut file = File::open(path).map_err(|error| Error::io(path, error))?;
+    reader_sha256(&mut file, path)
+}
+
+pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64)> {
     let mut context = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buffer = vec![0; 1 << 20];
     let mut length = 0;

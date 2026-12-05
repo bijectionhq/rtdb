@@ -692,6 +692,10 @@ impl ForkStorage for FakeStorage {
         rtdb_store::directory::registers::fork_staging::ForkStaging::new(&registers, "fixture", child)
     }
 
+    fn drain_staging(&self, child: Db, attempt: uuid::Uuid) -> Fut<'_, ()> {
+        Box::pin(async move { self.staging(child)?.drain(attempt, self.objects.as_ref()).await })
+    }
+
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {

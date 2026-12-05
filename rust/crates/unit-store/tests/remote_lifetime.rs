@@ -475,6 +475,37 @@ async fn managed_completion_recovers_exact_bytes_or_retires_the_upload() {
 }
 
 #[tokio::test]
+async fn expired_fork_uploads_observe_a_lost_reply_and_fence_a_missing_write() {
+    use rtdb_store::directory::{Db, RegisterObjects, registers::fork_staging::{ForkStaging, ForkStagingPhase}};
+    use rtdb_store::fork_upload::UploadOutcome;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use uuid::Uuid;
+
+    for exists in [true, false] {
+        let provider = ControlledStore::new(Hooks { lose_put_reply: exists, fail_before_put: !exists, ..Default::default() });
+        let remote = RemoteStore::new(provider.clone(), None).with_fork_uploads(provider.clone());
+        let registers = RegisterObjects::new(Arc::new(MemoryStore::default()));
+        let stages = ForkStaging::new(&registers, "test", Db(Uuid::from_u128(1))).unwrap();
+        let attempt = Uuid::from_u128(2);
+        let writing = stages.start(stages.prepare(attempt, 50).await.unwrap()).await.unwrap();
+        let key = ObjectKey::new("db/fork-image").unwrap();
+        assert!(writing.run(remote.put(&key, Bytes::from_static(b"fork"))).await.is_err());
+        drop(writing);
+        assert!(stages.close_expired(attempt, 50).await.is_err());
+        stages.close_expired(attempt, 51).await.unwrap();
+
+        let row = stages.observe(attempt).await.unwrap().unwrap();
+        let ForkStagingPhase::Draining { uploads } = row.value else { panic!("expected a closed attempt"); };
+        let upload = uploads.values().next().unwrap();
+        let outcome = remote.settle_fork_upload(upload).await.unwrap();
+        assert_eq!(outcome, if exists { UploadOutcome::Written } else { UploadOutcome::Abandoned });
+        assert!(provider.uploads.lock().unwrap().is_empty());
+        stages.drain(attempt, &remote).await.unwrap();
+        assert!(!stages.has_writers().await.unwrap());
+    }
+}
+
+#[tokio::test]
 async fn a_replacement_can_abort_the_closed_writers_exact_upload() {
     let key = ObjectKey::new("data.arrow").unwrap();
     let prefix = ObjectKey::new("cell").unwrap();

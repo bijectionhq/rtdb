@@ -14,6 +14,10 @@ use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
 use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
 use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_store::{
+    directory::registers::fork_staging::WritingForkStaging,
+    fork_upload::{ForkUpload, UploadFence, UploadOutcome},
+};
 use rtdb_store::ObjectStore as _;
 use rtdb_budget::{runtime::HostClock, kernel::Settled};
 
@@ -382,16 +386,17 @@ impl LocalStore {
                 open_local_file(&path, source)?
             }
         };
-        destination.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
+        destination.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }, None).await
     }
 
-    async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
+    async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, guard: Option<File>) -> Result<PutOutcome> {
         let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
         let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
         self.io
             .run_sized(bytes.len() as u64, move || {
+                let _guard = guard;
                 check_key(&key)?;
                 if let Some(member) = segments.open(&key)? {
                     return match condition {
@@ -465,12 +470,13 @@ impl LocalStore {
             .await
     }
 
-    async fn publish_file(&self, key: &ObjectKey, input: AdmittedFile<impl Read + Send + 'static>) -> Result<()> {
+    async fn publish_file(&self, key: &ObjectKey, input: AdmittedFile<impl Read + Send + 'static>, guard: Option<File>) -> Result<()> {
         let (root, path, key) = (Arc::clone(&self.root), self.path(key), key.clone());
         let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
         self.io.run(move || {
+            let _guard = guard;
             let mut input = input;
             check_key(&key)?;
             if let Some(member) = segments.open(&key)? {
@@ -490,6 +496,31 @@ impl LocalStore {
             install_local_file(upload, &path, &key)?;
             sync_publication_parents(&path, &root, apple_sync)
         }).await
+    }
+
+    async fn fork_upload_lock(&self, id: uuid::Uuid) -> Result<File> {
+        let root = self.root.clone();
+        self.io.run(move || {
+            let scratch = root.join(".tmp");
+            fs::create_dir_all(&scratch).map_err(|error| Error::io(&scratch, error))?;
+            let path = scratch.join(format!("fork-upload-{:02x}.lock", id.as_bytes()[0]));
+            let file = File::options().read(true).write(true).create(true).truncate(false).open(&path)
+                .map_err(|error| Error::io(&path, error))?;
+            file.lock().map_err(|error| Error::io(&path, error))?;
+            Ok(file)
+        }).await
+    }
+
+    async fn publish_fork<T, F: std::future::Future<Output = Result<T>>>(
+        &self, staging: WritingForkStaging, key: &ObjectKey, digest: [u8; 32], length: u64,
+        publish: impl FnOnce(File) -> F,
+    ) -> Result<T> {
+        let upload = ForkUpload { id: uuid::Uuid::new_v4(), key: key.clone(), length, digest, fence: UploadFence::Local };
+        let guard = self.fork_upload_lock(upload.id).await?;
+        staging.admit(&upload).await.map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })?;
+        let published = publish(guard).await?;
+        staging.resolved(&upload).await.map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })?;
+        Ok(published)
     }
 }
 
@@ -657,7 +688,32 @@ impl rtdb_store::ObjectStore for LocalStore {
     }
 
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
-        self.publish_bytes(key, bytes, condition).await
+        if let Some(staging) = WritingForkStaging::current().filter(|_| condition == Condition::AbsentOrIdentical) {
+            let (digest, length) = (rtdb_store::sha256(&bytes), bytes.len() as u64);
+            return self.publish_fork(staging, key, digest, length, |guard| self.publish_bytes(key, bytes, condition, Some(guard))).await;
+        }
+        self.publish_bytes(key, bytes, condition, None).await
+    }
+
+    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
+        if upload.fence != UploadFence::Local {
+            return Err(Error::Closed("The fork upload belongs to a different provider".into()));
+        }
+        // The producer holds this kernel lock from before admission through its no-clobber publication.
+        // With admission closed, acquiring it excludes delayed local work even across a process crash.
+        let guard = self.fork_upload_lock(upload.id).await?;
+        let mut file = match self.local_file(&upload.key).await {
+            Ok(Some(file)) => file,
+            Ok(None) | Err(Error::MissingObject(_)) => return Ok(UploadOutcome::Abandoned),
+            Err(error) => return Err(error),
+        }.into_reader();
+        let path = self.path(&upload.key);
+        let (expected, length) = (upload.digest, upload.length);
+        self.io.run(move || {
+            let _guard = guard;
+            let (digest, measured) = rtdb_store::reader_sha256(&mut file, &path)?;
+            Ok(if measured == length && digest == expected { UploadOutcome::Written } else { UploadOutcome::Abandoned })
+        }).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
@@ -683,7 +739,20 @@ impl rtdb_store::ObjectStore for LocalStore {
         let admission = self.io.admit_read(self.root.clone(), source.to_path_buf())?;
         let file = File::open(source).map_err(|error| Error::io(source, error))?;
         let length = file.metadata().map_err(|error| Error::io(source, error))?.len();
-        self.publish_file(key, AdmittedFile { file: file.take(length), _admission: admission }).await
+        let mut input = AdmittedFile { file, _admission: admission };
+        if let Some(staging) = WritingForkStaging::current() {
+            let source = source.to_owned();
+            let (digest, measured, file) = self.io.run(move || {
+                let (digest, measured) = rtdb_store::reader_sha256(&mut input.file, &source)?;
+                input.file.rewind().map_err(|error| Error::io(&source, error))?;
+                Ok((digest, measured, input))
+            }).await?;
+            if length != measured { return Err(Error::Task(format!("The staged source for {key} changed size"))); }
+            let input = AdmittedFile { file: file.file.take(length), _admission: file._admission };
+            return self.publish_fork(staging, key, digest, length, |guard| self.publish_file(key, input, Some(guard))).await;
+        }
+        let input = AdmittedFile { file: input.file.take(length), _admission: input._admission };
+        self.publish_file(key, input, None).await
     }
 
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {

@@ -299,7 +299,15 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a staging sweep can only remove the version that it observed settled",
-            "if observed.value == ForkStagingPhase::Writing { return Err(staging_pending()); }", ("",),
+            "if observed.value.has_writers() { return Err(staging_pending()); }", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "a writing attempt closes only after the witnessed deadline",
+            "if witnessed_lower > *deadline", ("", "if witnessed_lower >= *deadline",),
+        )
+        self.check_rejected_replacements(
+            shell, "the provider is fenced before absence can be used",
+            "self.fork_provider(key)?.abort(&path, upload.multipart()?).await?;", ("",),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",

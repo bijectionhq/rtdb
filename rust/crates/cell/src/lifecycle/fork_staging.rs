@@ -1,10 +1,12 @@
 use std::future::Future;
 
+use rtdb_log::{KeeperWitness, WitnessSource};
 use rtdb_store::directory::{Db, registers::{fork_staging::{ForkStagingPhase, staging_pending}, named::ForkDisposition}};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::registers::due::DueKind;
+use crate::timers::fresh_nonce;
 
 use super::{CellLifecycle, Outcome};
 
@@ -15,9 +17,9 @@ impl CellLifecycle {
         let token = attempt.simple().to_string();
         let pool = &self.options.pool;
         let stages = self.storage.forks.staging(child)?;
-        let preparing = stages.prepare(attempt).await?;
         let mut due = self.timer(DueKind::ForkStaging, child, self.options.timing.bind);
         due.id = format!("{child}.{token}");
+        let preparing = stages.prepare(attempt, due.at).await?;
         self.arm(&due, Some(&token)).await?;
         let writing = stages.start(preparing).await?;
 
@@ -34,22 +36,33 @@ impl CellLifecycle {
             Ok(())
         }.await;
         if let Err(error) = admission {
-            stages.finish(writing).await?;
+            writing.finish().await?;
             return Err(error);
         }
 
-        let staged = write.await?;
-        stages.finish(writing).await?;
+        let staged = writing.run(write).await?;
+        writing.finish().await?;
         Ok(staged)
     }
 
     pub(crate) async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()> {
         let pool = &self.options.pool;
         let stages = self.storage.forks.staging(child)?;
-        let Some(observed) = stages.observe(attempt).await? else { return Ok(()); };
-        if observed.value == ForkStagingPhase::Preparing {
+        let Some(mut observed) = stages.observe(attempt).await? else { return Ok(()); };
+        if matches!(observed.value, ForkStagingPhase::Preparing { .. }) {
             // Deleting this version wins against the preparer's admission CAS.
             return stages.settle(attempt, &observed).await;
+        }
+
+        if observed.value.deadline().is_some() {
+            let log = self.db_log(child);
+            let time = KeeperWitness::new(&log).time_witness(fresh_nonce()).await?;
+            stages.close_expired(attempt, time.lower.0.div_euclid(1_000)).await?;
+        }
+        if !matches!(observed.value, ForkStagingPhase::Finished) {
+            self.storage.forks.drain_staging(child, attempt).await?;
+            let Some(settled) = stages.observe(attempt).await? else { return Ok(()); };
+            observed = settled;
         }
 
         let records = self.registers.shared().named_records();
@@ -71,7 +84,6 @@ impl CellLifecycle {
             Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) | None => {}
         }
 
-        // A sweep that started while the producer could still write cannot acknowledge the marker.
         stages.settle(attempt, &observed).await
     }
 }
