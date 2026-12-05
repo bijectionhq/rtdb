@@ -19,7 +19,7 @@
 //! | `due/<pool>/summary/<shard>` | The next deadline and invitations being published | a node of that pool | CAS |
 //! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
 //! | `deadline/<pool>/slots/<db>` | Armed deadline roles and a pending change | a node of that pool | CAS |
-//! | `deadline-receipt/<cell>/<db>/<operation>` | An immutable deadline edit receipt | the cell's nodes | create only |
+//! | `deadline-receipt/<cell>/<db>/<operation>` | A deadline edit receipt with its retry expiry | the cell's nodes | create only; delete by tag at expiry |
 //! | `source-watch/<pool>/streams/<source>` | A pool's upstream binding | a node of that pool | create only |
 //! | `source-watch/<pool>/observed/<source>` | The durable upstream offset | a node of that pool | CAS |
 //! | `source-watch/<pool>/waiting/<source>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |

@@ -1679,6 +1679,8 @@ rule NamedDeadlineEdited {
     -- A set arms an unused role if fewer than 32 roles are armed, and a set for a new role at capacity is definitively refused.
     -- A move replaces an armed role's deadline, and a cancel removes the role's deadline if armed.
     -- A replay under the caller's retained retry key returns the first outcome, including a refusal.
+    -- The decision sets the receipt's expiry one retry-key window later.
+    -- A timer deletes the exact receipt version at expiry, independently of the role's schedule and the database's placement.
     when: NamedDeadlineEditRequested(database, role, edit, retry_key)
     ensures: DeadlineEditRecorded(database, role, retry_key)
 }

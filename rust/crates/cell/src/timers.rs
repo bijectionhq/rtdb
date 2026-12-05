@@ -464,7 +464,7 @@ impl Runner {
                 head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
-            DueKind::Deadline | DueKind::DeadlineEdit => self.requests.deadline(marker).await?,
+            DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry => self.requests.deadline(marker).await?,
         }
         Ok(true)
     }

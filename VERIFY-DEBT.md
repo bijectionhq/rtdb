@@ -1942,3 +1942,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): bind pool acts to lifecycle and member presence` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib agent::pool_acts` and `cargo check --locked -p rtdb-multi --all-targets`.
 
 - `fix(adapter): refill pool-watch source batches within the page budget` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-cell --lib drain_preserves_the_first_entry_that_does_not_fit`, `cargo test --locked -p rtdb-log --lib feed`, and `cargo test --locked -p rtdb-adapter-server --lib pool_watch`.
+- `fix(cell): expire named deadline receipts with retry keys` (eg-s8/s6s10s14). Built: no. From `rust/`, run `cargo test --locked -p rtdb-store --lib directory::registers::deadline`, `cargo test --locked -p rtdb-adapter-server --lib deadline_receipt_expiry_keeps_the_armed_deadline`, and `cargo test --locked -p rtdb-format --lib format_floor`.

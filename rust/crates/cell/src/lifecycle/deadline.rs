@@ -1,15 +1,21 @@
 use rtdb_log::{DatabaseLog, head_feed::{DeadlineDue, HeadFeed}};
+use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Cell, Db, Pool, registers::deadline::{
     DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlinePending, DeadlineReceipt, DeadlineSchedule, DeadlineState,
 }};
 use crate::registers::{Registers, due::{DueKind, DueMarker}};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, deadline::valid_role};
+use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, deadline::valid_role};
 use uuid::Uuid;
 
 use super::CellLifecycle;
 
 fn timer(pool: &Pool, db: Db, token: Uuid, at: i64, kind: DueKind) -> DueMarker {
     DueMarker { pool: pool.clone(), at, kind, id: format!("{db}.{}", token.simple()) }
+}
+
+fn receipt_timer(pool: &Pool, db: Db, receipt: &DeadlineReceipt) -> DueMarker {
+    DueMarker { pool: pool.clone(), at: receipt.expires_at, kind: DueKind::DeadlineReceiptExpiry,
+        id: format!("{db}-{}", receipt.command.token.simple()) }
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.cell/deadline", message) }
@@ -22,6 +28,7 @@ struct Deadlines<'a> {
     cell: &'a Cell,
     log: DatabaseLog,
     feed: Option<std::sync::Arc<HeadFeed>>,
+    clock: &'static dyn HostClock,
 }
 
 impl Deadlines<'_> {
@@ -61,7 +68,11 @@ impl Deadlines<'_> {
                     let schedule = DeadlineSchedule { at, token: receipt.command.token };
                     self.arm_deadline(db, &receipt.command.role, &schedule).await?;
                 }
-                self.registers.shared().deadlines().record_receipt(self.cell, db, receipt).await
+                if self.clock.unix_millis() < receipt.expires_at {
+                    self.registers.timers().arm(&receipt_timer(self.pool, db, receipt), "deadline").await?;
+                    self.registers.shared().deadlines().record_receipt(self.cell, db, receipt).await?;
+                }
+                Ok(())
             }
             DeadlinePending::Due { role, schedule } => {
                 let feed = self.feed.as_ref().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
@@ -79,13 +90,20 @@ impl Deadlines<'_> {
             let (mut value, tag) = observed.map_or_else(|| (Default::default(), None), |state| (state.value, Some(state.tag)));
             if let Some(pending) = value.pending.take() {
                 self.complete(db, &pending).await?;
-                records.swap(self.pool, db, tag.as_ref(), &value).await?;
+                if records.swap(self.pool, db, tag.as_ref(), &value).await?.applied().is_some()
+                    && command.is_some()
+                    && let DeadlinePending::Edited { receipt, .. } = pending
+                    && receipt.command.token == token
+                {
+                    return Ok(Some(receipt));
+                }
                 continue;
             }
             if value.moved_to.is_some() { return Ok(None); }
             if let Some(command) = command {
                 if let Some(receipt) = records.receipt(self.cell, db, token).await? { return Ok(Some(receipt)); }
-                value.edit(command.clone());
+                let expires_at = self.clock.unix_millis().saturating_add(super::millis(crate::control::RETRY_FOR));
+                value.edit(command.clone(), expires_at);
             } else if !value.claim(token) {
                 return Ok(None);
             }
@@ -96,7 +114,8 @@ impl Deadlines<'_> {
 
 impl CellLifecycle {
     fn deadlines(&self, db: Db) -> Deadlines<'_> {
-        Deadlines { registers: self.registers(), pool: self.pool(), cell: self.cell(), log: self.db_log(db), feed: self.logs.head_feed.clone() }
+        Deadlines { registers: self.registers(), pool: self.pool(), cell: self.cell(), log: self.db_log(db),
+            feed: self.logs.head_feed.clone(), clock: self.clock }
     }
 
     pub async fn edit_deadline(&self, name: &str, db: Db, command: DeadlineCommand) -> Result<crate::decide::Outcome> {
@@ -183,9 +202,23 @@ impl CellLifecycle {
     }
 
     pub async fn deadline_timer(&self, marker: &DueMarker) -> Result<()> {
-        let (db, token) = marker.id.split_once('.').and_then(|(db, token)| {
+        let separator = if marker.kind == DueKind::DeadlineReceiptExpiry { '-' } else { '.' };
+        let (db, token) = marker.id.split_once(separator).and_then(|(db, token)| {
             Some((Db(Uuid::try_parse(db).ok()?), Uuid::try_parse(token).ok()?))
         }).ok_or_else(|| invalid("The deadline marker has no database and operation id"))?;
+        if marker.kind == DueKind::DeadlineReceiptExpiry {
+            let records = self.registers().shared().deadlines();
+            let at = self.registers().timers().marker_deadline(marker).await?;
+            if records.state(self.pool(), db).await?.is_some_and(|state| {
+                matches!(state.value.pending, Some(DeadlinePending::Edited { receipt, .. })
+                    if receipt.command.token == token && receipt.expires_at == at)
+            }) && self.head(db).await?.is_some_and(|head| !matches!(head.value, logkeeper_contract::Head::End { .. }))
+            {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/deadline-pending",
+                    "The deadline edit is still settling"));
+            }
+            return records.expire_receipt(self.cell(), db, token, at).await;
+        }
         match self.head(db).await?.map(|head| head.value) {
             Some(logkeeper_contract::Head::End { .. }) => return Ok(()),
             None => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/deadline-placement", "The deadline's head has not arrived")),

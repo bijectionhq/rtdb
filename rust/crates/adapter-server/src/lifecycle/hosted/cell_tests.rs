@@ -566,6 +566,35 @@ async fn deadline_edits_replay_the_same_generation_and_leave_the_database_parked
 }
 
 #[tokio::test]
+async fn deadline_receipt_expiry_keeps_the_armed_deadline() {
+    use proto::edit_deadline_request::Edit;
+    use rtdb_cell::registers::due::DueKind;
+
+    let registers = registers();
+    let (api, local, _) = local_with_storage(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    let set = backend.edit_deadline(proto::EditDeadlineRequest {
+        database_id: created.database_id, role: "refresh".into(), retry_key: retry_key(2),
+        edit: Some(Edit::SetAtMillis(i64::MAX)),
+    }).await.unwrap();
+    let token = uuid::Uuid::from_slice(&set.event_id).unwrap();
+    let lifecycle = &local.node.lifecycle;
+    let deadlines = registers.shared().deadlines();
+    let receipt = deadlines.receipt(lifecycle.cell(), db, token).await.unwrap().unwrap();
+    let markers = registers.timers().markers_of(lifecycle.pool(), &format!("{db}-{}", token.simple())).await.unwrap();
+    assert_eq!(markers.len(), 1);
+    assert_eq!((markers[0].kind, markers[0].at), (DueKind::DeadlineReceiptExpiry, receipt.expires_at));
+    let before = registers.timers().due(lifecycle.pool(), &markers[0].prefix(), receipt.expires_at - 1, 64).await.unwrap();
+    assert!(before.iter().all(|work| work.marker != markers[0]));
+    let runner = rtdb_testkit::cell::runner_of(&registers, lifecycle.pool(), &local.node, "runner");
+    runner.fire(&markers[0], receipt.expires_at).await.unwrap();
+    assert!(deadlines.receipt(lifecycle.cell(), db, token).await.unwrap().is_none());
+    assert_eq!(deadlines.state(lifecycle.pool(), db).await.unwrap().unwrap().value.armed["refresh"].token, token);
+}
+
+#[tokio::test]
 async fn deadline_capacity_race_refuses_one_edit_and_replays_its_refusal() {
     use proto::edit_deadline_request::Edit;
     let registers = registers();

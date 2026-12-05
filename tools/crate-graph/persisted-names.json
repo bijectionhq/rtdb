@@ -1,5 +1,5 @@
 {
- "format_version": 148,
+ "format_version": 149,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -54,6 +54,7 @@
    "rtdb.cell/deadline-feed",
    "rtdb.cell/deadline-limit",
    "rtdb.cell/deadline-moving",
+   "rtdb.cell/deadline-pending",
    "rtdb.cell/deadline-placement",
    "rtdb.cell/grant-root-change",
    "rtdb.cell/grant-root-write",
@@ -4158,6 +4159,7 @@
    "DueKind::collect",
    "DueKind::deadline",
    "DueKind::deadline_edit",
+   "DueKind::deadline_receipt_expiry",
    "DueKind::dispose",
    "DueKind::erasure",
    "DueKind::fence",
