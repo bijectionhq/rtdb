@@ -1274,6 +1274,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(verification): enforce current shell mutation controls` (eg-s8/selftest-fix). Built: no. Run `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest` with `--logkeeper-root` at the final pin.
 - `fix(verification): rebind controls to pinned Logkeeper` (eg-s8/selftest-fix). Built: no. Repeat the shell checks and their selftest with `--logkeeper-root` at the final pin.
+- `fix(verification): rebind collection laws after staging drains` (eg-s8/collection-shells). Built: no. Run `bash dev/lint-vocabulary.sh` for the collection shell bindings and mutation controls.
 
 ## Regressions
 

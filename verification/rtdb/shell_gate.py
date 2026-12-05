@@ -406,19 +406,38 @@ class ShellTests(unittest.TestCase):
 
     def test_collection_requires_fresh_reach_before_deletion_or_puncture(self):
         retired = "if family.reader(db, &key, Readers::OtherThan(db)).await?.is_some() {"
-        orphan = "family.reader(db, key, Readers::Any).await?.is_some() || self.is_current_root_object(family, db, key).await?"
         disposed = "if family.reader(db_id, &key, Readers::Any).await?.is_some() {"
         alias = "if family.reader(db, &named, Readers::Any).await?.is_some() {"
         current = "if included && current.contains(member, key).await? {"
         for law, original, replacement in (
             ("retirement refreshes roots and checks other readers before deleting", retired, "if false {"),
-            ("orphan deletion requires fresh reach and root checks", orphan, "self.is_current_root_object(family, db, key).await?"),
             ("the disposal sweep rechecks all readers and its tombstone before deleting", disposed, "if false {"),
             ("puncture checks reach for an alias to the same keyring entry", alias, "if false {"),
             ("reclaim propagates errors from both current reach and the birth graph", current,
              current.replace(".await?", ".await.unwrap_or(false)")),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
+
+        reach = "family.reader(db, key, Readers::Any).await?.is_some()"
+        root = "self.is_current_root_object(family, db, key).await?"
+        orphan = (
+            "for (key, tags) in ended {\n"
+            "            family.refresh(db).await?;\n"
+            f"            if {reach} || {root} {{\n"
+            "                rtdb_unit_store::upload_tags::untag(store, tags).await?;\n"
+            "                continue;\n"
+            "            }"
+        )
+        for shell, law in (
+            ("lost-roots", "orphan collection leaves objects that current roots reach"),
+            ("reverse-birth", "orphan deletion requires fresh reach and root checks"),
+        ):
+            self.check_rejected_replacements(shell, law, orphan, (
+                orphan.replace("            family.refresh(db).await?;\n", ""),
+                orphan.replace(f"{reach} || {root}", root),
+                orphan.replace(f"{reach} || {root}", reach),
+                orphan.replace("                continue;\n", ""),
+            ))
 
     def test_placed_erase_receipts_require_the_ordered_position_and_ledger_notice(self):
         for law, original, replacement in (
@@ -1043,6 +1062,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("every pack at the inclusive floor stays", "pack.range.last < position", "pack.range.last <= position"),
             ("root retirement excludes the restore basis at the floor", "Some(*index) != floor_root && ", ""),
+            ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head, &mut evidence,",
+             "self.witnessed_lower(db).await, &unconfirmed_head, &mut evidence,"),
             ("archive retirement uses only the confirmed annex",
              "let floor = head.map(RestorableFloor::from_head).transpose().map_err(rtdb_log::log_error)?\n            .map_or(0, |floor| floor.position);",
              "let floor = head.map_or(0, |head| head.value.recorded().0);"),
@@ -1622,10 +1643,17 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_delete_before_its_due_check(self):
-        guard = "self.discharge_before_disposal(db_id).await?;\n        self.finish_disposal(db_id).await?;\n        let mut family = Reachability::of(self, db_id).await?;\n        let mut evidence = self.collection_evidence(db_id, None).await?;"
+        store = "let store = self.storage.store().as_ref();"
+        due = "self.discharge_before_disposal(db_id).await?;"
+        finish = "self.finish_disposal(db_id).await?;"
+        law = "the due check precedes any disposal pass deletion"
         self.check_rejected_replacements(
-            "custody-destroy", "the due check precedes any disposal pass deletion",
-            guard, ("self.finish_disposal(db_id).await?;\n        self.discharge_before_disposal(db_id).await?;\n        let mut family = Reachability::of(self, db_id).await?;\n        let mut evidence = self.collection_evidence(db_id, None).await?;",),
+            "custody-destroy", law, f"{store}\n        {due}",
+            (f"{store}\n        {finish}\n        {due}",),
+        )
+        remaining = "return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));"
+        self.check_rejected_replacements(
+            "custody-destroy", law, remaining, (f"{finish}\n            {remaining}",),
         )
 
     def test_disposal_waits_for_the_right_origins(self):
