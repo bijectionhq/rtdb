@@ -24,7 +24,7 @@ LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor
 LOGKEEPER_SPLIT_DIGESTS = HERE / "dependencies" / "logkeeper-split-digests.json"
 LOGKEEPER_SEGMENT_CONTINUITY = HERE / "dependencies" / "logkeeper-segment-continuity.json"
 STALE_ALLOW = HERE / "selftest-stale.allow"
-FROZEN_STALE_CONTROLS = frozenset({"view-cache/default-protected-delivery"})
+FROZEN_STALE_CONTROLS = frozenset()
 
 
 def shell_paths(root, patterns):
@@ -1257,12 +1257,23 @@ class ShellTests(unittest.TestCase):
             accessor, ("",),
         )
 
-    def test_absent_protected_delivery_must_refuse(self):
-        refusal = ('Err(rtdb_value::error::Anomaly::unsupported("rtdb/row-custody", '
-                   '"The query route has no protected delivery authority"))')
+    def test_replica_delivery_has_no_default(self):
+        required = (
+            "async fn check_read_delivery(\n"
+            "        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,\n"
+            "    ) -> Result<()>;"
+        )
         self.check_rejected_replacements(
-            "view-cache", "the default protected delivery denies nonempty custody groups",
-            refusal, ("Ok(())",), control_id="view-cache/default-protected-delivery",
+            "view-cache", "exact replica reads require an explicit delivery check",
+            required, (required.removesuffix(";") + " { Ok(()) }",),
+            control_id="view-cache/replica-delivery-has-no-default",
+        )
+
+    def test_replica_delivery_must_use_the_query_port(self):
+        self.check_rejected_replacements(
+            "view-cache", "the replica attachment forwards delivery to the query port",
+            "self.query().check_read_delivery(generation, groups, cancellation).await", ("Ok(())",),
+            control_id="view-cache/replica-delivery-forwards-to-query-port",
         )
 
     def test_protected_delivery_checks_groups_before_releasing_plaintext(self):

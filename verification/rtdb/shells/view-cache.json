@@ -149,6 +149,15 @@
     },
     {
       "paths": [
+        "rust/crates/flight-sql/src/config.rs"
+      ],
+      "require": {
+        "exact replica reads require an explicit delivery check": "(?s)^pub trait ExactReplicaRead: Send \\+ Sync \\{(?:(?!\\n\\}).)*?\\n    async fn check_read_delivery\\(\\s*&self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,\\s*\\) -> Result<\\(\\)>;",
+        "the replica attachment forwards delivery to the query port": "(?s)^impl ExactReplicaRead for Attachment \\{(?:(?!\\n\\}).)*?\\n    async fn check_read_delivery\\([^)]*\\) -> Result<\\(\\)> \\{\\s*self\\.query\\(\\)\\.check_read_delivery\\(generation, groups, cancellation\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/flight-sql/src/v1.rs"
       ],
       "require": {

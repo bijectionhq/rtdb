@@ -1,1 +1,0 @@
-view-cache/default-protected-delivery	5d01ea422c removed the default custody delivery refusal when it replaced optional serving roles with concrete ports and made exact replicas implement delivery explicitly.
