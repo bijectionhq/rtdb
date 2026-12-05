@@ -1828,16 +1828,23 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
 async fn a_read_only_attachment_starts_no_pipeline_worker() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let applied = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    writer.on_local_progress({
+        let applied = Arc::clone(&applied);
+        move || { applied.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+    });
     let pipeline = crate::WritePipeline::new(Arc::new(tokio::sync::Mutex::new(writer)));
 
     pipeline.confirm_read().await.unwrap();
     pipeline.confirmed_head().await.unwrap();
     assert!(!pipeline.scan_store_closure().await.unwrap());
     assert!(!pipeline.has_worker());
+    assert_eq!(applied.load(std::sync::atomic::Ordering::Relaxed), 0);
 
     pipeline.transact(put(1, 1, "first write")).await.unwrap();
     assert!(pipeline.has_worker());
+    assert!(applied.load(std::sync::atomic::Ordering::Relaxed) > 0);
     pipeline.shutdown().await.unwrap();
 
     let follower = cell.reader(DATABASE).await;

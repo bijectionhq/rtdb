@@ -54,7 +54,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::Notify;
 use tokio::sync::watch::Receiver;
 use tokio::time::Instant;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
@@ -143,14 +143,40 @@ struct Tenancy {
     usage: Usage,
     /// When the writer tick visits it next; kept in step with [`Tenancies::deadlines`].
     due: Option<Instant>,
-    /// When it last applied a record, which [`Agent::watch_appends`] reports.
+    /// When its writer last reported progress.
     appended: Option<Instant>,
-    /// Stops [`Agent::watch_appends`]'s task with the tenancy.
-    _appends: DropGuard,
-    /// Asks its job loop for a pass (`JobDispatcher::run`).
-    jobs: Arc<Notify>,
-    /// The root, by its end and digest, its job loop last planned at or was asked to.
-    planned: Option<(u64, [u8; 32])>,
+    jobs: JobPlan,
+}
+
+type PlannedRoot = (u64, [u8; 32]);
+
+/// The job demand and its root belong to the same attachment.
+enum JobPlan {
+    Deferred { recovering: bool },
+    Running { root: PlannedRoot, demand: Arc<Notify> },
+}
+
+impl JobPlan {
+    fn wants_root(&self, wrote: bool) -> bool {
+        !matches!(self, Self::Deferred { recovering: false }) || wrote
+    }
+
+    fn observe(&mut self, root: PlannedRoot) -> Option<Arc<Notify>> {
+        match self {
+            Self::Deferred { .. } => {
+                let demand = Arc::new(Notify::new());
+                *self = Self::Running { root, demand: Arc::clone(&demand) };
+                Some(demand)
+            }
+            Self::Running { root: planned, demand } => {
+                if *planned != root {
+                    *planned = root;
+                    demand.notify_one();
+                }
+                None
+            }
+        }
+    }
 }
 
 /// The databases this node writes, and the writer tick's deadline for each: one value, so a tenancy and its deadline
@@ -815,24 +841,26 @@ impl Agent {
             return Err(loss_undeclared(db));
         }
         let access = self.tenant_access(db).await?;
+        let agent = self.me.clone();
+        database.on_local_progress(move || {
+            if let Some(agent) = agent.upgrade() {
+                agent.appended(db_id, version.0);
+            }
+        });
         let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(database), Arc::clone(self.node.memory()))
             .with_tenant_access(access).with_capability_scope(self.pool.to_string(), feed_key));
         let placement = PlacementAt { database: db_id.0, version: version.0, segment };
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
-        let jobs = Arc::new(Notify::new());
-        let planned = serving.database().lock().await.flush_read().job_root().map(|root| (root.through, root.digest));
-        self.run_jobs(db_id, &serving, Arc::clone(&jobs)).await;
+        let now = Instant::from_std(self.clock.runtime_now());
+        self.holdings.lock().insert(db_id, Tenancy {
+            version: version.0, serving: Arc::clone(&serving), last_used: now, usage: Usage::Serving(0), due: None, appended: None,
+            jobs: JobPlan::Deferred { recovering: rolled },
+        }, now);
+        self.rescheduled.notify_one();
         // A suspended writer commits no ingested batch: its source starts with the writer a resume opens.
         if matches!(admission, WriterAdmission::Serving { .. }) {
             self.run_source(db_id, &serving).await;
         }
-        let appends = self.watch_appends(db_id, serving.watch_applied().await);
-        let now = Instant::from_std(self.clock.runtime_now());
-        self.holdings.lock().insert(db_id, Tenancy {
-            version: version.0, serving: Arc::clone(&serving), last_used: now, usage: Usage::Serving(0), due: None, appended: None,
-            _appends: appends, jobs, planned,
-        }, now);
-        self.rescheduled.notify_one();
         if rolled && let Some(agent) = self.me.upgrade() {
             let serving = Arc::clone(&serving);
             tokio::spawn(async move { agent.cover_rolled(db, serving).await });
@@ -840,9 +868,6 @@ impl Agent {
         Ok(Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving, parked: Mutex::new(None) }))
     }
 
-    /// Starts the database's job loop on the node's dispatcher, which plans now and then when `demand` asks
-    /// ([`Agent::plan_jobs`]). Compaction is not on the open's path: a loop that does not start is logged and the
-    /// database serves without it.
     async fn run_jobs(&self, db_id: LineageDbId, serving: &MultiServing, demand: Arc<Notify>) {
         let pacing = JobPacing { every: self.options.job_every, backstop: self.options.job_every * JOB_BACKSTOP };
         if let Err(error) = serving.handle().run_jobs(Arc::clone(&self.jobs), pacing, demand).await {
@@ -1656,6 +1681,21 @@ pub(crate) fn not_held() -> Anomaly {
 
 #[cfg(test)]
 #[tokio::test]
+async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
+    let mut plan = JobPlan::Deferred { recovering: false };
+    assert!(!plan.wants_root(false));
+    assert!(JobPlan::Deferred { recovering: true }.wants_root(false));
+    assert!(plan.wants_root(true));
+    let first = (1, [1; 32]);
+    let demand = plan.observe(first).expect("the first root after a write starts the planner");
+    assert!(plan.observe(first).is_none());
+    assert!(tokio::time::timeout(Duration::ZERO, demand.notified()).await.is_err());
+    assert!(plan.observe((1, [2; 32])).is_none());
+    tokio::time::timeout(Duration::ZERO, demand.notified()).await.unwrap();
+}
+
+#[cfg(test)]
+#[tokio::test]
 async fn request_counts_follow_the_owning_attachment() {
     let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
     let db = LineageDbId(uuid::Uuid::from_u128(1));
@@ -1671,9 +1711,7 @@ async fn request_counts_follow_the_owning_attachment() {
         usage: Usage::Serving(0),
         due: None,
         appended: None,
-        _appends: CancellationToken::new().drop_guard(),
-        jobs: Arc::new(Notify::new()),
-        planned: None,
+        jobs: JobPlan::Deferred { recovering: false },
     };
     let mut holdings = Tenancies::default();
     holdings.insert(db, tenancy(cell.reader(db.0).await), now);

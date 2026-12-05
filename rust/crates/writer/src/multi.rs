@@ -257,6 +257,7 @@ pub struct MultiDatabase {
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
+    on_progress: Option<Box<dyn Fn() + Send + Sync>>,
     reader_leases: store_hold::ReaderLeases,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
@@ -315,6 +316,7 @@ impl MultiDatabase {
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
+            on_progress: None,
             reader_leases: store_hold::ReaderLeases::default(),
             regressed: None,
             quarantine: None,
@@ -508,6 +510,11 @@ impl MultiDatabase {
         self.db_log.watch_applied(self.applied.subscribe())
     }
 
+    /// Lets the placement schedule its writer visit on apply or flush pressure without a watch task.
+    pub fn on_local_progress(&mut self, notify: impl Fn() + Send + Sync + 'static) {
+        self.on_progress = Some(Box::new(notify));
+    }
+
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
     /// only once the parent's checked `End` names it as its lost successor.
     pub fn lost_parent(&self) -> Option<Uuid> {
@@ -516,10 +523,13 @@ impl MultiDatabase {
 
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
-        self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
+        let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.committed = Some(state);
         self.publish_exact_mirror();
+        if advanced && let Some(notify) = &self.on_progress {
+            notify();
+        }
     }
 
     /// The number this database's log is traced under: its database id.

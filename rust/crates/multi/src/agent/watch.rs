@@ -16,10 +16,9 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_store::directory::Db;
 use rtdb_identity::Standing;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::sync::CancellationToken;
 
 use super::Agent;
 use super::deadlines::{Left, MIN_TICK, next_visit};
@@ -137,29 +136,14 @@ impl Agent {
         }
     }
 
-    fn appended(&self, db_id: LineageDbId) {
-        if let Some(tenancy) = self.holdings.lock().get_mut(&db_id) {
-            tenancy.appended = Some(tokio::time::Instant::from_std(self.clock.runtime_now()));
+    pub(super) fn appended(&self, db_id: LineageDbId, version: u64) {
+        let now = tokio::time::Instant::from_std(self.clock.runtime_now());
+        let mut holdings = self.holdings.lock();
+        let Some(tenancy) = holdings.get_mut(&db_id).filter(|tenancy| tenancy.version == version) else { return; };
+        tenancy.appended = Some(now);
+        if holdings.schedule(db_id, now + self.tick()) {
+            self.rescheduled.notify_one();
         }
-        self.visit_soon(db_id);
-    }
-
-    /// Reports each record `db_id` applies to the writer tick, whoever wrote it: a client, its source or a job. A
-    /// passive forwarder: it waits on the one watch, and the tenancy's guard stops it.
-    pub(crate) fn watch_appends(&self, db_id: LineageDbId, mut applied: AppliedProgress) -> DropGuard {
-        let stop = CancellationToken::new();
-        let (agent, stopped) = (self.me.clone(), stop.clone());
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    () = stopped.cancelled() => return,
-                    changed = applied.local_changed() => if changed.is_err() { return },
-                }
-                let Some(agent) = agent.upgrade() else { return };
-                agent.appended(db_id);
-            }
-        });
-        stop.drop_guard()
     }
 
     /// One visit to a database due: park it if idle, then its chores, then its next deadline. A database this node no
@@ -180,7 +164,7 @@ impl Agent {
             }
             if self.holdings.lock().get(&db_id).is_none() { return; }
         }
-        let again = self.chores(db).await | self.plan_jobs(db_id);
+        let again = self.chores(db).await | self.plan_jobs(db_id).await;
         let now = tokio::time::Instant::from_std(self.clock.runtime_now());
         let left = {
             let holdings = self.holdings.lock();
@@ -204,21 +188,29 @@ impl Agent {
         }
     }
 
-    /// Asks `db_id`'s job loop for a pass once its writer published a root it has not asked at: planning reads the
-    /// root's catalog, so only a flush cut, and the publications it carries, offers new work. Answers whether the
-    /// database was busy under its lock, so a visit soon looks again.
-    fn plan_jobs(&self, db_id: LineageDbId) -> bool {
-        let Some((serving, planned)) = self.holdings.lock().get(&db_id).map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.planned)) else {
+    /// Starts job planning once a writer makes progress or takes over an unparked segment with a root.
+    /// A busy writer gets another visit so a root published during this one is still planned.
+    async fn plan_jobs(&self, db_id: LineageDbId) -> bool {
+        let serving = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
+            .map(|tenancy| Arc::clone(&tenancy.serving));
+        let Some(serving) = serving else { return false; };
+        let root = {
+            let Ok(database) = serving.database().try_lock() else { return true; };
+            let Some(root) = database.flush_read().job_root() else { return false; };
+            (root.through, root.digest)
+        };
+        let demand = {
+            let mut holdings = self.holdings.lock();
+            holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving))
+                .and_then(|tenancy| tenancy.jobs.observe(root))
+        };
+        let Some(demand) = demand else {
             return false;
         };
-        let Ok(database) = serving.database().try_lock() else { return true };
-        let root = database.flush_read().job_root().map(|root| (root.through, root.digest));
-        drop(database);
-        if root != planned
-            && let Some(tenancy) = self.holdings.lock().get_mut(&db_id)
-        {
-            tenancy.planned = root;
-            tenancy.jobs.notify_one();
+        let _turn = self.cell.hold_turn(Db(db_id.0)).await;
+        let current = self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
+        if current {
+            self.run_jobs(db_id, &serving, demand).await;
         }
         false
     }

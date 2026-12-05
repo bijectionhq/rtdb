@@ -1400,8 +1400,10 @@ rule WriterTickVisitsOnlyTheDatabasesDue {
     -- Every other timed obligation of an awake database is a pool due marker that fires without the writer tick, an erase's pass and its retries, a disposal's deferral and a sweep for a revocation, or is judged by keeper-witnessed time where it is read, a pin's or a Store reader lease's expiry and an erase's in-flight bound.
     -- Every collection pass judges each folded pin and scoped hold against a keeper witness it fetches itself.
     -- Collection keeps the roots needed at or above the newest published reader lease floor until another root supplies it.
-    -- A visit that finds the writer published a root since its job loop last planned asks the loop for a pass: planning reads a root's catalog, so only a new root offers new work.
-    -- The loop plans when the writer opens and when asked, at most once per job interval, and otherwise twenty job intervals after its last pass, so a database plans nothing between its flushes until then.
+    -- Applying a record or signalling flush pressure queues the writer's visit directly.
+    -- A cold wake defers job planning until writer progress and a published root give it work.
+    -- A writer recovering fenced segments resumes job planning at its first available root.
+    -- Once started, the loop plans at a new root, at most once per job interval, and retries twenty intervals after its last pass.
     -- See: multi/src/agent/watch.rs (run_writer_tick, plan_jobs), multi/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
     when: WriterDeadlineDue(node, database)
 
@@ -1547,7 +1549,9 @@ rule UpstreamAdvanceWakesParkedSource {
 }
 
 rule SourceRunsOnlyOnItsOwnersWriter {
-    -- The writer starts its source with its job loop and stops it before it parks or shuts down; a fork child inherits the parent's binding and cursor but not ownership, so it runs none, and a restore leaves the binding rewound until it is bound again.
+    -- A writer that owns a running source starts it on serving activation and stops it before parking or shutdown.
+    -- A fork child inherits the parent's binding and cursor without its source ownership.
+    -- A restore leaves the binding rewound until it is bound again.
     -- See: node/src/multi_serving.rs (run_source), writer/src/source_ingest.rs
     when: WriterOpens(database)
 

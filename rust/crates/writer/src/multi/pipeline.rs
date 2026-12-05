@@ -2264,6 +2264,7 @@ impl Writes<'_> {
             && !std::mem::replace(&mut writer.flush_pressure, true)
         {
             self.database.applied.send_modify(|_| {});
+            if let Some(notify) = &self.database.on_progress { notify(); }
         }
     }
 

@@ -152,7 +152,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
     #[tokio::test(start_paused = true)]
-    async fn an_idle_writer_plans_at_open_and_then_only_on_demand_or_at_the_backstop() {
+    async fn a_started_job_loop_plans_on_demand_or_at_the_backstop() {
         let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
         let demand = Arc::new(Notify::new());
         let passes = Arc::new(AtomicUsize::new(0));
@@ -162,7 +162,7 @@ mod tests {
             async move { paced(pacing, &demand, &cancellation, || { passes.fetch_add(1, SeqCst); async {} }).await }
         });
         tokio::time::sleep(Duration::from_secs(599)).await;
-        assert_eq!(passes.load(SeqCst), 1, "an idle writer plans at open and not again before the backstop");
+        assert_eq!(passes.load(SeqCst), 1, "the loop plans on start and waits for demand or the backstop");
         demand.notify_one();
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(passes.load(SeqCst), 2, "a flushed root is planned at once once the spacing has passed");

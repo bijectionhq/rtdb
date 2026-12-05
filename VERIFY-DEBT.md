@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `tidy(docs): relocate in-tree Logkeeper evidence`. Built: no. Documentation paths only.
+- `refactor(multi): defer maintenance on a cold wake` (idle-constants): built: no. Run `cargo test --locked -p rtdb-multi --features hosted --lib a_cold_read_only_wake_leaves_job_planning_dormant` and `cargo test --locked -p rtdb-writer --lib a_read_only_attachment_starts_no_pipeline_worker`.
 
 - `tidy(verification): relocate the S3 key custody model`. Built: no. Pure path move.
 - `fix(gc): scope the disposal custody gate to its origin` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-erasure the_disposal_custody_gate` and `cargo test --locked -p rtdb-writer a_childs_disposal_does_not_wait`.

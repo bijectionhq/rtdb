@@ -258,6 +258,9 @@ The local attachment catalog updates one name per attach or detach in a persiste
 Readers keep the membership version they captured, and versions share unchanged branches.
 A placement allocates its writer queues and starts its worker when the first ordered write is submitted.
 Head confirmation and Store read leases operate under the database lock until the worker is running.
+Local writer progress schedules the database's next visit directly on the node's deadline queue.
+A cold wake defers its job loop until its writer makes progress and has a published root.
+Recovery with a fenced tail resumes job planning from its first available published root.
 A node shares one bounded catalog page cache for the domain's open databases and job planning.
 Opens of the same checkpoint share the decoded upper catalog image through that cache.
 An installed head brings table bodies into its read view on demand, even if they are already cached.
