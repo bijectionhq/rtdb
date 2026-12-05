@@ -66,6 +66,14 @@ impl ConditionalStore for S3Store {
             Ok(reply) => reply,
             Err(error) if status(&error) == Some(304) => return Ok(ReadVersion::Unchanged),
             Err(error) if status(&error) == Some(404) => return Ok(ReadVersion::Missing),
+            Err(error) if status(&error) == Some(403) => {
+                // Prefix-scoped ListBucket can make a missing GetObject answer 403.
+                let listed = self.list(key, None, 1).await;
+                if listed.is_ok_and(|keys| keys.first().is_none_or(|found| found != key)) {
+                    return Ok(ReadVersion::Missing);
+                }
+                return Err(failed("GetObject", error, false));
+            }
             Err(error) => return Err(failed("GetObject", error, false)),
         };
         let tag = reply.e_tag().map(|tag| Tag(tag.to_owned()))
@@ -133,5 +141,66 @@ impl ConditionalStore for S3Store {
         }
         keys.truncate(limit);
         Ok(keys)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn scoped_s3_reads_distinguish_missing_registers_from_denied_access() {
+        const KEY: &str = "route/c/v2/1c/orders";
+        const DENIED: &str = "<Error><Code>AccessDenied</Code></Error>";
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .endpoint_url(format!("http://{}", listener.local_addr().unwrap()))
+            .region(Region::new("us-east-1"))
+            .credentials_provider(Credentials::new("test", "secret", None, None, "test"))
+            .force_path_style(true)
+            .build();
+        let store = S3Store::new(Client::from_conf(config), "cell", "root/");
+        let server = tokio::spawn(async move {
+            for listing in [Some(format!("root/{KEY}-other")), Some(format!("root/{KEY}")), None] {
+                for list in [false, true] {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await.unwrap();
+                    let mut request = line.split_whitespace();
+                    assert_eq!(request.next(), Some("GET"));
+                    let target = request.next().unwrap();
+                    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+                    if list {
+                        assert_eq!(path.trim_end_matches('/'), "/cell");
+                        assert!(query.split('&').any(|part| part == "prefix=root%2Froute%2Fc%2Fv2%2F1c%2Forders"));
+                        assert!(query.split('&').any(|part| part == "max-keys=1"));
+                    } else {
+                        assert_eq!(path, format!("/cell/root/{KEY}"));
+                    }
+                    while line != "\r\n" {
+                        line.clear();
+                        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                    }
+                    let (status, body) = match (list, &listing) {
+                        (true, Some(key)) => ("200 OK", format!("<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key></Contents></ListBucketResult>")),
+                        _ => ("403 Forbidden", DENIED.to_owned()),
+                    };
+                    let reply = format!("HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+                }
+            }
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            assert!(matches!(store.get_version(KEY, None).await.unwrap(), ReadVersion::Missing));
+            assert!(store.get_version(KEY, None).await.is_err());
+            assert!(store.get_version(KEY, None).await.is_err());
+            server.await.unwrap();
+        }).await.unwrap();
     }
 }

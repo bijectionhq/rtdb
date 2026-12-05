@@ -261,11 +261,11 @@ locals {
     ) : key => concat(
     [
       {
-        Sid      = "RegistersList"
-        Effect   = "Allow"
-        Action   = "s3:ListBucket"
-        Resource = local.multi_registers_arn
-        Condition = { StringLike = { "s3:prefix" = key == "ingress" ? ["membership/"] : concat(
+        Sid       = "RegistersList"
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = local.multi_registers_arn
+        Condition = { StringLike = { "s3:prefix" = key == "ingress" ? concat(["membership/"], [for prefix in grants.read : "${prefix}snapshot"]) : concat(
           [for prefix in grants.read : "${prefix}*"],
           key == "control" ? ["membership/"] : [],
         ) } }
@@ -313,13 +313,7 @@ resource "aws_iam_role_policy" "multi_control" {
   role  = aws_iam_role.multi_control[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = concat(local.multi_register_policy["control"], local.multi_control_rebind, [{
-      # The first root and feed writes need a missing GetObject to return 404.
-      Sid      = "ReadMissingRegisters"
-      Effect   = "Allow"
-      Action   = "s3:ListBucket"
-      Resource = local.multi_registers_arn
-    }])
+    Statement = concat(local.multi_register_policy["control"], local.multi_control_rebind)
   })
 }
 

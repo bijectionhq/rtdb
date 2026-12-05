@@ -275,6 +275,8 @@ Redirects can resolve a writer through its exact member alias while a new versio
 
 Name and route keys use `name/<pool>/v2/<hh>/<name>` and `route/<cell>/v2/<hh>/<name>`, with the first SHA-256 byte of the name as `hh`.
 A name page resumes in hashed-key order from the last name's exact key.
+When S3 returns 403 to a register read, the register store checks for that exact key with a one-result listing under the reader's scoped grant.
+An existing key or a denied listing leaves the read refused.
 The cutover requires old rows to be rewritten with the new key and envelope before an existing cell starts serving under the new format.
 
 

@@ -1410,6 +1410,7 @@ rule RankReadsBoundedRecords {
     -- Membership discovery and version refresh run independently of database operations.
     -- Ranking filters live candidates in memory.
     -- Names and routes address the first SHA-256 byte of the name before the name in their scoped keys.
+    -- If S3 denies a register read, a scoped listing for that exact key must establish absence before the read reports it as missing.
     -- A node writes, beside its member record, two aliases pointing at it, `alias/<pool>/writer/<key digest>` and `alias/<pool>/node/<node>`, so a lookup by writer key or node id is two reads.
     -- A stale alias, one whose member record names another key or node, finds nothing, which costs a redirect, never safety.
     -- Each ready-work shard has a ring-ranked runner and a bounded number of concurrent fires.
