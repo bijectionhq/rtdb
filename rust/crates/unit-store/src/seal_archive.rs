@@ -3,8 +3,9 @@
 use std::{collections::BTreeSet, ops::Range};
 
 use bytes::Bytes;
+use rtdb_keys::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_store::{Condition, ObjectRead, PutOutcome, Tag};
-use rtdb_types::{Result, frame_header::FrameOpening, seal_pack, sealed_frame::{FrameProof, SealedFrames},
+use rtdb_types::{Result, frame_header::FrameOpening, kernel::UnitSeal, seal_pack, sealed_frame::{FrameProof, SealedFrames},
     store::ObjectKey, writer_seal::WriterSeal};
 use uuid::Uuid;
 
@@ -27,12 +28,28 @@ impl SegmentRange {
     fn name(self) -> String {
         format!("{:016x}-{:016x}-{:032x}", self.last, self.first, self.segment)
     }
+
+    fn parse(name: &str) -> Option<Self> {
+        let (last, rest) = name.split_once('-')?;
+        let (first, segment) = rest.split_once('-')?;
+        let range = Self {
+            last: u64::from_str_radix(last, 16).ok()?,
+            first: u64::from_str_radix(first, 16).ok()?,
+            segment: u128::from_str_radix(segment, 16).ok()?,
+        };
+        (range.name() == name && range.first > 0 && range.first <= range.last).then_some(range)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pack {
+struct Entry {
     range: SegmentRange,
     birth: bool,
+}
+
+pub struct Pack {
+    entry: Entry,
+    seal: Option<UnitSeal>,
 }
 
 const MANIFEST_MAGIC: &[u8] = b"RTDB-SEAL-INDEX\x01";
@@ -41,7 +58,7 @@ const ENTRY_BYTES: usize = 33;
 #[derive(Default)]
 struct Manifest {
     retired_through: u64,
-    packs: Vec<Pack>,
+    packs: Vec<Entry>,
 }
 
 impl Manifest {
@@ -66,7 +83,7 @@ impl Manifest {
             let birth = match flag { [0] => false, [1] if packs.is_empty() && retired_through == 0 => true, _ => return Err(seal_pack::malformed()) };
             if range.first <= previous || range.last < range.first { return Err(seal_pack::malformed()); }
             previous = range.last;
-            packs.push(Pack { range, birth });
+            packs.push(Entry { range, birth });
         }
         Ok(Self { retired_through, packs })
     }
@@ -124,15 +141,39 @@ impl<'a> Archive<'a> {
         Ok(manifest.packs.get(manifest.seek(range.first)).is_some_and(|pack| pack.range == range))
     }
 
+    pub async fn first_unarchived(&self, range: SegmentRange) -> Result<Option<u64>> {
+        let (manifest, _) = self.manifest().await?;
+        let at = manifest.seek(range.last);
+        let covered = manifest.packs.get(at).is_some_and(|pack| {
+            pack.range.segment == range.segment && pack.range.first <= range.last
+        });
+        if covered || range.last <= manifest.retired_through { return Ok(None); }
+        let previous = manifest.packs[..at].last().filter(|pack| pack.range.segment == range.segment)
+            .map_or(manifest.retired_through, |pack| pack.range.last);
+        Ok(Some(range.first.max(previous + 1)))
+    }
+
     pub async fn keep(&self, sealing: &dyn ObjectStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
         let header = seal_pack::Header::decode(bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?)?;
         if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
         let name = rtdb_keys::UnitName::new(self.key(range)?)?;
-        sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
-        Ok(Pack { range, birth: header.birth })
+        let stored = sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
+        Ok(Pack { entry: Entry { range, birth: header.birth }, seal: stored.sealed.map(|stored| stored.seal) })
+    }
+
+    pub async fn repair_pack_name(&self, pack: &Pack, keys: &UnitKeyrings, publication: &PublicationKeys) -> Result<()> {
+        if let Some(seal) = pack.seal.filter(|seal| seal.ring() != publication.ring()) {
+            let names = [(seal.object, self.key(pack.entry.range)?.to_string())].into();
+            keys.publish_names(seal.ring(), &names).await?;
+        }
+        Ok(())
     }
 
     pub async fn publish(&self, pack: Pack) -> Result<()> {
+        self.index(pack.entry).await
+    }
+
+    async fn index(&self, pack: Entry) -> Result<()> {
         loop {
             let (mut manifest, tag) = self.manifest().await?;
             let range = pack.range;
@@ -154,6 +195,11 @@ impl<'a> Archive<'a> {
         if floor == 0 { return Ok(Vec::new()); }
         let (manifest, _) = self.manifest().await?;
         manifest.packs[..manifest.seek(floor)].iter().map(|pack| self.key(pack.range)).collect()
+    }
+
+    pub fn expired_upload(&self, key: &ObjectKey, floor: u64) -> bool {
+        floor > 0 && key.as_str().strip_prefix(&self.prefix()).and_then(SegmentRange::parse)
+            .is_some_and(|range| range.last < floor)
     }
 
     pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {
@@ -272,15 +318,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn retiring_an_unindexed_pack_upload_uses_the_canonical_name_and_inclusive_floor() {
+        let store = MemoryStore::default();
+        let archive = Archive::new(&store, "domain", Uuid::nil());
+        let pack = archive.key(SegmentRange { first: 3, last: 5, segment: 1 }).unwrap();
+        assert!(!archive.expired_upload(&pack, 5));
+        assert!(archive.expired_upload(&pack, 6));
+        assert!(!archive.expired_upload(&archive.manifest_key().unwrap(), 6));
+        assert!(!Archive::new(&store, "domain", Uuid::from_u128(1)).expired_upload(&pack, 6));
+    }
+
     #[tokio::test]
     async fn concurrent_pack_publications_survive_retirement_and_retry() {
         let store = MemoryStore::default();
         let archive = Archive::new(&store, "domain", Uuid::nil());
-        let first = Pack { range: SegmentRange { first: 4, last: 7, segment: 1 }, birth: true };
-        let second = Pack { range: SegmentRange { first: 8, last: 9, segment: 2 }, birth: false };
-        let third = Pack { range: SegmentRange { first: 12, last: 13, segment: 3 }, birth: false };
-        archive.publish(first).await.unwrap();
-        let (second_write, third_write) = tokio::join!(archive.publish(second), archive.publish(third));
+        let first = Entry { range: SegmentRange { first: 4, last: 7, segment: 1 }, birth: true };
+        let second = Entry { range: SegmentRange { first: 8, last: 9, segment: 2 }, birth: false };
+        let third = Entry { range: SegmentRange { first: 12, last: 13, segment: 3 }, birth: false };
+        archive.index(first).await.unwrap();
+        let (second_write, third_write) = tokio::join!(archive.index(second), archive.index(third));
         second_write.unwrap();
         third_write.unwrap();
 
@@ -288,7 +345,7 @@ mod tests {
         let retired = archive.retired(8).await.unwrap();
         assert_eq!(retired, vec![archive.key(first.range).unwrap()]);
         archive.forget_deleted(&retired.iter().collect()).await.unwrap();
-        archive.publish(first).await.unwrap();
+        archive.index(first).await.unwrap();
         assert!(!archive.contains(first.range).await.unwrap());
         assert!(archive.contains(second.range).await.unwrap());
         assert!(archive.contains(third.range).await.unwrap());

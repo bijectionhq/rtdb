@@ -353,6 +353,39 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
 }
 
 #[tokio::test]
+async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
+    use crate::multi::cut_evidence::PACK_RECORDS;
+    use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let segment = writer.db_log.seat().unwrap().segment();
+    let first = segment.genesis.base.0;
+    let last = first + PACK_RECORDS - 1;
+    let prefix = SegmentRange { first, last, segment: segment.id.0 };
+    let archive = Archive::new(cell.store.as_ref(), "test", DATABASE);
+
+    for _ in 0..=PACK_RECORDS {
+        writer.writes().witness_beacon().await.unwrap();
+    }
+    assert!(archive.contains(prefix).await.unwrap());
+    assert!(archive.cut(last + 1).await.unwrap().is_none());
+
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let end = parked.root.through.0;
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert!(archive.contains(SegmentRange { first: last + 1, last: end, segment: segment.id.0 }).await.unwrap());
+
+    let page = archive.seals_after(last - 1, end, 2).await.unwrap();
+    let before = page[0].witness.seal.unwrap();
+    let after = page[1].witness.seal.unwrap();
+    assert_eq!((before.last, after.last), (Lsn(last), Lsn(last + 1)));
+    assert!(after.links_onto(&before));
+}
+
+#[tokio::test]
 async fn a_park_after_a_roll_drops_the_rolled_segment_and_wakes_from_the_root() {
     park_after_a_roll(true).await;
 }
@@ -947,6 +980,9 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     assert!(writer.seat_status().needs_reseal());
 
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
+    let archive = rtdb_unit_store::seal_archive::Archive::new(cell.store.as_ref(), "test", DATABASE);
+    let (_, witness) = archive.cut(degraded.genesis.base.0).await.unwrap().unwrap();
+    assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
     assert_ne!(segment(&handle).await.id, degraded.id, "onto a fresh segment");
     assert_eq!(writer.db_log.seat().unwrap().stand().tail.last(), Some(&degraded), "the degraded segment joins the tail");

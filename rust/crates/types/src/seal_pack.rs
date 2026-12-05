@@ -1,4 +1,4 @@
-//! The layout of a segment's archived batch seals and keyless frame openings.
+//! Archived batch seals and keyless frame openings from a contiguous run of a segment.
 
 use std::ops::Range;
 
@@ -7,10 +7,10 @@ use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, SegmentGenesis, chain
 
 use crate::{Anomaly, Result, frame_header::FrameOpening, writer_seal::WriterSeal};
 
-const MAGIC: &[u8] = b"RTDB-SEALS\x03";
+const MAGIC: &[u8] = b"RTDB-SEALS\x04";
 const INDEX_STRIDE: u32 = 256;
 
-/// Even with one seal per record, a placed segment's evidence fits a single upload.
+/// Upper bound on the number of records in a placed segment.
 pub const MAX_RECORDS: u64 = 1 << 20;
 pub const HEADER_BYTES: u64 = MAGIC.len() as u64 + 29;
 
@@ -104,26 +104,30 @@ impl Header {
 }
 
 pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOpening]) -> Result<Bytes> {
-    let first = genesis.base;
+    let first_batch = seals.first().ok_or_else(malformed)?;
+    let first = Lsn(first_batch.previous_last.0.checked_add(1).ok_or_else(malformed)?);
     let last = seals.last().ok_or_else(malformed)?.last;
     let count = u32::try_from(seals.len()).map_err(|_| malformed())?;
     let frames = last.0.checked_sub(first.0).and_then(|span| span.checked_add(1)).ok_or_else(malformed)?;
-    if frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed() { return Err(malformed()); }
+    if first < genesis.base || frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed() {
+        return Err(malformed());
+    }
 
     let birth = openings.first().is_some_and(|opening| opening.header.birth.is_some());
-    if birth && seals[0].last != first { return Err(malformed()); }
+    if birth && (first != genesis.base || first_batch.last != first) { return Err(malformed()); }
     if openings.iter().skip(1).any(|opening| opening.header.birth.is_some()) { return Err(malformed()); }
-    let mut previous_last = genesis.predecessor_end();
-    let mut previous = chain_base(genesis.id());
+    let start = first_batch.previous_last;
+    let mut previous_last = start;
+    let mut previous = if first == genesis.base { chain_base(genesis.id()) } else { first_batch.previous };
     for batch in seals {
         if batch.previous_last != previous_last || batch.previous != previous
             || !batch.span_valid(genesis.base) || !batch.verifies_batch(&genesis.header())
         {
             return Err(malformed());
         }
-        let start = usize::try_from(batch.previous_last.0 - genesis.predecessor_end().0).map_err(|_| malformed())?;
-        let end = usize::try_from(batch.last.0 - genesis.predecessor_end().0).map_err(|_| malformed())?;
-        let commits = openings.get(start..end).ok_or_else(malformed)?.iter().map(FrameOpening::commitment).collect::<Result<Vec<_>>>()?;
+        let from = usize::try_from(batch.previous_last.0 - start.0).map_err(|_| malformed())?;
+        let end = usize::try_from(batch.last.0 - start.0).map_err(|_| malformed())?;
+        let commits = openings.get(from..end).ok_or_else(malformed)?.iter().map(FrameOpening::commitment).collect::<Result<Vec<_>>>()?;
         if !batch.matches_plain_commits(commits.into_iter()) { return Err(malformed()); }
         (previous_last, previous) = (batch.last, batch.chain);
     }
@@ -163,7 +167,8 @@ pub fn evidence(
     header: &Header, genesis: &[u8], seals: &[u8], database: uuid::Uuid, segment: u128, position: u64, max: usize,
 ) -> Result<Vec<WriterSeal>> {
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
-    if !genesis.well_formed() || genesis.id().0 != segment || genesis.base.0 != header.first
+    if !genesis.well_formed() || genesis.id().0 != segment || genesis.base.0 > header.first
+        || (header.birth && genesis.base.0 != header.first)
         || crate::log_address::database(&genesis.db) != database
     {
         return Err(malformed());
@@ -178,6 +183,7 @@ pub fn evidence(
     window.iter().take(max).map(|bytes| {
         let batch = BatchSeal::decode(bytes).ok_or_else(malformed)?;
         if !batch.span_valid(genesis.base) || batch.last.0 > header.last || !batch.verifies_batch(&genesis.header())
+            || batch.previous_last.0 < header.first - 1
             || !previous.as_ref().map_or_else(|| batch.holds(Lsn(position)), |before| batch.links_onto(before))
         {
             return Err(malformed());
@@ -204,6 +210,18 @@ mod tests {
         assert_eq!(header.seals_at(&index, 256, 2).unwrap(), start..start + 257 * size);
         assert_eq!(header.seals_at(&index, 257, 2).unwrap(), start + 256 * size..start + 513 * size);
         assert_eq!(header.seals_at(&index, 513, 2).unwrap(), start + 512 * size..start + 513 * size);
+    }
+
+    #[test]
+    fn a_seal_pack_refuses_the_whole_segment_encoding() {
+        let mut bytes = b"RTDB-SEALS\x03".to_vec();
+        bytes.extend(1u64.to_be_bytes());
+        bytes.extend(1u64.to_be_bytes());
+        bytes.extend(1u32.to_be_bytes());
+        bytes.extend(64u32.to_be_bytes());
+        bytes.extend(74u32.to_be_bytes());
+        bytes.push(0);
+        assert!(Header::decode(&bytes).is_err());
     }
 
     #[test]

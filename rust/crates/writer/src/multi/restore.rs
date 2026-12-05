@@ -318,7 +318,10 @@ impl Forks<'_> {
         };
         receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?).await?;
         publication.keys.publish().await?;
-        if let Some(pack) = pack { archive.publish(pack).await?; }
+        if let Some(pack) = pack {
+            archive.repair_pack_name(&pack, options.units.keys(), &publication.keys).await?;
+            archive.publish(pack).await?;
+        }
         if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {
             return Err(invalid_restore());
         }

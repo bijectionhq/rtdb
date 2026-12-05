@@ -799,11 +799,10 @@ impl Reclamation<'_> {
         let registry = read_registry(store, db).await?.unwrap_or_default();
         let registered = registry.epoch;
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
-        let expired: BTreeSet<_> = match head {
-            Some(head) => archive.retired(RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position).await?
-                .into_iter().collect(),
-            None => BTreeSet::new(),
-        };
+        let floor = head.map(RestorableFloor::from_head).transpose().map_err(rtdb_log::log_error)?
+            .map_or(0, |floor| floor.position);
+        let mut expired: BTreeSet<_> = archive.retired(floor).await?.into_iter().collect();
+        expired.extend(tags.keys().filter(|key| archive.expired_upload(key, floor)).cloned());
         let collectable = |tag: &rtdb_unit_store::upload_tags::Tag| ended || match tag.db_writer {
             rtdb_unit_store::upload_tags::TagWriter::Epoch(epoch) => epoch < registered,
             rtdb_unit_store::upload_tags::TagWriter::EraseNamed => true,

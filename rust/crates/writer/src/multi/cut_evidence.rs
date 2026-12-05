@@ -2,7 +2,7 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_types::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_types::writer_seal::WriterSeal;
 use rtdb_types::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
 use uuid::Uuid;
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::pipeline::WriteView;
 
 const ARCHIVE_PAGE: usize = 128;
+pub(super) const PACK_RECORDS: u64 = 256;
 
 /// Reads an Exact cut from its segment pack.
 pub async fn read_kept_cut(
@@ -110,37 +111,80 @@ impl WriteView<'_> {
             .is_some_and(|edge| edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0))
     }
 
-    /// A retry uses the immutable pack even after the keepers discard the segment.
+    pub(super) async fn keep_rolled_evidence(&self, epoch: super::WriterEpoch) -> Result<()> {
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let stand = seat.stand();
+        if stand.tail.is_empty() { return Ok(()); }
+        let head = seat.log.head().await.map_err(log_error)?;
+        for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
+            let end = next_segment.genesis.predecessor_end();
+            self.keep_segment_evidence(epoch, &seat.log, &head, segment, end).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn keep_full_evidence_packs(
+        &self, epoch: super::WriterEpoch, through: Lsn,
+    ) -> Result<()> {
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let segment = seat.segment();
+        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(()); }
+        let head = seat.log.head().await.map_err(log_error)?;
+        self.keep_evidence(epoch, &seat.log, &head, &segment, through, false).await
+    }
+
     pub(super) async fn keep_segment_evidence(
         &self, epoch: super::WriterEpoch, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
+        self.keep_evidence(epoch, log, head, segment, through, true).await
+    }
+
+    async fn keep_evidence(
+        &self, epoch: super::WriterEpoch, log: &DatabaseLog, head: &Versioned<Head>,
+        segment: &SegmentRef, through: Lsn, closed: bool,
+    ) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }
-        let options = &self.database.options;
-        let range = archive_range(segment, through);
-        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
-        let birth = self.birth_segment(segment);
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
-        if through.0 < floor.position || archive.contains(range).await? { return Ok(()); }
-        let mut after = segment.genesis.predecessor_end();
-        let mut seals = Vec::new();
-        let mut openings = Vec::new();
-        while after < through {
-            let at = rtdb_log::segment_log::next(after)?;
-            let batch = log.frame_batch(segment, at).await?;
-            let seal = batch.witness.seal.ok_or_else(invalid_evidence)?;
-            if seal.previous_last != after || seal.last > through { return Err(invalid_evidence()); }
-            after = seal.last;
-            seals.push(seal);
-            openings.extend(batch.frames.into_iter().map(|frame| frame.opening));
+        if through.0 < floor.position { return Ok(()); }
+        let options = &self.database.options;
+        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { return Ok(()); };
+        let mut first = Lsn(first);
+        while first <= through {
+            let target = Lsn(first.0.saturating_add(PACK_RECORDS - 1));
+            if !closed && target > through { break; }
+            let seals = pack_seals(log, segment, Lsn(first.0 - 1), target.min(through), through).await?;
+            let last = seals.last().ok_or_else(invalid_evidence)?.last;
+            let mut at = first;
+            let mut openings = Vec::new();
+            'records: loop {
+                let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
+                let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
+                if page.records.is_empty() { return Err(invalid_evidence()); }
+                for (position, record) in page.records {
+                    if position != at { return Err(invalid_evidence()); }
+                    let opening = StoredFrame::opening(&record.bytes)?;
+                    if opening.commitment()? != record.plain_commit { return Err(invalid_evidence()); }
+                    openings.push(opening);
+                    if at == last { break 'records; }
+                    at = next(at)?;
+                }
+            }
+            let birth = first == segment.genesis.base && self.birth_segment(segment);
+            if birth != openings.first().is_some_and(|frame| frame.header.birth.is_some()) { return Err(invalid_evidence()); }
+            let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
+            let publication = self.database.flush_read().publications_under(epoch).publication();
+            let range = SegmentRange { first: first.0, last: last.0, segment: segment.id.0 };
+            let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
+            publication.keys.publish().await?;
+            archive.repair_pack_name(&pack, options.units.keys(), &publication.keys).await?;
+            archive.publish(pack).await?;
+            if last == through { break; }
+            first = next(last)?;
         }
-        if birth != openings.first().is_some_and(|frame| frame.header.birth.is_some()) { return Err(invalid_evidence()); }
-        let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
-        let publication = self.database.flush_read().publications_under(epoch).publication();
-        let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
-        publication.keys.publish().await?;
-        archive.publish(pack).await?;
         Ok(())
     }
+
     pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
         let roots = self.database.options.domain_storage.parent_roots();
         logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
@@ -172,6 +216,24 @@ impl WriteView<'_> {
 
 }
 
+async fn pack_seals(log: &DatabaseLog, segment: &SegmentRef, mut after: Lsn, target: Lsn, through: Lsn) -> Result<Vec<BatchSeal>> {
+    let mut seals = Vec::new();
+    while after < target {
+        let max = (target.0 - after.0) as usize;
+        let mut page = log.segments.seals_after(segment, after, max).await.map_err(log_error)?;
+        if page.is_empty() {
+            page.push(log.segments.seal_holding(segment, next(after)?).await.map_err(log_error)?);
+        }
+        for seal in page {
+            if seal.previous_last != after || seal.last <= after || seal.last > through { return Err(invalid_evidence()); }
+            after = seal.last;
+            seals.push(seal);
+            if after >= target { break; }
+        }
+    }
+    Ok(seals)
+}
+
 pub(super) fn archive_range(segment: &SegmentRef, through: Lsn) -> SegmentRange {
     SegmentRange { first: segment.genesis.base.0, last: through.0, segment: segment.id.0 }
 }
@@ -186,10 +248,10 @@ impl super::MultiDatabase {
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
             let through = opened.min(end);
-            let mut next = segment.genesis.base;
-            if next > through { continue; }
+            if segment.genesis.base > through || end.0 < floor.position { continue; }
             let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database);
-            if end.0 < floor.position || archive.contains(archive_range(segment, end)).await? { continue; }
+            let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { continue; };
+            let mut next = Lsn(first);
             while next <= through {
                 let page = seat.log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
                 let start = next;

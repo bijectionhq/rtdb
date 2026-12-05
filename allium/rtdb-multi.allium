@@ -1321,6 +1321,9 @@ rule DisposeNativeApplication {
 -- A genesis anchor matches the database's own segment identity, chain base and preceding cut, and its first batch links directly to that genesis.
 -- The read links retained evidence packs and held batches without waking the database.
 -- Each database has one manifest of archived ranges and their immutable pack names.
+-- An evidence pack covers consecutive complete signed batches of one log segment.
+-- The writer archives full packs as the segment accumulates batches.
+-- A roll or park archives the remaining signed batches through the fenced end.
 -- A pack becomes discoverable after its object and keys are durable.
 -- Cut, birth and history reads use the manifest to find the required pack.
 -- Collection retires ranges strictly below the restorable floor and prunes their manifest entries once deleted.

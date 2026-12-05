@@ -1740,6 +1740,7 @@ impl Writes<'_> {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
         let through = Lsn(cut.through);
+        let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record));
         let store_purge_floor = writes.iter().find_map(|write| match &write.entry.record {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
@@ -1783,6 +1784,14 @@ impl Writes<'_> {
         }
         self.database.install_committed(state);
         self.database.require_authority(writer_epoch)?;
+        let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
+        if before <= segment_base {
+            self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
+        }
+        let pack_records = super::cut_evidence::PACK_RECORDS;
+        if before.saturating_sub(segment_base) / pack_records < through.0.saturating_sub(segment_base) / pack_records {
+            self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
+        }
         let coordinates = self.database.state().coordinates;
         let folded = self.database.state().transactions.head().clone();
         let reloaded = reload.then(|| self.database.write_view().new_pipeline()).transpose()?;
@@ -1882,6 +1891,8 @@ impl Writes<'_> {
         };
         self.database.catch_up(head).await?;
         self.database.require_authority(writer_epoch)?;
+        self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
+        self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
         let state = self.database.seat.health.prefix().ok_or_else(no_writer)?;
         if head < acknowledged {
             // The writer acknowledged commits the log no longer holds.

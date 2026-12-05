@@ -291,6 +291,7 @@ impl SeatLifecycle<'_> {
         if self.database.state().epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());
         }
+        self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.seat.epoch = Some(writer_epoch);
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
@@ -385,10 +386,15 @@ impl SeatLifecycle<'_> {
         if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
             return Ok(Roll::Fenced);
         }
-        let from = seat.segment().id;
-        let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, from).await?;
-        match seat.writer.roll(from, checkpoint).await {
-            Ok(end) => Ok(Roll::InPlace(end)),
+        let segment = seat.segment();
+        let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
+        let writer_epoch = self.database.seat.epoch.ok_or_else(rtdb_log::no_writer)?;
+        match seat.writer.roll(segment.id, checkpoint).await {
+            Ok(end) => {
+                let head = seat.log.head().await.map_err(rtdb_log::log_error)?;
+                self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;
+                Ok(Roll::InPlace(end))
+            }
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
             // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`: final,
             // the writer tears down rather than roll in place.
