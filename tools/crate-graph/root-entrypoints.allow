@@ -1,0 +1,453 @@
+# One unrestricted public declaration per row.
+# Crate, source path, scoped item, and assembly or harness reason are tab-separated.
+# rtdb-node, rtdb-multi and rtdb-identity-issuer currently declare no unrestricted public items.
+# rtdb-e2e has only an integration-test target.
+
+# rtdb-conformance
+rtdb-conformance	rust/crates/conformance/src/controls.rs	fn digest_file	Configures how the conformance harness drives its local node.
+rtdb-conformance	rust/crates/conformance/src/controls.rs	fn execute	Configures how the conformance harness drives its local node.
+rtdb-conformance	rust/crates/conformance/src/controls.rs	fn observe	Configures how the conformance harness drives its local node.
+rtdb-conformance	rust/crates/conformance/src/controls.rs	struct ControlExecution	Configures how the conformance harness drives its local node.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	enum Action	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	enum EventKind	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	enum GateDecision	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	enum KeyMatch	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	enum Operation	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	enum Phase	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn assert_exhausted	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn close	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn events	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn hit	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn new	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn release	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn resolve_gate	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn wait_for_rule	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn wait_for_rule_completion	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultStore > fn new	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	struct Event	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	struct FaultSchedule	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	struct FaultStore	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	struct Point	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/faults.rs	struct Rule	Provides an explicit fault-injection entry point for the harness.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	enum Comparison	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	enum DeclaredMigration	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	enum Disposition	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	enum ExpectedOutcome	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	enum Outcome	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	fn compare	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	mod faults	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseIdentity	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseMapping	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseReceipt	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseReport	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct Difference	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct FailureExpectation	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct Ledger	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct ObservationReceipt	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct Report	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct RequiredObservation	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/lib.rs	struct RunContext	Exposes the conformance harness or a scenario used by its callers.
+rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn new	Adapts the placed node to the SQL logic test runner.
+rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn query	Adapts the placed node to the SQL logic test runner.
+rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn statement	Adapts the placed node to the SQL logic test runner.
+rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn valid	Adapts the placed node to the SQL logic test runner.
+rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Running > fn close	Adapts the placed node to the SQL logic test runner.
+rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Running > fn open	Adapts the placed node to the SQL logic test runner.
+rtdb-conformance	rust/crates/conformance/src/sql_logic/mod.rs	fn execute	Exposes the SQL logic test runner to the conformance harness.
+
+# rtdb-ffi
+rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn empty	Builds or reads Arrow C ABI arguments and results.
+rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn logical	Builds or reads Arrow C ABI arguments and results.
+rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn parameters	Builds or reads Arrow C ABI arguments and results.
+rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_database_authenticate	Connects C ABI credentials to the host authenticator.
+rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_database_start_device_auth	Connects C ABI credentials to the host authenticator.
+rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_device_auth_url	Connects C ABI credentials to the host authenticator.
+rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_device_auth_wait	Connects C ABI credentials to the host authenticator.
+rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_principal_user_id	Connects C ABI credentials to the host authenticator.
+rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_session_open_as	Connects C ABI credentials to the host authenticator.
+rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_session_user_id	Connects C ABI credentials to the host authenticator.
+rtdb-ffi	rust/crates/ffi/src/handles.rs	impl Handle > fn memory	Names the opaque handles passed at the C ABI.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_abi_version	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_bytes	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cancel	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_close	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_consumer_error	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next_array	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next_row_bytes	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next_transit	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_schema	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_attach	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_attach_scoped	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_auth_method	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_catalog_status	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_flight_sql_port	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_healthz_port	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_pgwire_client_host	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_pgwire_port	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_read_only_pgwire_client_host	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_read_only_pgwire_port	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_serving_scope	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_error_field	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_memory_used	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_metadata	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_operation_new	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_release	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_retain	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_action	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_await_token	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_begin_read_only	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_begin_write_only	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_commit_result	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_open	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_query_ra	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_query_ra_arrow	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_application_name	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_await_token	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_catalog	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_read_settings	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_transaction_read_only	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_transaction_read_write	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_transaction_timezone	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_transact	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_transact_result	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_bind	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_bind_retained	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_bind_transit	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_new	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_prepare	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_query	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_schema	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_schema_with_parameters	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_set_sql	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_update	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbReadTime	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the RTDB C ABI entry point or its ABI types.
+rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn catalog	Opens, closes or adapts the host region owned by the C ABI.
+rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn close	Opens, closes or adapts the host region owned by the C ABI.
+rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn enter	Opens, closes or adapts the host region owned by the C ABI.
+rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn memory	Opens, closes or adapts the host region owned by the C ABI.
+rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn open	Opens, closes or adapts the host region owned by the C ABI.
+rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn run	Opens, closes or adapts the host region owned by the C ABI.
+rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn serving_scope_json	Opens, closes or adapts the host region owned by the C ABI.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn close	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn consumer_error	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn from_batch	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn new	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn next	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn schema	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl SessionHandle > fn close	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl SessionHandle > fn ensure_open	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl SessionHandle > fn new	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn bind	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn close	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn new	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn prepare	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn query	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn replace_source	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn schema	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn schema_with_types	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn update	Connects C ABI statements to session requests and result delivery.
+
+# rtdb-filesystem-observer
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/configuration.rs	fn validate_configuration	Parses startup settings for the filesystem observer.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/driver.rs	fn binary_digest	Runs or configures the observer and its session attachment.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/driver.rs	fn identity	Runs or configures the observer and its session attachment.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/driver.rs	fn run	Runs or configures the observer and its session attachment.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/filesystem.rs	impl Backing > fn new	Plugs a filesystem event source into the observer.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	const BOUNDARY	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Config > fn validate	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn failed	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn metadata	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn read	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn rejected	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn request	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn snapshot	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn write	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	mod driver	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	struct Config	Connects observer settings, process resources and signal handlers.
+rtdb-filesystem-observer	rust/crates/filesystem-observer/src/workload.rs	fn validate_workload	Installs the observer’s scoped workload credentials.
+
+# rtdb-host
+rtdb-host	rust/crates/multi/src/cache_metrics.rs	fn register_disk_cache	Installs cache observations in the host metrics registry.
+rtdb-host	rust/crates/multi/src/cache_metrics.rs	fn register_memory_cache	Installs cache observations in the host metrics registry.
+rtdb-host	rust/crates/multi/src/command.rs	const HELP	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn configuration	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn due_signing_key	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn execution_memory	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn identity	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn io	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn local_process_arguments	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn peer_cache_port	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn register_store	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn registers	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn seconds	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn start_node	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	fn usage	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl Arguments > fn address	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl Arguments > fn number	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl Arguments > fn optional	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl Arguments > fn parse	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl Arguments > fn present	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl Arguments > fn required	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl Arguments > fn required_number	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl StartedNode > fn exit	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl StartedNode > fn kill	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	impl StartedNode > fn shutdown	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	struct Arguments	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/command.rs	struct StartedNode	Parses launcher arguments and starts or stops a hosted process.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl EnvironmentValue > fn copy	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn allocation_bound	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn configuration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn from_edn	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn into_execution	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn warnings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn with_object_sort	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedYamlDocument > fn allocation_bound	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedYamlDocument > fn from_yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedYamlDocument > fn into_node_configuration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedYamlDocument > fn value	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	struct EnvironmentValue	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	struct ParsedConfiguration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	struct ParsedYamlDocument	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/bounded.rs	trait ConfigurationEnvironment	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/custody_provider.rs	struct Settings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	enum CloudObjects	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	enum DomainObjects	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	enum KeyServiceSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	impl KmsKeyArn > fn as_str	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	impl KmsKeyArn > fn parse	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	impl KmsKeyArn > fn region	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct DomainStorageSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct KmsKeyArn	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/edn.rs	impl NodeConfiguration > fn from_edn_with_environment	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/host_zone.rs	fn host_timezone_from	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/hosted.rs	const HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	const APPLE_SYNC_SETTING	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	const QUERY_SPILL_LIMIT_SETTING	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	enum ModuleSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	fn apple_sync	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	fn default_compaction_threads	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	fn parse_duration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	fn parse_signed_duration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn from_hosted_yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn from_ingest_yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn from_local_multi_yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn from_yaml_with_environment	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_handoff	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_heads	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_lifecycle	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	impl NodeConfiguration > fn with_deployment_admin	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct CompactorSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct DefaultErasureSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct DiskCacheSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct FlightSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct GarbageSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct HealthSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct IndexerSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct KeyStoreSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct KeyVaultSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct MemoryCacheSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct NodeConfiguration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct PeerCacheSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct PgwireSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct SearchSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	struct TracingSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use bounded::ConfigurationEnvironment	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use bounded::EnvironmentValue	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use bounded::ParsedConfiguration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use bounded::ParsedYamlDocument	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::CloudObjects	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::DomainObjects	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::DomainStorageSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::KeyServiceSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::KmsKeyArn	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::PlaintextCacheSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use host_zone::host_timezone_from	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use properties::object_sort_properties	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/node.rs	impl NodeConfiguration > fn node_options	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/node.rs	impl NodeConfiguration > fn node_timezone	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/node.rs	impl NodeConfiguration > fn pgwire_timezone	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/properties.rs	fn object_sort_properties	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/config/remotes.rs	enum RemoteConfig	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/multi/src/control.rs	fn run_control	Starts and tears down the operator listener and membership refresh.
+rtdb-host	rust/crates/multi/src/embedded.rs	const NOT_SERVED	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/embedded.rs	impl EmbeddedNode > fn catalog	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/embedded.rs	impl EmbeddedNode > fn name	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/embedded.rs	impl EmbeddedNode > fn open	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/embedded.rs	impl EmbeddedNode > fn server	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/embedded.rs	impl EmbeddedNode > fn serving_scope	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/embedded.rs	impl EmbeddedNode > fn shutdown	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/embedded.rs	struct EmbeddedNode	Opens or closes the cell node embedded by another process.
+rtdb-host	rust/crates/multi/src/health/checks.rs	impl HealthChecks > fn alive	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/multi/src/health/checks.rs	impl HealthChecks > fn finish_block	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/multi/src/health/checks.rs	impl HealthChecks > fn new	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/multi/src/health/checks.rs	impl HealthChecks > fn ready	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/multi/src/health/checks.rs	impl HealthChecks > fn started	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/multi/src/health/checks.rs	struct HealthChecks	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/multi/src/health/checks.rs	struct HealthResponse	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/multi/src/health.rs	impl HealthDriver > fn bind	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	impl HealthDriver > fn run	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	impl HealthHandle > fn address	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	impl HealthHandle > fn shutdown	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	struct HealthConfig	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	struct HealthDriver	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	struct HealthHandle	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	use checks::HealthChecks	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/health.rs	use checks::HealthResponse	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/lib.rs	mod cache_metrics	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod command	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod control	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod embedded	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod health	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod metric_export	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod node_assembly	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod process	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod process_runtime	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod prometheus	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod tls	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod worker	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	use resources::domain_segment_keys	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	use resources::domain_source_credentials	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	use resources::source_factories	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	use runtime::ListenerAddresses	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	use runtime::PlacedOptions	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	use runtime::ServerDriver	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	use runtime::ServerHandle	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/metric_export/azure.rs	impl Azure > fn open	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/metric_export/cloudwatch.rs	impl CloudWatch > fn open	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/metric_export/mod.rs	impl MetricExportHandle > fn close	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/metric_export/mod.rs	impl MetricsExporter > fn open	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/metric_export/mod.rs	impl MetricsExporter > fn run	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/metric_export/mod.rs	struct MetricExportHandle	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/metric_export/mod.rs	struct MetricsExporter	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/metric_export/points.rs	impl Points > fn new	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	enum SearchFileFormat	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	fn default_artefact_kinds	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	fn local_services	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	fn local_services_with_artefacts	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	fn local_services_with_search_format	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	fn open	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	fn open_with_memory	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/process.rs	const DRAIN_WITHIN	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	fn domain_storage	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	fn join	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	fn run_ingress	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	fn start_node	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	impl RunningNode > fn exit	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	impl RunningNode > fn kill	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	impl RunningNode > fn shutdown	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	struct IngressSettings	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	struct NodeSettings	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	struct PeerCache	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process.rs	struct RunningNode	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/multi/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the launcher runtime clock or worker stack setting.
+rtdb-host	rust/crates/multi/src/process_runtime.rs	fn process_clock	Supplies the launcher runtime clock or worker stack setting.
+rtdb-host	rust/crates/multi/src/prometheus.rs	fn render	Renders registered host metrics for the exporter.
+rtdb-host	rust/crates/multi/src/resources.rs	fn domain_segment_keys	Opens the concrete storage, key or ingestion providers for assembly.
+rtdb-host	rust/crates/multi/src/resources.rs	fn domain_source_credentials	Opens the concrete storage, key or ingestion providers for assembly.
+rtdb-host	rust/crates/multi/src/resources.rs	fn source_factories	Opens the concrete storage, key or ingestion providers for assembly.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerDriver > fn close_without_run	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerDriver > fn open_placed_application	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerDriver > fn run	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn addresses	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn authenticator	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn disk_cache	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn flight	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn metrics	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn mount_original_custody_provider	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn node	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn primary_pgwire	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn shutdown	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	struct ListenerAddresses	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	struct PlacedOptions	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	struct ServerDriver	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/runtime.rs	struct ServerHandle	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/multi/src/sealing_metrics.rs	fn register_refused_retries	Attaches the sealing metrics exporter to the node.
+rtdb-host	rust/crates/multi/src/tls.rs	fn from_pem_identity	Loads or selects TLS material for host listeners.
+rtdb-host	rust/crates/multi/src/tls.rs	fn load	Loads or selects TLS material for host listeners.
+rtdb-host	rust/crates/multi/src/tls.rs	fn pool_identity	Loads or selects TLS material for host listeners.
+rtdb-host	rust/crates/multi/src/tracing.rs	impl TraceExportHandle > fn close	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/multi/src/tracing.rs	impl TraceExportHandle > fn recorder	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/multi/src/tracing.rs	impl TraceExporter > fn open	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/multi/src/tracing.rs	impl TraceExporter > fn run	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/multi/src/tracing.rs	struct TraceExportHandle	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/multi/src/tracing.rs	struct TraceExporter	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/multi/src/worker.rs	fn run_worker	Configures or starts the Multi compaction worker process.
+rtdb-host	rust/crates/multi/src/worker.rs	struct WorkerSettings	Configures or starts the Multi compaction worker process.
+
+# rtdb-simulation
+rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn new	Supplies deterministic time to the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn query_at	Supplies deterministic time to the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn sample	Supplies deterministic time to the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn sample_at	Supplies deterministic time to the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn set_wall_offset	Supplies deterministic time to the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	struct ClockReading	Supplies deterministic time to the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	struct VirtualClock	Supplies deterministic time to the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	enum FaultTransition	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl ArmedFault > fn arm	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl ArmedFault > fn observe_firing	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl FaultRecord > fn fault	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl FaultRecord > fn phase	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl FaultRecord > fn transition	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl FiredFault > fn observe_healing	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	struct ArmedFault	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	struct EffectOccurrence	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	struct FaultInstance	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	struct FaultRecord	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	struct FiredFault	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	struct PhaseMarker	Selects and records deterministic simulated faults.
+rtdb-simulation	rust/crates/simulation/src/cell/keepers.rs	fn acknowledged_copies	Installs simulated keepers at the cell harness’s log port.
+rtdb-simulation	rust/crates/simulation/src/cell/keepers.rs	impl KeeperMedia > fn erase	Installs simulated keepers at the cell harness’s log port.
+rtdb-simulation	rust/crates/simulation/src/cell/keepers.rs	impl KeeperMedia > fn new	Installs simulated keepers at the cell harness’s log port.
+rtdb-simulation	rust/crates/simulation/src/cell/keepers.rs	impl KeeperMedia > fn synced_records	Installs simulated keepers at the cell harness’s log port.
+rtdb-simulation	rust/crates/simulation/src/cell/keepers.rs	struct KeeperCopy	Installs simulated keepers at the cell harness’s log port.
+rtdb-simulation	rust/crates/simulation/src/cell/keepers.rs	struct KeeperMedia	Installs simulated keepers at the cell harness’s log port.
+rtdb-simulation	rust/crates/simulation/src/cell/keepers.rs	struct RecordCopies	Installs simulated keepers at the cell harness’s log port.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	enum FaultClasses	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	enum TargetError	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	fn component_seed	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	impl FaultTarget > fn classes	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	impl FaultTarget > fn phase	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	impl PlanTargets > fn for_seed	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	impl PlanTargets > fn from_registry	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	impl PlanTargets > fn red	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	struct FaultTarget	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/plan.rs	struct PlanTargets	Defines or selects a scenario for the simulation harness.
+rtdb-simulation	rust/crates/simulation/src/cell/registers.rs	impl ScheduledRegisters > fn new	Installs simulated registers at the cell harness’s register port.
+rtdb-simulation	rust/crates/simulation/src/cell/registers.rs	struct ScheduledRegisters	Installs simulated registers at the cell harness’s register port.
+rtdb-simulation	rust/crates/simulation/src/cell/replay.rs	fn reduce_failure	Replays the harness’s recorded simulated effects.
+rtdb-simulation	rust/crates/simulation/src/cell/replay.rs	struct Failure	Replays the harness’s recorded simulated effects.
+rtdb-simulation	rust/crates/simulation/src/cell/sched.rs	fn run_seed	Controls the deterministic effect schedule.
+rtdb-simulation	rust/crates/simulation/src/cell/sched.rs	struct SeedRun	Controls the deterministic effect schedule.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod clock	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod fault	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod keepers	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod plan	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod registers	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod replay	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod sched	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/cell.rs	mod scheduler	Exposes deterministic cell simulation ports and schedules.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	enum Outcome	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	enum Owner	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Effect > fn new	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Io > fn complete	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Io > fn wait	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Quiescence > fn install	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Scheduler > fn drive	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Scheduler > fn drive_with	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Scheduler > fn new	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Scheduler > fn trace	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	struct Decision	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	struct Effect	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	struct Io	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	struct Quiescence	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	struct Scheduler	Drives and observes the deterministic simulation scheduler.

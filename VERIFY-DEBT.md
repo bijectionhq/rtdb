@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(architecture): enforce public root entry points` (roots-thin). Built: no. python3 -I -B tools/crate-graph/root_entrypoints.py --self-test.
+
 - `refactor(feed): check keeper continuation in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server heads; python3 verification/rtdb/shell_gate.py --selftest.
 
 - `refactor(feed): check keeper continuation in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server heads; python3 verification/rtdb/shell_gate.py --selftest.

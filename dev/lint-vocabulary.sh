@@ -208,6 +208,7 @@ fi
 # new effect enters a pure crate, no new read of the node's clock enters a kernel crate, and the §7 dissolution of
 # rtdb-writer into new band crates closes no crate cycle.
 python3 -I -B tools/crate-graph/check.py || failed=1
+python3 -I -B tools/crate-graph/root_entrypoints.py || failed=1
 
 # Register key declarations and the IAM policies that grant access to them live in separate files.
 python3 -I -B tools/registers-iam/check.py || failed=1

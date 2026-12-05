@@ -137,7 +137,8 @@ The host supplies Kafka consumer and producer configuration, configuration-provi
 
 **Crates.** `rtdb-cell`, `rtdb-edge`.
 
-**Owns.** The cell owns database lifecycle, names, routes, members and timers.
+**Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
+The cell confirms database heads and owns the pool change feed’s source positions, scheduling and continuity checks.
 `rtdb-cell` is the only crate that hands out database handles.
 Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold` and `rtdb-keys` only through those handles.
 A placed handle owns confirmed heads, ordered writes, applied progress, retention turns and the placement’s source and maintenance loops.
@@ -157,6 +158,7 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 
 **Owns.** Connections, authentication and session state, transaction state and reads through acquired database handles.
 The session uses the cell for database lookup, attachment and lifecycle.
+The session follows the cell’s grant rotation feed and provides current trust roots for admission.
 The session gives `rtdb-resolve` buffered SQL and document writes for resolution against a captured view.
 The session owns the prepared-statement cache, keyed by statement text, and the memory the cache retains.
 Prepared statements keep a weak reference to the cache for rebinding and hand the executor a plan and captured context.
@@ -187,12 +189,19 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 **Crates.** `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-testkit`.
 
-**Owns.** Process and harness entry points select implementations and connect ports.
-`rtdb-host` shares process assembly, listener startup and teardown for the Multi executable, the FFI entry point, conformance and the filesystem observer.
-The session installs the SQL runtime environment.
-Protocol tests assemble a placed node with `rtdb-testkit`.
-`rtdb-metrics` provides the concrete observation implementation.
-`rtdb-simulation` supplies deterministic execution support and `rtdb-testkit` owns shared test fixtures.
+**Owns.** Roots wire parts together and own no library logic.
+
+- `rtdb-conformance` assembles reference and placed nodes for conformance comparisons.
+- `rtdb-e2e` exercises deployed processes and providers through end-to-end scenarios.
+- `rtdb-ffi` starts an embedded node and binds its runtime to the C ABI.
+- `rtdb-filesystem-observer` connects the filesystem source to the observer runtime and its serving session.
+- `rtdb-host` parses process configuration, selects concrete providers, connects cell and session ports to listeners, and manages startup, exporters and teardown.
+- `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers.
+- `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
+- `rtdb-multi` dispatches the node, worker, ingress and control modes.
+- `rtdb-node` exercises placed node assembly through shared fixtures.
+- `rtdb-simulation` assembles deterministic clocks, schedules and fault inputs for protocol scenarios.
+- `rtdb-testkit` assembles shared fixtures for storage, logs and placed databases.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 A library may name test support through dev-dependencies only.
@@ -232,12 +241,16 @@ These additional dev-dependencies exercise concrete implementations from a highe
 - `dev/lint-vocabulary.sh` runs the architecture ratchet in `tools/crate-graph/check.py`.
   The check compares workspace membership and layer order to the layers above, enforces Cargo declaration and literal module-path boundaries, and requires every known violation to still be present and to match `tools/crate-graph/inversions.allow`.
   Remove the known-violation row and its allowlist entry in the commit that removes the edge.
+- The roots rule is **machine-checked** at the public entry-point boundary by [root_entrypoints.py](../../tools/crate-graph/root_entrypoints.py) in `dev/lint-vocabulary.sh`.
+  Unrestricted `pub` declarations in process roots and library harness roots must have an explicit entry and reason in [root-entrypoints.allow](../../tools/crate-graph/root-entrypoints.allow).
+  A public re-export identifies each individual name.
+  Review the bodies of allowed entry points for assembly and port wiring.
 
 ## Review checks
 
 - Purity beyond the source patterns in `purity.py` and the effect behavior of external libraries are **not machine-checked**.
   Review call paths for ambient clocks, I/O, randomness and task creation, and trace each effect to the port and its root-supplied implementation.
-- Ownership within a crate, including traits-only observation, the use of plan and result-schema types as contracts, and assembly-only roots, is **not machine-checked**.
+- Ownership within a crate, including traits-only observation and the use of plan and result-schema types as contracts, is **not machine-checked**.
   Review public signatures and their implementations for policy in the wrong layer and for access that bypasses the intended ports.
 - Keeping SQL knowledge out of execution beyond the Cargo edge and keeping protocol code translation-only are **not machine-checked**.
   Trace a request from decode to the session or cell call and confirm planning and execution consume bound inputs below that boundary.
