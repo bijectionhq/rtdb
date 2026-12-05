@@ -791,7 +791,10 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ServingScope | Verb::ConfirmScopes => unreachable!("directory reads are served by heads_exchange"),
+        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter
+        | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => {
+            unreachable!("directory exchanges are served by heads_exchange")
+        }
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource | Verb::EditDeadline
         | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
@@ -1152,7 +1155,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::ForkReply {
-                    database_id: child,
+                    database_id: request.child_database_id,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
