@@ -2,7 +2,7 @@ use rtdb_plan::EmissionMode;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema, UnaryOp};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_types::{LogicalType as L, Result, ScalarType};
 
 use crate::invalid;
@@ -66,7 +66,7 @@ struct Emitter<'a> {
 }
 
 pub struct EmittedRelation {
-    relation: Arc<Relation>,
+    physical: Arc<PhysicalNode>,
     output: Arc<RuntimeSchema>,
     node: EmittedNode,
     operators: crate::compiled::Operators,
@@ -82,7 +82,8 @@ enum EmittedNode {
 impl EmittedRelation {
     pub fn schema(&self) -> &Schema { self.output.schema() }
     pub fn output(&self) -> Arc<RuntimeSchema> { Arc::clone(&self.output) }
-    pub fn relation(&self) -> &Arc<Relation> { &self.relation }
+    pub fn physical(&self) -> &Arc<PhysicalNode> { &self.physical }
+    pub fn relation(&self) -> &Arc<Relation> { self.physical.logical() }
     pub fn child(&self, index: usize) -> Result<Arc<Self>> {
         match (&self.node, index) {
             (EmittedNode::Unary(input) | EmittedNode::Aggregate { input, .. } | EmittedNode::Binary(input, _), 0) => Ok(Arc::clone(input)),
@@ -109,11 +110,11 @@ impl EmittedRelation {
 
 impl EmittedRelation {
     pub fn derive(relation: Arc<Relation>, parameters: &[L], memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::emit(relation, parameters, memory, EmissionMode::Execution)
+        Self::emit(crate::lower(relation), parameters, memory, EmissionMode::Execution)
     }
 
-    pub fn emit(relation: Arc<Relation>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        let bound = parameters.iter().try_fold(rtdb_plan::relation_allocation_bound(&relation)?, |bytes, ty| {
+    pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
+        let bound = parameters.iter().try_fold(rtdb_plan::relation_allocation_bound(physical.logical())?, |bytes, ty| {
             ty.retained_bytes()?.checked_mul(4)
                 .and_then(|size| size.checked_add(512))
                 .and_then(|size| bytes.checked_add(size))
@@ -121,7 +122,7 @@ impl EmittedRelation {
         })?;
         let reservation = memory.reserve(bound)?;
         let parameters = parameters.iter().enumerate().map(|(index, ty)| (index, ty.clone())).collect();
-        relation_types(&relation, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation })
+        relation_types(&physical, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation })
     }
 }
 
@@ -134,34 +135,36 @@ impl RuntimeSchema {
 }
 
 fn field_type(field: &Field, data_type: L) -> Field { let mut field = field.clone(); field.data_type = data_type; field }
-fn relation_types(relation: &Arc<Relation>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || relation_types_at(relation, emitter))
+fn relation_types(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || relation_types_at(physical, emitter))
 }
 
-fn relation_types_at(relation: &Arc<Relation>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
+fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
     let type_of = |expr: &Expr, input: &Schema| expression_type(expr, input, emitter);
     let mut children = Vec::new();
     let mut aggregates = Vec::new();
-    let mut child = |input: &Arc<Relation>| {
+    let mut inputs = physical.children().iter();
+    let mut child = || {
+        let input = inputs.next().ok_or_else(|| invalid("runtime-plan", "Runtime relation child is absent"))?;
         let runtime = relation_types(input, emitter)?;
         let schema = runtime.schema().clone();
         children.push(runtime);
         Ok::<_, rtdb_types::Anomaly>(schema)
     };
-    let schema = match relation.node() {
-        RelationNode::ArrowLiteralPages { .. } => relation.schema().clone(),
-        RelationNode::Values { .. } | RelationNode::LiteralPages { .. } => {
-            let pages = match relation.node() {
-                RelationNode::Values { rows } => std::slice::from_ref(rows),
-                RelationNode::LiteralPages { pages } => pages.as_slice(),
+    let schema = match physical.operator() {
+        Op::ArrowLiteralPages { .. } => physical.schema().clone(),
+        Op::Values { .. } | Op::LiteralPages { .. } => {
+            let pages = match physical.operator() {
+                Op::Values { rows } => std::slice::from_ref(rows),
+                Op::LiteralPages { pages } => pages.as_slice(),
                 _ => unreachable!(),
             };
-            Schema::new(relation.schema().fields().iter().enumerate().map(|(index, field)| {
+            Schema::new(physical.schema().fields().iter().enumerate().map(|(index, field)| {
                 let types = pages.iter().flatten().map(|row| type_of(&row[index], &Schema::default())).collect::<Result<Vec<_>>>()?;
                 Ok(if pages.iter().flatten().map(|row| row[index].data_type()).eq(types.iter().cloned()) { field.clone() } else { field_type(field, L::join_all(&types)) })
             }).collect::<Result<_>>()?)?
         }
-        RelationNode::Scan(scan) => {
+        Op::Scan { scan, .. } => {
             let schema = Schema::new(scan.columns.iter().map(|field| match emitter.mode {
                 EmissionMode::ArrowFields => field.clone(),
                 EmissionMode::Execution => field_type(field, crate::system::runtime_scan_type(&scan.table, field)),
@@ -179,37 +182,37 @@ fn relation_types_at(relation: &Arc<Relation>, emitter: &Emitter<'_>) -> Result<
             for predicate in &scan.predicates { type_of(predicate, &schema)?; }
             schema
         }
-        RelationNode::Project { input, expressions } | RelationNode::Extend { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-            let input = child(input)?;
+        Op::Project { expressions } | Op::Extend { expressions } | Op::Rename { expressions, .. } => {
+            let input = child()?;
             let fields = expressions.iter().map(|expr| {
                 let ty = type_of(&expr.expr, &input)?;
                 Ok(if ty == expr.expr.data_type() { expr.field.clone() } else { field_type(&expr.field, ty) })
             }).collect::<Result<Vec<_>>>()?;
-            if matches!(relation.node(), RelationNode::Extend { .. }) {
+            if matches!(physical.operator(), Op::Extend { .. }) {
                 Schema::new(input.fields().iter().cloned().chain(fields).collect())?
             } else { Schema::new(fields)? }
         }
-        RelationNode::Let { binding, body } => { child(&binding.relation)?; child(body)? }
-        RelationNode::Reference { binding } => relation_types(&binding.relation, emitter)?.schema().clone(),
-        RelationNode::Filter { input, predicate } => {
-            let input = child(input)?;
+        Op::Let { .. } => { child()?; child()? }
+        Op::Reference { binding } => relation_types(&crate::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
+        Op::Filter { predicate } => {
+            let input = child()?;
             type_of(predicate, &input)?;
             input
         }
-        RelationNode::Sort { input, order_by } | RelationNode::SortLimit { input, order_by, .. } => {
-            let input = child(input)?;
+        Op::Sort { order_by } | Op::SortLimit { order_by, .. } => {
+            let input = child()?;
             for order in order_by { type_of(&order.expr, &input)?; }
             input
         }
-        RelationNode::Limit { input, .. } | RelationNode::Distinct { input } => child(input)?,
-        RelationNode::PatchGaps { input, document, .. } => {
-            let input = child(input)?;
+        Op::Limit { .. } | Op::Distinct => child()?,
+        Op::PatchGaps { document, .. } => {
+            let input = child()?;
             Schema::new(input.fields().iter().map(|field| {
-                if field.id == *document { field_type(field, field.data_type.clone().maybe()) } else { field.clone() }
+                if field.id == document { field_type(field, field.data_type.clone().maybe()) } else { field.clone() }
             }).collect())?
         }
-        RelationNode::Join { left, right, kind, condition } => {
-            let (left, right) = (child(left)?, child(right)?);
+        Op::Join { kind, condition } => {
+            let (left, right) = (child()?, child()?);
             if let Some(condition) = condition { type_of(condition, &left.concat(&right)?)?; }
             match kind {
                 JoinKind::Semi | JoinKind::Anti => left,
@@ -219,12 +222,12 @@ fn relation_types_at(relation: &Arc<Relation>, emitter: &Emitter<'_>) -> Result<
                 _ => left.concat(&right)?,
             }
         }
-        RelationNode::Set { left, right, .. } => {
-            let (left, right) = (child(left)?, child(right)?);
-            Schema::new(relation.schema().fields().iter().zip(left.fields().iter().zip(right.fields())).map(|(field, (left, right))| field_type(field, left.data_type.join(&right.data_type))).collect())?
+        Op::Set { .. } => {
+            let (left, right) = (child()?, child()?);
+            Schema::new(physical.schema().fields().iter().zip(left.fields().iter().zip(right.fields())).map(|(field, (left, right))| field_type(field, left.data_type.join(&right.data_type))).collect())?
         }
-        RelationNode::Aggregate { input, groups, aggregates: expressions } => {
-            let input = child(input)?;
+        Op::Aggregate { groups, aggregates: expressions } => {
+            let input = child()?;
             let mut fields = groups.iter().map(|group| Ok(field_type(&group.field, type_of(&group.expr, &input)?))).collect::<Result<Vec<_>>>()?;
             for expression in expressions {
                 let input_type = expression.argument.as_ref().map(|argument| type_of(argument, &input)).transpose()?.unwrap_or(L::Nothing);
@@ -236,63 +239,63 @@ fn relation_types_at(relation: &Arc<Relation>, emitter: &Emitter<'_>) -> Result<
             }
             Schema::new(fields)?
         }
-        RelationNode::Window { input, expressions, order_by, .. } => {
-            let input = child(input)?;
+        Op::Window { expressions, order_by, .. } => {
+            let input = child()?;
             for order in order_by { type_of(&order.expr, &input)?; }
             let mut fields = input.fields().to_vec();
             for expr in expressions { fields.push(field_type(&expr.field, expr.function.result_type(&input)?)); }
             Schema::new(fields)?
         }
-        RelationNode::List { expr, element, .. } | RelationNode::ColumnTable { expr, element } => {
+        Op::List { expr, element, .. } | Op::ColumnTable { expr, element } => {
             let types = type_of(expr, &Schema::default())?.legs().into_iter().map(|ty| match ty.unencoded() {
                 L::List { kind: rtdb_types::ListKind::List | rtdb_types::ListKind::Set | rtdb_types::ListKind::FixedSizeList(_), element } => *element,
                 _ => L::Null,
             }).collect::<Vec<_>>();
             Schema::new(vec![field_type(element, L::join_all(&types))])?
         }
-        RelationNode::Ordinality { input, field, .. } => {
-            let input = child(input)?;
+        Op::Ordinality { field, .. } => {
+            let input = child()?;
             Schema::new(input.fields().iter().cloned().chain([field.clone()]).collect())?
         }
-        RelationNode::Unnest { input, expr, element, ordinality, outer: nullable } => {
-            let input = child(input)?;
+        Op::Unnest { expr, element, ordinality, outer: nullable } => {
+            let input = child()?;
             let ty = rtdb_plan::unnest_element_type(&type_of(expr, &input)?);
             let mut fields = input.fields().to_vec();
-            fields.push(field_type(element, if *nullable { ty.maybe() } else { ty }));
+            fields.push(field_type(element, if nullable { ty.maybe() } else { ty }));
             fields.extend(ordinality.iter().cloned());
             Schema::new(fields)?
         }
-        RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
-            let input = child(input)?;
+        Op::Mark { arguments, condition, comparison, output } => {
+            let input = child()?;
             let mut bound = emitter.parameters.clone();
             for (index, expr) in arguments { bound.insert(*index, type_of(expr, &input)?); }
             let mut scopes = emitter.outer.to_vec(); scopes.push(input.clone());
-            let dependent_types = relation_types(dependent, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
+            let dependent_types = relation_types(&physical.children()[1], &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
             let comparison_schema = input.concat(dependent_types.schema())?;
             for predicate in condition.iter().chain([comparison]) { type_of(predicate, &comparison_schema)?; }
             children.push(dependent_types);
             input.concat(&Schema::new(vec![field_type(output, L::Scalar(ScalarType::Bool).maybe())])?)?
         }
-        RelationNode::Apply { input, dependent, arguments, kind, output } => {
-            let input = child(input)?;
+        Op::Apply { arguments, kind, output } => {
+            let input = child()?;
             let mut bound = emitter.parameters.clone();
             for (index, expr) in arguments { bound.insert(*index, type_of(expr, &input)?); }
             let mut scopes = emitter.outer.to_vec(); scopes.push(input.clone());
-            let dependent_types = relation_types(dependent, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
+            let dependent_types = relation_types(&physical.children()[1], &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
             let dependent = dependent_types.schema().clone();
             children.push(dependent_types);
             kind.result_schema(&input,&dependent,output.as_ref())?
         }
     };
-    let node = match (relation.node(), children.as_slice()) {
-        (RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. }, []) => EmittedNode::Leaf,
-        (RelationNode::Aggregate { .. }, [input]) => EmittedNode::Aggregate { input: Arc::clone(input), types: aggregates },
-        (RelationNode::Join { .. } | RelationNode::Set { .. } | RelationNode::Apply { .. } | RelationNode::Mark { .. } | RelationNode::Let { .. }, [left, right]) => EmittedNode::Binary(Arc::clone(left), Arc::clone(right)),
-        (RelationNode::Project { .. } | RelationNode::Extend { .. } | RelationNode::Rename { .. } | RelationNode::Filter { .. } | RelationNode::Sort { .. } | RelationNode::SortLimit { .. } | RelationNode::Limit { .. }
-            | RelationNode::Distinct { .. } | RelationNode::Window { .. } | RelationNode::Unnest { .. } | RelationNode::Ordinality { .. } | RelationNode::PatchGaps { .. }, [input]) => EmittedNode::Unary(Arc::clone(input)),
-        _ => return Err(invalid("runtime-plan", "Runtime relation children disagree with its plan")),
+    let node = match children.as_slice() {
+        [] => EmittedNode::Leaf,
+        [input] if matches!(physical.operator(), Op::Aggregate { .. }) =>
+            EmittedNode::Aggregate { input: Arc::clone(input), types: aggregates },
+        [input] => EmittedNode::Unary(Arc::clone(input)),
+        [left, right] => EmittedNode::Binary(Arc::clone(left), Arc::clone(right)),
+        _ => unreachable!("a physical node has at most two inputs"),
     };
-    Ok(Arc::new(EmittedRelation { relation: Arc::clone(relation), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
+    Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
         operators: Default::default() }))
 }
 
@@ -450,7 +453,7 @@ impl rtdb_query_aggregate::cursor::AggregateSchema for EmittedRelation {
 }
 
 impl rtdb_query_aggregate::window::WindowPlan for EmittedRelation {
-    fn relation(&self) -> &Relation { self.relation() }
+    fn physical(&self) -> &rtdb_plan::PhysicalNode { self.physical() }
     fn schema(&self) -> &Schema { self.schema() }
     fn child(&self, index: usize) -> Result<Arc<Self>> { self.child(index) }
 }

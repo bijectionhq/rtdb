@@ -8,7 +8,7 @@ use rtdb_types::Value;
 use crate::cursor::fixtures::{TestExecution, TestOptions};
 
 impl WindowPlan for EmittedRelation {
-    fn relation(&self) -> &Relation { self.relation() }
+    fn physical(&self) -> &rtdb_plan::PhysicalNode { self.physical() }
     fn schema(&self) -> &Schema { self.schema() }
     fn child(&self, index: usize) -> Result<Arc<Self>> { self.child(index) }
 }

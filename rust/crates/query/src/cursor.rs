@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use rtdb_columnar::{OwnedBatch, ResultArrayFunding, copy_array_refs, copy_nullable_cells, estimate_builder_bytes_refs, estimate_copy_cell_bytes, retain_result_array};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::ExecutionSample;
-use rtdb_plan::{Catalog, Expr, Relation, RelationNode, Schema};
+use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_plan::{BoxCursor, OwnedRow, row_bytes};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
@@ -17,19 +17,15 @@ use rtdb_types::rtdb_v1::ClaimFootprint;
 use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_columnar::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_query_functions::parameters::BoundParameters;
-use rtdb_query_operators::{CompiledQuery, Fact};
+use rtdb_query_operators::{CompiledQuery, Fact, lower, persisted_table};
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
 use rtdb_query_operators::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
 #[derive(Clone)]
-pub struct PreparedQuery { relation: Arc<Relation>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
+pub struct PreparedQuery { physical: Arc<PhysicalNode>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
     compiled: Arc<CompiledQuery>, join_statistics: Option<Arc<JoinStatistics>> }
 #[derive(Clone)]
 enum QueryOutput { Rows, Plan(Arc<rtdb_plan::ExplainPlan>), Analyze(Schema) }
-
-pub(crate) fn persisted_table(table: &rtdb_types::TableRef) -> bool {
-    !crate::inspection::is_inspection(table) && rtdb_query_operators::system::definition(table).is_none()
-}
 
 #[cfg(test)]
 thread_local! {
@@ -66,7 +62,7 @@ impl PreparedQuery {
     /// Invalid relations, plan size overflow and budget exhaustion return an error.
     pub fn new_in(relation: Arc<Relation>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut query = Self::new(relation)?;
-        let reservation = reserve_plan(&query.relation, &query.settings, memory)?;
+        let reservation = reserve_plan(query.relation(), &query.settings, memory)?;
         query.compiled = Arc::new(CompiledQuery::kept_by(Some(Arc::clone(reservation.budget()))));
         query._plan_reservation = Some(reservation);
         Ok(query)
@@ -76,7 +72,7 @@ impl PreparedQuery {
         relation.validate()?;
         let relation = rtdb_plan::prepare(relation, decorrelates(), persisted_table)?;
         let required_parameter_count = relation.parameter_count().max(settings.parameter_count());
-        Ok(Self { relation, settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::kept_by(None)), join_statistics: None })
+        Ok(Self { physical: lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::kept_by(None)), join_statistics: None })
     }
     /// Retains query metadata as well as the relation; SQL callers should use this constructor.
     pub fn from_prepared(prepared: rtdb_plan::PreparedStatement, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -102,19 +98,20 @@ impl PreparedQuery {
             }
             None => rtdb_plan::prepare(relation, decorrelates(), persisted_table)?,
         };
+        let physical = lower(Arc::clone(&relation));
         let output = match mode {
             None => QueryOutput::Rows,
-            Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_plan::ExplainPlan::new(&relation, memory)?),
+            Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_plan::ExplainPlan::new(&physical, memory)?),
             Some(rtdb_plan::ExplainMode::Analyze) => QueryOutput::Analyze(rtdb_plan::explain_analyze_schema()?),
         };
         relation.validate()?;
         let required_parameter_count = lexical_parameters.max(relation.parameter_count()).max(prepared.settings.parameter_count());
         let compiled = Arc::new(CompiledQuery::kept_by(Some(Arc::clone(plan_reservation.budget()))));
-        Ok(Self { relation, settings: Arc::new(prepared.settings), output, required_parameter_count, _plan_reservation: Some(plan_reservation), compiled,
+        Ok(Self { physical, settings: Arc::new(prepared.settings), output, required_parameter_count, _plan_reservation: Some(plan_reservation), compiled,
             join_statistics: join_statistics.into_recorded() })
     }
-    pub fn schema(&self) -> &Schema { match &self.output { QueryOutput::Rows => self.relation.schema(), QueryOutput::Plan(plan) => &plan.schema, QueryOutput::Analyze(schema) => schema } }
-    pub fn relation(&self) -> &Arc<Relation> { &self.relation }
+    pub fn schema(&self) -> &Schema { match &self.output { QueryOutput::Rows => self.physical.schema(), QueryOutput::Plan(plan) => &plan.schema, QueryOutput::Analyze(schema) => schema } }
+    pub fn relation(&self) -> &Arc<Relation> { self.physical.logical() }
 
     /// Checks the table estimates used for join ordering against a candidate bind snapshot.
     pub fn join_statistics_match(&self, catalog: &crate::CatalogSnapshot) -> bool {
@@ -127,7 +124,7 @@ impl PreparedQuery {
 
     fn read_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
         let mut regions = Vec::new();
-        let mut pending = vec![&self.relation];
+        let mut pending = vec![self.relation()];
         while let Some(relation) = pending.pop() {
             if let rtdb_plan::RelationNode::Scan(scan) = relation.node() {
                 if scan.table.name.database != context.catalog.default_database
@@ -158,7 +155,7 @@ impl PreparedQuery {
     }
     /// This plan compiled for `parameters`, kept with the plan where its charge has a keeper.
     fn emit(&self, parameters: &[LogicalType], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        self.compiled.emit(&self.relation, parameters, memory, mode)
+        self.compiled.emit(&self.physical, parameters, memory, mode)
     }
     fn emit_result_schema(&self, context: &QueryContext, parameter_fields: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
         context.check_cancelled()?;
@@ -232,7 +229,7 @@ impl PreparedQuery {
     pub fn is_parameter_projection(&self) -> bool {
         if !matches!(self.output, QueryOutput::Rows) || self.settings.as_ref() != &rtdb_plan::QuerySettings::default()
             || self.required_parameter_count == 0 { return false; }
-        let mut relation = self.relation.as_ref();
+        let mut relation = self.relation().as_ref();
         loop {
             match relation.node() {
                 RelationNode::Values { rows } => return matches!(rows.as_slice(), [row] if row.iter().all(parameter_projection_expression)),
@@ -267,12 +264,12 @@ impl PreparedQuery {
         let runtime_schema = self.emit(types, &operator.memory, EmissionMode::Execution)?.output();
         let logical = runtime_schema.schema();
         let memory = &operator.memory;
-        let computed = if self.compiled.fact(Fact::ProjectionHasComputation, || projection_has_computation(&self.relation)) {
+        let computed = if self.compiled.fact(Fact::ProjectionHasComputation, || projection_has_computation(self.relation())) {
             let bytes = self.allocation_bound()?
                 .checked_add(rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?)
                 .ok_or_else(parameter_projection_size)?;
             let scratch = memory.reserve(bytes)?;
-            let Some(columns) = project_bound_columns(&self.relation, arguments, &operator)? else { return Ok(None); };
+            let Some(columns) = project_bound_columns(self.relation(), arguments, &operator)? else { return Ok(None); };
             Some((columns, scratch))
         } else { None };
         let arrow = ResultArrowSchema::new(logical, 0..logical.len(), &|_| false, memory)?;
@@ -282,7 +279,7 @@ impl PreparedQuery {
         let _sources = memory.reserve(sources_bytes)?;
         let mut sources = Vec::with_capacity(fields.len());
         for (position, field) in fields.iter().enumerate() {
-            let (array, source, direct) = if let Some(index) = projected_parameter(&self.relation, position) {
+            let (array, source, direct) = if let Some(index) = projected_parameter(self.relation(), position) {
                 let Some(array) = batch.columns().get(index) else { return Ok(None); };
                 (array, batch.schema_ref().field(index), true)
             } else if let Some((columns, _)) = &computed {
@@ -312,7 +309,7 @@ impl PreparedQuery {
         let query_span = crate::trace::QueryTrace::start(&context, text);
         let parent = query_span.as_ref().map(|span| span.context());
         let operator = operator.with_tracer(context.tracing.tracer.clone(), parent);
-        let operator_trace = crate::trace::operator_trace(&self.relation, &operator);
+        let operator_trace = crate::trace::operator_trace(&self.physical, &operator);
         let context = Arc::clone(&context).with_tracer(context.tracing.tracer.clone(), parent);
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
@@ -332,7 +329,7 @@ impl PreparedQuery {
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, batching: Batching) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
         let context = context.reopen_sql_snapshot(&self.settings, rtdb_expr::Parameters::Values(&parameters)).await?;
-        let context = context.resident_for(&dependencies(&self.relation)).await?;
+        let context = context.resident_for(&dependencies(self.relation())).await?;
         self.check_dependencies(&context)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
             bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(|| invalid("parameter-size", "Parameter type allocation overflow"))?).ok_or_else(|| invalid("parameter-size", "Parameter type allocation overflow"))
@@ -362,7 +359,7 @@ impl PreparedQuery {
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
         let context = context.reopen_sql_snapshot(&self.settings, parameters.evaluator()).await?;
-        let context = context.resident_for(&dependencies(&self.relation)).await?;
+        let context = context.resident_for(&dependencies(self.relation())).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.evaluator()); }
         self.check_dependencies(&context)?;
         let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
@@ -383,7 +380,7 @@ impl PreparedQuery {
                 found
             }) || relation.children().into_iter().any(|child| requests_token(child))
         }
-        if context.snapshot_token().is_none() && context.snapshot_tokens.is_some() && self.compiled.fact(Fact::RequestsToken, || requests_token(&self.relation))
+        if context.snapshot_token().is_none() && context.snapshot_tokens.is_some() && self.compiled.fact(Fact::RequestsToken, || requests_token(self.relation()))
             && let Some(token) = context.issue_snapshot_token()?
         {
             return context.with_exact_snapshot_token(token);
@@ -391,12 +388,12 @@ impl PreparedQuery {
         Ok(context)
     }
 
-    fn declared(&self, width: usize, mode: EmissionMode) -> Result<Arc<[Option<LogicalType>]>> { self.compiled.declared(&self.relation, width, mode) }
+    fn declared(&self, width: usize, mode: EmissionMode) -> Result<Arc<[Option<LogicalType>]>> { self.compiled.declared(self.relation(), width, mode) }
 
-    fn allocation_bound(&self) -> Result<usize> { self.compiled.allocation_bound(&self.relation) }
+    fn allocation_bound(&self) -> Result<usize> { self.compiled.allocation_bound(self.relation()) }
 
     fn check_dependencies(&self, context: &QueryContext) -> Result<()> {
-        for dependency in dependencies(&self.relation) {
+        for dependency in dependencies(self.relation()) {
             let Some(current) = context.catalog.table(&dependency.name)? else {
                 if dependency.oid.is_none() && dependency.columns.is_empty() { continue; }
                 return Err(invalid("stale-plan", "Prepared table is no longer present"));
@@ -424,7 +421,7 @@ impl PreparedQuery {
         }
         let parameters = Arc::new(bind(&context.memory)?);
         let runtime_schema = self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?;
-        let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) { Some(crate::analysis::AnalysisNode::new(&self.relation, &context)?) } else { None };
+        let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) { Some(crate::analysis::AnalysisNode::new(&self.physical, &context)?) } else { None };
         let execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
         let cancellation = context.cancellation.clone();
         let owner = context.owner_cancellation.clone();
@@ -1048,7 +1045,7 @@ mod tests {
         assert_eq!(statement.used_bytes(), statement_bytes);
         let plan_bytes = kept._plan_reservation.as_ref().unwrap().bytes();
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (plan_bytes, plan_bytes));
-        let fresh = EmittedRelation::emit(Arc::clone(kept.relation()), &integers, &MemoryBudget::new(1 << 24), EmissionMode::Execution)?;
+        let fresh = EmittedRelation::emit(Arc::clone(kept.physical()), &integers, &MemoryBudget::new(1 << 24), EmissionMode::Execution)?;
         assert_eq!(emitted.schema(), fresh.schema());
         drop((first, second, emitted, again));
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (0, 0));

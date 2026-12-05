@@ -173,9 +173,18 @@ async fn api_test_explain_projection_rename_and_scan_predicate_describe_executed
     assert_eq!(scan["table"], Value::Utf8("xtdb.public.foo".into()));
     assert_eq!(scan["columns"], Value::list(vec![Value::Utf8("v".into()), Value::Utf8("_id".into())]));
     assert_eq!(scan["predicates"], Value::list(vec![Value::Utf8("(== _id 1)".into())]));
+    assert_eq!(scan["access-path"], Value::Utf8("table-scan".into()));
     let present = |explain: &StructFields<Value>| explain.iter().filter(|(_, value)| !matches!(value, Value::Null | Value::Undefined)).map(|(name, _)| name.clone()).collect::<Vec<_>>();
     assert_eq!(present(project), ["project", "append?"], "keys follow each operator's reference map literal");
-    assert_eq!(present(scan), ["columns", "table", "predicates"], "a key every rename declares precedes the scan's own");
+    assert_eq!(present(scan), ["columns", "table", "predicates", "access-path"], "a key every rename declares precedes the scan's own");
+    let ordered = query(&context, "EXPLAIN SELECT v FROM foo ORDER BY v LIMIT 1").await.unwrap();
+    let access = ordered.iter().find_map(|row| match &row["explain"] {
+        Value::Struct(attributes) if row["op"] == op("scan") => Some(&attributes["access-path"]),
+        _ => None,
+    });
+    assert_eq!(access, Some(&Value::Utf8("ordered".into())));
+    let result = query(&context, "SELECT v FROM foo ORDER BY v LIMIT 1").await.unwrap();
+    assert_eq!(result[0]["v"], Value::Utf8("one".into()));
     let measured = query(&context, "EXPLAIN ANALYZE SELECT v FROM foo WHERE _id = 1").await.unwrap();
     assert!(measured.iter().all(|row| row["row_count"] == Value::I64(1)));
     let Value::Struct(attributes) = &measured[2]["attributes"] else { panic!("Expected actual scan counters") };

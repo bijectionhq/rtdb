@@ -97,13 +97,13 @@ The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` a
 
 **Owns.** `rtdb-sql` owns SQL syntax and binds it into `rtdb-plan` contracts.
 `rtdb-xtql` binds XTQL into the same representation.
-`rtdb-plan` owns logical plans, relational rewrites and the shared cursor contracts.
+`rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-expr` owns scalar built-in semantics, name normalization and the shared value and plain Arrow kernels.
 `rtdb-query-functions` owns batch function selection, typed expression plans, funded parameter bindings and Arrow projection.
 The batch plan chooses how to apply the evaluator's kernels to the admitted layout and input selection, so binding owns the batch strategy and the evaluator owns the built-in computation.
 This is the function boundary recorded by `cut-query` in `73b329c932`.
 `rtdb-query-columnar` owns funded batch layouts and selections, `rtdb-query-aggregate` owns grouping, aggregation, sort and windows, `rtdb-query-operators` owns physical operators and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
-`rtdb-query` executes plans over captured snapshots and drives injected scan ports.
+`rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
 The search and vector plug-ins read their definition catalogs through fixed plans supplied by `rtdb-plan`.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.

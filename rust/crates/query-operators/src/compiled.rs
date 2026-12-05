@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{Expr, Relation, Schema};
+use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
 use rtdb_types::{Anomaly, AnomalyKind, LogicalType as L, Result};
 
 use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
@@ -65,13 +65,13 @@ impl CompiledQuery {
 
     /// The plan compiled for `parameters` in `mode`, kept where there is a keeper, or compiled in `memory` for this use
     /// alone where there is none or it cannot hold the plan even with nothing else kept.
-    pub fn emit(&self, relation: &Arc<Relation>, parameters: &[L], memory: &Arc<MemoryBudget>,
+    pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
         let found = |plan: &CompiledPlan| (plan.mode == mode && plan.parameters.as_slice() == parameters).then(|| Arc::clone(&plan.emitted));
         if let Some(emitted) = self.plans.find(&found) { return Ok(emitted); }
-        let unkept = || EmittedRelation::emit(Arc::clone(relation), parameters, memory, mode);
+        let unkept = || EmittedRelation::emit(Arc::clone(physical), parameters, memory, mode);
         let Some(keeper) = &self.keeper else { return unkept(); };
-        let Some(emitted) = self.plans.admit(|| match EmittedRelation::emit(Arc::clone(relation), parameters, keeper, mode) {
+        let Some(emitted) = self.plans.admit(|| match EmittedRelation::emit(Arc::clone(physical), parameters, keeper, mode) {
             Ok(emitted) => Ok(Some(emitted)),
             // Emission charges only the keeper, so running out of memory here is the keeper refusing the plan: a cache
             // admission, which, as in XTDB's plan cache, never fails the query that compiles the plan.
@@ -378,17 +378,18 @@ mod tests {
 
     #[test]
     fn a_query_keeps_one_compiled_plan_per_mode_and_parameter_types_charged_to_its_keeper() {
-        let relation = parameter_values(L::Scalar(ScalarType::I64));
+        let physical = crate::lower(parameter_values(L::Scalar(ScalarType::I64)));
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [L::Scalar(ScalarType::I64)];
         let texts = [L::Scalar(ScalarType::Utf8)];
-        let first = compiled.emit(&relation, &integers, &query, EmissionMode::Execution).unwrap();
-        let again = compiled.emit(&relation, &integers, &query, EmissionMode::Execution).unwrap();
+        let first = compiled.emit(&physical, &integers, &query, EmissionMode::Execution).unwrap();
+        let again = compiled.emit(&physical, &integers, &query, EmissionMode::Execution).unwrap();
         assert!(Arc::ptr_eq(&first, &again));
+        assert!(Arc::ptr_eq(first.physical(), &physical));
         for (types, mode) in [(&texts, EmissionMode::Execution), (&integers, EmissionMode::ArrowFields)] {
-            let kept = compiled.emit(&relation, types, &query, mode).unwrap();
-            let fresh = EmittedRelation::emit(Arc::clone(&relation), types, &query, mode).unwrap();
+            let kept = compiled.emit(&physical, types, &query, mode).unwrap();
+            let fresh = EmittedRelation::emit(Arc::clone(&physical), types, &query, mode).unwrap();
             assert!(!Arc::ptr_eq(&kept, &first));
             assert_eq!(kept.schema(), fresh.schema());
         }
@@ -396,7 +397,7 @@ mod tests {
         assert!(keeper.used_bytes() > 0);
         first.operators().template(|| Ok(OperatorTemplate::Other)).unwrap();
         assert!(first.operators().kept_template().is_some());
-        let unkept = CompiledQuery::kept_by(None).emit(&relation, &integers, &query, EmissionMode::Execution).unwrap();
+        let unkept = CompiledQuery::kept_by(None).emit(&physical, &integers, &query, EmissionMode::Execution).unwrap();
         assert!(query.used_bytes() > 0);
         unkept.operators().template(|| Ok(OperatorTemplate::Other)).unwrap();
         assert!(unkept.operators().kept_template().is_none());
@@ -430,7 +431,7 @@ mod tests {
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let [first, second, third, fourth, fifth] = scalars();
-        let emit = |ty: &L| compiled.emit(&relation, std::slice::from_ref(ty), &query, EmissionMode::Execution).unwrap();
+        let emit = |ty: &L| compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(ty), &query, EmissionMode::Execution).unwrap();
         let kept_first = emit(&first);
         let kept_second = emit(&second);
         for ty in [&third, &fourth] { emit(ty); }
@@ -450,14 +451,14 @@ mod tests {
         let query = MemoryBudget::new(1 << 24);
         let [integers, doubles, ..] = scalars();
         let measured = MemoryBudget::new(1 << 24);
-        drop(CompiledQuery::kept_by(Some(Arc::clone(&measured))).emit(&relation, std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
+        drop(CompiledQuery::kept_by(Some(Arc::clone(&measured))).emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
         let keeper = MemoryBudget::new(measured.peak_bytes());
         let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
-        drop(compiled.emit(&relation, std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
+        drop(compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
         assert_eq!(compiled.plans.len(), 1);
-        let kept = compiled.emit(&relation, std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap();
+        let kept = compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap();
         assert_eq!(compiled.plans.len(), 1);
-        assert!(Arc::ptr_eq(&kept, &compiled.emit(&relation, std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap()));
+        assert!(Arc::ptr_eq(&kept, &compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap()));
         assert_eq!(query.used_bytes(), 0);
     }
 
@@ -466,7 +467,7 @@ mod tests {
         let relation = parameter_values(L::Scalar(ScalarType::I64));
         let (keeper, query) = (MemoryBudget::new(0), MemoryBudget::new(1 << 24));
         let compiled = CompiledQuery::kept_by(Some(keeper));
-        let unkept = compiled.emit(&relation, &[L::Scalar(ScalarType::I64)], &query, EmissionMode::Execution).unwrap();
+        let unkept = compiled.emit(&crate::lower(Arc::clone(&relation)), &[L::Scalar(ScalarType::I64)], &query, EmissionMode::Execution).unwrap();
         assert_eq!(compiled.plans.len(), 0);
         assert!(query.used_bytes() > 0);
         drop(unkept);

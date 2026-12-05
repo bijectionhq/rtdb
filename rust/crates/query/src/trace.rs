@@ -5,7 +5,7 @@ use rtdb_query_operators::trace::OperatorCounter;
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
-use rtdb_plan::{JoinPlanEvidence, Relation, RelationNode};
+use rtdb_plan::{JoinPlanEvidence, PhysicalNode, PhysicalOperator};
 use rtdb_observe::{CursorPull, SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::Result;
 use crate::{QueryContext};
@@ -87,22 +87,22 @@ impl Drop for CursorTrace {
         }
     }
 }
-pub(crate) fn operator_trace(relation: &Relation, context: &Arc<QueryContext>) -> Option<CursorTrace> {
+pub(crate) fn operator_trace(physical: &PhysicalNode, context: &Arc<QueryContext>) -> Option<CursorTrace> {
     if !operator_evidence_enabled(context) { return None; }
-    let kind = rtdb_plan::operator_name(relation);
-    let extra = match relation.node() { RelationNode::Scan(scan) => scan.table.name.table.schema.len().saturating_add(scan.table.name.table.table.len()), _ => 0 };
+    let kind = physical.operator().name();
+    let extra = match physical.operator() { PhysicalOperator::Scan { scan, .. } => scan.table.name.table.schema.len().saturating_add(scan.table.name.table.table.len()), _ => 0 };
     let _name = context.memory.reserve(extra.saturating_add(1024)).ok()?;
-    let name = match relation.node() { RelationNode::Scan(scan) => format!("query.cursor.scan.{}.{}", scan.table.name.table.schema, scan.table.name.table.table), _ => format!("query.cursor.{kind}") };
+    let name = match physical.operator() { PhysicalOperator::Scan { scan, .. } => format!("query.cursor.scan.{}.{}", scan.table.name.table.schema, scan.table.name.table.table), _ => format!("query.cursor.{kind}") };
     let mut trace = CursorTrace::new(context, kind, &name, true)?;
-    trace.join_evidence = relation.join_evidence();
+    trace.join_evidence = physical.logical().join_evidence();
     Some(trace)
 }
-pub(crate) fn wrap(input: BoxPageCursor, relation: &Relation, context: &Arc<QueryContext>) -> BoxPageCursor {
-    match operator_trace(relation, context) { Some(trace) => Box::new(TracedCursor { input: Some(input), trace }), None => input }
+pub(crate) fn wrap(input: BoxPageCursor, physical: &PhysicalNode, context: &Arc<QueryContext>) -> BoxPageCursor {
+    match operator_trace(physical, context) { Some(trace) => Box::new(TracedCursor { input: Some(input), trace }), None => input }
 }
 
-pub(crate) fn wrap_batches(input: rtdb_query_columnar::BoxBatchCursor, relation: &Relation, context: &Arc<QueryContext>) -> rtdb_query_columnar::BoxBatchCursor {
-    match operator_trace(relation, context) { Some(trace) => Box::new(TracedBatches { input, trace }), None => input }
+pub(crate) fn wrap_batches(input: rtdb_query_columnar::BoxBatchCursor, physical: &PhysicalNode, context: &Arc<QueryContext>) -> rtdb_query_columnar::BoxBatchCursor {
+    match operator_trace(physical, context) { Some(trace) => Box::new(TracedBatches { input, trace }), None => input }
 }
 struct TracedBatches { input: rtdb_query_columnar::BoxBatchCursor, trace: CursorTrace }
 
@@ -205,7 +205,7 @@ mod tests {
         let context = query_context().with_tracer(Some(tracer), Some(parent));
 
         assert!(!operator_evidence_enabled(&context));
-        assert!(operator_trace(&Relation::unit(), &context).is_none());
+        assert!(operator_trace(&rtdb_query_operators::lower(Arc::new(Relation::unit())), &context).is_none());
         assert_eq!(context.memory.peak_bytes(), 0);
     }
 

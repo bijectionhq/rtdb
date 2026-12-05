@@ -4,14 +4,14 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use async_trait::async_trait;
 use rtdb_expr::{is_true};
 use rtdb_types::numeric::integer;
-use rtdb_plan::{ApplyKind, Expr, NamedExpr, Relation, RelationNode, Schema, SetOperator};
+use rtdb_plan::{ApplyKind, CatalogAccess, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, ScanAccess, Schema, SetOperator, StoredAccess};
 use rtdb_types::{LogicalType, Result, Value};
 
 use rtdb_query_operators::unnest::FilteredUnnestCounts;
 use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
-use rtdb_query_operators::{EmittedRelation, join_filters::Pushdowns};
+use rtdb_query_operators::{EmittedRelation, persisted_table, join_filters::Pushdowns};
 use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
 use rtdb_query_operators::literals::{ArrowLiteralCursor, LiteralBatchCursor, materialize_columns};
 use rtdb_query_aggregate::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
@@ -42,8 +42,8 @@ fn build_batch_input_with_state(
     reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
     let mut build = Box::pin(async move {
-        let relation = Arc::clone(runtime.relation());
-        if matches!(relation.node(), RelationNode::SortLimit { fetch: Some(_), .. })
+        let physical = Arc::clone(runtime.physical());
+        if matches!(physical.operator(), Op::SortLimit { fetch: Some(_), .. })
             && !execution.context.accelerators.is_empty()
             && let Some(input) = build_ordered_columns(Arc::clone(&runtime), execution.clone(), (0..runtime.schema().len()).collect()).await?
         {
@@ -53,16 +53,15 @@ fn build_batch_input_with_state(
         let execution = execution.in_operator();
         let context = Arc::clone(&execution.context);
         let analysis = execution.analysis.clone();
-        let reservation = if reserve_state && !matches!(relation.node(), RelationNode::Let { .. }) {
+        let reservation = if reserve_state && !matches!(physical.operator(), Op::Let { .. }) {
             Some(state_reservation(&runtime, &execution)?)
         } else { None };
-        let metadata_scan = matches!(relation.node(), RelationNode::Scan(scan) if
-            crate::inspection::is_inspection(&scan.table.name.table) || rtdb_query_operators::system::definition(&scan.table.name.table).is_some());
+        let metadata_scan = matches!(physical.operator(), Op::Scan { access: ScanAccess::Catalog(_), .. });
         let Some((mut input, projected)) = build_batches_at(runtime, execution, pushdowns, output, count_join_rows, row_number_limit).await? else { return Ok(None); };
         if let Some(reservation) = reservation { input = rtdb_query_operators::expressions::retain_batch_state(input, reservation); }
         let input = if !already_in_operator && !metadata_scan {
             let input = crate::analysis::wrap_batches(input, analysis, &context);
-            crate::trace::wrap_batches(input, &relation, &context)
+            crate::trace::wrap_batches(input, &physical, &context)
         } else { input };
         Ok(Some((input, projected)))
     });
@@ -75,49 +74,46 @@ async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
-    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::single_batch, rtdb_query_aggregate::sort::BatchSort};
+    use {rtdb_query_columnar::BoxBatchCursor, rtdb_query_columnar::single_batch, rtdb_query_aggregate::sort::BatchSort};
 
-    let relation = Arc::clone(runtime.relation());
-    match relation.node() {
-        RelationNode::Values { rows } => {
+    let physical = Arc::clone(runtime.physical());
+    match physical.operator() {
+        Op::Values { rows } => {
             let batch = if rtdb_query_operators::literals::supports_literal_rows(rows) {
-                match rtdb_query_operators::literals::materialize_literal_rows(rows, &execution.context) {
-                    Ok(batch) => batch,
-                    Err(error) => return Err(error),
-                }
+                rtdb_query_operators::literals::materialize_literal_rows(rows, execution.context.as_ref())?
             } else {
                 materialize_columns(rows, runtime.schema().len(), &execution.expressions()).await?
             };
             Ok(Some((single_batch(batch, execution.context), false)))
         }
-        RelationNode::List { expr, page_rows, .. } => {
-            let cursor = execution.open_list(expr.clone(), *page_rows).await?;
+        Op::List { expr, page_rows, .. } => {
+            let cursor = execution.open_list(expr.clone(), page_rows).await?;
             Ok(Some((Box::new(cursor), false)))
         }
-        RelationNode::ArrowLiteralPages { .. } => {
-            Ok(Some((Box::new(ArrowLiteralCursor::new(relation, execution.context)), false)))
+        Op::ArrowLiteralPages { .. } => {
+            Ok(Some((Box::new(ArrowLiteralCursor::new(Arc::clone(&physical), execution.context)), false)))
         }
-        RelationNode::LiteralPages { .. } => {
-            Ok(Some((Box::new(LiteralBatchCursor::new(relation, runtime.schema().len(), execution.expressions())), false)))
+        Op::LiteralPages { .. } => {
+            Ok(Some((Box::new(LiteralBatchCursor::new(Arc::clone(&physical), runtime.schema().len(), execution.expressions())), false)))
         }
-        RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table) && rtdb_query_operators::system::definition(&scan.table.name.table).is_none() => {
+        Op::Scan { scan, access: ScanAccess::Stored(access) } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
             let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
             let batches: BoxBatchCursor = if let Some((needed, opener)) = execution.context.cell_opener(&scan.table.name) {
-                let opened = crate::cell_opener::open(scan, needed, opener, labels, execution.clone()).await?;
+                let opened = crate::cell_opener::open(scan, access, needed, opener, labels, execution.clone()).await?;
                 match filter {
                     Some(predicates) => Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(opened, predicates, execution.expressions())),
                     None => opened,
                 }
             } else if let Some((column, labels)) = labels {
-                let scoped = crate::label_scope::open(scan, &column, labels, execution.clone(), pushdowns).await?;
+                let scoped = crate::label_scope::open(scan, access, &column, labels, execution.clone(), pushdowns).await?;
                 match filter {
                     Some(predicates) => Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(scoped, predicates, execution.expressions())),
                     None => scoped,
                 }
             } else {
-                let cursor = crate::scan::ScanCursor::new(scan.clone(), execution.clone(), pushdowns).await?;
+                let cursor = crate::scan::ScanCursor::open(access, scan.clone(), execution.clone(), pushdowns).await?;
                 match filter {
                     Some(predicates) => cursor.filtered(predicates, execution)?,
                     None => Box::new(cursor),
@@ -125,20 +121,20 @@ async fn build_batches_at(
             };
             Ok(Some((batches,false)))
         }
-        RelationNode::Scan(scan) => {
-            let batches = open_catalog_scan(scan, &runtime, execution).await?;
+        Op::Scan { scan, access: ScanAccess::Catalog(access) } => {
+            let batches = open_catalog_scan(scan, access, &runtime, execution).await?;
             Ok(Some((batches, false)))
         }
-        RelationNode::ColumnTable { expr, .. } => {
+        Op::ColumnTable { expr, .. } => {
             Ok(Some((crate::column_table::open_columns(&execution, expr.clone()).await?, false)))
         }
-        RelationNode::Filter { predicate,.. } => {
+        Op::Filter { predicate,.. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Filter { single, stacked } = template.as_ref() else { return Err(template_mismatch()); };
             let mut input = runtime.child(0)?;
             let mut input_execution = execution.child(0);
             let row_number_limit = if output.semantic_pages() { None } else {
-                RowNumberLimit::bind(input.as_ref(), predicate, crate::sort::sort_options(&execution.context.options), crate::cursor::persisted_table)?
+                RowNumberLimit::bind(input.as_ref(), predicate, crate::sort::sort_options(&execution.context.options))?
             };
             let mut state = execution.context.memory.reserve(0)?;
             // Each stage below the first is measured as the filter it was fused from.
@@ -157,7 +153,7 @@ async fn build_batches_at(
                 }
                 None => {
                     let mut stages = vec![predicate.clone()];
-                    while let RelationNode::Filter { predicate, .. } = input.relation().node() {
+                    while let Op::Filter { predicate, .. } = input.physical().operator() {
                         let bound = rtdb_plan::local_relation_allocation_bound(input.relation())?;
                         let lease = Arc::get_mut(&mut state).expect("Stacked filters own their reservation");
                         lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(|| invalid("operator-size", "Filter stages exceed addressable memory"))?)?;
@@ -181,7 +177,7 @@ async fn build_batches_at(
             let filter = if output.semantic_pages() { rtdb_query_columnar::coalesce_pages(filter, context) } else { filter };
             Ok(Some((filter, projected)))
         }
-        RelationNode::Project { expressions,.. } | RelationNode::Rename { expressions,.. } => {
+        Op::Project { expressions,.. } | Op::Rename { expressions,.. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Project { positions, expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
             let child = runtime.child(0)?;
@@ -194,7 +190,7 @@ async fn build_batches_at(
             };
             Ok(Some((batches,true)))
         }
-        RelationNode::Extend { .. } => {
+        Op::Extend { .. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Extend { expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
             let child = runtime.child(0)?;
@@ -202,45 +198,45 @@ async fn build_batches_at(
             let expressions = rtdb_query_operators::expressions::BatchExpressions::admitted(batches, projections, execution.expressions()).validating_input(projections.scalar_fallback);
             Ok(Some((Box::new(expressions), true)))
         }
-        RelationNode::Set { operator, all, .. } => {
+        Op::Set { operator, all, .. } => {
             let left = runtime.child(0)?;
             let right = runtime.child(1)?;
             let Some((left, left_projected)) = build_batch_input(left, execution.child(0), pushdowns.clone(), output).await? else { return Ok(None); };
             let Some((right, right_projected)) = build_batch_input(right, execution.child(1), pushdowns, output).await? else { return Ok(None); };
-            if *operator == SetOperator::Union {
+            if operator == SetOperator::Union {
                 let projected = left_projected || right_projected;
                 let input: BoxBatchCursor = Box::new(BatchUnion::new(left, right));
-                if *all { return Ok(Some((input, projected))); }
+                if all { return Ok(Some((input, projected))); }
                 let input = BatchDistinct::new(input, runtime.output(), execution.context, projected)?;
                 return Ok(Some((Box::new(input), projected)));
             }
-            let input = BatchSet::new((left, left_projected), (right, right_projected), *operator,
-                *all, runtime, execution.context)?;
+            let input = BatchSet::new((left, left_projected), (right, right_projected), operator,
+                all, runtime, execution.context)?;
             Ok(Some((Box::new(input), left_projected)))
         }
-        RelationNode::Limit { offset, fetch, .. } => {
+        Op::Limit { offset, fetch, .. } => {
             let Some((input, projected)) = build_batch_input(runtime.child(0)?, execution.child(0), None, output).await? else { return Ok(None); };
             let offset = row_limit(offset.as_ref(), &execution).await?.unwrap_or(0);
             let remaining = row_limit(fetch.as_ref(), &execution).await?;
             let limit = BatchLimit::new(input, offset, remaining, execution.context);
             Ok(Some((Box::new(limit), projected)))
         }
-        RelationNode::Unnest { expr, ordinality, outer, .. } => {
+        Op::Unnest { expr, ordinality, outer, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let Some((input, projected)) = build_batch_input(child, execution.child(0), pushdowns, output).await? else { return Ok(None); };
             let unnest = BatchUnnest::new(input, expr.clone(), schema, projected,
-                ordinality.as_ref().map(|field| field.name.clone()), *outer, execution.expressions());
+                ordinality.as_ref().map(|field| field.name.clone()), outer, execution.expressions());
             Ok(Some((Box::new(unnest), projected)))
         }
-        RelationNode::Ordinality { scope, field, .. } => {
+        Op::Ordinality { scope, field, .. } => {
             let child = runtime.child(0)?;
-            let input_mode = if *scope == rtdb_plan::OrdinalityScope::Page { BatchOutput::ArrowPages } else { output };
+            let input_mode = if scope == rtdb_plan::OrdinalityScope::Page { BatchOutput::ArrowPages } else { output };
             let Some((input, projected)) = build_batch_input(child, execution.child(0), None, input_mode).await? else { return Ok(None); };
-            let ordinal = crate::list::BatchOrdinality::new(input, field.name.clone(), *scope, execution.context);
+            let ordinal = crate::list::BatchOrdinality::new(input, field.name.clone(), scope, execution.context);
             Ok(Some((Box::new(ordinal), projected)))
         }
-        RelationNode::Window { partition_by, order_by, expressions, .. } => {
+        Op::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let computed = !order_by.is_empty() && !BatchSort::supports(&schema, order_by);
@@ -277,16 +273,16 @@ async fn build_batches_at(
             )?;
             Ok(Some((Box::new(window), projected)))
         }
-        RelationNode::Distinct { .. } => {
+        Op::Distinct => {
             let Some((input, projected)) = build_batch_input(runtime.child(0)?, execution.child(0), pushdowns, output).await? else { return Ok(None); };
             let input = BatchDistinct::new(input, runtime.output(), execution.context, projected)?;
             Ok(Some((Box::new(input), projected)))
         }
-        RelationNode::Aggregate { groups, aggregates, .. } => {
+        Op::Aggregate { groups, aggregates, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let count_join_rows = groups.is_empty() && !aggregates.is_empty()
-                && matches!(child.relation().node(), RelationNode::Join { kind: rtdb_plan::JoinKind::Inner, .. })
+                && matches!(child.physical().operator(), Op::Join { kind: rtdb_plan::JoinKind::Inner, .. })
                 && aggregates.iter().all(|aggregate| aggregate.function.canonical() == rtdb_plan::AggregateFunction::CountStar
                     && aggregate.argument.is_none() && aggregate.filter.is_none() && !aggregate.distinct && aggregate.order_by.is_empty());
             let Some((input, projected)) = build_batch_input_with_state(
@@ -297,24 +293,24 @@ async fn build_batches_at(
                 groups, aggregates.clone(), runtime, execution)?;
             Ok(Some((Box::new(aggregate), false)))
         }
-        RelationNode::Let { binding, .. } => {
+        Op::Let { binding, .. } => {
             build_materialized_columns(&runtime, binding, execution, output).await
         }
-        RelationNode::Reference { binding } => {
+        Op::Reference { binding } => {
             let scope = execution.bindings.as_ref().ok_or_else(|| invalid("missing-relation", "Reference has no lexical binding"))?;
             Ok(Some((scope.open_columns(binding).await?, false)))
         }
-        RelationNode::Sort { order_by, .. } | RelationNode::SortLimit { order_by, .. } => {
+        Op::Sort { order_by, .. } | Op::SortLimit { order_by, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let computed = !order_by.is_empty() && !BatchSort::supports(&schema, order_by);
-            let pushdowns = match relation.node() {
-                RelationNode::SortLimit { offset, fetch, .. } if offset.is_some() || fetch.is_some() => None,
+            let pushdowns = match physical.operator() {
+                Op::SortLimit { offset, fetch, .. } if offset.is_some() || fetch.is_some() => None,
                 _ => pushdowns,
             };
             let Some((batches, projected)) = build_batch_input(child, execution.child(0), pushdowns, output).await? else { return Ok(None); };
-            let (offset, limit) = match relation.node() {
-                RelationNode::SortLimit { offset, fetch, .. } => {
+            let (offset, limit) = match physical.operator() {
+                Op::SortLimit { offset, fetch, .. } => {
                     let offset = row_limit(offset.as_ref(), &execution).await?.unwrap_or(0);
                     let count = row_limit(fetch.as_ref(), &execution).await?.unwrap_or(i64::MAX as u64);
                     if count == 0 && offset == 0 {
@@ -342,7 +338,7 @@ async fn build_batches_at(
             let sort = if output.semantic_pages() { sort.preserving_pages() } else { sort };
             Ok(Some((Box::new(sort), projected)))
         }
-        RelationNode::Mark { dependent, arguments, condition, comparison, .. }
+        Op::Mark { arguments, condition, comparison, .. }
             if arguments.is_empty() => {
             let build = runtime.child(1)?;
             let probe = runtime.child(0)?;
@@ -350,11 +346,12 @@ async fn build_batches_at(
             if batch_shape(&build)?.is_none() { return Ok(None); }
             let keys = condition.is_none().then(|| crate::mark::batch_membership_keys(probe.schema(), build.schema(), comparison)).flatten();
             let schema = probe.schema().concat(build.schema())?;
+            let dependent = Arc::clone(build.relation());
             let build = probe_input(build, execution.child(1), None, output);
             let probe = probe_input(probe, execution.child(0), None, output);
             let mark: BoxBatchCursor = if let Some(keys) = keys {
-                let bounded = crate::mark::bounded_membership_input(dependent)
-                    && crate::join::rows_at_most(dependent, &execution)? <= execution.context.options.join_build_rows;
+                let bounded = crate::mark::bounded_membership_input(&dependent)
+                    && crate::join::rows_at_most(&dependent, &execution)? <= execution.context.options.join_build_rows;
                 Box::new(crate::mark::BatchMembership::new(build, probe, keys, !bounded, execution))
             } else {
                 let comparison = match condition {
@@ -366,7 +363,7 @@ async fn build_batches_at(
             };
             Ok(Some((mark, probe_projected)))
         }
-        RelationNode::Mark { arguments, condition, comparison, .. } => {
+        Op::Mark { arguments, condition, comparison, .. } => {
             let child = runtime.child(0)?;
             let schema = child.output();
             let dependent = runtime.child(1)?;
@@ -384,7 +381,7 @@ async fn build_batches_at(
             let apply = BatchApply { input, plan };
             Ok(Some((Box::new(apply), projected)))
         }
-        RelationNode::Apply { arguments, kind: ApplyKind::LeftUnnest, .. } => {
+        Op::Apply { arguments, kind: ApplyKind::LeftUnnest, .. } => {
             let child = runtime.child(0)?;
             let dependent = runtime.child(1)?;
             let expansion = BatchFilteredUnnestPlan::new(&child, &dependent, arguments)?;
@@ -405,7 +402,7 @@ async fn build_batches_at(
             };
             Ok(Some((cursor, projected)))
         }
-        RelationNode::Apply { arguments, kind, .. } => {
+        Op::Apply { arguments, kind, .. } => {
             let child = runtime.child(0)?;
             let schema = child.output();
             let dependent = runtime.child(1)?;
@@ -420,17 +417,17 @@ async fn build_batches_at(
                 None
             };
             let arguments = crate::context::ApplyArguments::new(schema, arguments.clone());
-            let plan = BatchApplyPlan { dependent, arguments, kind: *kind, document_field, comparison: None, reuse,
+            let plan = BatchApplyPlan { dependent, arguments, kind, document_field, comparison: None, reuse,
                 inner_executions: apply_open_counter(&execution.context), execution };
             let apply = BatchApply { input, plan };
             Ok(Some((Box::new(apply), projected)))
         }
-        RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, from, to } => {
+        Op::PatchGaps { iid, valid_from, valid_to, document, from, to } => {
             let sorted = runtime.child(0)?;
-            let RelationNode::Sort { order_by, .. } = input.node() else {
+            let Op::Sort { order_by } = sorted.physical().operator() else {
                 let Some((batches, projected)) = build_batch_input(Arc::clone(&sorted), execution.child(0), None, BatchOutput::ArrowPages).await? else { return Ok(None); };
                 let gaps = crate::patch::BatchPatchGaps::new(batches, sorted.schema(),
-                    [*iid, *valid_from, *valid_to, *document], from, to, execution)?;
+                    [iid, valid_from, valid_to, document], from, to, execution)?;
                 return Ok(Some((Box::new(gaps), projected)));
             };
             let child = sorted.child(0)?;
@@ -449,22 +446,24 @@ async fn build_batches_at(
                 Box::new(rtdb_query_columnar::BatchProject::new(Box::new(sort), positions, memory))
             };
             let batches = crate::analysis::wrap_batches(batches, sort_execution.analysis, &sort_execution.context);
-            let batches = crate::trace::wrap_batches(batches, sorted.relation(), &sort_execution.context);
+            let batches = crate::trace::wrap_batches(batches, sorted.physical(), &sort_execution.context);
             let gaps = crate::patch::BatchPatchGaps::new(batches, sorted.schema(),
-                [*iid, *valid_from, *valid_to, *document], from, to, execution)?;
+                [iid, valid_from, valid_to, document], from, to, execution)?;
             Ok(Some((Box::new(gaps), projected)))
         }
-        RelationNode::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
+        Op::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
             let Some((left, left_projected)) = build_batch_input(runtime.child(0)?, execution.child(0), pushdowns.clone(), output).await? else { return Ok(None); };
             let Some((right, right_projected)) = build_batch_input(runtime.child(1)?, execution.child(1), pushdowns, output).await? else { return Ok(None); };
             let join = rtdb_query_operators::cross::CrossBatchJoin::new(left, right, execution.context);
             Ok(Some((Box::new(join), left_projected || right_projected)))
         }
-        RelationNode::Join { left, right, kind, condition } => {
+        Op::Join { kind, condition } => {
+            let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
+            let (left, right) = (left.logical(), right.logical());
             let (Some(build_projected),Some(probe_projected)) = (batch_shape(&runtime.child(0)?)?,batch_shape(&runtime.child(1)?)?) else { return Ok(None) };
-            let swapped = match relation.join_evidence() {
-                Some(evidence) if *kind == rtdb_plan::JoinKind::Inner => !evidence.build_left,
-                _ => !crate::join::build_left(left, right, *kind, &execution)?,
+            let swapped = match physical.logical().join_evidence() {
+                Some(evidence) if kind == rtdb_plan::JoinKind::Inner => !evidence.build_left,
+                _ => !crate::join::build_left(left, right, kind, &execution)?,
             };
             let (build_side,probe_side,build_relation,probe_relation) = if swapped { (1,0,right,left) } else { (0,1,left,right) };
             let mut layout = rtdb_query_operators::join_key::JoinLayout::new(build_relation,probe_relation,condition.as_ref(),&execution.context.memory)?;
@@ -485,7 +484,7 @@ async fn build_batches_at(
             } else { None };
             let probe_projected = if swapped { build_projected } else { probe_projected };
             let join = rtdb_query_operators::batch_join::BatchJoin::new(build, probe, layout, order, [projected, probe_projected], execution.expressions(), execution.context)
-                .swapped(original_layout_charge).with_kind(*kind)
+                .swapped(original_layout_charge).with_kind(kind)
                 .with_theta(theta).with_residual(residual);
             let join = if count_join_rows { join.counting_rows() } else { join };
             Ok(Some((Box::new(join) as rtdb_query_columnar::BoxBatchCursor, projected || probe_projected)))
@@ -545,8 +544,8 @@ pub(crate) fn build_ordered_columns(
     let mut build = Box::pin(async move {
         let already_in_operator = execution.context.operator_root.is_some();
         let execution = execution.in_operator();
-        let input = match runtime.relation().node() {
-            RelationNode::SortLimit { order_by, offset, fetch: Some(fetch), .. } if !order_by.is_empty() => {
+        let input = match runtime.physical().operator() {
+            Op::SortLimit { order_by, offset, fetch: Some(fetch), .. } if !order_by.is_empty() => {
                 let Some((offset, remaining)) = ordered_window(offset.as_ref(), fetch, &execution) else {
                     return Ok(None);
                 };
@@ -557,7 +556,7 @@ pub(crate) fn build_ordered_columns(
                 };
                 input
             }
-            RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. } => {
+            Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
                 let child = runtime.child(0)?;
                 let Some(positions) = passthrough(expressions, child.schema(), &projection) else { return Ok(None); };
                 let Some(input) = build_ordered_columns(child, execution.child(0), positions).await? else { return Ok(None); };
@@ -578,7 +577,7 @@ fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> R
         let relation = runtime.relation();
         let mut state_bound = rtdb_plan::local_relation_allocation_bound(relation)?;
         state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.schema())?).ok_or_else(||invalid("operator-size","Operator schema copies exceed addressable memory"))?;
-        for (index,_) in relation.children().iter().enumerate() { state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.child(index)?.schema())?).ok_or_else(|| invalid("operator-size", "Operator schema copies exceed addressable memory"))?; }
+        for (index, _) in runtime.physical().children().iter().enumerate() { state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.child(index)?.schema())?).ok_or_else(|| invalid("operator-size", "Operator schema copies exceed addressable memory"))?; }
         Ok(state_bound)
     })?;
     execution.context.memory.reserve(state_bound)
@@ -594,22 +593,22 @@ fn template_mismatch() -> rtdb_types::Anomaly { invalid("operator-template", "Op
 /// What `runtime`'s node alone decides about its operator.
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
     let shaped = |expressions: &[NamedExpr]| expressions.iter().all(|named| rtdb_query_functions::projection::shaped(&named.expr));
-    Ok(match runtime.relation().node() {
-        RelationNode::Scan(scan) => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates) },
-        RelationNode::Filter { predicate, .. } => {
+    Ok(match runtime.physical().operator() {
+        Op::Scan { scan, .. } => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates) },
+        Op::Filter { predicate, .. } => {
             let input = runtime.child(0)?;
             let schema = Arc::new(input.schema().clone());
             let single = Predicates::new(Arc::clone(&schema), vec![predicate.clone()].into());
             OperatorTemplate::Filter { single, stacked: stacked_filters(predicate, input, schema) }
         }
-        RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. } => {
+        Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
             let child = runtime.child(0)?;
             let positions = expressions.iter().map(|named| match &named.expr { Expr::Column { id, .. } => child.schema().position(*id), _ => None })
                 .collect::<Option<Arc<[usize]>>>();
             let projections = Projections::new(Arc::new(child.schema().clone()), expressions.iter().map(|named| named.expr.clone()).collect(), !shaped(expressions));
             OperatorTemplate::Project { positions, expressions: projections }
         }
-        RelationNode::Extend { expressions, .. } => {
+        Op::Extend { expressions, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema();
             let projections = schema.fields().iter().map(rtdb_plan::Field::expression)
@@ -625,7 +624,7 @@ fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
 fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Arc<Schema>) -> Option<StackedFilters> {
     let mut stages = vec![predicate.clone()];
     let mut bounds = Vec::new();
-    while let RelationNode::Filter { predicate, .. } = input.relation().node() {
+    while let Op::Filter { predicate, .. } = input.physical().operator() {
         bounds.push(rtdb_plan::local_relation_allocation_bound(input.relation()).ok()?);
         stages.push(predicate.clone());
         input = input.child(0).ok()?;
@@ -663,62 +662,61 @@ fn project_sort_keys(
 }
 
 fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
-    let relation = Arc::clone(runtime.relation());
-    Ok(match relation.node() {
-        RelationNode::Scan(_) => Some(false),
-        RelationNode::Let { .. } => {
+    Ok(match runtime.physical().operator() {
+        Op::Scan { .. } => Some(false),
+        Op::Let { .. } => {
             if batch_shape(&runtime.child(0)?)?.is_none() { return Ok(None); }
             batch_shape(&runtime.child(1)?)?
         }
-        RelationNode::Reference { .. } => Some(false),
-        RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } => Some(false),
-        RelationNode::ColumnTable { .. } => Some(false),
-        RelationNode::Filter { .. } => {
+        Op::Reference { .. } => Some(false),
+        Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::List { .. } => Some(false),
+        Op::ColumnTable { .. } => Some(false),
+        Op::Filter { .. } => {
             let mut child = runtime.child(0)?;
-            while matches!(child.relation().node(), RelationNode::Filter { .. }) {
+            while matches!(child.physical().operator(), Op::Filter { .. }) {
                 child = child.child(0)?;
             }
             batch_shape(&child)?
         }
-        RelationNode::Project { .. } | RelationNode::Rename { .. } => {
+        Op::Project { .. } | Op::Rename { .. } => {
             let child = runtime.child(0)?;
             batch_shape(&child)?.map(|_| true)
         }
-        RelationNode::Extend { .. } => {
+        Op::Extend { .. } => {
             let child = runtime.child(0)?;
             batch_shape(&child)?.map(|_| true)
         }
-        RelationNode::Set { operator, .. } => {
+        Op::Set { operator, .. } => {
             batch_shape(&runtime.child(0)?)?.zip(batch_shape(&runtime.child(1)?)?)
-                .map(|(left, right)| left || (*operator == SetOperator::Union && right))
+                .map(|(left, right)| left || (operator == SetOperator::Union && right))
         }
-        RelationNode::Distinct { .. } => batch_shape(&runtime.child(0)?)?,
-        RelationNode::Aggregate { .. } => batch_shape(&runtime.child(0)?)?.map(|_| false),
-        RelationNode::Mark { arguments, .. } if !arguments.is_empty() =>
+        Op::Distinct => batch_shape(&runtime.child(0)?)?,
+        Op::Aggregate { .. } => batch_shape(&runtime.child(0)?)?.map(|_| false),
+        Op::Mark { arguments, .. } if !arguments.is_empty() =>
             batch_shape(&runtime.child(0)?)?,
-        RelationNode::Mark { .. } => {
+        Op::Mark { .. } => {
             if batch_shape(&runtime.child(1)?)?.is_none() { return Ok(None); }
             batch_shape(&runtime.child(0)?)?
         }
-        RelationNode::Apply { .. } =>
+        Op::Apply { .. } =>
             batch_shape(&runtime.child(0)?)?,
-        RelationNode::PatchGaps { .. } => batch_shape(&runtime.child(0)?)?,
-        RelationNode::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
+        Op::PatchGaps { .. } => batch_shape(&runtime.child(0)?)?,
+        Op::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
             batch_shape(&runtime.child(0)?)?.zip(batch_shape(&runtime.child(1)?)?).map(|(left, right)| left || right)
         }
-        RelationNode::Join { .. } => {
+        Op::Join { .. } => {
             batch_shape(&runtime.child(0)?)?.zip(batch_shape(&runtime.child(1)?)?).map(|(left, right)| left || right)
         }
-        RelationNode::Limit { .. } => batch_shape(&runtime.child(0)?)?,
-        RelationNode::Unnest { .. } => batch_shape(&runtime.child(0)?)?,
-        RelationNode::Ordinality { .. } => batch_shape(&runtime.child(0)?)?,
-        RelationNode::Window { partition_by, order_by, expressions, .. } => {
+        Op::Limit { .. } => batch_shape(&runtime.child(0)?)?,
+        Op::Unnest { .. } => batch_shape(&runtime.child(0)?)?,
+        Op::Ordinality { .. } => batch_shape(&runtime.child(0)?)?,
+        Op::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
             if !BatchWindow::supports(child.schema(), partition_by, &[], expressions) { return Ok(None); }
             let computed = !order_by.is_empty() && !rtdb_query_aggregate::sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }
-        RelationNode::Sort { order_by, .. } | RelationNode::SortLimit { order_by, .. } => {
+        Op::Sort { order_by, .. } | Op::SortLimit { order_by, .. } => {
             let child = runtime.child(0)?;
             let computed = !order_by.is_empty() && !rtdb_query_aggregate::sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
@@ -726,25 +724,26 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
     })
 }
 
-async fn open_catalog_scan(scan: &rtdb_plan::Scan, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
+async fn open_catalog_scan(scan: &rtdb_plan::Scan, access: CatalogAccess, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
     let execution = execution.in_operator();
     execution.context.check_cancelled()?;
     let reservation = state_reservation(runtime, &execution)?;
     let analysis = execution.analysis.clone();
     let context = Arc::clone(&execution.context);
-    let mut constraints = crate::inspection::Constraints::default();
-    for predicate in &scan.predicates { constraints.add(predicate); }
-    let input: rtdb_query_columnar::BoxBatchCursor = if crate::inspection::is_inspection(&scan.table.name.table) {
-        Box::new(crate::inspection::InspectionCursor::new(scan.clone(), execution.clone(), &constraints).await?)
-    } else {
-        Box::new(crate::system::SystemCursor::new(scan.clone(), execution.clone()))
+    let input: rtdb_query_columnar::BoxBatchCursor = match access {
+        CatalogAccess::Inspection => {
+            let mut constraints = crate::inspection::Constraints::default();
+            for predicate in &scan.predicates { constraints.add(predicate); }
+            Box::new(crate::inspection::InspectionCursor::new(scan.clone(), execution.clone(), &constraints).await?)
+        }
+        CatalogAccess::System => Box::new(crate::system::SystemCursor::new(scan.clone(), execution.clone())),
     };
     let batches: rtdb_query_columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
         Some(predicate) => Box::new(rtdb_query_operators::expressions::BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())),
         None => input,
     };
     let batches = rtdb_query_operators::expressions::retain_batch_state(batches, reservation);
-    Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis, &context), runtime.relation(), &context))
+    Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis, &context), runtime.physical(), &context))
 }
 
 /// A valid literal or bound parameter can size a seek before the normal input opens.
@@ -785,7 +784,7 @@ fn observe_ordered(input: rtdb_query_columnar::BoxBatchCursor, runtime: &Arc<Emi
     let context = &execution.context;
     let input = rtdb_query_operators::expressions::retain_batch_state(input, reservation);
     let input = crate::analysis::wrap_batches(input, execution.analysis.clone(), &context);
-    Ok(crate::trace::wrap_batches(input, runtime.relation(), context))
+    Ok(crate::trace::wrap_batches(input, runtime.physical(), context))
 }
 
 fn ordered_input(
@@ -797,18 +796,18 @@ fn ordered_input(
 ) -> futures::future::BoxFuture<'static, Result<Option<rtdb_query_columnar::BoxBatchCursor>>> {
     let mut build = Box::pin(async move {
         let execution = execution.in_operator();
-        let input = match runtime.relation().node() {
-            RelationNode::Scan(scan) => {
+        let input = match runtime.physical().operator() {
+            Op::Scan { scan, access: ScanAccess::Stored(StoredAccess::Ordered { .. }) } => {
                 let Some(input) = crate::scan::ordered_input(scan, &execution, limit, offset, &projection).await? else { return Ok(None); };
                 input
             }
-            RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. } => {
+            Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
                 let child = runtime.child(0)?;
                 let Some(positions) = passthrough(expressions, child.schema(), &projection) else { return Ok(None); };
                 let Some(input) = ordered_input(child, execution.child(0), limit, offset, positions).await? else { return Ok(None); };
                 input
             }
-            RelationNode::Filter { .. } | RelationNode::Distinct { .. } => {
+            Op::Filter { .. } | Op::Distinct => {
                 let Some(input) = ordered_input(runtime.child(0)?, execution.child(0), limit, offset, projection).await? else { return Ok(None); };
                 input
             }
@@ -925,8 +924,7 @@ impl ApplyReuse {
         };
         loop {
             match dependent.node() {
-                RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table)
-                    && rtdb_query_operators::system::definition(&scan.table.name.table).is_none()
+                RelationNode::Scan(scan) if persisted_table(&scan.table.name.table)
                     && scan.matches.is_empty() && scan.top_k.is_none() && scan.ordered_top_k.is_none()
                     && matches!(scan.valid_time, TemporalFilter::Default | TemporalFilter::All)
                     && matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All) =>
@@ -1303,8 +1301,8 @@ mod template_tests {
         let compiled = rtdb_query_operators::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [LogicalType::Scalar(ScalarType::I64)];
         let mode = rtdb_plan::EmissionMode::Execution;
-        let kept = nodes(&compiled.emit(&relation, &integers, &query, mode).unwrap());
-        let fresh = nodes(&EmittedRelation::emit(Arc::clone(&relation), &integers, &query, mode).unwrap());
+        let kept = nodes(&compiled.emit(&rtdb_query_operators::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
+        let fresh = nodes(&EmittedRelation::emit(rtdb_query_operators::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
         assert_eq!(kept.len(), fresh.len());
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Filter { stacked: Some(ref stacked), .. } if stacked.bounds.len() == 1)));

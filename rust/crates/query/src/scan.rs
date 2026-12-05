@@ -48,7 +48,7 @@ use rtdb_query_scan::file_iid_range;
 use rtdb_fold::persisted::{PageReader, arrow_footer_length, read_point_directory};
 #[cfg(test)]
 use rtdb_query_scan::visit_buffered_pages;
-use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
+use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, StoredAccess, TableScan, TemporalFilter, UnaryOp};
 #[cfg(test)]
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool};
@@ -189,26 +189,31 @@ pub(crate) struct ScanCursor {
     join_iid_evidence: Option<rtdb_query_operators::join_filters::JoinIidEvidence>,
     _reservation: Arc<MemoryReservation>,
 }
+enum ScanOpening {
+    Routed(StoredAccess),
+    Local,
+}
+
 impl ScanCursor {
-    pub async fn new(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>) -> Result<Self> {
+    pub async fn open(access: StoredAccess, scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>) -> Result<Self> {
         let context = Arc::clone(&execution.context);
         let database = context.catalog.database(&scan.table.name.database)?;
         let restricted_iids = context.catalog.ranked_candidates(&scan.table.name);
         Self::over_with_queries(scan, execution, pushdowns, database.partitions(), &database.storage,
-            true, &SearchQueries::default(), restricted_iids).await
-    }
-    /// A scan of the given partitions of its database, which share `storage`.
-    async fn over(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
-        database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool) -> Result<Self> {
-        Self::over_with_queries(scan, execution, pushdowns, database_partitions, storage, accelerate, &SearchQueries::default(), None).await
+            ScanOpening::Routed(access), &SearchQueries::default(), restricted_iids).await
     }
 
-    async fn over_with_queries(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
+    async fn over_with_queries(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, opening: ScanOpening, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
         let ScanAdmission { scan, archive_history, virtual_metadata, fixed_iids } = ScanAdmission::normalize(
             scan, &execution.context.catalog, database_partitions, execution.parameters.evaluator(), restricted_iids.is_some(),
         )?;
         let pushdowns = if virtual_metadata || archive_history { None } else { pushdowns };
-        let accelerate = accelerate && !virtual_metadata && !archive_history && scan.nullness.is_empty();
+        let selected = match opening {
+            ScanOpening::Routed(access) if !virtual_metadata && !archive_history && scan.nullness.is_empty() => Some(access),
+            ScanOpening::Routed(_) | ScanOpening::Local => None,
+        };
+        let accelerate = selected.is_some();
+        let rank_source = selected.is_some_and(|access| access.fallback() == TableScan::RankedText);
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;
         let canonical_entity_iids = scan.iids.is_none() && restricted_iids.is_none()
@@ -244,7 +249,7 @@ impl ScanCursor {
         let fragmenter = if exact_admission || virtual_metadata || archive_history || !scan.nullness.is_empty() { None } else { execution.context.catalog.fragmenter.clone() };
         use futures::TryStreamExt;
         let _verifier_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<ScanVerifier<'_>>()))?;
-        let ranked_projection_memory = (accelerate && scan.top_k.is_some()).then(|| {
+        let ranked_projection_memory = rank_source.then(|| {
             let memory = &execution.context.memory;
             memory.scope_with_limit((memory.limit_bytes() / 32).min(4 * 1024 * 1024))
         });
@@ -254,7 +259,7 @@ impl ScanCursor {
         }).collect();
         let query_winners = Box::pin(async {
             let Some(top) = scan.top_k.as_ref() else { return Ok(None); };
-            if !accelerate || execution.context.accelerators.is_empty() { return Ok(None); }
+            if !rank_source || execution.context.accelerators.is_empty() { return Ok(None); }
             let Some(snapshot) = database_partitions.first() else { return Ok(None); };
             let context = &execution.context;
             let request = crate::ScanRequest { database: &name, scan: &scan, candidate_iids: None, snapshot, storage,
@@ -317,8 +322,7 @@ impl ScanCursor {
                         Err(error) => return Err(error),
                     }
                 }
-                if accelerate && pushdowns.is_none()
-                    && scan.top_k.is_none() && scan.ordered_top_k.is_none() && scan.matches.is_empty()
+                if matches!(selected, Some(StoredAccess::Direct(TableScan::Adaptive | TableScan::Points))) && pushdowns.is_none()
                     && bounds.valid_time.is_point() && bounds.system_time.is_point()
                     && let Some(iids) = scan.iids.as_ref().filter(|iids| (1..=128).contains(&iids.len())) {
                     if let Some(batch) = verifier.point_batch(scan, bounds, database, iids).await? {
@@ -927,7 +931,7 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
         let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
         scan.iids = None;
         let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, false, self.constants.search_queries, Some(&iids))).await?;
+            std::slice::from_ref(self.partition), self.storage, ScanOpening::Local, self.constants.search_queries, Some(&iids))).await?;
         let _visibility = memory.reserve(256usize.saturating_add(iids.len()))?;
         let mut visible = vec![false; iids.len()];
         while let Some(batch) = cursor.next_batch().await? {
@@ -1150,7 +1154,7 @@ impl ScanVerifier<'_> {
         let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
         scan.iids = Some(iids);
         let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, false, self.constants.search_queries, None)).await?;
+            std::slice::from_ref(self.partition), self.storage, ScanOpening::Local, self.constants.search_queries, None)).await?;
         let mut selected_rows = 0usize;
         while let Some(batch) = cursor.next_batch().await? {
             let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
@@ -1441,7 +1445,8 @@ impl PartitionWork for Execution {
             table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
             iids, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
         };
-        Box::pin(ScanCursor::over(scan, self.clone(), None, std::slice::from_ref(snapshot), storage, false))
+        Box::pin(ScanCursor::over_with_queries(scan, self.clone(), None, std::slice::from_ref(snapshot), storage,
+            ScanOpening::Local, &SearchQueries::default(), None))
             .await.map(|cursor| Some(Box::new(cursor) as BoxBatchCursor))
     }
 }
@@ -1588,7 +1593,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let matched = events[1].iid;
         let accelerators: Arc<[Arc<dyn ScanAccelerator>]> = Arc::from([Arc::new(Select(matched)) as Arc<dyn ScanAccelerator>, Arc::new(Verify(matched, expression))]);
         execution.context = execution.context.clone().with_accelerators(accelerators);
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, 1);
         assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(2));
@@ -1729,6 +1734,49 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     #[tokio::test]
+    async fn ordered_execution_uses_the_physical_access_choice() {
+        use rtdb_plan::{OrderedTopK, PhysicalNode, Relation, RelationNode, ScanAccess, SortExpr};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct IndexProbe(AtomicUsize);
+
+        #[async_trait]
+        impl crate::ScanAccelerator for IndexProbe {
+            fn supports_captured_admission(&self) -> bool { true }
+
+            async fn candidate_iids(&self, _: &crate::ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
+                Ok(None)
+            }
+
+            async fn ordered(&self, _: &crate::ScanRequest<'_>, _: std::ops::Range<usize>, _: &[usize]) -> Result<Option<OrderedScan>> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Ok(None)
+            }
+        }
+
+        let (state, table, _) = live_table();
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
+        let probe = Arc::new(IndexProbe(AtomicUsize::new(0)));
+        execution.context = execution.context.with_accelerators(Arc::from([Arc::clone(&probe) as Arc<dyn crate::ScanAccelerator>]));
+        let order_by = vec![SortExpr { expr: scan.columns[0].expression(), descending: false, nulls_first: false }];
+        scan.ordered_top_k = Some(OrderedTopK { order: order_by.clone(), residuals: vec![], distinct: false });
+        let input = Arc::new(Relation::scan(scan).unwrap());
+        let relation = Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit {
+            input, order_by, offset: None, fetch: Some(Expr::Literal(Value::I64(1))),
+        }).unwrap());
+        let physical = PhysicalNode::lower(Arc::clone(&relation), &|_| ScanAccess::Stored(StoredAccess::Direct(TableScan::Adaptive)));
+        let direct = rtdb_query_operators::EmittedRelation::emit(physical, &[], &memory, rtdb_plan::EmissionMode::Execution).unwrap();
+        assert!(crate::operators::build_ordered_columns(direct, execution.clone(), vec![0]).await.unwrap().is_none());
+        assert_eq!(probe.0.load(Ordering::Relaxed), 0);
+
+        let physical = rtdb_query_operators::lower(relation);
+        let ordered = rtdb_query_operators::EmittedRelation::emit(physical, &[], &memory, rtdb_plan::EmissionMode::Execution).unwrap();
+        assert!(crate::operators::build_ordered_columns(ordered, execution, vec![0]).await.unwrap().is_none());
+        assert_eq!(probe.0.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
     async fn late_scan_reuses_all_passing_predicate_columns_and_their_charge() {
         let (state, table, _) = live_table();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
@@ -1744,7 +1792,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         );
         let schema = Schema::new(scan.columns.clone()).unwrap();
         let predicates = Predicates::new(Arc::new(schema), vec![predicate].into());
-        let cursor = ScanCursor::new(scan, execution.clone(), None).await.unwrap();
+        let cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution.clone(), None).await.unwrap();
         let mut filtered = cursor.filtered(&predicates, execution).unwrap();
         let mut pages = Vec::new();
         while let Some(page) = filtered.next_batch().await.unwrap() { pages.push(page); }
@@ -1794,7 +1842,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let store = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, execution, _) = descriptor_scan(snapshot, table, store);
         scan.system_time = TemporalFilter::Default;
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let mut values = Vec::new();
         while let Some(page) = cursor.next_page().await.unwrap() {
             values.extend(page.rows().iter().map(|row| row.values[0].clone()));
@@ -1945,7 +1993,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             scan.system_time = TemporalFilter::At(Expr::Literal(Value::Timestamp {
                 value: at, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
             }));
-            let input = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
+            let input = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan.clone(), execution.clone(), None).await.unwrap();
             let mut cursor = input.filtered(&predicates, execution.clone()).unwrap();
             let mut ids = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
@@ -2040,7 +2088,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let before_cursor = memory.used_bytes();
-        let mut cursor = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan.clone(), execution.clone(), None).await.unwrap();
         let cursor_open = memory.used_bytes();
         let candidate_extent = if files_used == 0 { 0 } else { std::mem::size_of::<&CatalogTrie>() + 256 };
         let selected_extent = if files_used == 0 { 0 } else { std::mem::size_of::<usize>() + 256 };
@@ -2105,7 +2153,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert_eq!(memory.used_bytes(), cursor_open + pressure.bytes());
             drop((cursor, pressure));
             assert_eq!(memory.used_bytes(), before_cursor);
-            cursor = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
+            cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan.clone(), execution.clone(), None).await.unwrap();
             assert_eq!(memory.used_bytes(), cursor_open);
 
             let previous_stack = 2 * std::mem::size_of::<MetadataVisit>() + 256;
@@ -2150,7 +2198,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(memory.used_bytes(), before_cursor);
 
         if files_used != 0 {
-            let mut cursor = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
+            let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan.clone(), execution.clone(), None).await.unwrap();
             let partition = cursor.front_partition_mut().unwrap();
             partition.initialize().await.unwrap();
             let plan_memory = MemoryBudget::new(memory.limit_bytes());
@@ -2163,7 +2211,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert_eq!(memory.used_bytes(), before_cursor);
         }
 
-        let mut cursor = ScanCursor::new(scan, execution.clone(), None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution.clone(), None).await.unwrap();
         assert_eq!(memory.used_bytes(), cursor_open);
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_page().await.unwrap() {
@@ -2424,7 +2472,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         scan.iids = Some([events[0].iid, events[2].iid].into());
         let logical = scan.columns[0].data_type.clone();
         let field = rtdb_columnar::to_field("v", &logical).unwrap();
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
 
         let batch = cursor.next_batch().await.unwrap().unwrap();
         let selected = &batch.columns[0];
@@ -2470,7 +2518,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         scan.valid_time = TemporalFilter::Default;
         scan.system_time = TemporalFilter::Default;
         execution.context = execution.context.clone().with_accelerators(Arc::from([Arc::new(Point { trie, version }) as Arc<dyn ScanAccelerator>]));
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         assert!(matches!(cursor.parts.front(), Some(ScanPart::Resolved(_))));
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, 1);
@@ -2539,7 +2587,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             scan.iids = Some([events[1].iid].into());
-            let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+            let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
             let [rtdb_query_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
                 panic!("Expected a projected Arrow column");
@@ -2574,7 +2622,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let storage = Arc::new(BufferPool::new(observed.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             if point { scan.iids = Some([events[1].iid].into()); }
-            let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+            let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
             let mut rows = 0;
             while let Some(page) = cursor.next_batch().await.unwrap() { rows += page.len; }
             assert_eq!(rows, if point { 1 } else { events.len() });
@@ -2680,7 +2728,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20, &rtdb_testkit::TestHostClock));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
-            let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+            let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(page.len, 1);
             assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(1));
@@ -2714,7 +2762,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));
         scan.iids = Some([events[1].iid].into());
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         let [rtdb_query_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected a projected Arrow column"); };
         assert_eq!(array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().values().as_ref(), &[2]);
@@ -4121,7 +4169,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         for scan_number in 0..2 {
             let (scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), Arc::clone(&storage));
-            let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+            let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
             let error = loop {
                 match cursor.next_page().await {
                     Ok(Some(_)) => continue,
@@ -4135,7 +4183,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     async fn scanned_values(snapshot: Snapshot, table: TableRef, storage: &Arc<BufferPool>) -> Vec<Value> {
         let (scan, execution, _) = descriptor_scan(snapshot, table, Arc::clone(storage));
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let mut values = Vec::new();
         while let Some(page) = cursor.next_page().await.unwrap() { values.extend(page.rows().iter().map(|row| row.values[0].clone())); }
         values
@@ -4196,7 +4244,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let (mut scan, execution, _) = descriptor_scan(write.snapshot().unwrap(), table, storage);
         scan.iids = Some([events[0].iid].into());
         scan.system_time = TemporalFilter::Default;
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         assert_eq!(cursor.next_page().await.unwrap().unwrap().rows()[0].values, [Value::I64(7)]);
         assert!(cursor.next_page().await.unwrap().is_none());
         let counts = cursor.scan_counts().unwrap();
@@ -4233,7 +4281,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let (mut scan, execution, _) = descriptor_scan(mixed, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
         scan.iids = Some([events[1].iid].into_iter().collect());
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let partition = cursor.front_partition_mut().unwrap();
         partition.initialize().await.unwrap();
         let pages = &partition.pages();
@@ -4268,7 +4316,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(mixed.segments(&table)[0].trie().leaves().len(), 1);
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, execution, memory) = descriptor_scan(mixed, table, Arc::clone(&storage));
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let baseline = memory.used_bytes();
         let candidate = std::mem::size_of::<&CatalogTrie>() + 256;
         let old_summary = std::mem::size_of::<PageSummary>() + 256;
@@ -4340,7 +4388,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,
         };
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let mut pages = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() { pages.push(page); }
         drop((cursor, state));
@@ -4398,7 +4446,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,
         };
-        let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await.unwrap();
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
             let timestamp = DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into()));
@@ -4470,7 +4518,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             (replacement_ceiling, scratch + previous_ceiling),
             (history, scratch + previous_ceiling + replacement_ceiling),
         ] {
-            let mut cursor = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
+            let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan.clone(), execution.clone(), None).await.unwrap();
             let partition = cursor.front_partition_mut().unwrap();
             partition.initialize().await.unwrap();
             assert_eq!(partition.pages().len(), 1);
@@ -4488,7 +4536,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert_eq!(memory.used_bytes(), baseline);
         }
 
-        let mut cursor = ScanCursor::new(scan, execution.clone(), None).await.unwrap();
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution.clone(), None).await.unwrap();
         let cursor_open = root.used_bytes();
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_page().await.unwrap() {

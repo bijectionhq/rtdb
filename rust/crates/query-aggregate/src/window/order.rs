@@ -3,13 +3,13 @@ use std::{mem::size_of, sync::Arc};
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit};
 use rtdb_columnar::EXTENSION_NAME_KEY;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{ColumnId, Expr, NamedExpr, Relation, RelationNode, Schema, SortExpr};
+use rtdb_plan::{ColumnId, Expr, NamedExpr, PhysicalNode, PhysicalOperator, Schema, SortExpr};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use rtdb_query_columnar::{Column, ColumnBatch};
 
 pub trait WindowPlan: Sized {
-    fn relation(&self) -> &Relation;
+    fn physical(&self) -> &PhysicalNode;
     fn schema(&self) -> &Schema;
     fn child(&self, index: usize) -> Result<Arc<Self>>;
 }
@@ -51,15 +51,15 @@ impl InputOrder {
 
         let mut source = Arc::clone(input);
         loop {
-            let node = source.relation().node();
+            let node = source.physical().operator();
             let (projections, extends) = match node {
-                RelationNode::Project { expressions, .. }
-                | RelationNode::Rename { expressions, .. } => (expressions, false),
-                RelationNode::Extend { expressions, .. } => (expressions, true),
-                RelationNode::Sort {
+                PhysicalOperator::Project { expressions, .. }
+                | PhysicalOperator::Rename { expressions, .. } => (expressions, false),
+                PhysicalOperator::Extend { expressions, .. } => (expressions, true),
+                PhysicalOperator::Sort {
                     order_by: provided, ..
                 }
-                | RelationNode::SortLimit {
+                | PhysicalOperator::SortLimit {
                     order_by: provided,
                     offset: None,
                     fetch: None,

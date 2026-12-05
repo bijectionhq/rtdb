@@ -346,7 +346,9 @@ Referenced materialized relations open before they return; `EXPLAIN ANALYZE` als
 Materialized replay retains every bound input page, including empty pages, in one framed spill value shared by independent reference cursors.
 Each reference reconstructs the original page boundaries before the client batch size is applied.
 
-`EXPLAIN` returns typed `depth`, `op`, and `explain` columns derived from the production relation tree.
+`EXPLAIN` returns typed `depth`, `op`, and `explain` columns from the physical operator tree used by execution.
+A scan reports its planned `access-path`.
+When the captured read cannot serve an index path, the query uses its fallback.
 `EXPLAIN ANALYZE` returns the reference's eleven-column schema, actual produced-page and row counts, operator durations, direct-child time subtraction, scan counters, and both operator and query allocation peaks.
 `EXPLAIN` describes each join condition as a list of equi-key maps and residual predicates.
 An unadvanced branch has zero counts and a null first-page duration.

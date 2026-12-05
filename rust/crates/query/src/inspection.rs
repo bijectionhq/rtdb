@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, Scan, Schema};
-use rtdb_types::{Anomaly, LogicalType, Result, TableRef, Value};
+use rtdb_types::{Anomaly, LogicalType, Result, Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid};
 use rtdb_plan::{OwnedRow, PageBuilder};
@@ -32,10 +32,6 @@ impl Constraints {
         }
         Ok(values)
     }
-}
-
-pub(crate) fn is_inspection(table: &TableRef) -> bool {
-    table.schema == "xt" && ["source_log_msgs", "replica_log_msgs"].contains(&table.table.as_str())
 }
 
 pub(crate) struct InspectionCursor {

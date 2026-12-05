@@ -4,7 +4,7 @@ use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_observe::CursorPull;
-use rtdb_plan::{Relation, RelationNode};
+use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanAccess};
 use rtdb_types::{HostClock, Keyword, Result, TimeUnit, Value};
 use crate::{QueryContext, invalid};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
@@ -38,17 +38,17 @@ impl AnalysisNode {
         self.observe(elapsed, rows, None, 0)
     }
 
-    pub fn new(relation: &Relation, context: &Arc<QueryContext>) -> Result<Arc<Self>> {
-        let reservation = context.memory.reserve(bound(relation)?)?;
-        Self::build(relation, &reservation)
+    pub fn new(physical: &PhysicalNode, context: &Arc<QueryContext>) -> Result<Arc<Self>> {
+        let reservation = context.memory.reserve(bound(physical)?)?;
+        Self::build(physical, &reservation)
     }
-    fn build(relation: &Relation, reservation: &Arc<MemoryReservation>) -> Result<Arc<Self>> {
-        let attributes = match relation.node() {
-            RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table) && rtdb_query_operators::system::definition(&scan.table.name.table).is_none() => Attributes::Scan { database: scan.table.name.database.clone(), source: format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table) },
+    fn build(physical: &PhysicalNode, reservation: &Arc<MemoryReservation>) -> Result<Arc<Self>> {
+        let attributes = match physical.operator() {
+            PhysicalOperator::Scan { scan, access: ScanAccess::Stored(_) } => Attributes::Scan { database: scan.table.name.database.clone(), source: format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table) },
             _ => Attributes::None,
         };
-        let children = relation.children().iter().map(|child| Self::build(child, reservation)).collect::<Result<_>>()?;
-        Ok(Arc::new(Self { op: rtdb_plan::operator_name(relation), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
+        let children = physical.children().iter().map(|child| Self::build(child, reservation)).collect::<Result<_>>()?;
+        Ok(Arc::new(Self { op: physical.operator().name(), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
     }
     pub fn child(&self, index: usize) -> Option<Arc<Self>> { self.children.get(index).cloned() }
     pub fn set_pushdowns(&self, pushdowns: &rtdb_query_operators::join_filters::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<()> {
@@ -92,9 +92,9 @@ impl AnalysisNode {
         self.children.iter().try_fold(own, |bytes, child| bytes.checked_add(child.output_bound_at(depth.checked_add(1).ok_or_else(size_error)?)?).ok_or_else(size_error))
     }
 }
-fn bound(relation: &Relation) -> Result<usize> {
-    let own = match relation.node() { RelationNode::Scan(scan) => 4096usize.checked_add(scan.table.name.database.len()).and_then(|n| n.checked_add(scan.table.name.table.schema.len())).and_then(|n| n.checked_add(scan.table.name.table.table.len())).ok_or_else(size_error)?, _ => 4096 };
-    relation.children().iter().try_fold(own, |bytes, child| bytes.checked_add(bound(child)?).ok_or_else(size_error))
+fn bound(physical: &PhysicalNode) -> Result<usize> {
+    let own = match physical.operator() { PhysicalOperator::Scan { scan, .. } => 4096usize.checked_add(scan.table.name.database.len()).and_then(|n| n.checked_add(scan.table.name.table.schema.len())).and_then(|n| n.checked_add(scan.table.name.table.table.len())).ok_or_else(size_error)?, _ => 4096 };
+    physical.children().iter().try_fold(own, |bytes, child| bytes.checked_add(bound(child)?).ok_or_else(size_error))
 }
 fn size_error() -> rtdb_types::Anomaly { invalid("analysis-size", "Analysis metadata exceeds addressable memory") }
 fn micros(value: Duration) -> i64 { value.as_micros().min(i64::MAX as u128) as i64 }

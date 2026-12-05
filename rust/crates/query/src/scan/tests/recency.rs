@@ -87,7 +87,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
             descriptor_scan(snapshot, table.clone(), Arc::clone(&storage));
         scan.valid_time = TemporalFilter::At(at(superseded.0 + 100));
         scan.system_time = TemporalFilter::At(at(superseded.0 + 200));
-        let mut cursor = ScanCursor::new(scan, execution, None).await?;
+        let mut cursor = ScanCursor::open(rtdb_query_operators::stored_access(&scan), scan, execution, None).await?;
         let page = cursor.next_batch().await?.unwrap();
         assert_eq!(page.len, 1);
         assert_eq!(page.columns[0].value(0)?, Value::I64(expected));

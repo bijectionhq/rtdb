@@ -8,8 +8,8 @@ use std::{
 use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
 use rtdb_types::MemoryReservation;
-use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, SortExpr, WindowExpr, WindowFunction};
-use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, TableRef, Value};
+use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, ScanAccess, Schema, SortExpr, StoredAccess, TableScan, WindowExpr, WindowFunction};
+use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
 use rtdb_query_columnar::keys::KeyWork;
@@ -23,10 +23,8 @@ pub struct RowNumberLimit {
 }
 
 impl RowNumberLimit {
-    pub fn bind(window: &impl WindowPlan, predicate: &Expr, options: SortOptions,
-        persisted: fn(&TableRef) -> bool,
-    ) -> Result<Option<Self>> {
-        let RelationNode::Window { partition_by, order_by, expressions, .. } = window.relation().node() else {
+    pub fn bind(window: &impl WindowPlan, predicate: &Expr, options: SortOptions) -> Result<Option<Self>> {
+        let PhysicalOperator::Window { partition_by, order_by, expressions, .. } = window.physical().operator() else {
             return Ok(None);
         };
         let [WindowExpr { field, function: WindowFunction::RowNumber }] = expressions.as_slice() else { return Ok(None); };
@@ -48,7 +46,7 @@ impl RowNumberLimit {
         }
         let input = window.child(0)?;
         let Some(order) = NumericOrder::bind(input.schema(), order_by) else { return Ok(None); };
-        Ok(replayable(input.relation(), persisted).then_some(Self { count, order }))
+        Ok(replayable(input.physical()).then_some(Self { count, order }))
     }
 }
 
@@ -143,21 +141,22 @@ fn row_key<const N: usize>(readers: &[NumericKeyReader<'_>; N], row: usize) -> O
     Some(keys)
 }
 
-fn replayable(mut input: &Relation, persisted: fn(&TableRef) -> bool) -> bool {
+fn replayable(mut input: &PhysicalNode) -> bool {
     loop {
-        match input.node() {
-            RelationNode::Rename { input: child, expressions, .. }
-            | RelationNode::Project { input: child, expressions }
-            | RelationNode::Extend { input: child, expressions }
-                if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => input = child,
-            RelationNode::Scan(scan) => return scan.predicates.is_empty() && scan.matches.is_empty()
-                && scan.top_k.is_none() && scan.ordered_top_k.is_none()
+        match input.operator() {
+            PhysicalOperator::Rename { expressions, .. }
+            | PhysicalOperator::Project { expressions }
+            | PhysicalOperator::Extend { expressions }
+                if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => input = &input.children()[0],
+            PhysicalOperator::Scan {
+                scan,
+                access: ScanAccess::Stored(StoredAccess::Direct(TableScan::Adaptive | TableScan::Points)),
+            } => return scan.predicates.is_empty()
                 && scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions())
-                    .all(|expr| matches!(expr, Expr::Literal(_)))
-                && persisted(&scan.table.name.table),
-            RelationNode::Values { rows } => return literal_rows(rows.iter().flatten()),
-            RelationNode::LiteralPages { pages } => return literal_rows(pages.iter().flatten().flatten()),
-            RelationNode::ArrowLiteralPages { .. } => return true,
+                    .all(|expr| matches!(expr, Expr::Literal(_))),
+            PhysicalOperator::Values { rows } => return literal_rows(rows.iter().flatten()),
+            PhysicalOperator::LiteralPages { pages } => return literal_rows(pages.iter().flatten().flatten()),
+            PhysicalOperator::ArrowLiteralPages { .. } => return true,
             _ => return false,
         }
     }

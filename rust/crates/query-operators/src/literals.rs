@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_plan::{Expr, Relation, RelationNode, Schema};
+use rtdb_plan::{Expr, PhysicalNode, PhysicalOperator, Schema};
 use rtdb_query_columnar::BatchWork;
 use rtdb_types::{LogicalType, Result, Value};
 
@@ -275,11 +275,11 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
     Ok(Some(output))
 }
 
-pub struct ArrowLiteralCursor { relation: Arc<Relation>, next: usize, context: Arc<dyn BatchWork + Send> }
+pub struct ArrowLiteralCursor { physical: Arc<PhysicalNode>, next: usize, context: Arc<dyn BatchWork + Send> }
 
 impl ArrowLiteralCursor {
-    pub fn new(relation: Arc<Relation>, context: Arc<dyn BatchWork + Send>) -> Self {
-        Self { relation, next: 0, context }
+    pub fn new(physical: Arc<PhysicalNode>, context: Arc<dyn BatchWork + Send>) -> Self {
+        Self { physical, next: 0, context }
     }
 }
 
@@ -288,7 +288,7 @@ impl rtdb_query_columnar::BatchCursor for ArrowLiteralCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         use rtdb_query_columnar::{Column, ColumnBatch};
         self.context.check_cancelled()?;
-        let RelationNode::ArrowLiteralPages { pages } = self.relation.node() else { return Err(invalid("page-source", "Expected Arrow literal pages")); };
+        let PhysicalOperator::ArrowLiteralPages { pages } = self.physical.operator() else { return Err(invalid("page-source", "Expected Arrow literal pages")); };
         let Some(page) = pages.pages().get(self.next) else { return Ok(None); };
         self.next += 1;
         let batch = page.batch();
@@ -303,18 +303,18 @@ impl rtdb_query_columnar::BatchCursor for ArrowLiteralCursor {
     }
 }
 
-pub struct LiteralBatchCursor { relation: Arc<Relation>, width: usize, next: usize, execution: ExpressionExecution }
+pub struct LiteralBatchCursor { physical: Arc<PhysicalNode>, width: usize, next: usize, execution: ExpressionExecution }
 
 impl LiteralBatchCursor {
-    pub fn new(relation: Arc<Relation>, width: usize, execution: ExpressionExecution) -> Self {
-        Self { relation, width, next: 0, execution }
+    pub fn new(physical: Arc<PhysicalNode>, width: usize, execution: ExpressionExecution) -> Self {
+        Self { physical, width, next: 0, execution }
     }
 }
 
 #[async_trait]
 impl rtdb_query_columnar::BatchCursor for LiteralBatchCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        let RelationNode::LiteralPages { pages } = self.relation.node() else { return Err(invalid("page-source", "Expected literal pages")); };
+        let PhysicalOperator::LiteralPages { pages } = self.physical.operator() else { return Err(invalid("page-source", "Expected literal pages")); };
         let Some(rows) = pages.get(self.next) else { return Ok(None); };
         self.next += 1;
         let batch = materialize_columns(rows, self.width, &self.execution).await?;

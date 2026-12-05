@@ -746,7 +746,7 @@ async fn discrete_unsigned_percentiles_write_signed_winners_at_their_original_wi
         let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
             input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
         }).unwrap());
-        let runtime = EmittedRelation::emit(relation, &[], memory, EmissionMode::ArrowFields).unwrap();
+        let runtime = EmittedRelation::emit(rtdb_query_operators::lower(relation), &[], memory, EmissionMode::ArrowFields).unwrap();
         assert_eq!(runtime.schema().fields()[1].data_type, ty);
         let keys = Column::Arrow {
             array: Arc::new(arrow_array::Int64Array::from(vec![1, 1, 2])),
@@ -808,7 +808,7 @@ async fn grouped_discrete_percentile(execution: &TestExecution, ty: &LogicalType
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
     }).unwrap());
-    let runtime = EmittedRelation::emit(relation, &[], memory, EmissionMode::ArrowFields).unwrap();
+    let runtime = EmittedRelation::emit(rtdb_query_operators::lower(relation), &[], memory, EmissionMode::ArrowFields).unwrap();
     let len = keys.len();
     let keys = Column::Arrow {
         array: Arc::new(arrow_array::Int64Array::from(keys)),

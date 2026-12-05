@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema, UnaryOp,
+use crate::{AggregateFunction, BinaryOp, CatalogAccess, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanAccess, Schema, StoredAccess, TableScan, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
 use rtdb_types::{AllocationScope, Keyword, LogicalType, Result, ScalarType, Value};
@@ -34,10 +34,10 @@ pub fn explain_analyze_schema() -> Result<Schema> {
 
 pub struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
 impl ExplainPlan {
-    pub fn new(relation: &Relation, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let base = crate::relation_allocation_bound(relation)?.checked_mul(8).and_then(|bytes| bytes.checked_add(depth_bound(relation, 0).ok()?)).ok_or_else(size_error)?;
+    pub fn new(physical: &PhysicalNode, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let base = crate::relation_allocation_bound(physical.logical())?.checked_mul(8).and_then(|bytes| bytes.checked_add(depth_bound(physical, 0).ok()?)).ok_or_else(size_error)?;
         with_work(memory, base, |work| {
-            let descriptor = describe(relation, work)?;
+            let descriptor = describe(physical, work)?;
             let mut rows = WorkRows::new(work);
             descriptor.rows(0, &mut rows)?;
             let explanation = LogicalType::join_all(&rows.rows.iter().map(|row| row[2].logical_type()).collect::<Vec<_>>());
@@ -331,9 +331,9 @@ impl<'work> TextSink<'work> {
     }
     fn finish(self) -> Result<WorkText<'work>> { Ok(WorkText { text: String::from_utf8(self.bytes).map_err(|_| size_error())?, work: self.work }) }
 }
-fn depth_bound(relation: &Relation, depth: usize) -> Result<usize> {
+fn depth_bound(physical: &PhysicalNode, depth: usize) -> Result<usize> {
     let own = depth.checked_mul(4).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
-    relation.children().iter().try_fold(own, |bytes, child| bytes.checked_add(depth_bound(child, depth.checked_add(1).ok_or_else(size_error)?)?).ok_or_else(size_error))
+    physical.children().iter().try_fold(own, |bytes, child| bytes.checked_add(depth_bound(child, depth.checked_add(1).ok_or_else(size_error)?)?).ok_or_else(size_error))
 }
 
 type Columns<'work> = ScratchMap<'work, ColumnId, WorkText<'work>>;
@@ -460,26 +460,41 @@ fn scan_names<'work>(fields: &[Field], work: &'work ExplainWork) -> Result<WorkV
     strings(work, result)
 }
 
-fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Descriptor<'work>> {
+fn access_path(access: ScanAccess) -> &'static str {
+    match access {
+        ScanAccess::Catalog(CatalogAccess::System) => "system",
+        ScanAccess::Catalog(CatalogAccess::Inspection) => "inspection",
+        ScanAccess::Stored(StoredAccess::Ordered { .. }) => "ordered",
+        ScanAccess::Stored(StoredAccess::Direct(scan)) => match scan {
+            TableScan::Adaptive => "table-scan",
+            TableScan::Points => "points",
+            TableScan::Match => "match",
+            TableScan::RankedText => "ranked-text",
+        },
+    }
+}
+
+fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<Descriptor<'work>> {
     let mut children = ScratchVec::new(work);
-    for child in relation.children() { children.push(describe(child, work)?)?; }
+    for child in physical.children() { children.push(describe(child, work)?)?; }
     let mut input_columns = Columns::new(work);
     for child in &children.values {
         for (id, name) in &child.columns.values { input_columns.insert(*id, work.copy_text(name.as_str())?)?; }
     }
     let expression = |expr| form(expr, &input_columns, work);
     let text = |text| work.text(text);
-    let mut op = operator_name(relation);
-    let explanation = match relation.node() {
-        RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. } => {
+    let operator = physical.operator();
+    let mut op = operator.name();
+    let explanation = match operator {
+        Op::Project { expressions, .. } | Op::Extend { expressions, .. } => {
             let mut values = ScratchVec::new(work);
             for named in expressions {
                 let expression = expression(&named.expr)?;
                 values.push(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(&named.field.name), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str()), RenderPiece::Text("}")])?)?;
             }
-            map(work, [("project", text(joined(work, "[", &values, " ", "]")?)?), ("append?", work.boolean(matches!(relation.node(), RelationNode::Extend { .. })))])?
+            map(work, [("project", text(joined(work, "[", &values, " ", "]")?)?), ("append?", work.boolean(matches!(operator, Op::Extend { .. })))])?
         }
-        RelationNode::Rename { prefix, expressions, .. } => {
+        Op::Rename { prefix, expressions, .. } => {
             let mut fields = WorkMap::new(work);
             fields.insert("prefix", text(work.copy_text(prefix)?)?)?;
             if expressions.iter().any(|named| match &named.expr { Expr::Column { id, .. } => input_columns.values.get(id).is_some_and(|old| old.as_str().rsplit('/').next() != Some(named.field.name.as_str())), _ => true }) {
@@ -494,31 +509,33 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
             }
             fields.finish()?
         }
-        RelationNode::Scan(scan) => {
+        Op::Scan { scan, access } => {
             let mut columns = Columns::new(work);
             for field in &scan.columns { columns.insert(field.id, work.copy_text(&field.name)?)?; }
             let table = work.pieces(&[RenderPiece::Text(&scan.table.name.database), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.schema), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.table)])?;
             let names = scan_names(&scan.columns, work)?;
             let mut predicates = ScratchVec::new(work);
             for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
-            map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?)])?
+            map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(access))?)?)])?
         }
-        RelationNode::Filter { predicate, .. } => map(work, [("predicate", text(expression(predicate)?)?)])?,
-        RelationNode::SortLimit { order_by, offset, fetch, .. } => {
+        Op::Filter { predicate, .. } => map(work, [("predicate", text(expression(predicate)?)?)])?,
+        Op::SortLimit { order_by, offset, fetch, .. } => {
             let mut fields = WorkMap::new(work);
             if !order_by.is_empty() { fields.insert("order-specs", text(orders(order_by, &input_columns, work)?)?)?; }
             if let Some(offset) = offset { fields.insert("skip", text(expression(offset)?)?)?; }
             if let Some(fetch) = fetch { fields.insert("limit", text(expression(fetch)?)?)?; }
             fields.finish()?
         }
-        RelationNode::PatchGaps { from, to, .. } => map(work, [
+        Op::PatchGaps { from, to, .. } => map(work, [
             ("valid-from", text(work_patch_endpoint(from, expression(from)?)?)?),
             ("valid-to", text(work_patch_endpoint(to, expression(to)?)?)?),
         ])?,
-        RelationNode::Join { kind: JoinKind::Cross, .. } => work.null(),
-        RelationNode::Join { left, right, condition, .. } =>
-            map(work, [("condition", text(join_conditions(condition.as_ref(), left.schema(), right.schema(), &input_columns, work)?)?)])?,
-        RelationNode::Aggregate { groups, aggregates, .. } => {
+        Op::Join { kind: JoinKind::Cross, .. } => work.null(),
+        Op::Join { condition, .. } => {
+            let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
+            map(work, [("condition", text(join_conditions(condition.as_ref(), left.schema(), right.schema(), &input_columns, work)?)?)])?
+        }
+        Op::Aggregate { groups, aggregates, .. } => {
             let mut group_values = ScratchVec::new(work);
             for group in groups { group_values.push(expression(&group.expr)?)?; }
             let groups = strings(work, group_values)?;
@@ -531,7 +548,7 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
             }
             map(work, [("group-by", groups), ("aggregates", work.list(aggregate_values)?)])?
         }
-        RelationNode::Window { partition_by, order_by, expressions, .. } => {
+        Op::Window { partition_by, order_by, expressions, .. } => {
             let mut partitions = ScratchVec::new(work);
             for id in partition_by { partitions.push(column(*id, &input_columns, work)?)?; }
             let partition = strings(work, partitions)?;
@@ -554,13 +571,13 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
             }
             map(work, [("partition-by", partition), ("order-by", text(order)?), ("window-functions", work.list(windows)?)])?
         }
-        RelationNode::List { expr, element, .. } => {
+        Op::List { expr, element, .. } => {
             let expression = expression(expr)?;
             let element = field_symbol(element, work)?;
             map(work, [("columns", text(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(element.as_str()), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str()), RenderPiece::Text("}")])?)?)])?
         }
-        RelationNode::ColumnTable { .. } => work.null(),
-        RelationNode::Ordinality { field, scope, .. } => {
+        Op::ColumnTable { .. } => work.null(),
+        Op::Ordinality { field, scope, .. } => {
             let namespace = field.qualifier.as_ref().and_then(|qualifier| qualifier.scope_symbol());
             let prefix = match namespace {
                 Some(symbol) => work.pieces(&[RenderPiece::Text("[#:"), RenderPiece::Text(symbol), RenderPiece::Text("{")])?,
@@ -575,7 +592,7 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
                 ("append?", work.boolean(true)),
             ])?
         }
-        RelationNode::Unnest { expr, element, ordinality, .. } => {
+        Op::Unnest { expr, element, ordinality, .. } => {
             let mut fields = WorkMap::new(work);
             fields.insert("from", text(expression(expr)?)?)?;
             fields.insert("to", text(field_symbol(element, work)?)?)?;
@@ -583,7 +600,8 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
             fields.insert("ordinality", ordinality)?;
             fields.finish()?
         }
-        RelationNode::Mark { input, dependent, arguments, condition, comparison, .. } if arguments.is_empty() => {
+        Op::Mark { arguments, condition, comparison, .. } if arguments.is_empty() => {
+            let [input, dependent] = physical.children() else { unreachable!("a mark has two inputs") };
             let comparison = expression(comparison)?;
             let condition = join_conditions(condition.as_ref(), input.schema(), dependent.schema(), &input_columns, work)?;
             map(work, [
@@ -591,7 +609,7 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
                 ("mark", text(work.pieces(&[RenderPiece::Text("(and "), RenderPiece::Text(comparison.as_str()), RenderPiece::Text(")")])?)?),
             ])?
         }
-        RelationNode::Mark { arguments: values, comparison, output, .. } => {
+        Op::Mark { arguments: values, comparison, output, .. } => {
             let arguments = arguments(values, &input_columns, work)?;
             let comparison = expression(comparison)?;
             map(work, [
@@ -599,16 +617,16 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
                 ("mark-spec", text(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(&output.name), RenderPiece::Text(" ["), RenderPiece::Text(comparison.as_str()), RenderPiece::Text("]}")])?)?),
             ])?
         }
-        RelationNode::Apply { arguments: values, .. } => map(work, [("columns", text(arguments(values, &input_columns, work)?)?)])?,
-        RelationNode::Set { operator, .. } => { op = match operator { crate::SetOperator::Union => "union-all", crate::SetOperator::Intersect => "intersect", crate::SetOperator::Except => "difference" }; work.null() }
-        RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::Sort { .. } | RelationNode::Limit { .. } | RelationNode::Distinct { .. }
-        | RelationNode::Let { .. } | RelationNode::Reference { .. } => work.null(),
+        Op::Apply { arguments: values, .. } => map(work, [("columns", text(arguments(values, &input_columns, work)?)?)])?,
+        Op::Set { operator, .. } => { op = match operator { crate::SetOperator::Union => "union-all", crate::SetOperator::Intersect => "intersect", crate::SetOperator::Except => "difference" }; work.null() }
+        Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::Sort { .. } | Op::Limit { .. } | Op::Distinct
+        | Op::Let { .. } | Op::Reference { .. } => work.null(),
     };
     let mut columns = Columns::new(work);
-    for field in relation.schema().fields() {
-        let name = match relation.node() {
-            RelationNode::Rename { prefix, .. } => work.pieces(&[RenderPiece::Text(prefix), RenderPiece::Text("/"), RenderPiece::Text(&field.name)])?,
-            RelationNode::Scan(_) | RelationNode::Values { .. } | RelationNode::Project { .. } | RelationNode::Aggregate { .. } | RelationNode::Reference { .. } => work.copy_text(&field.name)?,
+    for field in physical.schema().fields() {
+        let name = match operator {
+            Op::Rename { prefix, .. } => work.pieces(&[RenderPiece::Text(prefix), RenderPiece::Text("/"), RenderPiece::Text(&field.name)])?,
+            Op::Scan { .. } | Op::Values { .. } | Op::Project { .. } | Op::Aggregate { .. } | Op::Reference { .. } => work.copy_text(&field.name)?,
             _ => match input_columns.values.get(&field.id) {
                 Some(name) => work.copy_text(name.as_str())?,
                 None => field_symbol(field, work)?,
@@ -1000,7 +1018,7 @@ mod patch_endpoint_tests {
 #[cfg(test)]
 mod rendering_tests {
     use super::*;
-    use crate::{RegexForm, RegexFormBuilder};
+    use crate::{RegexForm, RegexFormBuilder, Relation, RelationNode};
     use rtdb_types::{CalendarDate, CivilDate, DateUnit};
     use rtdb_types::{DecimalValue, TimeUnit};
 
@@ -1012,11 +1030,51 @@ mod rendering_tests {
         emit(&mut builder).unwrap();
         builder.finish().unwrap()
     }
+    fn lower(relation: impl Into<Arc<Relation>>) -> Arc<PhysicalNode> {
+        PhysicalNode::lower(relation.into(), &|_| ScanAccess::Stored(StoredAccess::Direct(TableScan::Adaptive)))
+    }
+
     fn output(value: &Value) -> String {
         let memory = MemoryBudget::new(1 << 20);
         let work = work(&memory);
         let text = literal(RegexLiteralView::new(value), &work).unwrap();
         text.as_str().into()
+    }
+
+    #[test]
+    fn explain_uses_the_lowered_scan_access() {
+        let table = crate::QualifiedTable {
+            database: "xtdb".into(),
+            table: rtdb_types::TableRef::new("public", "docs"),
+        };
+        let scan = Arc::new(Relation::scan(crate::Scan {
+            table: crate::TableBinding { name: table, oid: None, columns: Default::default() },
+            columns: vec![],
+            valid_time: crate::TemporalFilter::Default,
+            system_time: crate::TemporalFilter::Default,
+            clamp_valid_time: false,
+            iids: None,
+            predicates: vec![],
+            top_k: None,
+            ordered_top_k: None,
+            nullness: Default::default(),
+            matches: vec![],
+        }).unwrap());
+        let memory = MemoryBudget::new(1 << 20);
+        for (access, expected) in [
+            (ScanAccess::Stored(StoredAccess::Direct(TableScan::Adaptive)), "table-scan"),
+            (ScanAccess::Stored(StoredAccess::Direct(TableScan::Points)), "points"),
+            (ScanAccess::Stored(StoredAccess::Direct(TableScan::Match)), "match"),
+            (ScanAccess::Stored(StoredAccess::Direct(TableScan::RankedText)), "ranked-text"),
+            (ScanAccess::Stored(StoredAccess::Ordered { fallback: TableScan::Adaptive }), "ordered"),
+            (ScanAccess::Catalog(CatalogAccess::System), "system"),
+            (ScanAccess::Catalog(CatalogAccess::Inspection), "inspection"),
+        ] {
+            let node = PhysicalNode::lower(Arc::clone(&scan), &|_| access);
+            let report = ExplainPlan::new(&node, &memory).unwrap();
+            let Value::Struct(attributes) = &report.rows()[0][2] else { panic!("Expected scan attributes") };
+            assert_eq!(attributes["access-path"], Value::Utf8(expected.into()));
+        }
     }
 
     #[test]
@@ -1045,13 +1103,13 @@ mod rendering_tests {
             condition: Some(condition), comparison: Expr::Literal(Value::Bool(true)), output: mark,
         }).unwrap();
         for relation in [join, marked] {
-            let descriptor = describe(&relation, &work).unwrap();
+            let descriptor = describe(&lower(relation), &work).unwrap();
             let Value::Struct(explanation) = descriptor.explanation.value else { panic!("Expected join metadata"); };
             assert_eq!(explanation["condition"], Value::Utf8("[(> b a) {a b} (== a 1)]".into()));
         }
 
         let cross = Relation::join(left, right, JoinKind::Cross, None).unwrap();
-        let descriptor = describe(&cross, &work).unwrap();
+        let descriptor = describe(&lower(cross), &work).unwrap();
         assert_eq!(descriptor.op, "cross-join");
         assert_eq!(descriptor.explanation.value, Value::Null);
     }
@@ -1069,7 +1127,7 @@ mod rendering_tests {
         let element = field(1, "item", int);
         let relation = Relation::new(Schema::new(vec![list.clone(), element.clone()]).unwrap(),
             RelationNode::Unnest { input, expr: list.expression(), element, ordinality: None, outer: false }).unwrap();
-        let descriptor = describe(&relation, &work).unwrap();
+        let descriptor = describe(&lower(relation), &work).unwrap();
         let Value::Struct(explanation) = descriptor.explanation.value else { panic!("Expected UNNEST metadata"); };
         assert_eq!(explanation["ordinality"], Value::Null);
     }
@@ -1270,7 +1328,7 @@ mod rendering_tests {
         let column_table = Relation::new(Schema::new(vec![element.clone()]).unwrap(), RelationNode::ColumnTable { expr: Expr::Literal(Value::Uri("%".into())), element }).unwrap();
         for source in [Relation::unit(), column_table] {
             let memory = MemoryBudget::new(1 << 20);
-            let plan = ExplainPlan::new(&source, &memory).unwrap();
+            let plan = ExplainPlan::new(&lower(source), &memory).unwrap();
             assert_eq!(plan.rows[0], [Value::Utf8("->".into()), Value::Keyword(Keyword::from_name("table")), Value::Null]);
             assert_eq!(plan.schema.len(), 3);
             let retained = memory.used_bytes();
@@ -1289,7 +1347,7 @@ mod rendering_tests {
     fn catalog_independent_explain_recharge_retains_the_same_report_rows() {
         let preparation = MemoryBudget::new(1 << 20);
         let execution = MemoryBudget::new(1 << 20);
-        let plan = ExplainPlan::new(&Relation::unit(), &preparation).unwrap();
+        let plan = ExplainPlan::new(&lower(Relation::unit()), &preparation).unwrap();
         let recharged = plan.recharged(&execution).unwrap();
         assert!(std::ptr::eq(plan.rows().as_ptr(), recharged.rows().as_ptr()));
         assert_eq!(preparation.used_bytes(), execution.used_bytes());
@@ -1388,18 +1446,5 @@ mod rendering_tests {
             assert_eq!(text.as_str().as_bytes()[DEPTH], b'7');
         }
         assert_eq!(memory.used_bytes(), 0);
-    }
-}
-
-pub fn operator_name(relation: &Relation) -> &'static str {
-    match relation.node() {
-        RelationNode::Values { .. } | RelationNode::ColumnTable { .. } => "table", RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => "pages", RelationNode::Scan(_) => "scan", RelationNode::Project { .. } | RelationNode::Extend { .. } => "project",
-        RelationNode::Rename { .. } => "rename", RelationNode::Let { .. } => "let", RelationNode::Reference { .. } => "relation",
-        RelationNode::Filter { .. } => "select", RelationNode::Limit { .. } => "top", RelationNode::Distinct { .. } => "distinct",
-        RelationNode::Sort { .. } => "order-by", RelationNode::SortLimit { .. } => "sort", RelationNode::Join { kind, .. } => match kind { crate::JoinKind::Inner => "inner-join", crate::JoinKind::Cross => "cross-join", crate::JoinKind::Left | crate::JoinKind::Right => "left-join", crate::JoinKind::Full => "full-join", crate::JoinKind::Semi => "semi-join", crate::JoinKind::Anti => "anti-join", crate::JoinKind::Single => "single-join" }, RelationNode::Aggregate { .. } => "group-by", RelationNode::Window { .. } => "window",
-        RelationNode::Set { operator, .. } => match operator { crate::SetOperator::Union => "union-all", crate::SetOperator::Intersect => "intersection", crate::SetOperator::Except => "difference" }, RelationNode::Unnest { .. } => "unnest", RelationNode::List { .. } => "list", RelationNode::Ordinality { .. } => "map",
-        RelationNode::Mark { arguments, .. } => if arguments.is_empty() { "mark-join" } else { "apply-mark-join" },
-        RelationNode::Apply { kind, .. } => match kind { crate::ApplyKind::Inner => "apply-cross-join", crate::ApplyKind::Left | crate::ApplyKind::LeftUnnest => "apply-left-join", crate::ApplyKind::Semi => "apply-semi-join", crate::ApplyKind::Anti => "apply-anti-join", crate::ApplyKind::Exists | crate::ApplyKind::Mark => "apply-mark-join", crate::ApplyKind::Single | crate::ApplyKind::Scalar | crate::ApplyKind::Pull | crate::ApplyKind::PullMany => "apply-single-join" },
-        RelationNode::PatchGaps { .. } => "patch-gaps",
     }
 }
