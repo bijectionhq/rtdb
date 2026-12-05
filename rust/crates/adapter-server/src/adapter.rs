@@ -602,6 +602,13 @@ pub trait AdapterHandoffHook: Debug + Send + Sync {
     async fn handed_off(&self, handed: HandedOff);
 }
 
+#[async_trait::async_trait]
+impl AdapterHandoffHook for rtdb_cell::handoff::HandToSuccessor {
+    async fn handed_off(&self, handed: HandedOff) {
+        self.handed_off(handed.database.0, handed.version, handed.last_writer).await;
+    }
+}
+
 /// The handoff route over the attachment's own database: the departing epoch flushes and publishes its head, fences its
 /// segment and stops appending, so a submission still bound to it refuses `Fenced`. The reply names the departing
 /// writer's key and the successor's epoch, the head version the claim's seal installs. With a hook

@@ -47,6 +47,7 @@ pub mod history;
 pub mod managed_workload;
 pub mod ordered_reads;
 pub mod head_evidence;
+pub mod handoff;
 pub mod pool_watch;
 pub mod seal_history;
 pub mod read_capture;

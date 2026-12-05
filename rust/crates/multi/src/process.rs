@@ -194,7 +194,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         ),
     });
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
-    settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(crate::handoff::HandToSuccessor::new(
+    settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
         &settings.identity, Arc::clone(&membership), settings.runtime_clock,
     )?));
     let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), agent: Default::default() });

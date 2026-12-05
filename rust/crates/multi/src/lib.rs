@@ -18,8 +18,6 @@ pub mod control;
 #[cfg(feature = "hosted")]
 pub mod embedded;
 #[cfg(feature = "hosted")]
-pub mod handoff;
-#[cfg(feature = "hosted")]
 pub mod heads;
 #[cfg(feature = "hosted")]
 pub mod lifecycle_api;

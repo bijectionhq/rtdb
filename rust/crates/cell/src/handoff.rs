@@ -6,12 +6,12 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_store::directory::{Db, NodeId as MemberNode, Pool};
 use rtdb_identity::Clock as _;
-use rtdb_adapter_server::{AdapterHandoffHook, HandedOff};
+use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use rtdb_cell::membership::Membership;
-use rtdb_cell::peer::{Answer, Dialer, Request, Verdict};
+use crate::membership::Membership;
+use crate::peer::{Answer, Dialer, Request, Verdict};
 use rtdb_types::lineage::LineageDbId;
 
 const SEAL_WITHIN: Duration = Duration::from_secs(30);
@@ -30,21 +30,27 @@ impl HandToSuccessor {
     pub fn new(identity: &NodeIdentity, membership: Arc<Membership>, clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
         Ok(Self {
             membership,
-            pool: rtdb_cell::peer::own_pool(&identity.scope())?,
+            pool: crate::peer::own_pool(&identity.scope())?,
             member: MemberNode::new(identity.node().to_string()),
             dialer: Dialer::new(identity.clone(), SEAL_WITHIN, Arc::new(clock))?,
             clock,
         })
     }
 
-    async fn ask_seal(&self, handed: HandedOff) -> Result<()> {
-        let db_id = LineageDbId(uuid::Uuid::from_bytes(handed.database.0));
+    pub async fn handed_off(&self, database: [u8; 16], version: u64, last_writer: KeyDigest) {
+        let database = LineageDbId(uuid::Uuid::from_bytes(database));
+        if let Err(error) = self.seal_successor(database, version, last_writer).await {
+            tracing::warn!(code = %error.code, message = ?error.message, "A handoff's successor did not seal over it; the database wakes after q");
+        }
+    }
+
+    async fn seal_successor(&self, db_id: LineageDbId, handed: u64, last_writer: KeyDigest) -> Result<()> {
         let successor = self.membership.pool(&self.pool).into_iter()
             .flat_map(|snapshot| snapshot.rank(&Db(db_id.0).to_string(), self.clock.unix_millis(), None))
             .find(|candidate| candidate.key.node != self.member).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
-        let request = Request::SealHandoff { db_id, handed: handed.version, last_writer: handed.last_writer };
+        let request = Request::SealHandoff { db_id, handed, last_writer };
         match self.dialer.request(&successor.record.addr, &request).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-seal",
@@ -59,29 +65,19 @@ impl std::fmt::Debug for HandToSuccessor {
     }
 }
 
-#[async_trait::async_trait]
-impl AdapterHandoffHook for HandToSuccessor {
-    async fn handed_off(&self, handed: HandedOff) {
-        if let Err(error) = self.ask_seal(handed).await {
-            tracing::warn!(code = %error.code, message = ?error.message, "A handoff's successor did not seal over it; the database wakes after q");
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
-    use rtdb_adapter_server::protocol::DatabaseId;
     use rtdb_store::directory::{FileStore, Registers};
     use rtdb_store::directory::registers::member::MemberRecord;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use rtdb_cell::edge::writer_digest;
-    use rtdb_cell::peer::{Handler, Transport, write_frame};
+    use crate::edge::writer_digest;
+    use crate::peer::{Handler, Transport, write_frame};
 
     #[derive(Default)]
     struct Recorded(Mutex<Vec<Request>>);
@@ -90,7 +86,7 @@ mod tests {
     impl Handler for Recorded {
         async fn handle(&self, _peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
             self.0.lock().push(request);
-            let _ = write_frame(&mut stream, &Answer::Verdict(Verdict::Accept { scope: rtdb_cell::wire::ServingScope {
+            let _ = write_frame(&mut stream, &Answer::Verdict(Verdict::Accept { scope: crate::wire::ServingScope {
                 r#ref: rtdb_store::directory::registers::suspension::ScopeRef {
                     database_id: rtdb_store::directory::Db(uuid::Uuid::nil()), writer_epoch: 8,
                 },
@@ -127,14 +123,14 @@ mod tests {
         advertise(&registers, &successor, addr).await;
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        tokio::spawn(rtdb_cell::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
+        tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
-        let clock = crate::process_runtime::process_clock();
+        let clock = &rtdb_testkit::TestHostClock;
         let membership = Arc::new(Membership::default());
         membership.publish(&registers, &Pool::new("pool"), &MemberNode::new(old.node().to_string()), clock, Duration::from_secs(10)).await.unwrap();
-        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, membership, clock).unwrap());
-        hook.handed_off(HandedOff { database: DatabaseId(*database.as_bytes()), version: 7, last_writer: [1; 32] }).await;
+        let hook = HandToSuccessor::new(&old, membership, clock).unwrap();
+        hook.seal_successor(LineageDbId(database), 7, [1; 32]).await.unwrap();
         cancellation.cancel();
 
         assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: LineageDbId(database), handed: 7, last_writer: [1; 32] }],
