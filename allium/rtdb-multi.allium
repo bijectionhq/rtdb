@@ -114,7 +114,8 @@ contract DomainCollection {
     @invariant ReachabilityRoots
         -- Collection reads the collecting database’s registered roots, newest root and open-edge pins.
         -- A reverse birth-root reference admits another current reader into the pass when its birth catalog can reach the object being collected.
-        -- The reference keeps its catalog pages until the child edge leaves.
+        -- The reference keeps its catalog index pages until the child edge leaves.
+        -- A sketch page is kept by the roots that still read it.
         -- A parent registers each root its fold pins for a fork child with its other roots, so a pin needs no object of its own.
         -- A root reaches its catalog pages and every published object its table descriptors name.
 

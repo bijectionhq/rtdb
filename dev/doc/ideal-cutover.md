@@ -360,5 +360,6 @@ A disposed database keeps the pack through its remaining child edges and release
 A sharing edge records the catalog it inherited.
 Collection checks the database’s own roots and follows an edge only when the referenced catalog can reach the object being collected.
 The birth catalog’s index pages remain until its final referring edge leaves, even when the child already published a root.
+A sketch page retires when its last current reader leaves.
 An erasure opens roots in its issuer’s scope and follows sharing edges for candidate objects that may still have readers outside that scope.
 A filtered fork starts with its own catalog and data files, and a declared-loss successor that inherits that projection records the projection’s owner.

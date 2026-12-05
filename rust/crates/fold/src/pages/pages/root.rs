@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use crate::digest::{CatalogMetadata, sigma_cat};
+use rtdb_format::log::proto::publication;
 use rtdb_types::catalog::TableEntry;
 use rtdb_types::object_keys::TableSlug;
 use rtdb_store::ObjectStore;
@@ -273,6 +274,24 @@ impl BoundedCatalog {
         }
         Ok(Self { store, root: image.root.clone(), schema, sketches, tables: image.tables.clone(), cache,
             successors: Arc::new(NoSuccessors), absorbed: None })
+    }
+
+    /// Reads the file descriptors from an immutable root without opening its sketch payloads.
+    pub async fn reachable_files(
+        root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: &PageCache,
+    ) -> Result<Vec<Arc<publication::File>>> {
+        let store = PageStore { objects: store, names };
+        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+        let mut files = Vec::new();
+        for table in image.tables.keys() {
+            let Some(slot) = image.tables.get(table) else { continue };
+            let body = match cache.table(&store.cache_key(slot.page)) {
+                Some(body) => body,
+                None => store.load_table(slot, cache).await?,
+            };
+            files.extend(body.cat.live_files().map(|file| Arc::clone(file.descriptor())));
+        }
+        Ok(files)
     }
 
     /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves

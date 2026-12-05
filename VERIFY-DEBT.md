@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(lineage): let birth probes survive sketch retirement`. Built: no. Run `cargo test --locked -p rtdb-fold --lib a_reverse_birth_reference_can_find_files_after_its_sketch_is_collected` and `cargo test --locked -p rtdb-erasure --lib physical_erasure_prunes_a_sibling_without_a_sharing_edge`.
+
 - `docs(lineage): describe reverse-reference reclamation` (lineage-caps): built: no. Documentation only.
 
 - `refactor(cell): place handoff successors in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell a_handoff_asks; cargo check --locked -p rtdb-multi.

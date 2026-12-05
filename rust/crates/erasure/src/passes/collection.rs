@@ -29,7 +29,7 @@ use std::{
 
 use bytes::Bytes;
 use futures::StreamExt;
-use rtdb_fold::pages::{BoundedCatalog, Successors, reachable_pages};
+use rtdb_fold::pages::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_types::store::Error as StorageError;
@@ -397,7 +397,7 @@ impl<'a> BranchProbes<'a> {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.pages.entry(root) {
             let storage = self.reclamation.storage;
             let cache = crate::erasure_writer::page_cache(storage.options().cache_bytes, &storage.options().memory);
-            let pages = reachable_pages(root_ref(root.0, root.1, root.2), storage.store().clone(), storage.object_names(root.0).await?, cache);
+            let pages = reachable_index_pages(root_ref(root.0, root.1, root.2), storage.store().clone(), storage.object_names(root.0).await?, cache);
             futures::pin_mut!(pages);
             let mut reached = BTreeSet::new();
             while let Some(page) = pages.next().await { reached.insert(page?); }
@@ -1198,15 +1198,12 @@ impl Reclamation<'_> {
             while let Some(key) = pages.next().await {
                 reachable.insert(key?);
             }
-            let catalog = BoundedCatalog::install(*root, self.storage.store().clone(), names, Arc::clone(&cache)).await?;
-            let tables: Vec<_> = catalog.tables().cloned().collect();
-            for table in tables {
-                for descriptor in catalog.tries(&table).await?.descriptors() {
-                    for name in descriptor.object_names() {
-                        reachable.insert(ObjectKey::new(rtdb_types::object_keys::published_object_key(name)?)?);
-                    }
-                    reachable.extend(super::erasure::successor_objects(self.storage.store().as_ref(), self.storage.units(), descriptor, historical).await?);
+            let files = BoundedCatalog::reachable_files(*root, self.storage.store().clone(), names, &cache).await?;
+            for descriptor in files {
+                for name in descriptor.object_names() {
+                    reachable.insert(ObjectKey::new(rtdb_types::object_keys::published_object_key(name)?)?);
                 }
+                reachable.extend(super::erasure::successor_objects(self.storage.store().as_ref(), self.storage.units(), &descriptor, historical).await?);
             }
         }
         Ok(())

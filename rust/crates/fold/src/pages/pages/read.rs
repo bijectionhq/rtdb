@@ -66,11 +66,24 @@ impl std::fmt::Debug for PageStore {
 pub fn reachable_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
+    walk_pages(root, store, names, cache, true)
+}
+
+/// The catalog pages needed to find a root's files, independently of its sketches.
+pub fn reachable_index_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>)
+    -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
+{
+    walk_pages(root, store, names, cache, false)
+}
+
+fn walk_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, sketches: bool)
+    -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
+{
     let store = PageStore { objects: store, names };
     let walk = ReachWalk { root: Some(root), ready: Vec::new(), tables: Vec::new().into_iter() };
     futures::stream::try_unfold(walk, move |walk| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
-        async move { walk.step(&store, &cache).await }
+        async move { walk.step(&store, &cache, sketches).await }
     })
 }
 
@@ -81,7 +94,7 @@ struct ReachWalk {
 }
 
 impl ReachWalk {
-    async fn step(mut self, store: &PageStore, cache: &PageCache) -> Result<Option<(ObjectKey, Self)>> {
+    async fn step(mut self, store: &PageStore, cache: &PageCache, sketches: bool) -> Result<Option<(ObjectKey, Self)>> {
         loop {
             if let Some(page) = self.ready.pop() { return Ok(Some((store.key(page)?, self))); }
             if let Some(root) = self.root.take() {
@@ -94,7 +107,9 @@ impl ReachWalk {
                 }
                 self.ready.extend(top.schema.map(WireRef::into_ref));
                 self.ready.extend(top.stats.map(WireRef::into_ref));
-                self.ready.extend(top.sketches.into_iter().map(|sketch| sketch.page.into_ref()));
+                if sketches {
+                    self.ready.extend(top.sketches.into_iter().map(|sketch| sketch.page.into_ref()));
+                }
                 self.ready.push(PageRef { name: root.name, digest: root.digest });
                 self.tables = top.tables.into_iter().map(|table| table.page.into_ref()).collect::<Vec<_>>().into_iter();
                 continue;

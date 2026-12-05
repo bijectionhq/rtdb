@@ -1812,6 +1812,31 @@ mod tests {
         assert!(holds_sketch(&store.read_object(&key, ObjectRead::Whole).await.unwrap()), "the sketch page holds it");
     }
 
+    #[tokio::test]
+    async fn a_reverse_birth_reference_can_find_files_after_its_sketch_is_collected() {
+        use futures::TryStreamExt as _;
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let names = rtdb_testkit::keys::object_name_key();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let schema = sketched_into(&registry(), sketched(3, &[17]));
+        let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap()
+            .with_sealed_sketches(store.as_ref()).await.unwrap();
+        let oid = catalog.table_catalog().entry(&table()).unwrap().oid;
+        let sketch = catalog.sketch_page_key(oid).unwrap().unwrap();
+        let root = written(&catalog, &empty, &store).await;
+        let indexing = read::reachable_index_pages(root, store.clone(), names.clone(), Arc::clone(&cache))
+            .try_collect::<BTreeSet<_>>().await.unwrap();
+        let current = read::reachable_pages(root, store.clone(), names.clone(), Arc::clone(&cache))
+            .try_collect::<BTreeSet<_>>().await.unwrap();
+        assert_eq!(current.difference(&indexing).cloned().collect::<Vec<_>>(), vec![sketch.clone()]);
+
+        store.delete(&sketch).await.unwrap();
+        let files = BoundedCatalog::reachable_files(root, store, names, &cache).await.unwrap();
+        assert_eq!(files, vec![Arc::new(l0(100))]);
+    }
+
     #[test]
     fn a_change_of_statistics_alone_renames_the_stats_page_and_keeps_the_schema_page() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
