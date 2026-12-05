@@ -1,3 +1,4 @@
+use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
 //! Collection (IDEAL §5): one database at a time, driven by the events that retire its files, never by a pass over
 //! the domain. Several collectors may run for one database at once; no clock and no grace decide a deletion, and a
 //! history pin stops protecting root objects once a keeper witness the collector fetched passes its expiry.
@@ -143,8 +144,59 @@ pub struct ByReachability;
 
 #[async_trait::async_trait]
 impl crate::erasure_writer::domain::Collection for ByReachability {
-    async fn dispose(&self, storage: &crate::erasure_writer::domain::DomainStorage, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> {
-        Collector::over(storage).dispose(ended).await
+    async fn dispose(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
+        use super::erasure::{DISPOSAL_AWAITS_DESTROY, DISPOSAL_AWAITS_RESOLUTION};
+
+        let reclamation = Reclamation::over(storage);
+        let disposed = async {
+            if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
+                && let Some(lost) = pool.lost_end(predecessor).await?
+            {
+                reclamation.release_lost_to_dropped(lost, ended).await?;
+            }
+            Collector::over(storage).dispose(ended).await
+        }.await;
+        match disposed {
+            Ok(()) => {},
+            Err(error) if matches!(error.code.as_str(), DISPOSAL_AWAITS_DESTROY | DISPOSAL_AWAITS_RESOLUTION) => return Ok(DisposalStep::Deferred),
+            Err(error) => return Err(error),
+        }
+        match reclamation.collect_disposed(ended.db()).await {
+            Ok(DisposalProgress::Gone) => Ok(DisposalStep::Gone),
+            Ok(DisposalProgress::Remaining { until }) => Ok(DisposalStep::Remaining { until }),
+            Err(error) if matches!(error.code.as_str(), "rtdb/not-disposed" | DISPOSAL_AWAITS_DESTROY) => Ok(DisposalStep::Deferred),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn collect_parked(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
+        let reclamation = Reclamation::over(storage);
+        reclamation.collect_db(&pool.database(db)).await?;
+        let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(()) };
+        let Some(ended) = pool.lost_end(lost).await? else { return Ok(()) };
+        match reclamation.release_lost(ended).await {
+            Ok(_) => Ok(()),
+            Err(error) if error.code == LOSS_SUCCESSOR_UNROOTED => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn close_fork_edge(&self, storage: &DomainStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+        Reclamation::over(storage).close_fork_edge(parent, child).await
+    }
+
+    async fn audit(&self, storage: &DomainStorage, db: Uuid) -> Result<()> {
+        let audit = Reclamation::over(storage).audit(db).await?;
+        report(storage.domain().as_str(), db, &audit);
+        Ok(())
+    }
+
+    async fn page_unfinished_drop(&self, storage: &DomainStorage, db: Uuid, deadline: Option<Timestamp>) {
+        Collector::over(storage).page_unfinished_drop(db, deadline).await;
+    }
+
+    async fn page_unread_suspension(&self, storage: &DomainStorage, db: Uuid, end: u64, erase_by: Timestamp) {
+        super::erasure::raise_if_suspended_segment_late(storage, db, end, erase_by).await;
     }
 
     async fn collect(
@@ -168,6 +220,21 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
 
     fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::resolved(store, units, database, chain))
+    }
+}
+
+fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
+    tracing::info!(domain, database = %db, members = audit.members.len(),
+        retirements = audit.retirements.values().sum::<usize>(), retiring_databases = audit.retirements.len(),
+        tagged = audit.tagged.values().sum::<usize>(), tagging_databases = audit.tagged.len(),
+        disposed = audit.disposed, strays = audit.strays.len(), "Audited database collection");
+    for member in &audit.unreadable {
+        tracing::warn!(domain, database = %member,
+            "The audit could not read a database's collection state, and names no stray until it can");
+    }
+    for stray in &audit.strays {
+        tracing::error!(domain, key = %stray,
+            "A stored object has no upload tag, no record names it and no root reaches it");
     }
 }
 

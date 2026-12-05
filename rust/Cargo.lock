@@ -5085,7 +5085,6 @@ dependencies = [
  "logkeeper-testkit",
  "parking_lot",
  "reqwest 0.13.4",
- "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",

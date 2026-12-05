@@ -493,7 +493,7 @@ pub(super) async fn within_margin(storage: &crate::erasure_writer::domain::Domai
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
 /// unread and so undropped, waits within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds
 /// open: its drop, which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
-pub async fn raise_if_suspended_segment_late(storage: &crate::erasure_writer::domain::DomainStorage, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
+pub(super) async fn raise_if_suspended_segment_late(storage: &crate::erasure_writer::domain::DomainStorage, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
     if !within_margin(storage, erase_by).await { return false; }
     ErasureIncident::SuspendedSegmentUnread { database, end, erase_by }.raise();
     true

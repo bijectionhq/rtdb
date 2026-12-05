@@ -2,7 +2,6 @@ use std::{sync::{Arc, Weak}, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, Versioned, Writer as LogWriter};
-use rtdb_erasure::Reclamation;
 use rtdb_fold_persisted::{
     persisted::history::ForkFrom,
     placed_roots::{ColdImage, ColdRoot, recovery::{ResealRefused, Withdrawn, Won}},
@@ -26,7 +25,7 @@ use crate::{
     },
 };
 
-use super::{disposal::lost_end, residency::{Residency, handed_off, not_held}};
+use super::residency::{Residency, handed_off, not_held};
 
 /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's
 /// `MultiDatabase::lost_parent`): only once the parent's checked `End` names it as its lost successor.
@@ -38,7 +37,7 @@ pub(super) async fn loss_declared(pool_log: &PoolLog, db: Db, lost_parent: Optio
         return Ok(observed.checked_loss_basis(&log.db).map_err(log_error)?
             .is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()));
     }
-    Ok(lost_end(pool_log, parent).await?.map(rtdb_types::lost_end::LostEnd::successor) == Some(db.0))
+    Ok(pool_log.lost_end(parent).await?.map(rtdb_types::lost_end::LostEnd::successor) == Some(db.0))
 }
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
@@ -201,7 +200,7 @@ impl ForkStorage for NodeStorage {
     /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            Reclamation::over(self.databases.storage()).close_fork_edge(&self.log.database(parent.0), child.0).await
+            self.databases.storage().close_fork_edge(&self.log.database(parent.0), child.0).await
         })
     }
 }
@@ -511,7 +510,7 @@ impl SuspensionWriter for NodeWriter {
         Box::pin(async move {
             let reading = self.serving.writer().read_suspended(to, retry_from).await?;
             if let Some(rtdb_writer::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
-                rtdb_erasure::raise_if_suspended_segment_late(&self.storage, self.db_id.0, end, erase_by).await;
+                self.storage.page_unread_suspension(self.db_id.0, end, erase_by).await;
             }
             Ok(reading)
         })

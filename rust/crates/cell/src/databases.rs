@@ -7,7 +7,6 @@
 
 use std::sync::Arc;
 
-use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::parent_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, MultiDatabase};
@@ -29,8 +28,6 @@ pub trait WriterDatabases: Send + Sync {
     async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
-    /// Disposal by reachability of the database whose log `ended`. Idempotent.
-    async fn dispose(&self, ended: LogEnded) -> Result<()>;
     /// The newest root object of `db_id` (`rtdb_fold_persisted::placed_roots::newest_root`), from which a failover or a move opens.
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
@@ -117,10 +114,6 @@ impl WriterDatabases for DomainDatabases {
 
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
         self.storage.reader_database(db_id.0).await
-    }
-
-    async fn dispose(&self, ended: LogEnded) -> Result<()> {
-        self.storage.dispose(ended).await
     }
 
     fn storage(&self) -> &DomainStorage {

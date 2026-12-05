@@ -20,7 +20,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
-use rtdb_erasure::{ByReachability, Collector};
+use rtdb_erasure::ByReachability;
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects};
 use rtdb_cell::registers::Registers;
@@ -598,7 +598,6 @@ struct DomainDatabases {
 impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.writer_database(db_id.0).await }
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.reader_database(db_id.0).await }
-    async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> { Collector::over(&self.storage).dispose(ended).await }
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }

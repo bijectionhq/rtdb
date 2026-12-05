@@ -544,7 +544,7 @@ mod tests {
 
     /// A disposal that waits for its fork family's custody key destroy fires its `dispose` marker again
     /// [`DISPOSAL_RETRY_MS`](crate::agent::disposal::DISPOSAL_RETRY_MS) later, through the agent's own deferral
-    /// ([`crate::agent::disposal::disposal_deferred`]), and goes ahead at that firing once the destroy is discharged.
+    /// ([`crate::agent::disposal::disposal_retry`]), and goes ahead at that firing once the destroy is discharged.
     #[tokio::test]
     async fn a_deferred_disposal_fires_again_thirty_seconds_on_and_proceeds_once_the_destroy_is_discharged() {
         use logkeeper_contract::Heads;
@@ -557,14 +557,16 @@ mod tests {
             fn wake(&self, db: Db, failover: bool) -> Fut<'_, Outcome> { self.inner.wake(db, failover) }
             fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
             fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> {
-                let disposed = if self.discharged.load(Ordering::SeqCst) {
+                use rtdb_writer::domain::DisposalStep;
+
+                let step = if self.discharged.load(Ordering::SeqCst) {
                     self.disposed.lock().push(Db(ended.db()));
-                    Ok(())
+                    DisposalStep::Gone
                 } else {
-                    Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy, rtdb_erasure::DISPOSAL_AWAITS_DESTROY, "a destroy is owed"))
+                    DisposalStep::Deferred
                 };
-                let retry = crate::agent::disposal::disposal_deferred(disposed, SystemClock.unix_millis());
-                Box::pin(async move { retry })
+                let retry = crate::agent::disposal::disposal_retry(step, SystemClock.unix_millis());
+                Box::pin(async move { Ok(retry) })
             }
             fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
             fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }

@@ -42,10 +42,18 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/agent/disposal.rs"
+        "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the collector locates the declared predecessor and obtains its checked log witness": "checked\\(\\&log,\\s+\\&head\\)\\?;\\s+Ok\\(rtdb_types::lost_end::LostEnd::checked\\(db,\\s+\\&head\\)\\.ok\\(\\)\\)[\\s\\S]*?let\\s+Some\\(lost\\)\\s+=\\s+reclamation\\.lost_predecessor\\(db\\.0\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+Some\\(ended\\)\\s+=\\s+lost_end\\(\\&self\\.log,\\s+lost\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+match\\s+reclamation\\.release_lost\\(ended\\)\\.await\\s+\\{"
+        "the loss witness comes from the checked head": "crate::checked_head\\(&log,\\s+&head\\)\\?;\\s+Ok\\(rtdb_types::lost_end::LostEnd::checked\\(db,\\s+&head\\)\\.ok\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "the collector locates the declared predecessor and obtains its checked log witness": "let\\s+Some\\(lost\\)\\s+=\\s+reclamation\\.lost_predecessor\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+Some\\(ended\\)\\s+=\\s+pool\\.lost_end\\(lost\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+match\\s+reclamation\\.release_lost\\(ended\\)\\.await\\s+\\{"
       }
     }
   ]

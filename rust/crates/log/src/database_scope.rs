@@ -55,6 +55,18 @@ impl PoolLog {
         self
     }
 
+    /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
+    pub async fn lost_end(&self, db: Uuid) -> Result<Option<rtdb_types::lost_end::LostEnd>> {
+        let log = self.database(db);
+        let head = match log.head().await {
+            Ok(versioned) => versioned.value,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(crate::log_error(error)),
+        };
+        crate::checked_head(&log, &head)?;
+        Ok(rtdb_types::lost_end::LostEnd::checked(db, &head).ok())
+    }
+
     /// The log of the pool's database `db`: where a database's address is built.
     pub fn database(&self, db: Uuid) -> DatabaseLog {
         DatabaseLog {

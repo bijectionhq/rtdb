@@ -65,9 +65,9 @@
       ],
       "require": {
         "the disposal pass judges every unfinished result and returns the same result": "let\\s+step\\s+=\\s+self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s+\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}",
-        "disposal paging reads the recorded deadline by database and pool": "let\\s+collector\\s+=\\s+Collector::over\\(\\&self\\.databases\\.storage\\(\\)\\);\\s*match\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{\\s*Ok\\(Some\\(record\\)\\)\\s+=>\\s+\\{\\s*collector\\.page_unfinished_drop\\(db,\\s*Some\\(Timestamp\\(record\\.unreadable_by_micros\\)\\)\\)\\.await;\\s*\\}",
+        "disposal paging reads the recorded deadline by database and pool": "let\\s+storage\\s+=\\s+self\\.databases\\.storage\\(\\);\\s*match\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{\\s*Ok\\(Some\\(record\\)\\)\\s+=>\\s+\\{\\s*storage\\.page_unfinished_drop\\(db,\\s*Some\\(Timestamp\\(record\\.unreadable_by_micros\\)\\)\\)\\.await;\\s*\\}",
         "the dispose request carries the checked witness to the agent pass": "impl DisposalStorage for DisposalRunner\\s*\\{\\s*fn dispose\\(&self, ended: LogEnded\\) -> Fut<'_, Option<Millis>>\\s*\\{\\s*Box::pin\\(self\\.dispose_until\\(ended\\)\\)\\s*\\}",
-        "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*collector\\.page_unfinished_drop\\(db,\\s*None\\)\\.await;\\s*\\}"
+        "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*storage\\.page_unfinished_drop\\(db,\\s*None\\)\\.await;\\s*\\}"
       }
     },
     {

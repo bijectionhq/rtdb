@@ -5,7 +5,7 @@ use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors,
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_log::{DatabaseLog, WitnessSource};
-use rtdb_store::directory::{Registers, log_ended::LogEnded};
+use rtdb_store::directory::Registers;
 use rtdb_types::{LineageSecrets, MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 use rtdb_writer::{Collection, DomainId, DomainOptions, DomainStorage};
@@ -18,10 +18,6 @@ pub struct WriterCollectionStorage(DomainStorage);
 impl WriterCollectionStorage {
     pub fn storage(&self) -> &DomainStorage {
         &self.0
-    }
-
-    pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
-        ByReachability.dispose(&self.0, ended).await
     }
 
     pub async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>, witnesses: Option<&Arc<dyn WitnessSource>>) -> Result<()> {

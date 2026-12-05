@@ -164,10 +164,23 @@ pub trait AdapterErasure: Send + Sync {
     async fn erase(&self, database: &mut crate::MultiDatabase, request: rtdb_types::adapter_erase::EraseRows) -> Result<rtdb_types::adapter_erase::ErasedRows>;
 }
 
-/// The domain's collection and erase passes, as its writers ask for them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DisposalStep {
+    Gone,
+    Deferred,
+    Remaining { until: Timestamp },
+}
+
+/// The domain's collection and erase passes, as its writers and timers ask for them.
 #[async_trait::async_trait]
 pub trait Collection: Send + Sync {
-    async fn dispose(&self, storage: &DomainStorage, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()>;
+    async fn dispose(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep>;
+
+    async fn collect_parked(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()>;
+    async fn close_fork_edge(&self, storage: &DomainStorage, parent: &rtdb_log::DatabaseLog, child: Uuid) -> Result<()>;
+    async fn audit(&self, storage: &DomainStorage, db: Uuid) -> Result<()>;
+    async fn page_unfinished_drop(&self, storage: &DomainStorage, db: Uuid, deadline: Option<Timestamp>);
+    async fn page_unread_suspension(&self, storage: &DomainStorage, db: Uuid, end: u64, erase_by: Timestamp);
 
     /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
     async fn collect(
@@ -545,8 +558,28 @@ impl DomainStorage {
 }
 
 impl DomainStorage {
-    pub async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> {
-        self.collection.dispose(self, ended).await
+    pub async fn dispose(&self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
+        self.collection.dispose(self, pool, ended).await
+    }
+
+    pub async fn collect_parked(&self, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
+        self.collection.collect_parked(self, pool, db).await
+    }
+
+    pub async fn close_fork_edge(&self, parent: &rtdb_log::DatabaseLog, child: Uuid) -> Result<()> {
+        self.collection.close_fork_edge(self, parent, child).await
+    }
+
+    pub async fn audit_collection(&self, db: Uuid) -> Result<()> {
+        self.collection.audit(self, db).await
+    }
+
+    pub async fn page_unfinished_drop(&self, db: Uuid, deadline: Option<Timestamp>) {
+        self.collection.page_unfinished_drop(self, db, deadline).await
+    }
+
+    pub async fn page_unread_suspension(&self, db: Uuid, end: u64, erase_by: Timestamp) {
+        self.collection.page_unread_suspension(self, db, end, erase_by).await
     }
 
     /// Asks the domain's [`Collection`] to collect the database of `log`.
@@ -557,7 +590,7 @@ impl DomainStorage {
     }
 
     /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
-    pub(crate) async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
+    pub async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
         self.collection.run_erasures(self, issuer).await
     }
 
