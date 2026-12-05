@@ -10,9 +10,10 @@ publish.workspace = true
 checkpoint-bench = ["rtdb-format/checkpoint-bench"]
 
 [dependencies]
+rtdb-tx.workspace = true
+rtdb-keys.workspace = true
 rtdb-auth.workspace = true
 libc = "0.2"
-rtdb-resolve.workspace = true
 rtdb-query-columnar.workspace = true
 futures.workspace = true
 rtdb-cell.workspace = true
@@ -50,10 +51,8 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-rtdb-tx.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true
 bytes.workspace = true

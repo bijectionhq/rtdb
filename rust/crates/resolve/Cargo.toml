@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-columnar.workspace = true
 rtdb-expr.workspace = true

@@ -8,9 +8,9 @@ use async_trait::async_trait;
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_query::ClaimReads;
+use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_sql::PreparedDml;
-use rtdb_resolve::{ScheduledOperation, ScheduledWrite, WriteOperation};
+use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, values::TxOp};
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::TransactionResult;
@@ -30,7 +30,7 @@ pub trait PlacedWriteHost: ServingAttachment {
 
     fn require_writable(&self) -> Result<()>;
     fn memory(&self) -> &Arc<MemoryBudget>;
-    fn fingerprint(&self, operations: &[WriteOperation], options: &SubmitOptions) -> Result<[u8; 32]>;
+    fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]>;
     fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
     async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<PreparedDml>) -> Result<()>;
     fn batch_read(batch: &Self::Batch) -> Result<PlacedBatchRead>;
@@ -93,7 +93,7 @@ pub async fn submit_placed_write<A: PlacedWriteHost>(
     let writer = driver.write();
     let retry = RetryKey::from_options(&options)?;
     let options = SubmitOptions { user_metadata: None, ..options };
-    let operations: Vec<WriteOperation> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
+    let operations: Vec<TxOp> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
     let fingerprint = database.fingerprint(&operations, &options)?;
     let first = match open {
         Some(open) => open.resolve_first(|staged| async move {
@@ -113,7 +113,7 @@ pub async fn submit_placed_write<A: PlacedWriteHost>(
 struct FreshRead<'a, A, F> {
     database: &'a Arc<A>,
     driver: &'a Attachment,
-    operations: &'a [WriteOperation],
+    operations: &'a [TxOp],
     options: &'a SubmitOptions,
     now: &'a F,
     cancellation: &'a CancellationToken,

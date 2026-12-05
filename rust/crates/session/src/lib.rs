@@ -41,7 +41,6 @@ pub use adapter::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
 
 
 mod inputs;
-pub use rtdb_resolve::WriteOperation;
 pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments, UploadedSqlArguments};
 
 mod shared_plan_entries;

@@ -21,6 +21,18 @@ pub trait DecisionClock: Send + Sync {
     ) -> Result<FundedCutoff>;
 }
 
+#[async_trait::async_trait]
+pub trait DecisionObserver: Send + Sync {
+    async fn observe(&self) -> Result<DecisionObservation>;
+}
+
+#[async_trait::async_trait]
+impl DecisionObserver for WitnessDecisionClock {
+    async fn observe(&self) -> Result<DecisionObservation> {
+        DecisionClock::observe(self).await
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct FundedCutoff {
     pub decision_before: Timestamp,
@@ -198,8 +210,8 @@ mod tests {
     #[tokio::test]
     async fn a_witness_clock_admits_an_offer_only_while_signed_time_precedes_the_decision() {
         let clock = WitnessDecisionClock::new(std::sync::Arc::new(Fixed(90, 99)), [5; 16]);
-        let first = clock.observe().await.unwrap();
-        let second = clock.observe().await.unwrap();
+        let first = DecisionClock::observe(&clock).await.unwrap();
+        let second = DecisionClock::observe(&clock).await.unwrap();
         assert!(second.covers(first) && second.sequence > first.sequence && first.instant == Timestamp(90));
         assert!(clock.funded_offers_for([5; 16]).await && !clock.funded_offers_for([6; 16]).await);
         let predecessor = Basis::new([5; 16], 7);
@@ -209,7 +221,7 @@ mod tests {
         assert_ne!(clock.funded_certificate(Basis::new([5; 16], 8), first), clock.funded_certificate(predecessor, first));
         assert_eq!(clock.authorize_offer(predecessor, first, Timestamp(99)).await.unwrap_err().code, "rtdb.clock/decision-late");
         let foreign = WitnessDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);
-        assert_eq!(foreign.observe().await.unwrap_err().code, "rtdb.clock/unanswered-challenge");
+        assert_eq!(DecisionClock::observe(&foreign).await.unwrap_err().code, "rtdb.clock/unanswered-challenge");
     }
 
     #[tokio::test]

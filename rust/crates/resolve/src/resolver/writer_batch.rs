@@ -4,24 +4,21 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
-use rtdb_fold_persisted::live::StagedWrite;
-use rtdb_query::ClaimReads;
+use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_fold_persisted::table_catalog::Admission;
-use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, TransactionKey, TxId, rtdb_v1::{ClaimEvidence, claim_scope}};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey, TxId, rtdb_v1::{ClaimEvidence, claim_scope}};
 
 use super::{OpenTransaction, SqlResolve};
-use rtdb_sql::PreparedDml;
-use crate::{ScheduledOperation, ScheduledWrite};
 use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::{TxOp, transact::{Op, session_ops, unnamed_entities}};
 use rtdb_types::transaction_api::submission::SubmitOptions;
+use rtdb_tx::session_write::{WriteBatch, WriteResolver};
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
 /// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.
 /// Its system time stands in for the writer's: `rtdb_tx::transact::session_ops` makes a valid-time bound at it relative.
-pub struct WriterBatch {
+struct WriterBatch {
     base: Read,
     /// Taken while an operation applies, and left empty by one that fails.
     buffer: Option<TransactionBuffer<Snapshot>>,
@@ -31,7 +28,7 @@ pub struct WriterBatch {
 }
 
 impl WriterBatch {
-    pub fn open(base: Read, clock: Timestamp, options: SubmitOptions, resolve: Arc<SqlResolve>) -> Result<Self> {
+    fn open(base: Read, clock: Timestamp, options: SubmitOptions, resolve: Arc<SqlResolve>) -> Result<Self> {
         if options.system_time.is_some() {
             return Err(Anomaly::unsupported("rtdb.multi/system-time", "A database's writer assigns every transaction's system time"));
         }
@@ -42,24 +39,36 @@ impl WriterBatch {
         let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&resolve.context.memory))?;
         Ok(Self { base, buffer: Some(buffer), options, resolve, reads: Arc::default() })
     }
+}
 
+impl WriteResolver for SqlResolve {
+    fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {
+        crate::submission_fingerprint(operations, options, &self.context.database, &self.context.memory)
+    }
+
+    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn WriteBatch>> {
+        Ok(Box::new(WriterBatch::open(base, now, options, self)?))
+    }
+}
+
+#[async_trait::async_trait]
+impl WriteBatch for WriterBatch {
     /// The read the batch resolves against.
-    pub fn base(&self) -> &Read { &self.base }
+    fn base(&self) -> &Read { &self.base }
 
-    pub fn claim_reads(&self) -> &Arc<ClaimReads> { &self.reads }
+    fn claim_reads(&self) -> &Arc<ClaimReads> { &self.reads }
 
     /// The read with the batch's writes so far: what its next operation reads.
-    pub fn read(&self) -> Result<Read> {
+    fn read(&self) -> Result<Read> {
         rtdb_fold_persisted::read::with_own_writes(&self.base, self.buffer.as_ref().ok_or_else(failed)?)
     }
 
     /// The system time standing in for the writer's, which its reads take as their clock.
-    pub fn system_time(&self) -> Result<Timestamp> {
+    fn system_time(&self) -> Result<Timestamp> {
         self.buffer.as_ref().map(|buffer| buffer.tx_key().system_time).ok_or_else(failed)
     }
 
-    pub async fn apply(&mut self, operation: ScheduledOperation<PreparedDml>) -> Result<()> {
-        let operation: TxOp = operation.into_operation().into();
+    async fn apply(&mut self, operation: TxOp) -> Result<()> {
         if !matches!(operation, TxOp::Sql { .. } | TxOp::SqlBytes { .. } | TxOp::InsertDocs { .. } | TxOp::PutDocs { .. }
             | TxOp::PutArrowDocs { .. } | TxOp::WriteArrowDocs { .. } | TxOp::PatchDocs { .. } | TxOp::DeleteDocs { .. }
             | TxOp::EraseDocs { .. })
@@ -75,10 +84,12 @@ impl WriterBatch {
     }
 
     /// The staged operations and the read evidence their writer must check.
-    pub async fn materialize(self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>) -> Result<(Vec<Op>, ClaimEvidence)> {
+    async fn materialize(self: Box<Self>) -> Result<(Vec<Op>, ClaimEvidence)> {
         let base = self.base().clone();
         let reads = Arc::clone(self.claim_reads());
-        let staged = self.stage()?;
+        let staged = self.buffer.ok_or_else(failed)?.stage()?;
+        let storage = &self.resolve.context.storage;
+        let memory = &self.resolve.context.memory;
         let mut ids = BTreeMap::new();
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
@@ -97,8 +108,6 @@ impl WriterBatch {
         };
         Ok((ops, evidence))
     }
-
-    pub fn stage(self) -> Result<StagedWrite> { self.buffer.ok_or_else(failed)?.stage() }
 }
 
 fn failed() -> Anomaly {

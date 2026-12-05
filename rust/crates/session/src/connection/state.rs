@@ -7,7 +7,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
 use rtdb_types::Instant;
-use rtdb_resolve::{ScheduledWrite, SqlParameters, WriteOperation};
+use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use rtdb_types::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
@@ -54,7 +54,7 @@ pub trait SessionService<C: SessionCapture, W: TransactionWrite<C>>: Send + Sync
         Ok(None)
     }
     async fn check_submission_basis(&self, _database: &str, _token: Option<&str>, _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
-    async fn submit(&self, database: &str, operations: Vec<WriteOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx>;
+    async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx>;
     /// Opens a read-write transaction whose statements resolve as they run, against the snapshot its first statement
     /// reads; `None` where its writes resolve only when it commits, and nothing can be read inside it.
     async fn open_transaction(&self, _database: &str, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<Option<W>> {
@@ -64,7 +64,7 @@ pub trait SessionService<C: SessionCapture, W: TransactionWrite<C>>: Send + Sync
     async fn commit_transaction(&self, _database: &str, _open: W, _operations: Vec<W::Operation>, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
         Err(Anomaly::fault("rtdb.node/open-transaction", "This session service opens no transaction"))
     }
-    async fn submit_replay(&self, _database: &str, _operations: Vec<WriteOperation>, _options: SubmitOptions, _permit: ReplaySubmissionPermit, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_replay(&self, _database: &str, _operations: Vec<TxOp>, _options: SubmitOptions, _permit: ReplaySubmissionPermit, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
         Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay"))
     }
     async fn submit_scheduled(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, permit: Option<ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
@@ -608,7 +608,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,
     ) -> Result<Option<TransactionResult>>
     where
-        W: TransactionWrite<C, Operation = rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>>,
+        W: TransactionWrite<C, Operation = rtdb_tx::scheduled_operation::ScheduledOperation<rtdb_sql::PreparedDml>>,
     {
         self.execute_sql_dml(statement, arguments.map(crate::BoundSqlArguments::into_arguments), reuse_plan).await
     }
@@ -617,16 +617,16 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::UploadedSqlArguments>, reuse_plan: bool,
     ) -> Result<Option<TransactionResult>>
     where
-        W: TransactionWrite<C, Operation = rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>>,
+        W: TransactionWrite<C, Operation = rtdb_tx::scheduled_operation::ScheduledOperation<rtdb_sql::PreparedDml>>,
     {
         self.execute_sql_dml(statement, arguments.map(crate::UploadedSqlArguments::into_arguments), reuse_plan).await
     }
 
     async fn execute_sql_dml(
-        &mut self, statement: &crate::PreparedSql, arguments: Option<SqlParameters>, reuse_plan: bool,
+        &mut self, statement: &crate::PreparedSql, arguments: Option<SqlArguments>, reuse_plan: bool,
     ) -> Result<Option<TransactionResult>>
     where
-        W: TransactionWrite<C, Operation = rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>>,
+        W: TransactionWrite<C, Operation = rtdb_tx::scheduled_operation::ScheduledOperation<rtdb_sql::PreparedDml>>,
     {
         let operation = if reuse_plan {
             statement.schedule_dml(arguments)?
@@ -640,7 +640,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         self.execute_operation(write.into()).await
     }
 
-    pub async fn execute_operation(&mut self, operation: WriteOperation) -> Result<Option<TransactionResult>> {
+    pub async fn execute_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
         self.execute_scheduled_operation(operation.into()).await
     }
     pub async fn execute_scheduled_operation(&mut self, operation: W::Operation) -> Result<Option<TransactionResult>> {
@@ -762,7 +762,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             }
         }
     }
-    async fn autonomous(&mut self, operations: Vec<WriteOperation>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
+    async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
         if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_expr::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
@@ -771,13 +771,13 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         rtdb_types::boxed_with(self, |this| this.submit_to(database, operations,
             SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, Submission::Ordinary, None)).await
     }
-    pub async fn submit_tx(&mut self, operations: Vec<WriteOperation>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
+    pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         match self.autonomous(operations, options, CommitMode::Async).await? {
             CommitResult::Submitted(result) => Ok(result),
             _ => Err(Anomaly::fault("rtdb.node/submit-result", "Asynchronous submission returned no source position")),
         }
     }
-    pub async fn execute_tx(&mut self, operations: Vec<WriteOperation>, options: AutonomousTxOptions) -> Result<TransactionResult> {
+    pub async fn execute_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<TransactionResult> {
         match rtdb_types::boxed_with(&mut *self, |this| this.autonomous(operations, options, CommitMode::Sync)).await? {
             CommitResult::Executed(result) => Ok(result),
             _ => Err(Anomaly::fault("rtdb.node/execute-result", "Synchronous execution returned no transaction result")),

@@ -599,7 +599,7 @@ pub struct QueryContext {
     pub(crate) snapshot_tokens: Option<Arc<crate::settings::SnapshotTokenIssuer>>,
     pub(crate) indexes: Arc<[Arc<dyn crate::IndexAccess>]>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
-    pub(crate) claim_reads: Option<Arc<crate::ClaimReads>>,
+    pub(crate) claim_reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>,
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     label_filter: Option<Arc<crate::LabelFilter>>,
@@ -642,7 +642,7 @@ impl QueryContext {
         self
     }
 
-    pub fn with_claim_reads(mut self: Arc<Self>, reads: Option<Arc<crate::ClaimReads>>) -> Arc<Self> {
+    pub fn with_claim_reads(mut self: Arc<Self>, reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>) -> Arc<Self> {
         Arc::make_mut(&mut self).claim_reads = reads;
         self
     }

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_observe::ExecutionObserver;
 use rtdb_sql::PreparedDml;
-use rtdb_resolve::ScheduledOperation;
+use rtdb_tx::scheduled_operation::ScheduledOperation;
 use rtdb_types::{HostClock, MemoryBudget, Result};
 use tokio_util::sync::CancellationToken;
 

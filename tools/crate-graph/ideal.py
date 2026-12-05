@@ -85,7 +85,7 @@ USES = {
     'resolve': 'sql tx',
     'edge': 'cell identity',
     'auth': 'plan',
-    'session': 'auth cell',
+    'session': 'auth cell keys tx',
     'store-api': 'native-api plan',
     'native-api': 'plan',
     'conformance': 'host',
@@ -132,7 +132,7 @@ def permits(src_crate, dst_crate, kind):
             return target in LOWER_LAYERS[source]
         return target == 'Foundation'
     if src == 'session':
-        return target == 'Foundation' or target == 'Query engine' and dst not in PLUGINS
+        return target == 'Foundation' or target == 'Query engine' and dst not in PLUGINS | {'resolve'}
     if src in PROTOCOL_SERVERS:
         return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'session'} or target == 'Foundation'
     return target in LOWER_LAYERS[source]

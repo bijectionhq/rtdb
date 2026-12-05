@@ -1983,3 +1983,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(cell): retire suspension and incident evidence on disposal` (eg-s8/s10-rest). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib completed_storage_disposal_retires_deadlines_timers_and_marks`.
 - `refactor(cell): call collection through writer storage` (eg-s8/w5a-cut). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib agent::disposal`, `cargo test --locked -p rtdb-cell --lib agent::timer_host`, and `cargo test --locked -p rtdb-erasure --lib disposal`.
+
+- `refactor(session): inject transaction batch resolution` (eg-s8/w5a-cut). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx --lib scheduled_operation`, `cargo test --locked -p rtdb-keys --lib claim_reads`, `cargo test --locked -p rtdb-resolve --lib prepared_tests`, and `cargo test --locked -p rtdb-node --test session`.

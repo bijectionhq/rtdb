@@ -7,7 +7,7 @@ use rtdb_format::basis::decode_tx_basis;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::{CatalogSnapshot, QueryContext};
 use rtdb_sql::PreparedDml;
-use rtdb_resolve::{ScheduledOperation, WriteOperation};
+use rtdb_tx::{scheduled_operation::ScheduledOperation, values::TxOp};
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TimeBasis, Timestamp, TxBasis, TxId, rtdb_v1::At};
@@ -367,7 +367,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
         if token.is_some() { self.node.attached_database(database, Some(&self.placement()))?; }
         Ok(())
     }
-    async fn submit(&self, database: &str, operations: Vec<WriteOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.submit_scheduled_async(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, cancellation).await
     }
 

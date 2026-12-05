@@ -26,7 +26,7 @@ pub mod registry;
 mod runtime;
 
 pub use config::NodeOptions;
-pub use database::Database;
+pub use database::{Database, WriteResolverContext};
 use database::{DatabaseFactory, PlacedServingAttachment};
 use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
 
@@ -36,7 +36,7 @@ pub struct NodeServices {
     pub runtime_clock: &'static dyn rtdb_types::HostClock,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn Clock>,
-    pub decision_clock: Option<Arc<dyn rtdb_resolve::DecisionObserver>>,
+    pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
     pub catalog_users: Arc<dyn CatalogUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
@@ -51,6 +51,7 @@ pub struct NodeServices {
 
 /// Process-supplied initialization and ordered index capabilities for this runtime.
 pub struct RuntimeAssembly {
+    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::session_write::WriteResolver>,
     pub initialize: fn(&'static dyn rtdb_types::HostClock),
     pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
     pub ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,
@@ -132,7 +133,7 @@ impl Node {
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
         services.indexes.insert(0, (assembly.ordered_index)());
         let write_event_origins = services.write_event_origins;
-        let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory,
+        let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
             indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }), options });

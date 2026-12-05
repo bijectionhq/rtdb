@@ -47,6 +47,22 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
     rtdb_metrics::storage_trace::install();
     rtdb_metrics::install_thread_cpu_clock();
     let assembly = RuntimeAssembly {
+        write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
+            footprint_grants: input.footprint_grants,
+            decision_clock: input.decision_clock,
+            write_event_origins: input.write_event_origins,
+            owned_witness_scope: None,
+            database: input.database,
+            storage: Arc::clone(input.files.engine_files()),
+            memory: input.memory,
+            query_options: input.query_options,
+            indexes: input.indexes,
+            cancellation: input.cancellation,
+            default_tz: input.default_timezone,
+            authorization: input.authorization,
+            execution_observer: input.execution_observer,
+            tracer: input.tracer,
+        })),
         initialize: |clock| {
             rtdb_session::install_host_expression_environment(clock);
             rtdb_session::install_expression_effects();

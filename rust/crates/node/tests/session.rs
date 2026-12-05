@@ -7,7 +7,7 @@ use parking_lot::Mutex;
 use rtdb_types::MemoryBudget;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_session::node_runtime::Database;
-use rtdb_session::{connection::{OpenWrite, PlacedWrite, Session, SessionService}, QueryCapture, QueryHead, WriteOperation};
+use rtdb_session::{connection::{OpenWrite, PlacedWrite, Session, SessionService}, QueryCapture, QueryHead};
 use rtdb_session::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus}};
 use rtdb_plan::AccessMode;
 use rtdb_tx::{SqlArguments, TxOp};
@@ -50,7 +50,7 @@ impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Dat
         Ok(TimeBasis { databases: BTreeMap::from([("xtdb".into(), vec![Some(Instant::new(state.clock, 0).unwrap())])]) })
     }
     async fn await_basis(&self, _: Option<TxBasis>, _: Duration, _: &CancellationToken) -> Result<()> { self.state.lock().observations.push("await-basis"); Ok(()) }
-    async fn submit(&self, database: &str, operations: Vec<WriteOperation>, options: SubmitOptions, _: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, _: &CancellationToken) -> Result<SubmittedTx> {
         let mut state = self.state.lock();
         state.observations.push("submit");
         state.submissions.push((database.into(), operations.into_iter().map(Into::into).collect(), options));
@@ -62,7 +62,7 @@ impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Dat
         Ok(match &state.abort { Some(error) => TransactionResult::Aborted { tx_key, error: Some(rtdb_format::transaction_result::RetainedAnomaly::new(error.clone(), &rtdb_types::MemoryBudget::new(1_000_000)).unwrap()) }, None => TransactionResult::Committed { tx_key } })
     }
 }
-fn operation() -> WriteOperation { WriteOperation::sql("INSERT INTO foo (_id) VALUES (1)".into(), None) }
+fn operation() -> TxOp { TxOp::sql("INSERT INTO foo (_id) VALUES (1)".into(), None) }
 fn read_only() -> TransactionSettings { TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings::default())), ..Default::default() } }
 fn read_write() -> TransactionSettings { TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings::default())), ..Default::default() } }
 
@@ -208,11 +208,11 @@ async fn consecutive_sql_argument_batches_coalesce_without_collapsing_an_absent_
     session.begin().unwrap();
     for value in [1, 2] {
         let args = SqlArguments::from_rows(vec![vec![Value::I64(value)]], &memory).unwrap();
-        session.execute_operation(WriteOperation::sql(sql.clone(), Some(args.into()))).await.unwrap();
+        session.execute_operation(TxOp::sql(sql.clone(), Some(args))).await.unwrap();
     }
-    session.execute_operation(WriteOperation::sql(sql.clone(), None)).await.unwrap();
+    session.execute_operation(TxOp::sql(sql.clone(), None)).await.unwrap();
     let empty = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::I64)], vec![], &memory).unwrap();
-    session.execute_operation(WriteOperation::sql(sql, Some(empty.into()))).await.unwrap();
+    session.execute_operation(TxOp::sql(sql, Some(empty))).await.unwrap();
     session.commit_tx(None).await.unwrap();
     let state = service.state.lock(); let ops = &state.submissions[0].1;
     assert_eq!(ops.len(), 3);
@@ -360,9 +360,9 @@ async fn buffered_sql_owns_its_charge_until_rollback_or_commit() {
     let mut session = service.session();
     session.set_auto_commit(false).await.unwrap();
     let baseline = service.memory.used_bytes();
-    session.execute_operation(WriteOperation::sql("x".repeat(2048), None)).await.unwrap();
+    session.execute_operation(TxOp::sql("x".repeat(2048), None)).await.unwrap();
     assert!(service.memory.used_bytes() >= baseline + 2048);
-    assert!(session.execute_operation(WriteOperation::sql("x".repeat(8192), None)).await.is_err());
+    assert!(session.execute_operation(TxOp::sql("x".repeat(8192), None)).await.is_err());
     session.rollback_tx().unwrap();
     assert_eq!(service.memory.used_bytes(), baseline);
     session.execute_operation(operation()).await.unwrap();

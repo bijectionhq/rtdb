@@ -44,12 +44,13 @@
         "rust/crates/session/src/node_runtime/database.rs"
       ],
       "require": {
-        "the placed resolver uses the supplied read and the attachment resources": "fn open_batch\\([^\\n]*\\) -> Result<Self::Batch> \\{\\s*rtdb_resolve::WriterBatch::open\\(read\\.into_engine_read\\(\\),\\s+now,\\s+options,\\s+Arc::clone\\(&self\\.resolve\\)\\)\\s*\\}[\\s\\S]*?async fn materialize_batch\\([^\\n]*\\) -> Result<\\(rtdb_cell::database_handle::transaction::ResolvedEffects,\\s+rtdb_types::rtdb_v1::ClaimEvidence\\)> \\{\\s*batch\\.materialize\\(self\\.storage\\.engine_files\\(\\),\\s+&self\\.memory\\)\\.await\\.map\\(\\|\\(ops, evidence\\)\\| \\(ops\\.into\\(\\), evidence\\)\\)\\s*\\}"
+        "the placed resolver uses the supplied read and the attachment resources": "fn open_batch\\([^\\n]*\\) -> Result<Self::Batch> \\{\\s*Arc::clone\\(&self\\.resolve\\)\\.open\\(read\\.into_engine_read\\(\\),\\s+now,\\s+options\\)\\s*\\}[\\s\\S]*?async fn materialize_batch\\([^\\n]*\\) -> Result<\\(rtdb_cell::database_handle::transaction::ResolvedEffects,\\s+rtdb_types::rtdb_v1::ClaimEvidence\\)> \\{\\s*batch\\.materialize\\(\\)\\.await\\.map\\(\\|\\(ops, evidence\\)\\| \\(ops\\.into\\(\\), evidence\\)\\)\\s*\\}"
       }
     },
     {
       "paths": ["rust/crates/resolve/src/resolver/writer_batch.rs"],
       "require": {
+        "materialization uses the resolver's attachment files and budget": "let\\s+storage\\s+=\\s+&self\\.resolve\\.context\\.storage;\\s+let\\s+memory\\s+=\\s+&self\\.resolve\\.context\\.memory;[\\s\\S]*?let\\s+mut\\s+admission\\s+=\\s+Admission::read\\(memory\\)\\?;\\s+let\\s+found\\s+=\\s+rtdb_fold_persisted::persisted::entities_ever\\(base\\.head\\(\\),\\s+storage,",
         "materialization binds the read footprint to the original batch cut": "let\\s+base\\s+=\\s+self\\.base\\(\\)\\.clone\\(\\);\\s+let\\s+reads\\s+=\\s+Arc::clone\\(self\\.claim_reads\\(\\)\\);[\\s\\S]*?let\\s+evidence\\s+=\\s+ClaimEvidence\\s+\\{\\s+scope:\\s+claim_scope\\(base\\.cut\\(\\)\\.basis\\),\\s+footprint:\\s+reads\\.footprint\\(\\),\\s+\\};\\s*Ok\\(\\(ops, evidence\\)\\)"
       }
     },

@@ -2,16 +2,16 @@ use std::sync::Arc;
 
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryBudget;
-use rtdb_resolve::{DocumentInput, SqlParameters, WriteOperation};
+use rtdb_tx::values::{ArrowDocuments, SqlArguments, TxOp};
 use rtdb_types::{LogicalType, Result, StructFields, TableRef, Value};
 
 /// The admitted Arrow arguments of a prepared SQL statement.
 #[derive(Clone)]
-pub struct BoundSqlArguments(SqlParameters);
+pub struct BoundSqlArguments(SqlArguments);
 
 impl BoundSqlArguments {
     pub fn from_canonical_row(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        SqlParameters::from_canonical_arrow_row(batch, memory).map(Self)
+        SqlArguments::from_canonical_arrow_row(batch, memory).map(Self)
     }
 
     pub fn page(&self) -> &OwnedBatch {
@@ -26,17 +26,17 @@ impl BoundSqlArguments {
         self.0.execution_types()
     }
 
-    pub(crate) fn into_arguments(self) -> SqlParameters {
+    pub(crate) fn into_arguments(self) -> SqlArguments {
         self.0
     }
 }
 
 /// Positional arguments admitted from a protocol upload, retaining every Arrow page through submission.
-pub struct UploadedSqlArguments(SqlParameters);
+pub struct UploadedSqlArguments(SqlArguments);
 
 impl UploadedSqlArguments {
     pub fn from_arrow(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        SqlParameters::from_arrow(batch, memory).map(Self)
+        SqlArguments::from_arrow(batch, memory).map(Self)
     }
 
     pub fn types(&self) -> &[LogicalType] {
@@ -47,36 +47,36 @@ impl UploadedSqlArguments {
         self.0.append(next.0)
     }
 
-    pub(crate) fn arguments(&self) -> &SqlParameters {
+    pub(crate) fn arguments(&self) -> &SqlArguments {
         &self.0
     }
 
-    pub(crate) fn into_arguments(self) -> SqlParameters {
+    pub(crate) fn into_arguments(self) -> SqlArguments {
         self.0
     }
 }
 
 /// A funded batch of documents admitted for a write.
-pub struct IngestDocuments(DocumentInput);
+pub struct IngestDocuments(ArrowDocuments);
 
 impl IngestDocuments {
     pub fn from_arrow(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        DocumentInput::from_ingest_batch(batch, memory).map(|documents| documents.map(Self))
+        ArrowDocuments::from_ingest_batch(batch, memory).map(|documents| documents.map(Self))
     }
 
     pub fn from_flight(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        match DocumentInput::from_batch(batch, memory)? {
+        match ArrowDocuments::from_batch(batch, memory)? {
             Some(documents) => Ok(Some(Self(documents))),
             None => Self::from_arrow(batch, memory),
         }
     }
 
     pub fn from_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        DocumentInput::from_owned_payload(batch, memory).map(|documents| documents.map(Self))
+        ArrowDocuments::from_owned_payload(batch, memory).map(|documents| documents.map(Self))
     }
 
     pub fn coalesce(pages: Vec<Self>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        DocumentInput::coalesce_pages(pages.into_iter().map(|page| page.0).collect(), memory).map(Self)
+        ArrowDocuments::coalesce_pages(pages.into_iter().map(|page| page.0).collect(), memory).map(Self)
     }
 
     pub fn row_count(&self) -> usize {
@@ -85,19 +85,19 @@ impl IngestDocuments {
 }
 
 /// A document write prepared by the session for submission.
-pub struct PutDocuments(WriteOperation);
+pub struct PutDocuments(TxOp);
 
 impl PutDocuments {
     pub fn arrow(table: TableRef, documents: IngestDocuments) -> Self {
-        Self(WriteOperation::put_arrow(table, documents.0))
+        Self(TxOp::put_arrow(table, documents.0))
     }
 
     pub fn rows(table: TableRef, rows: Vec<StructFields<Value>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        WriteOperation::put_rows(table, rows, memory).map(Self)
+        TxOp::put_rows(table, rows, memory).map(Self)
     }
 }
 
-impl From<PutDocuments> for WriteOperation {
+impl From<PutDocuments> for TxOp {
     fn from(write: PutDocuments) -> Self {
         write.0
     }

@@ -4,7 +4,12 @@ use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_types::MemoryBudget;
 use crate::connection::placed_receipts::AwaitAuthority;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_resolve::{ResolveContext, SqlResolve};
+use rtdb_tx::{
+    decision_clock::DecisionObserver, scheduled_operation::{ScheduledOperation, ScheduledWrite},
+    session_write::{WriteBatch, WriteResolver}, values::TxOp,
+};
+use rtdb_types::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
+use rtdb_types::Timestamp;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
@@ -29,7 +34,7 @@ pub struct Database {
     pub(crate) protected_equality_epoch: uuid::Uuid,
     name: String,
     pub(crate) storage: DatabaseFiles,
-    pub(crate) resolve: Arc<SqlResolve>,
+    resolve: Arc<dyn WriteResolver>,
     pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<Attachment>,
     placement_token: Arc<PlacementToken>,
@@ -123,22 +128,22 @@ impl crate::AdapterLifecycleAttachment for Database {
 
 #[async_trait::async_trait]
 impl crate::connection::PlacedWriteHost for Database {
-    type Batch = rtdb_resolve::WriterBatch;
+    type Batch = Box<dyn WriteBatch>;
 
     fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
 
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-    fn fingerprint(&self, operations: &[rtdb_resolve::WriteOperation], options: &rtdb_types::transaction_api::submission::SubmitOptions) -> Result<[u8; 32]> {
-        rtdb_resolve::submission_fingerprint(operations, options, self.name(), &self.memory)
+    fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {
+        self.resolve.fingerprint(operations, options)
     }
 
-    fn open_batch(&self, read: DatabaseRead, now: rtdb_types::Timestamp, options: rtdb_types::transaction_api::submission::SubmitOptions) -> Result<Self::Batch> {
-        rtdb_resolve::WriterBatch::open(read.into_engine_read(), now, options, Arc::clone(&self.resolve))
+    fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch> {
+        Arc::clone(&self.resolve).open(read.into_engine_read(), now, options)
     }
 
-    async fn apply_batch(batch: &mut Self::Batch, operation: rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
-        batch.apply(operation).await
+    async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
+        batch.apply(operation.into_operation()).await
     }
 
     fn batch_read(batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {
@@ -151,17 +156,34 @@ impl crate::connection::PlacedWriteHost for Database {
     }
 
     async fn materialize_batch(&self, batch: Self::Batch) -> Result<(rtdb_cell::database_handle::transaction::ResolvedEffects, rtdb_types::rtdb_v1::ClaimEvidence)> {
-        batch.materialize(self.storage.engine_files(), &self.memory).await.map(|(ops, evidence)| (ops.into(), evidence))
+        batch.materialize().await.map(|(ops, evidence)| (ops.into(), evidence))
     }
 }
 
+pub struct WriteResolverContext {
+    pub footprint_grants: FootprintGrantOptions,
+    pub decision_clock: Option<Arc<dyn DecisionObserver>>,
+    pub write_event_origins: bool,
+    pub database: String,
+    pub files: DatabaseFiles,
+    pub memory: Arc<MemoryBudget>,
+    pub query_options: rtdb_query::QueryOptions,
+    pub indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>,
+    pub cancellation: CancellationToken,
+    pub default_timezone: String,
+    pub authorization: Arc<dyn TransactionAuthorization>,
+    pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+    pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
+}
+
 pub(crate) struct DatabaseFactory {
+    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn WriteResolver>,
     pub options: NodeOptions,
     pub memory: Arc<MemoryBudget>,
     /// The execution budget's child that every query on this node reserves from.
     pub query_memory: Arc<MemoryBudget>,
     pub clock: Arc<dyn Clock>,
-    pub decision_clock: Option<Arc<dyn rtdb_resolve::DecisionObserver>>,
+    pub decision_clock: Option<Arc<dyn DecisionObserver>>,
     pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
@@ -178,16 +200,15 @@ impl DatabaseFactory {
         let memory = Arc::clone(&self.memory);
         let query_cpu = Arc::new(rtdb_query::QueryCpu::default());
         let cancellation = parent.child_token();
-        let resolve = Arc::new(SqlResolve::new(ResolveContext {
+        let resolve = (self.write_resolver)(WriteResolverContext {
             footprint_grants: self.options.footprint_grants,
             decision_clock: self.decision_clock.clone(),
             write_event_origins: self.write_event_origins,
-            owned_witness_scope: None,
-            database: name.clone(), storage: Arc::clone(storage.engine_files()), memory: Arc::clone(&memory),
+            database: name.clone(), files: storage.clone(), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             indexes: Arc::clone(&self.indexes),
-            cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
-            execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() }));
+            cancellation: cancellation.clone(), default_timezone: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
+            execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
         let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.database_id() };
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         Ok(Arc::new(Database {

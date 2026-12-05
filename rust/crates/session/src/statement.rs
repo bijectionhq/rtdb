@@ -10,7 +10,7 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_sql::PreparedDml;
-use rtdb_resolve::{ScheduledOperation, SqlParameters, WriteOperation};
+use rtdb_tx::{scheduled_operation::ScheduledOperation, values::{SqlArguments, TxOp}};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, LogicalType, MemoryBudget, PgType, Result, Value};
 
 /// The search path and parameter types a protocol binds for a request.
@@ -520,13 +520,13 @@ impl PreparedSql {
     /// Preserves absent arguments and an explicitly empty argument batch as distinct source operations.
     /// SQL argument-width validation belongs to submission and transaction resolution.
     /// Table lookup occurs during transaction resolution.
-    pub fn dml_operation(&self, arguments: Option<SqlParameters>) -> Result<WriteOperation> {
+    pub fn dml_operation(&self, arguments: Option<SqlArguments>) -> Result<TxOp> {
         if !self.is_dml() { return Err(kind_error()); }
-        Ok(WriteOperation::sql(self.data.source.clone(), arguments))
+        Ok(TxOp::sql(self.data.source.clone(), arguments))
     }
 
     /// Schedules a write with access to the statement-local static plan.
-    pub fn schedule_dml(&self, arguments: Option<SqlParameters>) -> Result<ScheduledOperation<PreparedDml>> {
+    pub fn schedule_dml(&self, arguments: Option<SqlArguments>) -> Result<ScheduledOperation<PreparedDml>> {
         let PreparedResult::Dml { static_source } = &self.data.result else { return Err(kind_error()); };
         if let Some(slot) = static_source {
             let prepared = slot.get().or_else(|| {

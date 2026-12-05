@@ -93,7 +93,7 @@ If it did not, all expression and plan use would move above the writer and appli
 The transaction-side plan use validated search analyzers, which belongs to `rtdb-text`.
 The expression use bounded allocation for missing-document-ID diagnostics, which belongs to the value in `rtdb-types`.
 `rtdb-resolve` evaluates against the captured read view and returns the resolved effects through `rtdb-tx`'s port.
-The session's database assembly supplies that resolver to the writer.
+The host supplies the resolver at database assembly, and the session calls it through the transaction batch port.
 The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` and the rest of Query engine.
 
 ## 5. Query engine
@@ -182,7 +182,7 @@ The cell supplies names, rotations, root sets and signing keys through its read 
 The session uses the cell for database lookup, attachment and lifecycle.
 A placed attachment shares its database handle, files, memory, read tokens and clock across concrete query, write, feed, Store, custody, lifecycle and health ports.
 Session admission binds a permitted verb to the current attachment and selects its unscoped, labelled or managed workload route.
-The session gives `rtdb-resolve` buffered SQL and document writes for resolution against a captured view.
+The session sends buffered SQL and document writes to the injected resolver against a captured view.
 The session owns the prepared-statement cache, keyed by statement text, and the memory the cache retains.
 Prepared statements keep a weak reference to the cache for rebinding and hand the executor a plan and captured context.
 Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
@@ -191,7 +191,7 @@ Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
 Database lifecycle, placement and kernel access go through the cell's contracts.
 
 **Allowed dependencies.** `rtdb-auth` may use Foundation and `rtdb-plan` for catalog users.
-`rtdb-session` may use Foundation, Query engine except side-index plug-ins, `rtdb-auth` for credentials and `rtdb-cell` for lifecycle and database handles.
+`rtdb-session` may use Foundation, Query engine except side-index plug-ins and the concrete resolver, `rtdb-auth` for credentials, `rtdb-cell` for lifecycle and database handles, `rtdb-tx` for write inputs and batch resolution, and `rtdb-keys` for claim footprints.
 
 ## 9. Protocols
 

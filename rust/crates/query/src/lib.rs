@@ -9,8 +9,6 @@ mod cell_opener;
 pub use label_scope::LabelFilter;
 pub use cell_opener::{CellOpener, OpenRow, Opened};
 mod cursor;
-mod claim_reads;
-pub use claim_reads::ClaimReads;
 mod operators;
 mod limit_bounds;
 mod list;

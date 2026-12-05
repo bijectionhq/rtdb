@@ -7,7 +7,9 @@ use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{StoredEvent, StoredOperation};
+#[cfg(test)]
 use rtdb_format::decision_clock::DecisionObservation;
+use rtdb_tx::decision_clock::DecisionObserver;
 use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
@@ -52,20 +54,7 @@ use transaction_reads::TransactionReads;
 mod transaction_writes;
 use transaction_writes::TransactionWrites;
 mod writer_batch;
-pub use writer_batch::WriterBatch;
 mod footprint;
-
-#[async_trait]
-pub trait DecisionObserver: Send + Sync {
-    async fn observe(&self) -> Result<DecisionObservation>;
-}
-
-#[async_trait]
-impl DecisionObserver for rtdb_tx::WitnessDecisionClock {
-    async fn observe(&self) -> Result<DecisionObservation> {
-        rtdb_tx::DecisionClock::observe(self).await
-    }
-}
 
 #[derive(Clone)]
 pub struct ResolveContext {

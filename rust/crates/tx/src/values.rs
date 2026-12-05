@@ -1441,6 +1441,70 @@ pub enum TxOp {
 }
 
 impl TxOp {
+    pub fn sql(sql: String, parameters: Option<SqlArguments>) -> Self {
+        Self::Sql { sql, args: parameters }
+    }
+
+    pub fn put_arrow(table: TableRef, documents: ArrowDocuments) -> Self {
+        Self::PutArrowDocs { table, documents }
+    }
+
+    pub fn put_rows(
+        table: TableRef,
+        rows: Vec<StructFields<Value>>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        Ok(Self::PutDocs {
+            table,
+            documents: Documents::new(rows, memory)?,
+            valid_from: None,
+            valid_to: None,
+        })
+    }
+
+    pub fn durable_range(
+        relation: rtdb_types::RangeRelation,
+        basis: rtdb_types::TransactionKey,
+        scope: rtdb_format::PlacedAttemptScope,
+        frontier: i64,
+        until: Timestamp,
+        region: Option<Arc<rtdb_types::range_evidence::RangeEvidence>>,
+    ) -> Self {
+        Self::CheckDurableRange {
+            relation,
+            basis,
+            scope,
+            frontier,
+            until,
+            region,
+        }
+    }
+
+    pub fn retained_bytes(&self, overflow: fn() -> Anomaly) -> Result<usize> {
+        Ok(match self {
+            Self::FundedControl(control) => control.retained_bytes()?,
+            Self::FundedDeadline { .. } | Self::FundedClockSlot { .. } => 0,
+            Self::FootprintGrant(op) => op.retained_bytes(),
+            Self::CheckDurableRange {
+                relation, region, ..
+            } => {
+                relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes())
+            }
+            Self::Sql { sql, .. } | Self::SqlBytes { sql, .. } => sql.capacity(),
+            Self::InsertDocs { table, .. }
+            | Self::PutDocs { table, .. }
+            | Self::PutArrowDocs { table, .. }
+            | Self::WriteArrowDocs { table, .. }
+            | Self::PatchDocs { table, .. }
+            | Self::DeleteDocs { table, .. }
+            | Self::EraseDocs { table, .. } => table
+                .schema
+                .capacity()
+                .checked_add(table.table.capacity())
+                .ok_or_else(overflow)?,
+        })
+    }
+
     pub(crate) fn requires_source_order(&self) -> bool {
         matches!(self, Self::FundedControl(_) | Self::FundedDeadline { .. } | Self::FundedClockSlot { .. }
             | Self::FootprintGrant(_) | Self::CheckDurableRange { .. })
