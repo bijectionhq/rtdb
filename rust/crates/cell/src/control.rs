@@ -266,7 +266,6 @@ impl ControlPlane {
 
     async fn push_grant_roots(&self, pool: &Pool, version: u64) {
         let membership = self.edge.membership();
-        let _ = tokio::time::timeout(ROOT_NOTIFY_TIMEOUT, membership.refresh(self.registers(), pool)).await;
         let Some(view) = membership.pool(pool) else { return };
         let request = peer::Request::RootsRotated { pool: pool.clone(), version };
         let addresses: Vec<_> = view.live_nodes(self.clock.unix_millis())

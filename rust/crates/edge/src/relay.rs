@@ -34,10 +34,13 @@ pub struct NodeHandler {
     pub flight: Option<Arc<dyn FlightIngress>>,
     pub feed_notices: Option<Arc<rtdb_cell::feed_notices::PeerNotices>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
+    pub membership: Arc<rtdb_cell::membership::Membership>,
 }
 
 #[async_trait::async_trait]
 impl Handler for NodeHandler {
+    fn pool_membership(&self) -> Option<&rtdb_cell::membership::Membership> { Some(&self.membership) }
+
     async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
             Request::Move { db_id, to: Some(to) } => done(self.node.move_to(db_id, &to).await),

@@ -5,7 +5,7 @@ umask 077
 # ECS injects secrets as environment variables, and rtdb-multi reads its identity and configuration only from files.
 # Flags the caller passes come after the ones added here, so the caller's win.
 case "${1:-}" in
-    node | worker)
+    node | worker | ingress)
         command=$1
         shift
         directory=$(mktemp -d /tmp/rtdb-multi.XXXXXXXX)
@@ -13,16 +13,16 @@ case "${1:-}" in
             printf '%s' "$RTDB_TRUST" > "$directory/trust.pem"
             set -- --trust "$directory/trust.pem" "$@"
         fi
-        if [ -n "${RTDB_CERTIFICATE:-}" ]; then
+        if [ "$command" != ingress ] && [ -n "${RTDB_CERTIFICATE:-}" ]; then
             printf '%s' "$RTDB_CERTIFICATE" > "$directory/certificate.pem"
             printf '%s' "${RTDB_PRIVATE_KEY:?Missing private key for RTDB_CERTIFICATE}" | base64 --decode > "$directory/private-key.der"
             set -- --certificate "$directory/certificate.pem" --private-key "$directory/private-key.der" "$@"
         fi
-        if [ -n "${RTDB_CONFIGURATION:-}" ]; then
+        if [ "$command" != ingress ] && [ -n "${RTDB_CONFIGURATION:-}" ]; then
             printf '%s' "$RTDB_CONFIGURATION" > "$directory/config.yaml"
             set -- --config "$directory/config.yaml" "$@"
         fi
-        if [ -n "${ECS_CONTAINER_METADATA_URI_V4:-}" ]; then
+        if [ "$command" != ingress ] && [ -n "${ECS_CONTAINER_METADATA_URI_V4:-}" ]; then
             address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
             set -- --advertise-host "$address" "$@"
         fi

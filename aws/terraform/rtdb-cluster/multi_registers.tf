@@ -39,8 +39,8 @@
 # An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches the sharded `head/<pool>/<hh>/<db>` (r4 Q8).
 # Readers (r4 §5.2): nodes read every pool's heads, names and fork attachments, plus the cell's named records, for authorized adapter lookups.
 # Nodes read their own pool's members, aliases, timers and domain, the cell's routes and keeper hints.
-# The control role reads every pool's membership, aliases and domain. Workers read their pool's membership snapshot.
-# Ingress maps pool SNI to a node using the pool's published membership snapshot.
+# Control and ingress discover published pools and bootstrap gossip from their member advertisements.
+# Workers bootstrap gossip from their own pool's member advertisements.
 #
 # Which bucket: a separate registers bucket, not prefixes in the domain data bucket. Three reasons.
 #   1. The data bucket holds immutable objects (L3), the registers bucket mutable ones. Only here can the bucket
@@ -108,12 +108,12 @@ locals {
       swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-pending", "headfeed-summary"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v4/", "fork-retry-watermark/${unit.pool}/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "due/${unit.pool}/shards", "due/${unit.pool}/summary/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/index/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
       delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/", "deadline-receipt/${local.multi_config.cell}/", "retry/${unit.pool}/v4/"]
       } : unit.role == "worker" ? {
-      read   = ["member/${unit.pool}/", "membership/${unit.pool}/"]
+      read   = ["member/${unit.pool}/"]
       create = ["member/${unit.pool}/"]
       swap   = ["member/${unit.pool}/"]
       delete = ["member/${unit.pool}/"]
       } : {
-      read   = [for pool in local.multi_pools : "membership/${pool}/"]
+      read   = [for pool in local.multi_pools : "member/${pool}/"]
       create = []
       swap   = []
       delete = []
@@ -129,7 +129,7 @@ locals {
       [local.multi_route_prefix, local.multi_named_prefix],
       local.multi_control_root_records, local.multi_control_root_feed_state, local.multi_control_root_feed_entries,
       local.multi_services ? ["quarantine/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : [],
-      flatten([for pool in local.multi_pools : [for kind in ["membership", "member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
+      flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
       flatten([for pool in local.multi_pools : ["name/${pool}/v2/", "fork-attachment/${pool}/"]]),
     )
     create = concat([local.multi_route_prefix, local.multi_named_prefix],
@@ -267,16 +267,16 @@ locals {
         Effect    = "Allow"
         Action    = "s3:ListBucket"
         Resource  = local.multi_registers_arn
-        Condition = { StringLike = { "s3:prefix" = key == "ingress" ? concat(["membership/"], [for prefix in grants.read : "${prefix}snapshot"]) : concat(
+        Condition = { StringLike = { "s3:prefix" = concat(
           [for prefix in grants.read : "${prefix}*"],
-          key == "control" ? ["membership/"] : [],
+          contains(["ingress", "control"], key) ? ["membership/"] : [],
         ) } }
       },
       {
         Sid      = "RegistersRead"
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = [for prefix in grants.read : "${local.multi_registers_arn}/${prefix}${key == "ingress" ? "snapshot" : "*"}"]
+        Resource = [for prefix in grants.read : "${local.multi_registers_arn}/${prefix}*"]
       },
     ],
     length(grants.create) == 0 ? [] : [{

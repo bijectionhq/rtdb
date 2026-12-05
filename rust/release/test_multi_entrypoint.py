@@ -64,13 +64,13 @@ class MultiEntrypointTests(unittest.TestCase):
         self.assertEqual(arguments, ["worker", "--config", "config.yaml", "--trust", "trust.pem", "--identity-url", "https://identity"])
         self.assertEqual(files, {"trust.pem": b"trust", "config.yaml": b"config"})
 
-    def test_ingress_holds_no_identity_configuration_or_advertised_address(self):
+    def test_ingress_gets_only_the_public_trust_anchor(self):
         arguments, files = self.launch(
             "ingress", "--cell", "cell-a",
-            RTDB_TRUST="trust", RTDB_CONFIGURATION="config", ECS_CONTAINER_METADATA_URI_V4="fixture",
+            RTDB_TRUST="trust", RTDB_CONFIGURATION="config", RTDB_CERTIFICATE="ignored", ECS_CONTAINER_METADATA_URI_V4="fixture",
         )
-        self.assertEqual(arguments, ["ingress", "--cell", "cell-a"])
-        self.assertEqual(files, {})
+        self.assertEqual(arguments, ["ingress", "--trust", "trust.pem", "--cell", "cell-a"])
+        self.assertEqual(files, {"trust.pem": b"trust"})
 
     def test_certificate_without_private_key_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError) as raised:

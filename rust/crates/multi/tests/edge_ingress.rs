@@ -41,7 +41,12 @@ impl Cluster {
     async fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = Edge::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, &TestHostClock);
-        routes.refresh_membership().await.unwrap();
+        let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60)).unwrap();
+        let client = rtdb_cell::membership::MembershipClient::new(self.cell.as_str(), authority.trust()).unwrap();
+        routes.membership().refresh_node(
+            &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), &SystemClock,
+            Duration::from_secs(10), false,
+        ).await.unwrap();
         Ingress::new(routes, options).unwrap()
     }
 }

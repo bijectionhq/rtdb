@@ -143,6 +143,7 @@ locals {
     ])
     ingress = concat(["ingress"], [
       "--cell", local.multi_config.cell,
+      "--trust", "trust.pem",
       "--registers", local.multi_registers,
       "--listen", "0.0.0.0:${local.multi_pgwire_port}",
       "--node-client-port", tostring(local.multi_client_port),

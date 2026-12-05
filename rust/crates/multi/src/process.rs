@@ -1,8 +1,8 @@
 //! Starts the `rtdb-multi` service modes: node, worker, ingress (the edge) and control (SPEC §6.1, SPEC r4 §3.3).
 //!
-//! Each process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
-//! edge only splices bytes and holds none. No mode keeps
-//! durable state (R2); no mode needs a control service to serve (R4).
+//! The edge holds only the public trust anchor for membership gossip and splices client traffic unchanged.
+//! Other processes hold a node certificate (P6).
+//! No mode keeps durable state (R2); no mode needs a control service to serve (R4).
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -35,6 +35,7 @@ use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, A
 use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
 use rtdb_adapter_server::lifecycle::PoolLifecycle;
 use rtdb_cell::edge::Edge;
+use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, Holdings};
 use rtdb_edge::ingress::{Ingress, IngressOptions};
 use rtdb_cell::peer::advertised;
@@ -350,7 +351,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
-    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, feed_notices, roots_rotated });
+    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, feed_notices, roots_rotated, membership });
     tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, lifecycle, peer_address, client_address, cancellation, tasks })
 }
@@ -384,14 +385,14 @@ impl RunningNode {
 pub struct IngressSettings {
     pub clock: &'static dyn rtdb_types::HostClock,
     pub cell: rtdb_store::directory::Cell,
-    /// The edge ranks pool nodes through the member registers.
     pub registers: rtdb_cell::registers::Registers,
+    pub membership_client: MembershipClient,
     /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
     pub listeners: Vec<TcpListener>,
     pub options: IngressOptions,
 }
 
-/// Runs the edge until cancelled. It holds no certificate: it never terminates TLS or dials a peer.
+/// Runs the edge until cancelled. It splices client TLS and learns pool membership from authenticated servers.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
     let edge = Edge::new(settings.registers.clone(), settings.cell, settings.options.route_ttl, None, settings.clock);
     let membership = Arc::clone(edge.membership());
@@ -402,7 +403,7 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
     }
     let refresh = cancellation.child_token();
     let membership_task = tokio::spawn(async move {
-        membership.run_cell(&settings.registers, refresh).await;
+        rtdb_cell::membership::run_cell(&membership, &settings.registers, &settings.membership_client, &settings.clock, refresh).await;
     });
     let mut failure = None;
     while let Some(result) = served.join_next().await {
@@ -440,18 +441,23 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
     let admitted = || admit_pool(peer.identity.scope());
-    let membership = peer.membership.unwrap_or_else(|| {
-        let membership = Arc::new(rtdb_cell::membership::Membership::default());
+    let membership = if let Some(membership) = peer.membership {
+        membership
+    } else {
+        let membership = Arc::new(Membership::default());
         let reader = Arc::clone(&membership);
         let registers = peer.registers;
         let pool = pool.clone();
+        let client = MembershipClient::new(&peer.identity.scope().cell, peer.identity.trust().clone())?;
+        let id = peer.identity.node().to_string();
+        let clock = peer.clock;
         let cancellation = cancellation.clone();
         tasks.spawn(async move {
-            reader.run_pool(&registers, &pool, cancellation).await;
+            rtdb_cell::membership::run_pool(&reader, &registers, &client, &pool, &id, &clock, cancellation).await;
             Ok(())
         });
         membership
-    });
+    };
     let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.clock);
     let client = peer.identity.client_config(admitted())?;
     if peer.settings.enabled {

@@ -277,8 +277,13 @@ The pool lineage KEK is coalesced in the key service, so activation no longer re
 
 Ingress ranks TLS targets by pool SNI using its published membership snapshots.
 Each edge keeps one version per pool, and each node shares its pool's single version across routing, timer ownership, worker dispatch, zone peer discovery and the format gate.
-An elected pool node publishes by CAS on its heartbeat, with takeover available when publication is overdue.
-Readers poll the register by tag, and database operations rank candidates in memory.
+The first three eligible nodes clockwise from the pool's ring position conditionally read the snapshot register.
+The first refresher publishes by CAS, and any refresher can take over when publication is overdue.
+Other nodes exchange snapshot tags with parents in a tree of up to sixteen direct followers per node.
+Workers, ingress and control select gossip peers around the ring, and readers use member advertisements to discover addresses when recovering.
+Peers transfer the full snapshot only when the reader's tag differs.
+The membership ALPN on the peer listener authenticates the server and serves its pool's snapshot.
+Database operations rank candidates in memory.
 Redirects can resolve a writer through its exact member alias while a new version is being published.
 
 Name and route keys use `name/<pool>/v2/<hh>/<name>` and `route/<cell>/v2/<hh>/<name>`, with the first SHA-256 byte of the name as `hh`.

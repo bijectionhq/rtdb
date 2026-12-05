@@ -93,6 +93,7 @@ impl Default for AgentOptions {
 
 pub struct Agent {
     presence: Arc<MemberPresence>,
+    membership_client: crate::membership::MembershipClient,
     residency: Arc<Residency>,
     mover: Mover,
     timers: TimerHost,
@@ -128,6 +129,7 @@ impl Agent {
             worker_client_tls(&identity)?,
         ));
         let cell_id = rtdb_store::directory::Cell::new(identity.scope().cell.to_string());
+        let membership_client = crate::membership::MembershipClient::new(cell_id.as_str(), identity.trust().clone())?;
         let log = logs.pools.of(&pool)?;
         let disposal = Arc::new(DisposalRunner::new(
             clock, cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
@@ -156,7 +158,7 @@ impl Agent {
         let exit = CancellationToken::new();
         let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
         let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, retries, &options, exit.clone());
-        let agent = Arc::new(Self { presence, residency, mover, timers, exit });
+        let agent = Arc::new(Self { presence, membership_client, residency, mover, timers, exit });
         Ok(agent)
     }
 
@@ -175,6 +177,7 @@ impl Agent {
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
             member::run_heartbeat(&self.presence, || self.residency.holding_count(), &self.exit, cancellation.clone()),
+            member::run_membership(&self.presence, &self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
             self.timers.run(cancellation),
         );

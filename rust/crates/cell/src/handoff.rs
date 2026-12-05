@@ -129,7 +129,11 @@ mod tests {
         let database = uuid::Uuid::from_u128(0x77);
         let clock = &rtdb_testkit::TestHostClock;
         let membership = Arc::new(Membership::default());
-        membership.publish(&registers, &Pool::new("pool"), &MemberNode::new(old.node().to_string()), clock, Duration::from_secs(10)).await.unwrap();
+        let client = crate::membership::MembershipClient::new("cell", authority.trust()).unwrap();
+        membership.refresh_node(
+            &registers, &client, &Pool::new("pool"), &MemberNode::new(old.node().to_string()),
+            &rtdb_identity::SystemClock, Duration::from_secs(10), false,
+        ).await.unwrap();
         let hook = HandToSuccessor::new(&old, membership, clock).unwrap();
         hook.seal_successor(LineageDbId(database), 7, [1; 32]).await.unwrap();
         cancellation.cancel();

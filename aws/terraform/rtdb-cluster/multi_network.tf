@@ -14,7 +14,7 @@ locals {
     pgwire = { port = local.multi_pgwire_port, container_port = local.multi_pgwire_port, enabled = true }
     flight = { port = 443, container_port = local.multi_flight_port, enabled = local.multi_flight }
   } : name => { port = listener.port, container_port = listener.container_port } if local.multi_services && listener.enabled }
-  multi_peer_sources = local.multi_services ? toset(["node"]) : toset([])
+  multi_peer_sources = local.multi_services ? toset(["node", "worker", "ingress"]) : toset([])
   # Peer-cache listeners: every (listening role, source role) pair of nodes and workers, both directions.
   multi_peer_cache_pairs = local.multi_services ? { for pair in setproduct(["node", "worker"], ["node", "worker"]) : "${pair[0]}-from-${pair[1]}" => {
     listener = pair[0]
@@ -39,8 +39,7 @@ resource "aws_vpc_security_group_egress_rule" "multi" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# The node's peer listener: other nodes, and nothing else. The reconciler is gone (IDEAL draft 4 §1 "What the laws
-# remove"): timers under `due/<pool>/` are run by the pool's own nodes, by rank.
+# Workers and ingress use the membership ALPN on the node's peer listener.
 resource "aws_vpc_security_group_ingress_rule" "multi_peer" {
   for_each                     = local.multi_peer_sources
   security_group_id            = aws_security_group.multi["node"].id

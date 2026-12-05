@@ -112,8 +112,6 @@ impl Edge {
 
     pub fn membership(&self) -> &Arc<Membership> { &self.membership }
 
-    pub async fn refresh_membership(&self) -> Result<()> { self.membership.refresh_all(&self.registers).await }
-
     /// The ranked members for `db` in the current membership version.
     pub fn ring(&self, pool: &Pool, db: Db) -> Vec<Candidate> {
         let Some(snapshot) = self.membership.pool(pool) else { return Vec::new(); };

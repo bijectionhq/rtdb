@@ -704,7 +704,9 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, &crate::TestHostClock);
-    edge.membership().publish(&registers, &p, &rtdb_store::directory::NodeId::new("x"), &crate::TestHostClock, Duration::from_secs(10)).await.unwrap();
+    let authority = crate::identity::FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60)).unwrap();
+    let client = rtdb_cell::membership::MembershipClient::new("c", authority.trust()).unwrap();
+    edge.membership().refresh_node(&registers, &client, &p, &NodeId::new("x"), &SystemClock, Duration::from_secs(10), false).await.unwrap();
     // The edge caches a ring in which only x exists.
     let resolved = edge.resolve("n").await.expect("resolve");
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);

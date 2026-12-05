@@ -20,8 +20,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio_rustls::rustls::pki_types::ServerName;
-use tokio_rustls::{TlsAcceptor, TlsConnector};
+use tokio_rustls::rustls::{pki_types::ServerName, server::Acceptor};
+use tokio_rustls::{LazyConfigAcceptor, TlsConnector};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -232,13 +232,15 @@ pub trait Handler: Send + Sync + 'static {
     async fn handle(&self, peer: Certified, request: Request, stream: Box<dyn Transport>);
 
     fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<Box<dyn Transport>>> { None }
+
+    fn pool_membership(&self) -> Option<&crate::membership::Membership> { None }
 }
 
 fn admits_operator_http2(own: &Scope, peer: &Scope) -> bool {
     own.is_control() && peer.is_control() && own.cell == peer.cell
 }
 
-/// Accepts peers until cancelled. Every connection is mutually authenticated and checked against the cell.
+/// Accepts peers until cancelled. The membership ALPN serves only the node's published view.
 pub async fn serve(
     listener: TcpListener, identity: NodeIdentity, clock: Arc<dyn Clock>, handler: Arc<dyn Handler>, cancellation: CancellationToken,
 ) -> Result<()> {
@@ -246,7 +248,13 @@ pub async fn serve(
     if identity.scope().is_control() && handler.operator_http2().is_some() {
         Arc::make_mut(&mut tls).alpn_protocols.push(b"h2".to_vec());
     }
-    let acceptor = TlsAcceptor::from(tls);
+    let gossip_tls = if handler.pool_membership().is_some() {
+        let mut config = identity.server_only_config()?;
+        config.alpn_protocols.push(crate::membership::gossip::ALPN.to_vec());
+        Some(Arc::new(config))
+    } else { None };
+    let gossip_slots = Arc::new(tokio::sync::Semaphore::new(64));
+    let pool = rtdb_store::directory::Pool::new(identity.scope().pool());
     let tasks = TaskTracker::new();
     loop {
         let (tcp, _) = tokio::select! {
@@ -255,14 +263,34 @@ pub async fn serve(
             accepted = listener.accept() => match accepted { Ok(accepted) => accepted, Err(_) => continue },
         };
         let _ = tcp.set_nodelay(true);
-        let acceptor = acceptor.clone();
+        let tls = tls.clone();
+        let gossip_tls = gossip_tls.clone();
+        let gossip_slots = gossip_slots.clone();
         let identity = identity.clone();
         let clock = Arc::clone(&clock);
         let handler = Arc::clone(&handler);
+        let pool = pool.clone();
         let cancellation = cancellation.child_token();
         tasks.spawn(async move {
             let accepted = async {
-                let mut stream = tokio::time::timeout(REQUEST_WITHIN, acceptor.accept(tcp)).await.map_err(|_| unauthenticated())?.map_err(io)?;
+                let hello = tokio::time::timeout(REQUEST_WITHIN, LazyConfigAcceptor::new(Acceptor::default(), tcp))
+                    .await.map_err(|_| unauthenticated())?.map_err(io)?;
+                if let Some(config) = gossip_tls
+                    && hello.client_hello().alpn().is_some_and(|mut protocols| protocols.any(|p| p == crate::membership::gossip::ALPN))
+                    && let Some(membership) = handler.pool_membership()
+                {
+                    if let Ok(_slot) = gossip_slots.try_acquire() {
+                        let serve = async {
+                            if let Ok(Ok(stream)) = tokio::time::timeout(REQUEST_WITHIN, hello.into_stream(config)).await {
+                                crate::membership::gossip::serve(membership, &pool, stream, clock.as_ref()).await;
+                            }
+                        };
+                        let _ = cancellation.run_until_cancelled(serve).await;
+                    }
+                    return Ok(None);
+                }
+                let mut stream = tokio::time::timeout(REQUEST_WITHIN, hello.into_stream(tls))
+                    .await.map_err(|_| unauthenticated())?.map_err(io)?;
                 let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
                 let peer = identity.peer(&chain, clock.now(), Usage::Client)?;
                 if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }

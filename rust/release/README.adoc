@@ -71,7 +71,7 @@ Run `/usr/local/bin/rtdb-multi node` or `rtdb-multi worker` with the node config
 A node holds a database only while the keepers admit its `Writer` claim on the database's log; there is no lease, directory record or activation authority (link:../../dev/doc/control-plane-cutover.md[control-plane cutover]).
 The configuration's `domainStorage` section names the object bucket and prefix, the storage domain and its key service; see link:../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference].
 Each process presents a node identity: `--trust FILE` with either `--certificate FILE --private-key FILE` (a PKCS#8 DER key) or `--identity-url URL`, the cell's issuance function; the image builds the `aws` feature that it needs.
-The certificate names `{node, cell, pool}`, never a role or a database; the control process's certificate names the cell's reserved pool `control`, and ingress holds none.
+The certificate names `{node, cell, pool}`; the control process's certificate names the cell's reserved pool `control`.
 Renewal installs a new chain over the same key, so writers never release because of it.
 `--registers` selects the conditional register store, for example `s3://BUCKET/PREFIX` in the image.
 A node also takes its log ID (`--log HEX`), its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from its pool's nodes and the control process over mutual TLS, its client certificate and key (`--tls-certificate`, `--tls-private-key`) and client port (`--client-port`, 6432 by default), and the zone peer cache port (`--peer-cache-port`, 3003 by default).
@@ -84,7 +84,8 @@ The image's entry point, `rtdb-multi-entrypoint`, runs `rtdb-multi` with its arg
 For `node` and `worker` it first writes the secrets that ECS injects as environment variables to files in a private temporary directory and passes them as flags: `RTDB_TRUST` as `--trust`, and `RTDB_CERTIFICATE` with the base64-encoded `RTDB_PRIVATE_KEY` as `--certificate` and `--private-key`.
 It also passes `RTDB_CONFIGURATION` as `--config` and, under ECS, the task's own address as `--advertise-host`.
 Each variable is optional, and a flag given on the command line overrides the one it derives.
-`ingress` holds no identity and no TLS key: it takes `--cell` and `--registers` and passes through unchanged.
+`ingress` takes `--cell`, `--registers` and the public trust anchor in `--trust FILE` to authenticate membership peers.
+The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
 Supply a node's client TLS certificate and key as files through `--tls-certificate` and `--tls-private-key`.
 Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
 RTDB format 152 uses Logkeeper segment wire version `0xE8`.

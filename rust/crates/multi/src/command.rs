@@ -35,7 +35,7 @@ Usage: rtdb-multi --build-info\n\
                   [--peer-cache-port PORT] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT] [--local]\n\
-       rtdb-multi ingress --cell CELL --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
+       rtdb-multi ingress --cell CELL --trust FILE --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
                   [--k N] [--max-connections N] [--max-connections-per-pool N] [--shutdown-grace SECONDS]\n\
        rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\

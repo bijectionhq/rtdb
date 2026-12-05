@@ -213,8 +213,26 @@ impl NodeIdentity {
         Ok(Arc::new(config))
     }
 
+    pub fn server_only_config(&self) -> Result<ServerConfig> {
+        ServerConfig::builder_with_provider(Arc::clone(self.inner.trust.provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(tls_error)
+            .map(|config| config.with_no_client_auth().with_cert_resolver(Arc::new(Resolver(self.clone()))))
+    }
+
     fn rustls_key(&self) -> Arc<CertifiedKey> {
         Arc::clone(&self.inner.current.read().rustls)
+    }
+}
+
+impl Trust {
+    pub fn server_client_config(&self, admit: Admit) -> Result<ClientConfig> {
+        ClientConfig::builder_with_provider(Arc::clone(self.provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(tls_error)
+            .map(|config| config.dangerous()
+                .with_custom_certificate_verifier(Arc::new(PeerVerifier { trust: self.clone(), admit }))
+                .with_no_client_auth())
     }
 }
 

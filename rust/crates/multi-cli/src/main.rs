@@ -214,6 +214,8 @@ const WORKER_CACHE_BYTES: u64 = 1 << 30;
 
 async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
     let cell = rtdb_store::directory::Cell::new(arguments.required("cell")?);
+    let trust = std::fs::read(arguments.required("trust")?).map_err(io)?;
+    let membership_client = rtdb_cell::membership::MembershipClient::from_pem(cell.as_str(), &trust)?;
     let registers = registers(arguments.required("registers")?, clock).await?;
     let mut listeners = vec![tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?];
     if arguments.optional("flight-listen").is_some() {
@@ -228,7 +230,7 @@ async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostCloc
         node_client_port: arguments.number("node-client-port", defaults.node_client_port)?,
         ..defaults
     };
-    process::run_ingress(IngressSettings { cell, registers, listeners, options, clock }, cancel_on_signal()).await
+    process::run_ingress(IngressSettings { cell, registers, membership_client, listeners, options, clock }, cancel_on_signal()).await
 }
 
 /// `admin`, `move` and `drain`: one request to the process at `--<to>`, answered once.

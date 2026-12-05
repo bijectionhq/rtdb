@@ -53,6 +53,7 @@ The services run the `rtdb-multi` image, built with the `aws` feature (link:../.
 The edge is a stateless layer-4 splice (IDEAL §9).
 It reads the pool in the first SNI label of the client's TLS ClientHello and splices the TCP stream to port 6432 of a member of that pool.
 The edge holds no TLS identity and never parses a database protocol.
+It uses the regional trust anchor to authenticate nodes when it reads pool membership over the peer listener's membership ALPN.
 The node terminates client TLS using the certificate and key in `multi.client_tls`, with a SAN per pool hostname or a wildcard for the cell's hostname.
 Flight clients reuse one HTTP/2 connection per pool and name the database and serving scope on each exchange.
 If a node refuses the ClientHello, the edge tries the next pool candidate.

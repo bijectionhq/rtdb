@@ -596,7 +596,8 @@ These claims are visible as route rows, and existing names remain protected by t
 Retry lists, writes and conditional deletes are scoped to the node's pool.
 A terminal split reads a child's receipt by its exact reservation pool and retry key.
 The operator role retains route and loss administration.
-Ingress has membership snapshot discovery and exact snapshot reads.
+Ingress lists published pools and discovers gossip addresses from each pool's member advertisements.
+Ingress reads snapshot versions from certified nodes over the membership ALPN.
 
 **Open.**
 - `ChangesRestored.cap_time_micros` is absent until storage's restore result exposes the cap's system time

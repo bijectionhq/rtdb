@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     edge::writer_digest,
-    membership::Membership,
+    membership::{self, Membership, MembershipClient},
     peer::NodeRef,
     registers::{Registers, member::{MemberKey, MemberRecord, MemberRole}, ring_position},
     wire::parse_writer,
@@ -78,10 +78,6 @@ impl MemberPresence {
         self.registers.members().advertise_member(&self.pool, &self.node, &self.record(held)).await
     }
 
-    async fn refresh(&self) -> Result<()> {
-        self.membership.publish(&self.registers, &self.pool, &self.node, self.clock, self.heartbeat()).await
-    }
-
     pub(super) async fn begin_drain(&self, held: usize) -> Option<MemberKey> {
         self.draining.store(true, Ordering::Release);
         let key = match self.publish(held).await {
@@ -91,9 +87,6 @@ impl MemberPresence {
                 None
             }
         };
-        if let Err(error) = self.refresh().await {
-            tracing::warn!(code = %error.code, "Could not publish changed pool membership");
-        }
         key
     }
 
@@ -144,15 +137,8 @@ pub(super) async fn run_heartbeat(
                 Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
             }
         }
-        if bound {
-            match presence.publish(held()).await {
-                Ok(_) => {
-                    if let Err(error) = presence.refresh().await {
-                        tracing::warn!(code = %error.code, "Could not refresh pool membership");
-                    }
-                }
-                Err(error) => tracing::warn!(code = %error.code, "Could not refresh the member record"),
-            }
+        if bound && let Err(error) = presence.publish(held()).await {
+            tracing::warn!(code = %error.code, "Could not refresh the member record");
         }
         tokio::select! {
             _ = cancellation.cancelled() => return,
@@ -160,6 +146,21 @@ pub(super) async fn run_heartbeat(
             _ = tokio::time::sleep(refresh) => {}
         }
     }
+}
+
+pub(super) async fn run_membership(presence: &MemberPresence, client: &MembershipClient, cancellation: CancellationToken) {
+    let heartbeat = presence.heartbeat();
+    let mut ticks = membership::interval(heartbeat.min(membership::POLL_EVERY));
+    cancellation.run_until_cancelled(async {
+        loop {
+            ticks.tick().await;
+            if let Err(error) = presence.membership.refresh_node(
+                &presence.registers, client, &presence.pool, &presence.node, &presence.clock, heartbeat, presence.is_draining(),
+            ).await {
+                tracing::warn!(code = %error.code, pool = %presence.pool, "Could not refresh pool membership");
+            }
+        }
+    }).await;
 }
 
 #[cfg(test)]

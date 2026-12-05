@@ -1,12 +1,13 @@
 //! Pool membership keeps member records and their lookup aliases together.
 
+use bytes::Bytes;
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{Tagged, cas, cas_at, component, decode_at, list_all, read, ring_position};
+use super::{Tagged, cas, component, decode_at, encode_at, list_all, read, ring_position};
 use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool};
 use rtdb_store::directory::RegisterObjects;
-use rtdb_store::{PutOutcome, TaggedRead, Tag};
+use rtdb_store::{Condition, PutOutcome, TaggedRead, Tag};
 
 
 /// What a member of a pool is. Both write `member/<pool>/`; only nodes are routing, waking and timer candidates.
@@ -127,10 +128,16 @@ pub struct MembershipSnapshot {
     pub members: Vec<(MemberKey, MemberRecord)>,
 }
 
-pub enum SnapshotRead {
+impl MembershipSnapshot {
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self> { decode_at(SNAPSHOT_FORMAT, bytes) }
+
+    pub(crate) fn encode(&self) -> Result<Bytes> { encode_at(SNAPSHOT_FORMAT, self).map(Bytes::from) }
+}
+
+pub(crate) enum SnapshotRead {
     Missing,
     Unchanged,
-    Changed(Tagged<MembershipSnapshot>),
+    Changed(Tagged<Bytes>),
 }
 
 pub struct MemberRegisters<'a> {
@@ -150,7 +157,7 @@ impl MemberRegisters<'_> {
             .map(Pool::new).collect())
     }
 
-    pub async fn snapshot(&self, pool: &Pool, known: Option<&Tag>) -> Result<SnapshotRead> {
+    pub(crate) async fn snapshot(&self, pool: &Pool, known: Option<&Tag>) -> Result<SnapshotRead> {
         let key = Self::snapshot_key(pool)?;
         let observed = match known {
             Some(tag) => self.store.read_tagged(&key, tag).await?,
@@ -159,14 +166,43 @@ impl MemberRegisters<'_> {
         Ok(match observed {
             TaggedRead::Missing => SnapshotRead::Missing,
             TaggedRead::Unchanged => SnapshotRead::Unchanged,
-            TaggedRead::Changed(bytes, tag) => {
-                SnapshotRead::Changed(Tagged { value: decode_at(SNAPSHOT_FORMAT, &bytes)?, tag })
-            }
+            TaggedRead::Changed(bytes, tag) => SnapshotRead::Changed(Tagged { value: bytes, tag }),
         })
     }
 
     pub async fn put_snapshot(&self, pool: &Pool, observed: Option<&Tag>, snapshot: &MembershipSnapshot) -> Result<PutOutcome> {
-        cas_at(self.store, &Self::snapshot_key(pool)?, observed, snapshot, SNAPSHOT_FORMAT).await
+        self.put_encoded_snapshot(pool, observed, snapshot.encode()?).await
+    }
+
+    pub(crate) async fn put_encoded_snapshot(&self, pool: &Pool, observed: Option<&Tag>, bytes: Bytes) -> Result<PutOutcome> {
+        let condition = observed.map_or(Condition::Absent, |tag| Condition::Matches(tag.clone()));
+        self.store.put_if(&Self::snapshot_key(pool)?, bytes, condition).await
+    }
+
+    pub(crate) async fn live_nodes_from(&self, pool: &Pool, from: &str, count: usize, now: Millis) -> Result<Vec<crate::rank::Candidate>> {
+        component("pool", pool.as_str())?;
+        let prefix = format!("member/{pool}/");
+        let start = format!("{prefix}{}", ring_position(from));
+        let mut found = Vec::new();
+        for mut after in [Some(start.clone()), None] {
+            let wrapping = after.is_none();
+            loop {
+                let page = self.store.list(&prefix, after.as_deref(), 32).await?;
+                for path in &page {
+                    if wrapping && path > &start { return Ok(found); }
+                    let Some(key) = Self::member_from_key(pool, path) else { continue; };
+                    if let Some(record) = self.member(pool, &key).await?
+                        && record.is_candidate(now, None)
+                    {
+                        found.push(crate::rank::Candidate { key, record });
+                        if found.len() == count { return Ok(found); }
+                    }
+                }
+                if page.len() < 32 { break; }
+                after = page.into_iter().last();
+            }
+        }
+        Ok(found)
     }
 
     pub fn member_key(pool: &Pool, ring: &str, node: &NodeId) -> Result<String> {
