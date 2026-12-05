@@ -33,7 +33,15 @@ const RETAINED: u64 = 8192;
 const SPLIT_RATE: u32 = 128;
 const MAX_SHARD_LEN: usize = 2 + 9 * MAX_FEED_KEY;
 
+pub enum TaggedSummary {
+    Missing,
+    Unchanged,
+    Changed(Bytes, Tag),
+}
+
 pub trait FeedRegisters: RegisterStore {
+    fn runtime_now(&self) -> std::time::Instant;
+    fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, Result<TaggedSummary, RegisterError>>;
     fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), RegisterError>>;
     fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>>;
 }
@@ -489,7 +497,7 @@ impl HeadFeed {
             let entry = entry_key(pool, shard, next.tail);
             let published = self.write_entry(&entry, turn.entry.clone()).await?;
             if decision_already_durable { applied = Some(published); }
-            self.mark_summary(pool, shard, next.tail).await?;
+            self.mark_summary(pool, shard, next.tail, [key]).await?;
             if next.tail > RETAINED {
                 self.0.delete(&entry_key(pool, shard, next.tail - RETAINED)).await?;
             }
@@ -517,7 +525,7 @@ impl HeadFeed {
     pub async fn tails(&self, scope: &Scope, intervals: &[FeedInterval]) -> Result<Vec<(String, u64)>, HeadFeedError> {
         let ranges = shard_ranges(intervals);
         let mut visit = root_shards();
-        let summary = self.summary(&scope.pool).await.map_err(refused)?;
+        let summary = self.summary(&scope.pool, intervals).await.map_err(refused)?;
         let mut tails = Vec::new();
         while let Some(shard) = visit.pop() {
             if !intersects(&shard, &ranges) { continue; }
@@ -528,7 +536,9 @@ impl HeadFeed {
             }
             tails.push((shard, state.tail));
         }
-        tails.extend(intervals.iter().map(|range| summary.checkpoint(range)));
+        for range in intervals {
+            tails.push(summary.checkpoint(range).map_err(refused)?);
+        }
         Ok(tails)
     }
 
@@ -538,8 +548,10 @@ impl HeadFeed {
         if cursors.keys().any(|shard| !valid_cursor(shard)) {
             return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
         }
-        let summary = self.summary(&scope.pool).await.map_err(refused)?;
-        let (idle, active): (Vec<_>, Vec<_>) = intervals.iter().map(|range| (range, summary.checkpoint(range)))
+        let summary = self.summary(&scope.pool, intervals).await.map_err(refused)?;
+        let checkpoints = intervals.iter().map(|range| Ok((range, summary.checkpoint(range)?)))
+            .collect::<Result<Vec<_>, RegisterError>>().map_err(refused)?;
+        let (idle, active): (Vec<_>, Vec<_>) = checkpoints.into_iter()
             .partition(|(_, (key, through))| cursors.get(key) == Some(through));
         let ranges = active.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
         let idle_ranges = idle.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
@@ -674,6 +686,7 @@ mod tests {
     struct Registers {
         objects: Mutex<BTreeMap<String, (Bytes, Tag)>>,
         reads: Mutex<Vec<String>>,
+        conditional_reads: Mutex<Vec<(String, Tag)>>,
         fail_append: AtomicBool,
         fail_head: AtomicBool,
         lose_head_reply: AtomicBool,
@@ -709,6 +722,19 @@ mod tests {
     }
 
     impl FeedRegisters for Registers {
+        fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
+
+        fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, Result<TaggedSummary, RegisterError>> {
+            Box::pin(async move {
+                self.conditional_reads.lock().unwrap().push((key.to_owned(), tag.clone()));
+                Ok(match self.objects.lock().unwrap().get(key) {
+                    Some((_, actual)) if actual == tag => TaggedSummary::Unchanged,
+                    Some((bytes, actual)) => TaggedSummary::Changed(bytes.clone(), actual.clone()),
+                    None => TaggedSummary::Missing,
+                })
+            })
+        }
+
         fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), RegisterError>> {
             Box::pin(async move { self.objects.lock().unwrap().remove(key); Ok(()) })
         }
@@ -1161,7 +1187,7 @@ mod tests {
         raw.reads.lock().unwrap().clear();
         let pages = feed.pages(&scope, &interval, &tails.into_iter().collect(), 1).await.unwrap();
         assert!(pages.iter().all(|page| page.entries.is_empty()));
-        assert_eq!(*raw.reads.lock().unwrap(), vec![format!("headfeed-summary/{}/current", scope.pool)]);
+        assert!(raw.reads.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1188,14 +1214,15 @@ mod tests {
         let feed = HeadFeed::new(raw.clone());
         let scope = scope();
         let quiet = [span(b"a", b"b")];
-        let changed = [span(b"z", &[255])];
+        let changed = [span(b"za", b"zb")];
+        let same_root = [span(b"zb", b"zc")];
         let quiet_cursor = feed.tails(&scope, &quiet).await.unwrap().into_iter().collect();
         let changed_cursor = feed.tails(&scope, &changed).await.unwrap().into_iter().collect();
         let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
-        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"z000000000000000")) };
-        let mut exact = feed.notifier().listen_database(&scope.pool, b"z000000000000000", db.db.0);
+        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"za00000000000000")) };
+        let mut exact = feed.notifier().listen_database(&scope.pool, b"za00000000000000", db.db.0);
         let mut in_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(changed.clone()));
-        let mut out_of_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(quiet.clone()));
+        let mut out_of_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(same_root));
         feed.publish_due(&db, &due).await.unwrap();
         assert!(futures::poll!(Box::pin(exact.changed())).is_ready());
         assert!(futures::poll!(Box::pin(in_range.changed())).is_pending());
@@ -1210,9 +1237,85 @@ mod tests {
         raw.reads.lock().unwrap().clear();
         let pages = feed.pages(&scope, &quiet, &quiet_cursor, 4).await.unwrap();
         assert!(pages.iter().all(|page| page.entries.is_empty()));
-        assert_eq!(raw.reads.lock().unwrap().len(), 1);
+        assert!(raw.reads.lock().unwrap().is_empty());
         let pages = feed.pages(&scope, &changed, &changed_cursor, 4).await.unwrap();
         assert_eq!(pages.iter().flat_map(|page| &page.entries).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn head_appends_wake_only_changed_key_intervals_after_summary_publication() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
+        let scope = scope();
+        let mut changed = feed.notifier().listen_ranges(&scope.pool, Arc::from([
+            span(b"aa", b"ab"), span(b"ac", b"ad"),
+        ]));
+        let mut quiet = feed.notifier().listen_ranges(&scope.pool, Arc::from([span(b"ab", b"ac")]));
+
+        for (id, key) in [(1, b"aa"), (2, b"ac")] {
+            let record = head(&scope, id, key, 1);
+            registers.put(&head_key(&record.db), record.bytes().into(), Condition::Absent).await.unwrap();
+        }
+        assert!(futures::poll!(Box::pin(changed.changed())).is_pending());
+        let prefix = summary_repair_prefix(&scope.pool);
+        let marks = raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
+        feed.repair_summary(&scope.pool, &marks).await.unwrap();
+        assert!(futures::poll!(Box::pin(changed.changed())).is_ready());
+        assert!(futures::poll!(Box::pin(quiet.changed())).is_pending());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn repeated_pages_share_conditional_summary_revalidation_after_a_notice() {
+        let raw = Arc::new(Registers::default());
+        let publisher = HeadFeed::new(raw.clone());
+        let reader = HeadFeed::new(raw.clone());
+        let scope = scope();
+        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"ab00000000000000")) };
+        let interval = [span(b"ab", b"ac")];
+        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let prefix = summary_repair_prefix(&scope.pool);
+        let marks = || raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
+        publisher.publish_due(&db, &due).await.unwrap();
+        publisher.repair_summary(&scope.pool, &marks()).await.unwrap();
+        let cursor = reader.tails(&scope, &interval).await.unwrap().into_iter().collect();
+        let shard = summary::summary_key(&scope.pool, b'a');
+        raw.reads.lock().unwrap().clear();
+
+        assert!(reader.pages(&scope, &interval, &cursor, 4).await.unwrap().iter().all(|page| page.entries.is_empty()));
+        assert!(raw.reads.lock().unwrap().is_empty());
+        assert!(raw.conditional_reads.lock().unwrap().is_empty());
+
+        reader.notifier().wake_summary(&scope.pool, b'a', [b"ab00000000000000".as_slice()]);
+        let (first, second) = tokio::join!(
+            reader.pages(&scope, &interval, &cursor, 4),
+            reader.pages(&scope, &interval, &cursor, 4),
+        );
+        assert!(first.unwrap().iter().chain(second.unwrap().iter()).all(|page| page.entries.is_empty()));
+        let reads = std::mem::take(&mut *raw.conditional_reads.lock().unwrap());
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].0, shard);
+        assert!(raw.reads.lock().unwrap().is_empty());
+
+        let due = DeadlineDue { token: Uuid::from_u128(5), ..due };
+        publisher.publish_due(&db, &due).await.unwrap();
+        publisher.repair_summary(&scope.pool, &marks()).await.unwrap();
+        reader.notifier().wake_summary(&scope.pool, b'a', [b"ab00000000000000".as_slice()]);
+        let page = reader.pages(&scope, &interval, &cursor, 4).await.unwrap();
+        assert_eq!(page.iter().flat_map(|page| &page.entries).count(), 1);
+        assert_eq!(*raw.conditional_reads.lock().unwrap(), reads);
+
+        let caught_up = page.into_iter().map(|page| (page.shard, page.after)).collect();
+        let due = DeadlineDue { token: Uuid::from_u128(6), ..due };
+        publisher.publish_due(&db, &due).await.unwrap();
+        publisher.repair_summary(&scope.pool, &marks()).await.unwrap();
+        let page = reader.pages(&scope, &interval, &caught_up, 4).await.unwrap();
+        assert!(page.iter().all(|page| page.entries.is_empty()));
+
+        tokio::time::advance(summary::RECHECK_AFTER).await;
+        let page = reader.pages(&scope, &interval, &caught_up, 4).await.unwrap();
+        assert_eq!(page.iter().flat_map(|page| &page.entries).count(), 1);
     }
 
     #[tokio::test]

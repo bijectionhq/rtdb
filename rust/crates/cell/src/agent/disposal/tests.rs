@@ -151,7 +151,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 continue;
             }
             "headfeed/<pool>/<range>/<seq>" | "headfeed-state/<pool>/<range>"
-            | "headfeed-pending/<pool>/v2/<point>/<id>" | "headfeed-summary/<pool>/current"
+            | "headfeed-pending/<pool>/v2/<point>/<id>" | "headfeed-summary/<pool>/current/<root>"
             | "headfeed-summary/<pool>/pending/<range>/<seq>" | "headfeed-summary/<pool>/merge/<range>/<seq>"
             | "membership/<pool>/snapshot" | "member/<pool>/<ring>/<node>" | "alias/<pool>/<kind>/<id>"
             | "domain/<pool>/domain" | "due/<pool>/shards" | "due/<pool>/summary/<shard>" | "grant-roots/<pool>/current"

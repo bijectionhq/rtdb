@@ -27,7 +27,7 @@ impl logkeeper_proto::Objects for HintObjects {
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     use logkeeper::{Condition, RegisterError, RegisterStore};
-    let heads = LogRegisters::new(RegisterObjects::new(Arc::new(MemoryStore::default())));
+    let heads = LogRegisters::new(RegisterObjects::new(Arc::new(MemoryStore::default())), &rtdb_testkit::TestHostClock);
     let key = "head/pool/0a/00000000000000000000000000000007";
     assert_eq!(RegisterStore::get(&heads, key).await, Ok(None));
     let first = heads.put(key, Bytes::from_static(b"cold"), Condition::Absent).await.unwrap();
@@ -77,7 +77,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::Keeper
 async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper_proto::{HintBucket, hint_members_key};
     let store = Arc::new(MemoryStore::default());
-    let objects = HintObjects(LogRegisters::new(RegisterObjects::new(store.clone())));
+    let objects = HintObjects(LogRegisters::new(RegisterObjects::new(store.clone()), &rtdb_testkit::TestHostClock));
     let now = u64::try_from(rtdb_identity::Clock::unix_millis(&rtdb_identity::SystemClock)).unwrap();
     let far = now + 60_000;
     let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
@@ -87,7 +87,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     logkeeper_proto::publish_hint(&objects, "other", &hint(9, "a", far), now, &mut 0).await.unwrap();
     RegisterObjects::new(store.clone()).put_if("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint"), rtdb_store::Condition::Absent).await.unwrap();
 
-    let directory = directory_over(Arc::new(LogRegisters::new(RegisterObjects::new(store.clone()))));
+    let directory = directory_over(Arc::new(LogRegisters::new(RegisterObjects::new(store.clone()), &rtdb_testkit::TestHostClock)));
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms);
     let (cell, own) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
     let tier = rtdb_log::keeper::LogTier::new(
@@ -133,7 +133,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     ).unwrap());
     let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
     let logs = super::LogkeeperLogs::over(&identity, transport, directory, zones, port, store, LIMITS,
-        rtdb_log::keeper::Scale::default(), keepers.identities(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), || 1000).unwrap();
+        rtdb_log::keeper::Scale::default(), keepers.identities(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_testkit::TestHostClock).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
 }
@@ -199,7 +199,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     assert_eq!(adopted.version.0, source.head.version.0 + 1);
 
     let raw = logkeeper::RegisterStore::get(
-        &LogRegisters::new(logs.hint_registers.clone()), &logkeeper::head_key(&to.db),
+        &LogRegisters::new(logs.hint_registers.clone(), &rtdb_testkit::TestHostClock), &logkeeper::head_key(&to.db),
     ).await.unwrap().unwrap().0;
     assert_eq!(rtdb_log::scoped_head::decode_head_record(&raw).unwrap().feed_key, feed_key);
 }
@@ -216,7 +216,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));
     let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
     let refused = super::LogkeeperLogs::over(&identity, transport, directory, zones(&["a", "b", "c"]), port, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), || 1000).err().unwrap();
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_testkit::TestHostClock).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
 
@@ -240,7 +240,7 @@ async fn pool_watch_membership_reuses_a_bucket_version_until_refresh_and_filters
     let membership = super::watch::KeeperMembership::default();
     let zones = zones(&["a"]);
     let discovery = logkeeper::HintDiscovery::new([], logkeeper::MemberLookup::new(
-        Arc::new(LogRegisters::new(store.clone())), CellId::new("cell").unwrap(), zones.names().to_vec(),
+        Arc::new(LogRegisters::new(store.clone(), &rtdb_testkit::TestHostClock)), CellId::new("cell").unwrap(), zones.names().to_vec(),
     ));
     let key = hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT);
     let initial = BucketSummary::Leaf(BucketMembers { hints: vec![hint(1, "a", 9000), hint(2, "a", 70000)] });
@@ -275,7 +275,7 @@ async fn pool_watch_refuses_a_roll_with_a_different_predecessor_roster() {
     let pool = Pool::new("pool");
     let log = SharedLog::default().as_writer([1; 32]).pool_log(&pool, &FakeStorage::default());
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-    let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(Arc::new(LogRegisters::new(RegisterObjects::new(store.clone())))));
+    let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(Arc::new(LogRegisters::new(RegisterObjects::new(store.clone()), &rtdb_testkit::TestHostClock))));
     let registers = Registers::new(store);
     let heads = HeadAccess::new(registers, Arc::new(TestPool(log.clone())), Some((pool, feed)), None, rtdb_store::directory::Cell::new("cell"));
     let watch = heads.watch_log("pool").unwrap().unwrap();

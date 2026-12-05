@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -24,7 +24,8 @@ const CONNECTION_TIMEOUT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(1);
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const BROKERS: usize = 2;
-const BATCH: usize = 32;
+const BATCH: usize = 128;
+const MAX_PENDING: usize = 256 * 64;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct FeedKeyNotice {
@@ -34,17 +35,21 @@ pub struct FeedKeyNotice {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum FeedNotice {
-    Changes { keys: Vec<FeedKeyNotice>, summary: bool },
+    Changes { keys: Vec<FeedKeyNotice> },
+    Summary { keys: Vec<Vec<u8>> },
     Recheck,
     Heartbeat,
 }
 
 impl FeedNotice {
     pub(crate) fn valid_publication(&self, shard: u8) -> bool {
+        let in_shard = |key: &[u8]| key.len() <= MAX_FEED_KEY && key.first().copied().unwrap_or_default() == shard;
         match self {
-            Self::Changes { keys, summary } => (*summary || !keys.is_empty()) && keys.len() <= BATCH
-                && keys.iter().all(|notice| notice.key.len() <= MAX_FEED_KEY && notice.key.first() == Some(&shard)),
+            Self::Changes { keys } => !keys.is_empty() && keys.len() <= BATCH
+                && keys.iter().all(|notice| in_shard(&notice.key)),
+            Self::Summary { keys } => keys.len() <= BATCH && keys.iter().all(|key| in_shard(key)),
             Self::Recheck => true,
             Self::Heartbeat => false,
         }
@@ -52,14 +57,50 @@ impl FeedNotice {
 
     fn wake(&self, notifier: &FeedNotifier, pool: &PoolId, shard: u8) {
         match self {
-            Self::Changes { keys, summary } => {
-                if *summary { notifier.wake_ranges(pool, shard); }
+            Self::Changes { keys } => {
                 for notice in keys {
-                    notifier.wake_key(pool, shard, &notice.key, u128::from_be_bytes(notice.database), notice.wake_ranges && !*summary);
+                    notifier.wake_key(pool, shard, &notice.key, u128::from_be_bytes(notice.database), notice.wake_ranges);
                 }
             }
+            Self::Summary { keys } => notifier.wake_summary(pool, shard, keys.iter().map(Vec::as_slice)),
             Self::Recheck => notifier.wake_shard(pool, shard),
             Self::Heartbeat => {}
+        }
+    }
+}
+
+enum PendingShard {
+    Changes { keys: BTreeMap<[u8; 16], FeedKeyNotice>, summary: Option<BTreeSet<Vec<u8>>> },
+    Recheck,
+}
+
+impl Default for PendingShard {
+    fn default() -> Self { Self::Changes { keys: BTreeMap::new(), summary: None } }
+}
+
+impl PendingShard {
+    fn into_notices(self) -> Vec<FeedNotice> {
+        fn batches<T>(items: impl IntoIterator<Item = T>) -> impl Iterator<Item = Vec<T>> {
+            let mut items = items.into_iter();
+            std::iter::from_fn(move || {
+                let batch: Vec<_> = items.by_ref().take(BATCH).collect();
+                (!batch.is_empty()).then_some(batch)
+            })
+        }
+
+        match self {
+            Self::Changes { keys, summary } => {
+                let mut notices: Vec<_> = batches(keys.into_values()).map(|keys| FeedNotice::Changes { keys }).collect();
+                if let Some(keys) = summary {
+                    if keys.is_empty() {
+                        notices.push(FeedNotice::Summary { keys: Vec::new() });
+                    } else {
+                        notices.extend(batches(keys).map(|keys| FeedNotice::Summary { keys }));
+                    }
+                }
+                notices
+            }
+            Self::Recheck => vec![FeedNotice::Recheck],
         }
     }
 }
@@ -67,13 +108,13 @@ impl FeedNotice {
 struct Pending {
     pool: PoolId,
     interested: watch::Sender<[bool; 256]>,
-    outbound: Mutex<BTreeMap<u8, FeedNotice>>,
+    outbound: Mutex<BTreeMap<u8, PendingShard>>,
     ready: Notify,
 }
 
 impl Pending {
     fn retry(&self, shard: u8) {
-        self.outbound.lock().unwrap().insert(shard, FeedNotice::Recheck);
+        self.outbound.lock().unwrap().insert(shard, PendingShard::Recheck);
         self.ready.notify_one();
     }
 }
@@ -88,29 +129,29 @@ impl NoticeRelay for Pending {
     fn publish_key(&self, pool: &PoolId, shard: u8, key: &[u8], database: u128, wake_ranges: bool) {
         if *pool != self.pool { return; }
         let mut held = self.outbound.lock().unwrap();
-        let notice = held.entry(shard).or_insert_with(|| FeedNotice::Changes { keys: Vec::new(), summary: false });
-        if let FeedNotice::Changes { keys, .. } = notice {
+        let pending = held.entry(shard).or_default();
+        if let PendingShard::Changes { keys, .. } = pending {
             let database = database.to_be_bytes();
-            if let Some(queued) = keys.iter_mut().find(|key| key.database == database) {
-                queued.wake_ranges |= wake_ranges;
-            } else if keys.len() == BATCH {
-                *notice = FeedNotice::Recheck;
-            } else {
-                keys.push(FeedKeyNotice { key: key.to_vec(), database, wake_ranges });
-            }
+            keys.entry(database).and_modify(|queued| queued.wake_ranges |= wake_ranges)
+                .or_insert_with(|| FeedKeyNotice { key: key.to_vec(), database, wake_ranges });
+            if keys.len() > MAX_PENDING { *pending = PendingShard::Recheck; }
         }
         self.ready.notify_one();
     }
 
-    fn publish_ranges(&self, pool: &PoolId, shard: u8) {
+    fn publish_summary(&self, pool: &PoolId, shard: u8, mut changed: BTreeSet<Vec<u8>>) {
         if *pool != self.pool { return; }
         let mut held = self.outbound.lock().unwrap();
-        let notice = held.entry(shard).or_insert_with(|| FeedNotice::Changes { keys: Vec::new(), summary: false });
-        if let FeedNotice::Changes { summary, .. } = notice { *summary = true; }
+        let pending = held.entry(shard).or_default();
+        if let PendingShard::Changes { summary, .. } = pending {
+            let keys = summary.get_or_insert_with(BTreeSet::new);
+            keys.append(&mut changed);
+            if keys.len() > MAX_PENDING { *pending = PendingShard::Recheck; }
+        }
         self.ready.notify_one();
     }
-
 }
+
 
 struct Broker {
     subscribers: [broadcast::Sender<FeedNotice>; 256],
@@ -226,20 +267,25 @@ impl PeerNotices {
             self.pending.ready.notified().await;
             let batch = std::mem::take(&mut *self.pending.outbound.lock().unwrap());
             let mut failed = false;
-            let mut results = stream::iter(batch.into_iter().map(|(shard, notice)| async move {
+            let mut results = stream::iter(batch.into_iter().map(|(shard, pending)| async move {
                 let targets = self.brokers(shard);
-                let mut delivered = false;
-                for target in targets {
-                    if target.key.node == self.node {
-                        self.broker.send(shard, notice.clone());
-                        delivered = true;
-                    } else {
-                        let request = Request::WakeFeedShard { shard, notice: notice.clone() };
-                        let signalled = tokio::time::timeout(CONNECTION_TIMEOUT, self.dialer.request(&target.record.addr, &request)).await;
-                        delivered |= matches!(signalled, Ok(Ok((Answer::Done, _, peer))) if self.is_target(&peer, &target));
+                let mut complete = true;
+                for notice in pending.into_notices() {
+                    let mut delivered = false;
+                    for target in &targets {
+                        if target.key.node == self.node {
+                            self.broker.send(shard, notice.clone());
+                            delivered = true;
+                            tokio::task::yield_now().await;
+                        } else {
+                            let request = Request::WakeFeedShard { shard, notice: notice.clone() };
+                            let signalled = tokio::time::timeout(CONNECTION_TIMEOUT, self.dialer.request(&target.record.addr, &request)).await;
+                            delivered |= matches!(signalled, Ok(Ok((Answer::Done, _, peer))) if self.is_target(&peer, target));
+                        }
                     }
+                    complete &= delivered;
                 }
-                (shard, delivered)
+                (shard, complete)
             })).buffer_unordered(16);
             while let Some((shard, delivered)) = results.next().await {
                 if !delivered {
@@ -306,7 +352,11 @@ impl PeerNotices {
                 loop {
                     let read = tokio::time::timeout(2 * HEARTBEAT, peer::read_frame::<FeedNotice>(&mut stream)).await;
                     let Ok(Ok(notice)) = read else { break };
-                    if matches!(notice, FeedNotice::Heartbeat) && !self.still_routed(shard, preferred.as_ref(), &target) { break; }
+                    if matches!(notice, FeedNotice::Heartbeat) {
+                        if !self.still_routed(shard, preferred.as_ref(), &target) { break; }
+                    } else if !notice.valid_publication(shard) {
+                        break;
+                    }
                     notice.wake(&self.notifier, &self.pending.pool, shard);
                 }
                 break;
@@ -326,6 +376,67 @@ impl PeerNotices {
 mod tests {
     use super::*;
 
+    #[test]
+    fn legacy_broad_summary_notices_are_refused() {
+        let wire = br#"{"Changes":{"keys":[],"summary":true}}"#;
+        assert!(serde_json::from_slice::<FeedNotice>(wire).is_err());
+    }
+
+    #[test]
+    fn summary_batches_keep_every_changed_key_across_frames() {
+        let pool = PoolId::new("pool").unwrap();
+        let pending = Pending {
+            pool: pool.clone(), interested: watch::channel([false; 256]).0,
+            outbound: Mutex::default(), ready: Notify::new(),
+        };
+        let keys: BTreeSet<_> = (0..=BATCH as u32).map(|id| {
+            let mut key = vec![b'a'];
+            key.extend_from_slice(&id.to_be_bytes());
+            key
+        }).collect();
+        pending.publish_summary(&pool, b'a', keys.clone());
+        pending.publish_summary(&pool, b'a', BTreeSet::from([vec![b'a', 0, 0, 0, 0]]));
+        let notices = pending.outbound.lock().unwrap().remove(&b'a').unwrap().into_notices();
+        assert_eq!(notices.len(), 2);
+        let mut delivered = BTreeSet::new();
+        for notice in notices {
+            assert!(notice.valid_publication(b'a'));
+            assert!(!notice.valid_publication(b'b'));
+            let FeedNotice::Summary { keys } = notice else { panic!("expected an exact summary") };
+            delivered.extend(keys);
+        }
+        assert_eq!(delivered, keys);
+    }
+
+    #[tokio::test]
+    async fn a_broker_stream_wakes_only_intervals_containing_a_changed_summary_key() {
+        use rtdb_log::feed_key::FeedInterval;
+
+        let pool = PoolId::new("pool").unwrap();
+        let broker = Arc::new(Broker::new());
+        let receiver = Arc::new(FeedNotifier::default());
+        let (mut client, mut server) = tokio::io::duplex(4096);
+        let serving = Arc::clone(&broker);
+        let task = tokio::spawn(async move { serving.serve(b'a', &mut server).await });
+        assert_eq!(peer::read_frame::<Answer>(&mut client).await.unwrap(), Answer::Done);
+
+        let interval = |start: &[u8], end: Option<&[u8]>| FeedInterval { start: start.to_vec(), end: end.map(<[u8]>::to_vec) };
+        let mut expected = receiver.listen_ranges(&pool, Arc::from([
+            interval(b"ab", Some(b"ab\0")), interval(b"ad", None),
+        ]));
+        let mut other = receiver.listen_ranges(&pool, Arc::from([interval(b"ab\0", Some(b"ad"))]));
+        let mut database = receiver.listen_database(&pool, b"ab", 1);
+        broker.send(b'a', FeedNotice::Summary { keys: vec![b"ab".to_vec(), b"ad".to_vec()] });
+        peer::read_frame::<FeedNotice>(&mut client).await.unwrap().wake(&receiver, &pool, b'a');
+
+        assert!(futures::poll!(Box::pin(expected.changed())).is_ready());
+        assert!(futures::poll!(Box::pin(expected.changed())).is_pending());
+        assert!(futures::poll!(Box::pin(other.changed())).is_pending());
+        assert!(futures::poll!(Box::pin(database.changed())).is_pending());
+        drop(client);
+        task.await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn a_broker_stream_wakes_a_remote_database_without_waking_its_neighbour() {
         let pool = PoolId::new("pool").unwrap();
@@ -339,7 +450,6 @@ mod tests {
         let mut other = receiver.listen_database(&pool, b"a", 2);
         broker.send(b'a', FeedNotice::Changes {
             keys: vec![FeedKeyNotice { key: b"a".to_vec(), database: 1_u128.to_be_bytes(), wake_ranges: false }],
-            summary: false,
         });
         peer::read_frame::<FeedNotice>(&mut client).await.unwrap().wake(&receiver, &pool, b'a');
         assert!(futures::poll!(Box::pin(expected.changed())).is_ready());

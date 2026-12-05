@@ -65,7 +65,11 @@ The first change beyond that budget stays at its source position for the next pa
 An empty page can advance source positions when it crosses filtered entries.
 Record its position even when it contains no changes.
 Head publication signals the changed database once the head entry is visible.
-The published range summary then signals pool-feed subscriptions for its affected shards.
+The summary tracks a separate watermark for each root of the head feed.
+Each node shares tagged observations of the selected roots among its watch requests and revalidates invalidated observations with conditional GETs.
+Summary notices carry the changed feed keys, invalidate the root observation and wake pool-feed subscriptions whose intervals contain at least one of the keys.
+A relay gap invalidates the affected root and prompts its listeners to catch up.
+Cached observations expire so later reads recover from missed notices.
 Acknowledged log appends signal the database and matching range watches directly.
 The pool membership ring locates the shard's relays.
 Each node opens one shared notification stream for a shard while it has watchers there.

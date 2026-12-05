@@ -163,7 +163,7 @@ mod grant_rotation_tests {
         let clock = crate::process_runtime::process_clock();
         let store = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
-        GrantRoots::new(store.clone()).replace_due(&pool, root).await.unwrap();
+        GrantRoots::new(store.clone(), clock).replace_due(&pool, root).await.unwrap();
         let registers = Registers::new(store);
         let node = || RootFollower::new(clock, GrantSource::new(registers.shared().clone(), pool.clone(), home()));
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));

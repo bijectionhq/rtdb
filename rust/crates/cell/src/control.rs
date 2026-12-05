@@ -83,7 +83,7 @@ impl ControlPlane {
     pub fn new(store: Arc<dyn rtdb_store::ObjectStore>, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> {
         let registers = Registers::new(store.clone());
         Arc::new(Self {
-            grant_roots: crate::grant_roots::GrantRoots::new(store),
+            grant_roots: crate::grant_roots::GrantRoots::new(store, clock),
             clock,
             control: Control { registers: registers.clone(), cell: cell.clone() },
             edge: Edge::new(registers, cell, EDGE_TTL, None, clock),

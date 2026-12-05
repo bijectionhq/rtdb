@@ -1,5 +1,5 @@
 {
- "format_version": 167,
+ "format_version": 168,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -4343,6 +4343,7 @@
    "FeedNotice::Changes",
    "FeedNotice::Heartbeat",
    "FeedNotice::Recheck",
+   "FeedNotice::Summary",
    "FeedOperation::feed",
    "FoldMetaEffect::ActivateCustodyOccurrence",
    "FoldMetaEffect::ActivateDerivedCustodyOccurrence",

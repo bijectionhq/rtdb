@@ -201,7 +201,7 @@ pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_bud
     let keys = crate::resources::domain_due_signing_keys(domain, &scope.cell, &scope.pool).await?;
     let signer = keys.stage(version).await.map_err(|error| Anomaly::new(AnomalyCategory::Unavailable,
         "rtdb.multi/due-signing-key", format!("The due signing key could not be staged: {error}")))?;
-    rtdb_cell::grant_roots::GrantRoots::new(store).replace_due(&pool, signer.root()).await
+    rtdb_cell::grant_roots::GrantRoots::new(store, clock).replace_due(&pool, signer.root()).await
 }
 
 /// `--peer-cache-port`, else `zone_peers::PEER_CACHE_PORT`.

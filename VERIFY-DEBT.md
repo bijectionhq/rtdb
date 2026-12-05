@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(log): cache sharded feed summaries and wake overlapping ranges` (audit-4 B5 and B4 summary wakes). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib head_feed`, `cargo test --locked -p rtdb-cell --lib feed_notices`, `cargo test --locked -p rtdb-cell --lib grant_roots`, `cargo test --locked -p rtdb-adapter-server --lib pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal`, `cargo test --locked -p rtdb-adapter-server --lib a_fired_deadline_publishes_due_without_waking_and_its_role_can_be_reused`, `cargo test --locked -p rtdb-host --features hosted --lib logkeeper_logs`, and `cargo test --locked -p rtdb-format format_167_predates_root_feed_summaries_and_key_notices`.
+
 - `fix(cell): route head feed repair by shard on the node ring` (audit-4 B3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib head_feed`, `cargo test --locked -p rtdb-log --lib scoped_heads_and_private_restores_refuse_uuid_only`, `cargo test --locked -p rtdb-cell --lib head_repair`, and `cargo test --locked -p rtdb-format format_166_predates_shard_routed_head_feed_repair`.
 
 - `fix(log): publish public head changes before acknowledging` (audit-4 B3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib head_feed::tests` and `cargo test --locked -p rtdb-multi --lib logkeeper_logs`.

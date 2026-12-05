@@ -315,6 +315,7 @@ impl HeadFeed {
                 self.write_entry(&key, entry).await
             })).await?;
             if state.split { self.mark_split(pool, shard, state.tail).await?; }
+            self.mark_summary(pool, shard, state.tail, changes.iter().map(|(key, _)| key.as_ref())).await?;
             batch.visible = true;
             state.batch = Some(batch.clone());
             match self.0.put(key, state.bytes()?, condition).await {
@@ -325,7 +326,6 @@ impl HeadFeed {
             for (feed_key, database) in changes { self.notifier().publish_key(pool, &feed_key, database, false); }
             state.batch = None;
         }
-        self.mark_summary(pool, shard, state.tail).await?;
         let before = state.tail - batch.ids.len() as u64;
         let old_floor = before.saturating_sub(RETAINED);
         let floor = state.tail.saturating_sub(RETAINED);

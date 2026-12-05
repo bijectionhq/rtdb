@@ -75,7 +75,7 @@ impl LogkeeperLogs {
         identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: LogLimits, scale: Scale, zones: Zones,
         segment_keys: Arc<dyn SegmentKeys>, clock: &'static dyn HostClock,
     ) -> Result<Arc<Self>> {
-        let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterObjects::new(Arc::clone(&store))));
+        let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterObjects::new(Arc::clone(&store)), clock));
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
         let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
@@ -84,7 +84,7 @@ impl LogkeeperLogs {
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
         let logs = Self::over(identity, transport, directory, zones, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys,
-            move || u64::try_from(clock.unix_millis() / 1000).unwrap_or_default())?;
+            clock)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -128,7 +128,7 @@ impl LogkeeperLogs {
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
-        second: impl Fn() -> u64 + Send + Sync + 'static,
+        clock: &'static dyn HostClock,
     ) -> Result<Arc<Self>> {
         if port.key() != identity.key().digest() {
             return Err(Anomaly::fault(
@@ -155,7 +155,7 @@ impl LogkeeperLogs {
             Err(_) => ParentRoots::cached(),
         });
         let hint_registers = RegisterObjects::new(store);
-        let heads = Arc::new(LogRegisters::new(hint_registers.clone()));
+        let heads = Arc::new(LogRegisters::new(hint_registers.clone(), clock));
         let tier = LogTier::new(
             port,
             heads.clone(),
@@ -168,7 +168,8 @@ impl LogkeeperLogs {
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(tier_error)?
-        .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)), second)
+        .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)),
+            move || u64::try_from(clock.unix_millis() / 1000).unwrap_or_default())
         .with_cut_codec(rtdb_log::scoped_head::CutCodec {
             frame: rtdb_tx::log_entry::frame_evidence,
             root_time: cold_root_time,

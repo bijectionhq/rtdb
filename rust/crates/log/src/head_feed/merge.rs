@@ -173,7 +173,7 @@ impl HeadFeed {
         let sequence = parent.tail.checked_add(1).ok_or_else(corrupted)?;
         let fold = Folded { after: parent.child_base, through };
         self.write_entry(&entry_key(pool, shard, sequence), fold.bytes()).await?;
-        self.mark_summary(pool, shard, sequence).await?;
+        self.mark_summary(pool, shard, sequence, []).await?;
         parent.join = None;
         parent.split = false;
         parent.tail = sequence;

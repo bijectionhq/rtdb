@@ -5,8 +5,8 @@
 //! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
 //! | `headfeed-state/<pool>/<range>` | The feed tail and an in-flight batch | that pool's nodes | create-only, then CAS |
 //! | `headfeed-pending/<pool>/v2/<point>/<id>` | Unpublished head transition | that pool's nodes | create-only, then CAS and delete on publication |
-//! | `headfeed-summary/<pool>/current` | Subtree publication watermarks | that pool's nodes | create-only, then CAS |
-//! | `headfeed-summary/<pool>/pending/<range>/<seq>` | A shard tail awaiting summary publication | that pool's nodes | create-only, then delete |
+//! | `headfeed-summary/<pool>/current/<root>` | Root publication watermark | that pool's nodes | create-only, then CAS |
+//! | `headfeed-summary/<pool>/pending/<range>/<seq>` | Changed feed keys awaiting summary publication | that pool's nodes | create-only, then delete |
 //! | `headfeed-summary/<pool>/merge/<range>/<seq>` | Tail sample for deciding when split children can fold | that pool's nodes | create-only, then CAS and delete on merge |
 //! | `register-disposal/<cell>/<db>` | Completed disposal awaiting retirement of directory registers | pool nodes and control | nodes create-only, control deletes |
 //! | `name-bindings/<cell>/<db>/<pool>/<name>` | Pools and names used by a database | pool nodes and control | nodes create-only, control deletes |

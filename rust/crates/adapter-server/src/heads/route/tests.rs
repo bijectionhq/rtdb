@@ -71,6 +71,19 @@ impl RegisterStore for ChangingRegisters {
 }
 
 impl rtdb_log::head_feed::FeedRegisters for ChangingRegisters {
+    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
+
+    fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, std::result::Result<rtdb_log::head_feed::TaggedSummary, RegisterError>> {
+        use rtdb_log::head_feed::TaggedSummary;
+        Box::pin(async move {
+            Ok(match self.inner.get(key).await? {
+                Some((_, actual)) if &actual == tag => TaggedSummary::Unchanged,
+                Some((bytes, actual)) => TaggedSummary::Changed(bytes, actual),
+                None => TaggedSummary::Missing,
+            })
+        })
+    }
+
     fn delete<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
         Box::pin(async { Ok(()) })
     }
@@ -329,7 +342,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
-    let grants = GrantRoots::new(store);
+    let grants = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
     let pool = Pool::new("pool");
     let first = DueSigner::new(1, &[1; 32]);
     let second = DueSigner::new(2, &[2; 32]);
@@ -656,7 +669,7 @@ async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
     let signer = DueSigner::new(1, &[1; 32]);
-    rtdb_cell::grant_roots::GrantRoots::new(store).replace_due(&pool, signer.root()).await.unwrap();
+    rtdb_cell::grant_roots::GrantRoots::new(store, &rtdb_testkit::TestHostClock).replace_due(&pool, signer.root()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     watch.roots.for_version(1).await.unwrap();
     let now = (&watch.clock).now();
@@ -708,7 +721,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
-    let roots = GrantRoots::new(store);
+    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
     let range = Scope::FeedKey { start: b"a".to_vec(), end: b"b".to_vec() };
@@ -745,7 +758,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 
     roots.replace_due(&pool, due.root()).await.unwrap();
     watch.roots.for_version(2).await.unwrap();
-    fixture.feed.notifier().wake_ranges(&pool_id(), b'a');
+    fixture.feed.notifier().wake_summary(&pool_id(), b'a', [b"a".as_slice()]);
     let std::task::Poll::Ready(Some(Ok(page))) = futures::poll!(&mut next) else { panic!("expected a page after the range signal") };
     assert_eq!(page.position.unwrap().root_set_version, 2);
     assert!(matches!(page.pool_lifecycle[0].detail, Some(proto::pool_watch_lifecycle::Detail::RootsRotated(_))));
