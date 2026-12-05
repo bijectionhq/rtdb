@@ -160,6 +160,9 @@ pub trait Requests: Send + Sync {
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
+    fn collect_fork_staging(&self, _child: Db, _attempt: Uuid) -> Fut<'_, ()> {
+        Box::pin(async { Err(rtdb_store::directory::registers::fork_staging::staging_pending()) })
+    }
     /// Whether storage has tombstoned `db` (`DisposalStorage::disposed`).
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
     fn source_due(&self, _db: Db, _epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
@@ -200,6 +203,10 @@ impl Requests for LocalRequests {
 
     fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> {
         Box::pin(async move { self.lifecycle.end_unbound(db, name.as_deref()).await })
+    }
+
+    fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Fut<'_, ()> {
+        Box::pin(self.lifecycle.collect_fork_staging(child, attempt))
     }
 
     fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> { self.disposal.dispose(ended) }
@@ -403,6 +410,12 @@ impl DueTimers {
                 // Past the bind bound the child is absent or ended, so nothing reads through the edge; or it is
                 // bound, and the parent's `Fork` pin keeps its basis, as when a settled fork closes its own edge.
                 self.requests.close_fork_edge(parent, child).await?;
+            }
+            DueKind::ForkStaging => {
+                let attempt = self.registers.timers().marker_name(marker).await?
+                    .and_then(|name| Uuid::parse_str(&name).ok())
+                    .ok_or_else(rtdb_store::directory::registers::fork_staging::staging_pending)?;
+                self.requests.collect_fork_staging(subject()?, attempt).await?;
             }
             DueKind::Dispose => {
                 let db = subject()?;

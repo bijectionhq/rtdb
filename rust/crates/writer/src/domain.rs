@@ -284,6 +284,10 @@ impl DomainStorage {
         rtdb_reclaim::collection::placed::PlacedReclaim::open(&self.reclaim_registers, self.keys.as_ref(), self.domain.as_str(), database)
     }
 
+    pub fn fork_staging(&self, database: rtdb_store::directory::Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
+        rtdb_store::directory::registers::fork_staging::ForkStaging::new(self.reclaim_registers.objects(), self.domain.as_str(), database)
+    }
+
     pub(crate) fn masking_marks(&self) -> Option<erase_ledger::MaskingMarks> {
         self.masking_marks.clone()
     }

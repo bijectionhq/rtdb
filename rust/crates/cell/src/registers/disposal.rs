@@ -94,7 +94,7 @@ impl Registers {
     async fn forget_disposed_timers(&self, pool: &Pool, db: Db) -> Result<()> {
         let timers = self.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
-            if marker.db() == Some(db) && marker.kind != DueKind::ForkEdge {
+            if marker.db() == Some(db) && !matches!(marker.kind, DueKind::ForkEdge | DueKind::ForkStaging) {
                 timers.clear_disposed(&marker).await?;
             }
         }

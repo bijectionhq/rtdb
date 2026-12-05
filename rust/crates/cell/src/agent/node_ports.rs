@@ -169,6 +169,10 @@ impl ParkedStorage for NodeStorage {
 }
 
 impl ForkStorage for NodeStorage {
+    fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
+        self.databases.storage().fork_staging(child)
+    }
+
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.databases.reader_database(LineageDbId(parent.0)).await?;

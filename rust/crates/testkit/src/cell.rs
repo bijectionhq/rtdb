@@ -687,6 +687,11 @@ impl ParkedStorage for FakeStorage {
 }
 
 impl ForkStorage for FakeStorage {
+    fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
+        let registers = rtdb_store::directory::RegisterObjects::new(self.objects.clone());
+        rtdb_store::directory::registers::fork_staging::ForkStaging::new(&registers, "fixture", child)
+    }
+
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {

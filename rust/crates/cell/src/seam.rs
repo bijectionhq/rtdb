@@ -348,6 +348,8 @@ pub trait ParkedStorage: Send + Sync {
 }
 
 pub trait ForkStorage: Send + Sync {
+    fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging>;
+
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root lacks a checkpoint. The child is

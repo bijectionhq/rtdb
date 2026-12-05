@@ -135,6 +135,8 @@ contract DomainCollection {
         -- The parent cut and its verified Exact writer seal determine a parked child with the caller's reserved UUID.
         -- One `fork-disposition/<pool>/<db>` CAS chooses attachment with its exact name and grants, or discard of that reserved fork.
         -- Discard ends an installed hidden child or fences an unborn child at its head key and retains the original disposal receipt.
+        -- Every admitted fork staging attempt durably arms its own collector before it can modify storage.
+        -- Disposal keeps upload tags while an admitted attempt can still write. An observation made before its writes settled cannot acknowledge their collection.
         -- A tenant can resolve the child after Attach installs its grants and binds its name.
         -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.
         -- Replay authenticates the original request including the feed key, recovers an already sealed birth if its receipt is pending, and leaves an unsealed birth pending without ordering or waking the child.

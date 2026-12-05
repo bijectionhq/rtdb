@@ -147,18 +147,9 @@ impl CellLifecycle {
     /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
     pub async fn end_unbound(&self, db: Db, name: Option<&str>) -> Result<Outcome> {
         if let Some(record) = self.registers.shared().named_records().named(self.cell(), db).await?
-            && let Some(source) = record.value.fork_source
+            && record.value.fork_source.is_some()
         {
             let order = super::fork_discard_order(self.cell(), db, &record.value)?;
-            if name == Some("discard-staging")
-                && let Some(state) = self.registers.shared().named_records().fork_disposition(&self.options.pool, db).await?
-                && let rtdb_store::directory::registers::named::ForkDisposition::Discarded { order: held, fence } = state.value
-                && held == order
-            {
-                return if self.reclaim_fork_discard(db, source, order, &fence).await? { Ok(Outcome::Done) } else {
-                    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-discard-pending", "Fork staging cleanup is pending"))
-                };
-            }
             return match self.discard_fork(db, order).await {
                 Ok((outcome, _)) => Ok(outcome),
                 Err(error) if error.code == super::fork_discard::ATTACH_SELECTED => Ok(Outcome::Done),

@@ -53,6 +53,7 @@ pub use create::Planned;
 mod drop;
 mod fork;
 mod fork_discard;
+mod fork_staging;
 pub(crate) use fork_discard::fork_discard_order;
 mod handoff;
 mod deadline;

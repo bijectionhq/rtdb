@@ -59,6 +59,8 @@ pub enum DueKind {
     Unbound,
     /// `fork/<C>`: armed before a fork. Edge still pending, or no name binds `C`: end it.
     Fork,
+    /// A unique storage admission. The marker stays until the preparer's writes are settled.
+    ForkStaging,
     /// `fork_edge/<C>`: armed before a fork opens its edge, naming the parent. Close the edge and release its hold:
     /// by then `C` never bound, ended, or bound and only the edge's own close failed.
     ForkEdge,
@@ -84,8 +86,8 @@ pub enum DueKind {
 }
 
 impl DueKind {
-    pub const ALL: [Self; 16] = [
-        Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
+    pub const ALL: [Self; 17] = [
+        Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::Deadline, Self::DeadlineEdit,
         Self::DeadlineReceiptExpiry, Self::RetryExpiry,
     ];
@@ -96,6 +98,7 @@ impl DueKind {
             Self::Awake => "awake",
             Self::Unbound => "unbound",
             Self::Fork => "fork",
+            Self::ForkStaging => "fork_staging",
             Self::ForkEdge => "fork_edge",
             Self::Dispose => "dispose",
             Self::Fence => "fence",
