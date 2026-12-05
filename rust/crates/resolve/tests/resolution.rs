@@ -11,7 +11,7 @@ use rtdb_testkit::snapshot::over_bare_snapshot;
 use rtdb_query::QueryOptions;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_resolve::{ResolveContext, SqlResolve, installed_receipt_time, prepare_submission};
+use rtdb_resolve::{ResolveContext, SqlResolve, prepare_submission};
 use rtdb_tx::*;
 use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions, UserMetadata};
 use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
@@ -1156,6 +1156,49 @@ async fn supplied_time_retries_use_the_receipt_before_assigning_a_new_time() -> 
 }
 
 #[tokio::test]
+async fn bounded_retries_bind_assertion_aborts_and_classic_retries_can_try_again() -> Result<()> {
+    for (metadata, expected_code) in [
+        (
+            StructFields::from([(BOUNDED_RETRY_METADATA_KEY.into(), Value::Struct(StructFields::from([
+                ("nonce".into(), Value::Utf8("00112233445566778899aabbccddeeff".into())),
+                ("not_after_micros".into(), Value::I64(1_000)),
+            ])))]),
+            "rtdb/idempotency-bounded-duplicate",
+        ),
+        (
+            StructFields::from([("idempotency_key".into(), Value::Utf8("assertion-abort".into()))]),
+            "xtdb/assert-failed",
+        ),
+    ] {
+        let context = context();
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let port = Arc::new(SqlResolve::new(context.clone()));
+        let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, port)?;
+        let source = || SourceTransaction::new(
+            vec![TxOp::Sql { sql: "ASSERT FALSE".into(), args: None }],
+            SubmitOptions {
+                user_metadata: Some(UserMetadata::new(Value::Struct(metadata.clone()), &context.memory)?),
+                ..Default::default()
+            },
+            &context.memory,
+        );
+        let first = resolver.resolve_source(
+            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0),
+            Timestamp(100), source()?,
+        ).await?;
+        assert_eq!(first.result().error().unwrap().code, "xtdb/assert-failed");
+        state.apply(resolver.take_head().unwrap().writes())?;
+
+        let second = resolver.resolve_source(
+            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1),
+            Timestamp(101), source()?,
+        ).await?;
+        assert_eq!(second.result().error().unwrap().code, expected_code);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_retry_identity_answers_its_own_body_and_refuses_another_within_its_window() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
@@ -1282,7 +1325,6 @@ async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
 async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
     use rtdb_format::envelope::ReplicaBody;
     use rtdb_fold::live::TransactionBuffer;
-    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
     use rtdb_types::{TimeUnit, TransactionKey, TxId};
 
     let context = context();
@@ -1313,13 +1355,10 @@ async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
     assert_eq!(error.code, "rtdb.tx/invalid-replica-transaction");
 
     state.apply(&without_clock)?;
-    let query = || {
-        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::new(vec![over_bare_snapshot(state.snapshot())], Arc::clone(&context.storage), rtdb_query::open_source))].into(), true)?;
-        QueryContext::new(catalog, Arc::clone(&context.memory), Timestamp(200), "UTC", context.query_options.clone(), &context.cancellation)
-    };
+    let resolver = SqlResolve::new(context);
     let relocated = TransactionKey { tx_id: TxId(2), ..latest };
     for head in [latest, relocated] {
-        assert_eq!(installed_receipt_time(query()?, head).await.unwrap_err().code, "rtdb.tx/retention-clock");
+        assert_eq!(resolver.head_receipt_time(over_bare_snapshot(state.snapshot()), head).await.unwrap_err().code, "rtdb.tx/retention-clock");
     }
     Ok(())
 }

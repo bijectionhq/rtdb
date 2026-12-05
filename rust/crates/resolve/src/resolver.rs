@@ -18,18 +18,16 @@ use rtdb_types::{Anomaly, AnomalyCategory, Interval, Result, SourcePosition, Tab
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_tx::bounded_retry::is_bounded_receipts_table;
-use rtdb_tx::replay_submission::is_replay_table;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::transaction_api::FootprintGrantOptions;
-use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, RECEIPT_WINDOW_MICROS, tx_id};
+use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, tx_id};
 use rtdb_tx::resolved_tx::{ResolvedInput, ResolvedTx};
 use rtdb_tx::source_failure::{self, SourceFailure};
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
 #[cfg(test)]
 use rtdb_tx::TxResolver;
-use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::{Operation, SourceGuard, SourceTransaction, decode_arguments, table_name}};
+use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::{Operation, SourceTransaction, decode_arguments, table_name}};
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::TransactionResult;
 
@@ -41,8 +39,8 @@ use rtdb_tx::footprint_grant;
 mod footprint_grant_state;
 use footprint_grant_state::TransactionGrants;
 mod positioned_control;
-mod retry;
-mod retention;
+mod idempotency;
+use idempotency::{RetentionClock, ResultOrigin, TransactionReceipts};
 mod transaction_documents;
 use transaction_documents::{DocumentWrite, TransactionDocuments, validate_document_operation};
 mod transaction_sql;
@@ -54,11 +52,7 @@ mod transaction_writes;
 use transaction_writes::TransactionWrites;
 mod writer_batch;
 pub use writer_batch::WriterBatch;
-pub use retention::installed_receipt_time;
-use retention::TransactionReceipts;
 mod footprint;
-
-pub const IDEMPOTENCY_GUARD_RESULT: &str = "rtdb/idempotency-guard";
 
 #[async_trait]
 pub trait DecisionObserver: Send + Sync {
@@ -137,8 +131,7 @@ impl Resolve for SqlResolve {
     }
 
     async fn head_receipt_time(&self, applied: Read, head: TransactionKey) -> Result<Option<Timestamp>> {
-        let query = self.context.query_context(applied, head.system_time, &self.context.default_tz, None)?;
-        installed_receipt_time(query, head).await
+        idempotency::head_receipt_time(&self.context, applied, head).await
     }
 }
 
@@ -165,10 +158,10 @@ impl Resolving<'_> {
         let result = TransactionResult::Aborted { tx_key: key, error: Some(error) };
         let decision = tx.decision;
         let clock = tx.receipts().observe_retention_clock(log_time, self.latest_receipt_time(), decision).await?;
-        let receipt_time = clock.time;
+        let receipt_time = clock.time();
         if !fenced { tx.receipts().retire_expired_receipts(clock).await?; }
         let evidence = tx.clock_evidence();
-        tx.receipts().write_result(&result, None, Some(position), Some(log_time), receipt_time, evidence)?;
+        tx.receipts().write_result(&result, None, ResultOrigin::Source { position, appended: log_time }, clock, evidence)?;
         if let Some(attempt) = attempt {
             if !fenced { tx.receipts().retire_placed_outcomes(clock).await?; }
             tx.receipts().write_attempt_outcome(attempt, &result, log_time)?;
@@ -195,30 +188,12 @@ impl Resolving<'_> {
             return Err(Anomaly::fault("rtdb.tx/strict-predecessor", "A strict source transaction requires a durable predecessor").into());
         }
         let attempt = request.placed_attempt(position)?;
-        let lookup_receipt = matches!(request.guard, Some(SourceGuard::Bounded(_)))
-            || (request.guard.is_none() && request.idempotency_key().is_some());
-        let probe = if lookup_receipt {
-            let decision = match &context.decision_clock {
-                Some(clock) => Some(clock.observe().await?),
-                None => None,
-            };
-            let predecessor = base.tx_basis();
-            let lookup = retry::ReceiptLookup::new(
-                &base, context, predecessor.map_or(log_time, |head| head.system_time),
-                &request.options.default_tz, span.as_ref().map(|span| span.context()),
-            )?;
-            let previous = match (self.latest_receipt_time(), predecessor) {
-                (Some(time), _) => Some(time),
-                (None, Some(head)) => installed_receipt_time(Arc::clone(&lookup.context), head).await?,
-                (None, None) => None,
-            };
-            let clock = retention::RetentionClock::with_decision(previous, log_time, decision);
-            let receipt = lookup.admit(&request, attempt.map(PlacedAttempt::scope), clock.time).await?;
-            Some((decision, clock, receipt))
-        } else {
-            None
-        };
-        let refused_retry = probe.as_ref().is_some_and(|(_, _, receipt)| receipt.is_err());
+        let trace_parent = span.as_ref().map(|span| span.context());
+        let probe = idempotency::RetryProbe::observe(
+            &base, context, &request, attempt.map(PlacedAttempt::scope), log_time,
+            self.latest_receipt_time(), trace_parent,
+        ).await?;
+        let refused_retry = probe.as_ref().is_some_and(idempotency::RetryProbe::refused);
         let has_source_controls = request.operations.iter().any(Operation::requires_source_order);
         let supplied_time = if refused_retry { Ok(None) } else { self.supplied_time(request.options.system_time, log_time, tx_id(at)?)? };
         let system_time = match supplied_time.as_ref().ok().copied().flatten() {
@@ -226,7 +201,7 @@ impl Resolving<'_> {
             None => self.smooth(log_time)?,
         };
         let decision = match (&probe, &context.decision_clock) {
-            (Some((decision, _, _)), _) => *decision,
+            (Some(probe), _) => probe.decision(),
             (None, Some(clock)) => Some(clock.observe().await?),
             (None, None) => None,
         };
@@ -242,8 +217,8 @@ impl Resolving<'_> {
                 count += usize::from(is_slot);
                 !is_slot
             });
-            if count != 1 || request.options.system_time.is_some() || request.guard.is_some()
-                || request.idempotency_key().is_some() || attempt.is_none()
+            if count != 1 || request.options.system_time.is_some() || idempotency::has_retry_identity(&request)
+                || attempt.is_none()
                 || attempt.map(PlacedAttempt::scope) != context.owned_witness_scope
                 || !request.operations.iter().any(|operation| matches!(operation,
                     Operation::Public(TxOp::FundedDeadline { .. })))
@@ -273,83 +248,54 @@ impl Resolving<'_> {
         tx.terms_time = terms_time;
         tx.attempt.clock_slot = slot.filter(|_| slot_time.is_ok());
         tx.decision = decision;
-        tx.reads.trace_parent = span.as_ref().map(|span| span.context());
+        tx.reads.trace_parent = trace_parent;
         tx.attempt.placed = attempt;
-        let replay = match &request.guard {
-            Some(SourceGuard::Replay(replay)) => Some(replay),
-            _ => None,
-        };
-        let (clock, receipt) = match probe {
-            Some((_, clock, receipt)) => (clock, receipt),
-            None => (tx.receipts().observe_retention_clock(log_time, self.latest_receipt_time(), decision).await?,
-                     Ok(retry::ReceiptWrite::None)),
-        };
-        let receipt_time = clock.time;
-        let (classic_receipt, bounded_receipt, retry_error) = match receipt {
-            Ok(retry::ReceiptWrite::None) => (None, None, None),
-            Ok(retry::ReceiptWrite::Classic { id, digest }) => (Some((id, digest)), None, None),
-            Ok(retry::ReceiptWrite::Bounded(receipt)) => (None, Some(receipt), None),
-            Err(error) => (None, None, Some(error)),
-        };
+        let (clock, retry) = tx.receipts().admit_source(&request, probe, log_time, self.latest_receipt_time(), decision).await?;
+        let receipt_time = clock.time();
         let operations = request.operations.as_slice();
         let staging_deadline = operations.iter().find_map(|operation| match operation {
             Operation::Public(TxOp::FundedDeadline { until, recheck_at_staging: true, log_before }) => Some((*until, *log_before)),
             _ => None,
         });
         let mut failed_op = None;
-        let mut outcome = if let Some(error) = retry_error.or(supplied_time.err()).or(slot_time.err()) {
-            Err(error)
-        } else if has_source_controls && matches!(request.guard, Some(SourceGuard::Bounded(_))) {
-            Err(Anomaly::incorrect("rtdb/idempotency-owned-scope", "Bounded application retry metadata is supported on ordinary transactions"))
-        } else if staging_deadline.is_some() && (attempt.is_none() || attempt.map(PlacedAttempt::scope) != context.owned_witness_scope
-            || request.guard.is_some() || request.idempotency_key().is_some()) {
-            Err(Anomaly::incorrect("rtdb.owned/staging-deadline", "A staging deadline requires a fresh placed source attempt"))
-        } else if let Some(replay) = replay && let Err(error) = tx.receipts().check_replay_marker(replay, receipt_time).await {
-            Err(error)
-        } else {
-            let mut outcome = if has_source_controls {
-                tx.check_source_controls(operations, attempt.map(PlacedAttempt::scope)).await
-            } else {
-                Ok(())
-            };
-            for (index, operation) in operations.iter().enumerate().take_while(|_| outcome.is_ok()) {
-                context.check_cancelled()?;
-                if let Err(error) = validate_document_operation(operation) {
-                    outcome = Err(error);
-                    break;
-                }
-                if let Err(error) = tx.apply(operation).await {
-                    failed_op = source_failure::failed_operation(&tx.writes.buffer, operation, &error);
-                    let error = match source_failure::document_write(operation) {
-                        Some((table, _)) if !error.context.contains_key("table") => error.with_transit_context("table", &T::table_ref(table))?,
-                        _ => error,
+        let mut accepted_retry = None;
+        let mut outcome = match retry {
+            Err(error) => Err(error),
+            Ok(retry) => {
+                let retry = accepted_retry.insert(retry);
+                if let Some(error) = supplied_time.err().or(slot_time.err()).or_else(|| retry.check_scope(has_source_controls).err()) {
+                    Err(error)
+                } else if staging_deadline.is_some() && (attempt.is_none() || attempt.map(PlacedAttempt::scope) != context.owned_witness_scope
+                    || idempotency::has_retry_identity(&request)) {
+                    Err(Anomaly::incorrect("rtdb.owned/staging-deadline", "A staging deadline requires a fresh placed source attempt"))
+                } else if let Err(error) = tx.receipts().check_replay(retry).await {
+                    Err(error)
+                } else {
+                    let mut outcome = if has_source_controls {
+                        tx.check_source_controls(operations, attempt.map(PlacedAttempt::scope)).await
+                    } else {
+                        Ok(())
                     };
-                    let error = if error.code == footprint_grant_state::ASSERT_FAILED {
-                        match &request.guard {
-                            Some(SourceGuard::Application(guard)) => {
-                                let guard_time = rtdb_tx::guard_attribution::guard_time_at(index, guard.after_bootstrap, guard.submitted_at.0);
-                                let error = error.with_context(IDEMPOTENCY_GUARD_RESULT, guard_time.map_or(false.into(), Into::into));
-                                if let (Some(sample), Some(id)) = (guard_time, request.idempotency_key())
-                                    && let Some(original) = tx.receipts().historical_guard_original(id, Timestamp(sample)).await?
-                                {
-                                    rtdb_tx::guard_attribution::with_historical_original(error, original)
-                                } else {
-                                    error
-                                }
-                            }
-                            Some(SourceGuard::Replay(_) | SourceGuard::Bounded(_)) => error.with_context(IDEMPOTENCY_GUARD_RESULT, false.into()),
-                            None => error,
+                    for (index, operation) in operations.iter().enumerate().take_while(|_| outcome.is_ok()) {
+                        context.check_cancelled()?;
+                        if let Err(error) = validate_document_operation(operation) {
+                            outcome = Err(error);
+                            break;
                         }
-                    } else { error };
-                    outcome = Err(error.with_context("tx-op-idx", index.into()).with_context("tx-key", tx_key_context(key)?));
-                    break;
+                        if let Err(error) = tx.apply(operation).await {
+                            failed_op = source_failure::failed_operation(&tx.writes.buffer, operation, &error);
+                            let error = match source_failure::document_write(operation) {
+                                Some((table, _)) if !error.context.contains_key("table") => error.with_transit_context("table", &T::table_ref(table))?,
+                                _ => error,
+                            };
+                            let error = tx.receipts().attribute_guard_failure(&request, index, error).await?;
+                            outcome = Err(error.with_context("tx-op-idx", index.into()).with_context("tx-key", tx_key_context(key)?));
+                            break;
+                        }
+                    }
+                    outcome.and_then(|()| tx.receipts().stage_candidate_marker(retry))
                 }
             }
-            outcome.and_then(|()| match (replay, classic_receipt) {
-                (Some(replay), _) => tx.receipts().write_replay_marker(replay),
-                (None, Some((id, digest))) => tx.receipts().put_receipt(&id, &digest, receipt_time),
-                (None, None) => Ok(()),
-            })
         };
         let ss8_debit = operations.iter().find_map(|operation| match operation {
             Operation::Public(TxOp::FootprintGrant(rtdb_tx::FootprintGrantOp::DebitOnConflict {
@@ -408,7 +354,9 @@ impl Resolving<'_> {
         {
             tx.grants().record_ss8_occ_debit(work_key, work_age, limit).await?;
         }
-        if let Some(receipt) = bounded_receipt { tx.receipts().write_bounded_receipt(receipt, receipt_time)?; }
+        if let Some(retry) = accepted_retry {
+            tx.receipts().stage_outcome_receipt(retry)?;
+        }
         if !has_source_controls { tx.receipts().retire_expired_receipts(clock).await?; }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
         if result.committed() { tx.attempt.clock_slot = slot; }
@@ -466,11 +414,11 @@ impl Resolving<'_> {
         let clock = tx.receipts().observe_retention_clock(now, self.latest_receipt_time(), decision).await?;
         tx.receipts().retire_expired_receipts(clock).await?;
         let evidence = tx.clock_evidence();
-        tx.receipts().write_result(&result, metadata.as_ref(), None, None, clock.time, evidence)?;
+        tx.receipts().write_result(&result, metadata.as_ref(), ResultOrigin::External, clock, evidence)?;
         context.check_cancelled()?;
         let input = ResolvedInput::Position(position);
         let resolved = ResolvedTx::new(tx.writes.buffer.stage()?, result, input, token, &context.memory, context.write_event_origins)?;
-        Ok((resolved, clock.time))
+        Ok((resolved, clock.time()))
     }
 
     fn supplied_time(
@@ -598,14 +546,14 @@ impl<'a> OpenTransaction<'a> {
 
     async fn finish_source(
         mut self, result: TransactionResult, input: ResolvedInput, log_time: Timestamp,
-        clock: retention::RetentionClock,
+        clock: RetentionClock,
     ) -> Result<ResolvedTx> {
         let options = self.reads.options;
         let evidence = self.clock_evidence();
-        self.receipts().write_result(&result, options.user_metadata.as_ref(), Some(input.position()), Some(log_time), clock.time, evidence)?;
+        self.receipts().write_result(&result, options.user_metadata.as_ref(), ResultOrigin::Source { position: input.position(), appended: log_time }, clock, evidence)?;
         if let ResolvedInput::Placed(attempt) = input {
             self.receipts().retire_placed_outcomes(clock).await?;
-            self.receipts().write_attempt_outcome(attempt, &result, clock.time)?;
+            self.receipts().write_attempt_outcome(attempt, &result, clock.time())?;
         }
         ResolvedTx::new(self.writes.buffer.stage()?, result, input, None, &self.reads.context.memory, self.reads.context.write_event_origins)
     }
@@ -718,21 +666,12 @@ impl<'a> OpenTransaction<'a> {
     }
 }
 
-pub const HISTORICAL_KEYED_TRANSACTION_SQL: &str = "SELECT _id, system_time FROM xt.txs FOR ALL VALID_TIME WHERE committed = true AND system_time = (SELECT k._system_from FROM public.rtdb_idempotency_keys FOR SYSTEM_TIME AS OF ? FOR VALID_TIME FROM ? TO NULL AS k WHERE k._id = ? ORDER BY k._system_from DESC LIMIT 1)";
-
-/// How long, from source-log admission, a receipt answers retries of its identity.
-fn receipt_bucket(time: Timestamp) -> i64 { time.0.div_euclid(RECEIPT_WINDOW_MICROS) }
-fn receipt_id(id: &str, bucket: i64) -> Value { Value::Utf8(format!("{bucket}/{id}")) }
-
-
-fn receipts_table() -> TableRef { TableRef::new("xt", "idempotency_receipts") }
-
 fn admit_sql_syntax(sql: &str, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     memory.reserve(rtdb_sql::statement_syntax_estimate(sql.len()).ok_or_else(overflow)?)
 }
 
 fn check_writer_table(table: &TableRef) -> Result<()> {
-    if is_replay_table(table) || *table == receipts_table() || is_bounded_receipts_table(table) || footprint_grant_state::is_ss8_system_table(table) || TableRef::retired_owned_schema(&table.schema) {
+    if idempotency::is_receipt_table(table) || footprint_grant_state::is_ss8_system_table(table) || TableRef::retired_owned_schema(&table.schema) {
         check_table(table)?;
     }
     Ok(())
@@ -777,7 +716,7 @@ fn require_unchanged_range(verified: Result<bool>) -> Result<()> {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_columnar::EntityIdRef;
-    use rtdb_types::{EventOp, Iid, StructFields};
+    use rtdb_types::{EventOp, Iid};
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use super::*;
 
@@ -1112,44 +1051,6 @@ mod tests {
         assert_eq!(ids.len(), 3, "{rows:?}");
         assert_eq!(query_rows(&tx, "SELECT v, w FROM docs WHERE _id = 1").await?, [vec![Value::I64(1), Value::I64(3)]],
             "the patch merges onto the inserted document");
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn receipt_retention_without_receipt_tables_skips_and_sees_what_the_transaction_snapshot_sees() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 26);
-        let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
-            owned_witness_scope: None, database: "xtdb".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
-            execution_observer: None, tracer: None,
-        };
-        let key = TransactionKey { tx_id: TxId(64), system_time: Timestamp(10) };
-        let items = TableRef::new("public", "items");
-        let receipts = receipts_table();
-        let tables = [
-            items.clone(), receipts.clone(), rtdb_tx::bounded_retry::bounded_receipts_table(),
-            rtdb_tx::replay_submission::replay_table(), TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE),
-        ];
-        let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
-        let options = SubmitOptions::default();
-        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
-        tx.writes.buffer.put(items.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(Timestamp(10), Timestamp::MAX)?)?;
-        for table in &tables { assert_eq!(tx.writes.buffer.contains_table(table), tx.writes.snapshot()?.contains_table(table), "{table:?}"); }
-        assert!(tx.writes.buffer.contains_table(&items) && !tx.writes.buffer.contains_table(&receipts));
-
-        let decision = tx.decision;
-        let clock = tx.receipts().observe_retention_clock(Timestamp(10), None, decision).await?;
-        tx.receipts().retire_expired_receipts(clock).await?;
-        tx.receipts().retire_placed_outcomes(clock).await?;
-        assert!(tables[1..].iter().all(|table| !tx.writes.buffer.has_pending_table(table)));
-
-        tx.writes.buffer.put(receipts.clone(), StructFields::from([("_id".into(), Value::Utf8("0/key".into()))]), Interval::new(Timestamp(0), Timestamp(5))?)?;
-        for table in &tables { assert_eq!(tx.writes.buffer.contains_table(table), tx.writes.snapshot()?.contains_table(table), "{table:?}"); }
-        tx.receipts().retire_expired_receipts(clock).await?;
         Ok(())
     }
 

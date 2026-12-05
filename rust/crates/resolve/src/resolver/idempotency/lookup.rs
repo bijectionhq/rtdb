@@ -12,10 +12,11 @@ use rtdb_tx::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate, re
 use rtdb_tx::idempotency_window::{BoundedWindow, RetryBody, bounded_window, classify_retry_body};
 use rtdb_tx::source::{SourceGuard, SourceTransaction};
 
-use super::{ResolveContext, open_read_query, receipt_bucket, receipt_id, receipts_table, time_value, tx_key_context};
-use super::retention::BoundedReceipt;
+use super::{BoundedReceipt, ReceiptWrite, RetentionClock, RetryProbe, receipt_bucket, receipt_id, receipts_table};
+use super::receipts::installed_receipt_time;
+use super::super::{ResolveContext, open_read_query, time_value, tx_key_context};
 
-pub(super) fn receipt_body(
+fn receipt_body(
     stored: Value,
     supplied: &str,
     error_code: &'static str,
@@ -59,35 +60,57 @@ impl RetryScope {
     }
 }
 
-pub(super) struct ReceiptLookup {
+struct ReceiptLookup {
     snapshot: Snapshot,
-    pub(super) context: Arc<QueryContext>,
+    context: Arc<QueryContext>,
 }
 
-pub(super) enum ReceiptWrite {
-    None,
-    Classic { id: String, digest: String },
-    Bounded(BoundedReceipt),
+enum LookupKey<'a> {
+    Bounded(BoundedRetry),
+    Classic(&'a str),
+}
+
+impl RetryProbe {
+    pub(in crate::resolver) async fn observe(
+        base: &Read, context: &ResolveContext, request: &SourceTransaction, scope: Option<PlacedAttemptScope>,
+        appended: Timestamp, previous: Option<Timestamp>, parent: Option<rtdb_observe::SpanContext>,
+    ) -> Result<Option<Self>> {
+        let key = match (&request.guard, request.idempotency_key()) {
+            (Some(SourceGuard::Bounded(retry)), _) => LookupKey::Bounded(*retry),
+            (None, Some(key)) => LookupKey::Classic(key),
+            _ => return Ok(None),
+        };
+        let decision = match &context.decision_clock {
+            Some(clock) => Some(clock.observe().await?),
+            None => None,
+        };
+        let predecessor = base.tx_basis();
+        let lookup = ReceiptLookup {
+            snapshot: base.snapshot().clone(),
+            context: context.query_context(
+                base.clone(), predecessor.map_or(appended, |head| head.system_time), &request.options.default_tz, parent,
+            )?,
+        };
+        let previous = match (previous, predecessor) {
+            (Some(time), _) => Some(time),
+            (None, Some(head)) => installed_receipt_time(Arc::clone(&lookup.context), head).await?,
+            (None, None) => None,
+        };
+        let clock = RetentionClock::with_decision(previous, appended, decision);
+        let receipt = lookup.admit(key, request, scope, clock.time()).await?;
+        Ok(Some(Self { decision, clock, receipt }))
+    }
 }
 
 impl ReceiptLookup {
-    pub(super) fn new(read: &Read, context: &ResolveContext, time: Timestamp, timezone: &str,
-        parent: Option<rtdb_observe::SpanContext>,
-    ) -> Result<Self> {
-        Ok(Self {
-            snapshot: read.snapshot().clone(),
-            context: context.query_context(read.clone(), time, timezone, parent)?,
-        })
-    }
-
-    pub(super) async fn admit(
-        &self, request: &SourceTransaction, scope: Option<PlacedAttemptScope>, observed: Timestamp,
+    async fn admit(
+        &self, key: LookupKey<'_>, request: &SourceTransaction, scope: Option<PlacedAttemptScope>, observed: Timestamp,
     ) -> Result<Result<ReceiptWrite>> {
-        match (&request.guard, request.idempotency_key()) {
-            (Some(SourceGuard::Bounded(retry)), _) =>
-                Ok(self.admit_bounded_retry(&RetryScope::new(scope), request, *retry, observed).await?
+        match key {
+            LookupKey::Bounded(retry) =>
+                Ok(self.admit_bounded_retry(&RetryScope::new(scope), request, retry, observed).await?
                     .map(ReceiptWrite::Bounded)),
-            (None, Some(key)) => {
+            LookupKey::Classic(key) => {
                 let digest = match request.body_digest() {
                     Ok(digest) => digest,
                     Err(error) if error.is_caller_error() => return Ok(Err(error)),
@@ -97,7 +120,6 @@ impl ReceiptLookup {
                 Ok(self.receipt_outcome(&id, &digest, observed).await?
                     .map(|()| ReceiptWrite::Classic { id, digest }))
             }
-            _ => Ok(Ok(ReceiptWrite::None)),
         }
     }
 

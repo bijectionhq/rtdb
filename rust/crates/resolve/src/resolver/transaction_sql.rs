@@ -10,7 +10,7 @@ use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, StructFields, Tabl
 use super::{
     admit_sql_syntax, check_table, footprint_grant_state, interval,
     mutation_encoding::{self, Tombstone, mutation_column}, mutation_plans::MutationPlans,
-    overflow, retention::TransactionReceipts, time_value, transaction_reads::TransactionReads,
+    overflow, idempotency::TransactionReceipts, time_value, transaction_reads::TransactionReads,
     transaction_writes::TransactionWrites,
 };
 

@@ -1,6 +1,6 @@
 use arrow_array::{Array, RecordBatch};
 use rtdb_columnar::{ColumnReader, read_value};
-use rtdb_types::{Anomaly, Iid, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, TxId, Timestamp, TransactionKey, Value};
+use rtdb_types::{Anomaly, Iid, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, StructFields, TableRef, TimeUnit, TxId, Timestamp, TransactionKey, Value};
 use sha2::{Digest, Sha256};
 
 use rtdb_format::PlacedAttempt;
@@ -8,60 +8,19 @@ use rtdb_tx::{
     OrderedClockEvidence,
     RECEIPT_WINDOW_MICROS,
     bounded_retry::bounded_receipts_table,
-    idempotency_window::advance_retry_clock,
     replay_submission::{ReplaySubmission, duplicate_replay, replay_table},
 };
 use rtdb_types::transaction_api::submission::UserMetadata;
 use rtdb_format::transaction_result::TransactionResult;
 
-use super::{TransactionReads, TransactionWrites, interval, overflow, receipt_bucket, receipt_id, receipts_table, time_value};
+use super::{
+    BoundedReceipt, RetentionClock, ResultOrigin, TransactionReceipts, receipt_bucket, receipt_id, receipts_table,
+};
+use super::super::{interval, overflow, time_value};
 
-#[derive(Clone, Copy)]
-pub(super) struct RetentionClock {
-    pub(super) time: Timestamp,
-    previous: Option<Timestamp>,
-}
-
-impl RetentionClock {
-    pub(super) fn observe(previous: Option<Timestamp>, appended: Timestamp) -> Self {
-        Self { time: Timestamp(advance_retry_clock(previous.unwrap_or(appended).0, appended.0)), previous }
-    }
-
-    pub(super) fn with_decision(
-        previous: Option<Timestamp>,
-        appended: Timestamp,
-        decision: Option<rtdb_format::decision_clock::DecisionObservation>,
-    ) -> Self {
-        decision.map_or_else(|| Self::observe(previous, appended),
-            |sample| Self { time: sample.instant, previous })
-    }
-
-    fn collect_at(self, tx: TxId) -> bool {
-        const SECOND: i64 = 1_000_000;
-        tx.0.rem_euclid(64) == 0
-            || self.previous.is_some_and(|previous| previous.0.div_euclid(SECOND) < self.time.0.div_euclid(SECOND))
-    }
-}
-
-pub(super) struct BoundedReceipt {
-    pub(super) id: String,
-    pub(super) digest: String,
-    pub(super) cutoff: Timestamp,
-}
-
-pub(super) struct TransactionReceipts<'t, 'a> {
-    writes: &'t mut TransactionWrites<'a>,
-    reads: &'t TransactionReads<'a>,
-    decision_time: Timestamp,
-}
-
-impl<'t, 'a> TransactionReceipts<'t, 'a> {
-    pub(super) fn new(writes: &'t mut TransactionWrites<'a>, reads: &'t TransactionReads<'a>, decision_time: Timestamp) -> Self {
-        Self { writes, reads, decision_time }
-    }
-
+impl TransactionReceipts<'_, '_> {
     /// The predecessor belongs to this installed history, including any staged transactions.
-    pub(super) async fn observe_retention_clock(&self, appended: Timestamp, resolved_receipt_time: Option<Timestamp>, decision: Option<rtdb_format::decision_clock::DecisionObservation>) -> Result<RetentionClock> {
+    pub(in crate::resolver) async fn observe_retention_clock(&self, appended: Timestamp, resolved_receipt_time: Option<Timestamp>, decision: Option<rtdb_format::decision_clock::DecisionObservation>) -> Result<RetentionClock> {
         let previous = if let Some(time) = resolved_receipt_time {
             Some(time)
         } else {
@@ -79,7 +38,7 @@ impl<'t, 'a> TransactionReceipts<'t, 'a> {
 /// The installed receipt clock belongs to an exact transaction position.
 /// A fork can give a copied replica frame a new source ID while preserving its stored history row.
 /// A native serving result can advance the physical prefix without writing a transaction row.
-pub async fn installed_receipt_time(
+pub(super) async fn installed_receipt_time(
     context: std::sync::Arc<rtdb_query::QueryContext>, head: rtdb_types::TransactionKey,
 ) -> Result<Option<Timestamp>> {
     use rtdb_types::TableRef;
@@ -143,13 +102,13 @@ async fn read_receipt_clock_row(
 
 fn clock_error(message: &str) -> Anomaly { Anomaly::fault("rtdb.tx/retention-clock", message) }
 
-pub(super) const METADATA_ERASURE_UNIT: &str = "metadata_erasure_unit";
+const METADATA_ERASURE_UNIT: &str = "metadata_erasure_unit";
 
-pub(super) fn metadata_erasure_key(table: &TableRef, iid: Iid, key: Option<&[u8]>) -> String {
+fn metadata_erasure_key(table: &TableRef, iid: Iid, key: Option<&[u8]>) -> String {
     metadata_erasure_digest(table, [key.unwrap_or(&iid.0), &[]])
 }
 
-pub(super) fn metadata_erasure_key_parts(table: &TableRef, iid: Iid, key: Option<(u8, &[u8])>) -> String {
+fn metadata_erasure_key_parts(table: &TableRef, iid: Iid, key: Option<(u8, &[u8])>) -> String {
     match key {
         Some((tag, payload)) => metadata_erasure_digest(table, [&[tag], payload]),
         None => metadata_erasure_key(table, iid, None),
@@ -182,8 +141,10 @@ fn metadata_erasure_keys_preserve_v1_framing() {
     );
 }
 
+const HISTORICAL_KEYED_TRANSACTION_SQL: &str = "SELECT _id, system_time FROM xt.txs FOR ALL VALID_TIME WHERE committed = true AND system_time = (SELECT k._system_from FROM public.rtdb_idempotency_keys FOR SYSTEM_TIME AS OF ? FOR VALID_TIME FROM ? TO NULL AS k WHERE k._id = ? ORDER BY k._system_from DESC LIMIT 1)";
+
 impl TransactionReceipts<'_, '_> {
-    pub(super) async fn retire_unit_metadata(&mut self, table: &TableRef, iid: Iid, key: Option<&[u8]>) -> Result<()> {
+    pub(in crate::resolver) async fn retire_unit_metadata(&mut self, table: &TableRef, iid: Iid, key: Option<&[u8]>) -> Result<()> {
         let receipts = receipts_table();
         if let Some(reads) = &self.reads.claim_reads { reads.record_table(&receipts); }
         if !self.writes.buffer.base_snapshot().column_names(&receipts).contains(METADATA_ERASURE_UNIT) { return Ok(()); }
@@ -204,7 +165,7 @@ impl TransactionReceipts<'_, '_> {
         if !self.writes.snapshot()?.contains_table(&markers) { return Ok(None); }
         let mut cursor = self.reads.open_query(
             &self.writes, self.decision_time,
-            super::HISTORICAL_KEYED_TRANSACTION_SQL,
+            HISTORICAL_KEYED_TRANSACTION_SQL,
             vec![time_value(self.writes.tx_key().system_time), time_value(submitted_at), Value::Utf8(key.into())],
         ).await?;
         while let Some(page) = cursor.next_batch().await? {
@@ -221,7 +182,7 @@ impl TransactionReceipts<'_, '_> {
 
     /// Progressively replaces expired payloads with committed erase events.
     /// Legacy retries admitted in different windows have independent stored identities.
-    pub(super) async fn retire_expired_receipts(&mut self, clock: RetentionClock) -> Result<()> {
+    pub(in crate::resolver) async fn retire_expired_receipts(&mut self, clock: RetentionClock) -> Result<()> {
         if !clock.collect_at(self.writes.tx_key().tx_id) { return Ok(()); }
         let observed = clock.time;
         let receipts = receipts_table();
@@ -251,7 +212,7 @@ impl TransactionReceipts<'_, '_> {
         Ok(())
     }
 
-    pub(super) async fn retire_placed_outcomes(&mut self, clock: RetentionClock) -> Result<()> {
+    pub(in crate::resolver) async fn retire_placed_outcomes(&mut self, clock: RetentionClock) -> Result<()> {
         let outcomes = rtdb_types::TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE);
         if !clock.collect_at(self.writes.tx_key().tx_id) || !self.writes.buffer.contains_table(&outcomes) {
             return Ok(());
@@ -292,7 +253,7 @@ impl TransactionReceipts<'_, '_> {
         self.writes.buffer.put(receipts_table(), document, interval(log_time, expires)?)
     }
 
-    pub(super) fn write_attempt_outcome(
+    pub(in crate::resolver) fn write_attempt_outcome(
         &mut self, attempt: PlacedAttempt, result: &TransactionResult, log_time: Timestamp,
     ) -> Result<()> {
         let key = self.writes.tx_key();
@@ -336,11 +297,12 @@ impl TransactionReceipts<'_, '_> {
         self.writes.buffer.put(replay_table(), document, interval(replay.submitted_at(), replay.expires_at())?)
     }
 
-    pub(super) fn write_result(
+    pub(in crate::resolver) fn write_result(
         &mut self, result: &TransactionResult, metadata: Option<&UserMetadata>,
-        source: Option<SourcePosition>, appended: Option<Timestamp>, observed: Timestamp, clock: Option<OrderedClockEvidence>,
+        origin: ResultOrigin, retention: RetentionClock, clock: Option<OrderedClockEvidence>,
     ) -> Result<()> {
         let key = result.tx_key();
+        let observed = retention.time();
         let error = result.encoded_error()?;
         let bound = error.as_ref().map_or(0, |error| error.as_slice().len()).checked_add(metadata.map(|value| value.value().retained_bytes()).transpose()?.unwrap_or(0)).and_then(|bytes| bytes.checked_add(16_384)).ok_or_else(overflow)?;
         let _reservation = self.reads.context.memory.reserve(bound)?;
@@ -378,10 +340,14 @@ impl TransactionReceipts<'_, '_> {
                 self.writes.buffer.put(receipts_table(), retained, interval(observed, expiry)?)?;
             }
         }
+        let (position, appended) = match origin {
+            ResultOrigin::Source { position, appended } => (Value::I64(position.0), time_value(appended)),
+            ResultOrigin::External => (Value::Null, Value::Null),
+        };
         let mut document = StructFields::from([
             ("_id".into(), Value::I64(key.tx_id.0)), ("system_time".into(), time_value(key.system_time)),
-            ("source_position".into(), source.map_or(Value::Null, |position| Value::I64(position.0))),
-            ("source_log_time".into(), appended.map(time_value).unwrap_or(Value::Null)),
+            ("source_position".into(), position),
+            ("source_log_time".into(), appended),
             ("receipt_time".into(), time_value(observed)),
             ("committed".into(), Value::Bool(result.committed())),
             (metadata_column.clone(), Value::Null),
