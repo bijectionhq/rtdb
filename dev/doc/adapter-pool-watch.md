@@ -66,6 +66,8 @@ An empty page can advance source positions when it crosses filtered entries.
 Record its position even when it contains no changes.
 Head publication signals the changed database once the head entry is visible.
 The summary tracks a separate watermark for each root of the head feed.
+The publisher advances the root watermark and queues the summary notice before returning.
+The first live node clockwise from the root's ring position repairs interrupted summary advances.
 Each node shares tagged observations of the selected roots among its watch requests and revalidates invalidated observations with conditional GETs.
 Summary notices carry the changed feed keys, invalidate the root observation and wake pool-feed subscriptions whose intervals contain at least one of the keys.
 A relay gap invalidates the affected root and prompts its listeners to catch up.

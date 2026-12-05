@@ -320,12 +320,13 @@ impl HeadFeed {
             state.batch = Some(batch.clone());
             match self.0.put(key, state.bytes()?, condition).await {
                 Ok(tag) => condition = Condition::Matches(tag),
-                Err(RegisterError::Lost) => return Ok(()),
+                Err(RegisterError::Lost) => return self.advance_summary(pool, shard, state.tail).await,
                 Err(error) => return Err(error),
             }
             for (feed_key, database) in changes { self.notifier().publish_key(pool, &feed_key, database, false); }
             state.batch = None;
         }
+        self.advance_summary(pool, shard, state.tail).await?;
         let before = state.tail - batch.ids.len() as u64;
         let old_floor = before.saturating_sub(RETAINED);
         let floor = state.tail.saturating_sub(RETAINED);

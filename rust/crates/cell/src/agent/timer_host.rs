@@ -25,20 +25,27 @@ pub fn timer_failure_totals() -> impl Iterator<Item = (&'static str, &'static st
         .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
 }
 
-fn head_repair_ranges(prefix: &str, previous: &str, current: &str) -> Vec<(Option<String>, Option<String>)> {
-    use std::cmp::Ordering;
+#[derive(Clone, Copy)]
+enum HeadRepair { Publication, Summary }
 
-    // The '/' before an intent's UUID sorts before '0', so these bounds include the point at the clockwise end.
-    let bound = |point| Some(format!("{prefix}{point}0"));
-    match previous.cmp(current) {
-        Ordering::Less => vec![(bound(previous), bound(current))],
-        Ordering::Greater => vec![(bound(previous), None), (None, bound(current))],
-        Ordering::Equal => vec![(None, None)],
+impl HeadRepair {
+    fn ranges(self, prefix: &str, previous: &str, current: &str) -> Vec<(Option<String>, Option<String>)> {
+        if previous == current { return vec![(None, None)]; }
+        let bound = |point: &str| match self {
+            // Both bounds sort after the point's marks, so the clockwise end is included.
+            Self::Publication => Some(format!("{prefix}{point}0")),
+            Self::Summary => Some(format!("{prefix}{}g", point.get(..2)?)),
+        };
+        let (Some(start), Some(end)) = (bound(previous), bound(current)) else { return Vec::new(); };
+        if previous > current {
+            vec![(Some(start), None), (None, Some(end))]
+        } else if start < end {
+            vec![(Some(start), Some(end))]
+        } else {
+            Vec::new()
+        }
     }
 }
-
-#[derive(Clone, Copy)]
-enum HeadMaintenance { Summary, Merge }
 
 pub struct TimerHost {
     clock: &'static dyn HostClock,
@@ -78,9 +85,9 @@ impl TimerHost {
             self.runner.run(self.every, self.clock, self.presence.membership(), &self.timer_dialer, cancellation.clone()),
             self.restore_drop_timers(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
-            self.run_head_repair(cancellation.clone()),
-            self.run_head_maintenance(cancellation.clone(), HeadMaintenance::Summary),
-            self.run_head_maintenance(cancellation.clone(), HeadMaintenance::Merge),
+            self.run_head_repair(cancellation.clone(), HeadRepair::Publication),
+            self.run_head_repair(cancellation.clone(), HeadRepair::Summary),
+            self.run_head_merges(cancellation.clone()),
             self.run_audit(cancellation.clone()),
             crate::source_watch::run(
                 self.runner.registers.clone(), self.residency.cell().cell().clone(), self.runner.pool.clone(), self.runner.me.clone(),
@@ -111,13 +118,16 @@ impl TimerHost {
         }
     }
 
-    async fn run_head_repair(&self, cancellation: CancellationToken) {
-        use rtdb_log::head_feed::repair_prefix;
+    async fn run_head_repair(&self, cancellation: CancellationToken, repair: HeadRepair) {
+        use rtdb_log::head_feed::{repair_prefix, summary_repair_prefix};
 
         let Some(feed) = self.residency.cell().head_feed() else { return; };
         let objects = self.runner.registers.shared().objects();
         let scope = &self.runner.log.scope;
-        let prefix = repair_prefix(&scope.pool);
+        let prefix = match repair {
+            HeadRepair::Publication => repair_prefix(&scope.pool),
+            HeadRepair::Summary => summary_repair_prefix(&scope.pool),
+        };
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -129,8 +139,8 @@ impl TimerHost {
             let Some(members) = self.presence.membership().pool(&self.runner.pool) else { continue; };
             let now = self.clock.unix_millis();
             let Some((previous, current)) = members.head_repair_interval(self.presence.node(), now) else { continue; };
-            let ranges = head_repair_ranges(&prefix, previous, current);
-            let repair = futures::future::join_all(ranges.into_iter().map(|(mut after, end)| {
+            let ranges = repair.ranges(&prefix, previous, current);
+            let sweep = futures::future::join_all(ranges.into_iter().map(|(mut after, end)| {
                 let prefix = &prefix;
                 let objects = &objects;
                 let feed = &feed;
@@ -140,7 +150,7 @@ impl TimerHost {
                         let mut keys = match objects.list(prefix, after.as_deref(), PAGE).await {
                             Ok(keys) => keys,
                             Err(error) => {
-                                tracing::warn!(code = %error.code, "Could not list pending head publications");
+                                tracing::warn!(code = %error.code, %prefix, "Could not list pending head feed work");
                                 return;
                             }
                         };
@@ -148,9 +158,15 @@ impl TimerHost {
                             keys.truncate(keys.partition_point(|key| key < end));
                         }
                         if keys.is_empty() { return; }
-                        let second = u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default();
-                        if let Err(error) = feed.repair(scope, &keys, second).await {
-                            tracing::warn!(?error, "Could not repair pending head publications");
+                        let result = match repair {
+                            HeadRepair::Publication => {
+                                let second = u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default();
+                                feed.repair(scope, &keys, second).await
+                            }
+                            HeadRepair::Summary => feed.repair_summary(&scope.pool, &keys).await,
+                        };
+                        if let Err(error) = result {
+                            tracing::warn!(?error, %prefix, "Could not repair pending head feed work");
                         }
                         if keys.len() < PAGE { return; }
                         after = keys.pop();
@@ -160,20 +176,17 @@ impl TimerHost {
             tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
-                _ = repair => {}
+                _ = sweep => {}
             }
         }
     }
 
-    async fn run_head_maintenance(&self, cancellation: CancellationToken, maintenance: HeadMaintenance) {
+    async fn run_head_merges(&self, cancellation: CancellationToken) {
         let Some(feed) = self.residency.cell().head_feed() else { return; };
         let pool = &self.runner.log.scope.pool;
-        let (prefix, interval) = match maintenance {
-            HeadMaintenance::Summary => (rtdb_log::head_feed::summary_repair_prefix(pool), 1),
-            HeadMaintenance::Merge => (rtdb_log::head_feed::merge_repair_prefix(pool), 30),
-        };
+        let prefix = rtdb_log::head_feed::merge_repair_prefix(pool);
         let objects = self.runner.registers.shared().objects();
-        let mut tick = tokio::time::interval(Duration::from_secs(interval));
+        let mut tick = tokio::time::interval(Duration::from_secs(30));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -188,11 +201,7 @@ impl TimerHost {
             loop {
                 let batch = async {
                     let keys = objects.list(&prefix, after.as_deref(), 256).await?;
-                    let result = match maintenance {
-                        HeadMaintenance::Merge => feed.repair_merges(pool, &keys, u64::try_from(millis / 1000).unwrap_or_default()).await,
-                        HeadMaintenance::Summary => feed.repair_summary(pool, &keys).await,
-                    };
-                    if let Err(error) = result {
+                    if let Err(error) = feed.repair_merges(pool, &keys, u64::try_from(millis / 1000).unwrap_or_default()).await {
                         tracing::warn!(?error, %prefix, "Could not finish head feed maintenance");
                     }
                     Ok::<_, Anomaly>(keys.into_iter().nth(255))
@@ -387,8 +396,8 @@ mod tests {
     fn head_repair_ranges_assign_each_shard_point_to_its_clockwise_node() {
         let prefix = "headfeed-pending/pool/v2/";
         let watches = [
-            head_repair_ranges(prefix, "edffffffffffffff", "1fffffffffffffff"),
-            head_repair_ranges(prefix, "1fffffffffffffff", "edffffffffffffff"),
+            HeadRepair::Publication.ranges(prefix, "edffffffffffffff", "1fffffffffffffff"),
+            HeadRepair::Publication.ranges(prefix, "1fffffffffffffff", "edffffffffffffff"),
         ];
         for (point, owner) in [
             ("0000000000000000", 0), ("1fffffffffffffff", 0),
@@ -400,6 +409,31 @@ mod tests {
                 start.as_ref().is_none_or(|start| start < &key) && end.as_ref().is_none_or(|end| &key < end)
             })).map(|(index, _)| index).collect::<Vec<_>>();
             assert_eq!(owners, [owner]);
+        }
+    }
+
+    #[test]
+    fn summary_repair_assigns_every_root_and_its_descendants_to_one_clockwise_node() {
+        let prefix = "headfeed-summary/pool/pending/";
+        let positions = [0x1f00_0000_0000_0000_u64, 0x1fff_ffff_ffff_ffff, 0xee00_0000_0000_0000];
+        let nodes = positions.map(|point| format!("{point:016x}"));
+        let repair = HeadRepair::Summary;
+        let watches = [
+            repair.ranges(prefix, &nodes[2], &nodes[0]),
+            repair.ranges(prefix, &nodes[0], &nodes[1]),
+            repair.ranges(prefix, &nodes[1], &nodes[2]),
+        ];
+        assert!(watches[1].is_empty());
+        assert_eq!(repair.ranges(prefix, &nodes[0], &nodes[0]), [(None, None)]);
+        for root in 0..=u8::MAX {
+            let owner = positions.iter().position(|&point| point >= (u64::from(root) << 56)).unwrap_or(0);
+            for shard_suffix in ["", "0", "101"] {
+                let key = format!("{prefix}{root:02x}{shard_suffix}/00000000000000000001");
+                let owners = watches.iter().enumerate().filter(|(_, intervals)| intervals.iter().any(|(start, end)| {
+                    start.as_ref().is_none_or(|start| start < &key) && end.as_ref().is_none_or(|end| &key < end)
+                })).map(|(index, _)| index).collect::<Vec<_>>();
+                assert_eq!(owners, [owner]);
+            }
         }
     }
 

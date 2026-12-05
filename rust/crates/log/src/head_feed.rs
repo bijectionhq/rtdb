@@ -505,12 +505,13 @@ impl HeadFeed {
         match self.0.put(state_key, next.bytes()?, expected).await {
             Ok(_) => {
                 if let Some((key, database)) = change { self.1.publish_key(pool, key, database, false); }
-                Ok(applied)
             }
-            Err(RegisterError::Lost) if applied.is_some() => Ok(applied),
-            Err(RegisterError::Lost) => Err(RegisterError::Ambiguous),
-            Err(error) => Err(error),
+            Err(RegisterError::Lost) if applied.is_some() => (),
+            Err(RegisterError::Lost) => return Err(RegisterError::Ambiguous),
+            Err(error) => return Err(error),
         }
+        if change.is_some() { self.advance_summary(pool, shard, next.tail).await?; }
+        Ok(applied)
     }
 
     async fn write_entry(&self, key: &str, value: Bytes) -> Result<Tag, RegisterError> {
@@ -689,6 +690,7 @@ mod tests {
         conditional_reads: Mutex<Vec<(String, Tag)>>,
         fail_append: AtomicBool,
         fail_head: AtomicBool,
+        fail_summary: AtomicBool,
         lose_head_reply: AtomicBool,
     }
 
@@ -706,6 +708,9 @@ mod tests {
                     return Err(RegisterError::Ambiguous);
                 }
                 if key.starts_with("headfeed/") && self.fail_append.swap(false, Ordering::SeqCst) {
+                    return Err(RegisterError::Busy);
+                }
+                if key.starts_with("headfeed-summary/pool/current/") && self.fail_summary.swap(false, Ordering::SeqCst) {
                     return Err(RegisterError::Busy);
                 }
                 let mut objects = self.objects.lock().unwrap();
@@ -1209,7 +1214,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn summary_rollup_reopens_only_intervals_with_progress() {
+    async fn publishing_due_advances_the_summary_and_reopens_only_intervals_with_progress() {
         let raw = Arc::new(Registers::default());
         let feed = HeadFeed::new(raw.clone());
         let scope = scope();
@@ -1225,13 +1230,6 @@ mod tests {
         let mut out_of_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(same_root));
         feed.publish_due(&db, &due).await.unwrap();
         assert!(futures::poll!(Box::pin(exact.changed())).is_ready());
-        assert!(futures::poll!(Box::pin(in_range.changed())).is_pending());
-        assert!(futures::poll!(Box::pin(out_of_range.changed())).is_pending());
-
-        let prefix = summary_repair_prefix(&scope.pool);
-        let keys = raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
-        feed.repair_summary(&scope.pool, &keys).await.unwrap();
-        assert!(futures::poll!(Box::pin(exact.changed())).is_pending());
         assert!(futures::poll!(Box::pin(in_range.changed())).is_ready());
         assert!(futures::poll!(Box::pin(out_of_range.changed())).is_pending());
         raw.reads.lock().unwrap().clear();
@@ -1243,27 +1241,90 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn head_appends_wake_only_changed_key_intervals_after_summary_publication() {
+    async fn publishing_heads_advances_the_summary_and_wakes_only_changed_keys_before_returning() {
+        use std::collections::BTreeSet;
+        use notifier::NoticeRelay;
+
+        #[derive(Default)]
+        struct Relay(Mutex<Vec<(u8, BTreeSet<Vec<u8>>)>>);
+        impl NoticeRelay for Relay {
+            fn interest(&self, _: &PoolId, _: u8, _: bool) {}
+            fn publish_key(&self, _: &PoolId, _: u8, _: &[u8], _: u128, wake_ranges: bool) {
+                assert!(!wake_ranges);
+            }
+            fn publish_summary(&self, _: &PoolId, root: u8, keys: BTreeSet<Vec<u8>>) {
+                self.0.lock().unwrap().push((root, keys));
+            }
+        }
+
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
+        let relay = Arc::new(Relay::default());
+        feed.notifier().install_relay(relay.clone());
+        let scope = scope();
+        let intervals = [span(b"aa", b"ab"), span(b"ac", b"ad")];
+        let cursor = feed.tails(&scope, &intervals).await.unwrap().into_iter().collect();
+        let mut first = feed.notifier().listen_ranges(&scope.pool, Arc::from([intervals[0].clone()]));
+        let mut second = feed.notifier().listen_ranges(&scope.pool, Arc::from([intervals[1].clone()]));
+        let mut quiet = feed.notifier().listen_ranges(&scope.pool, Arc::from([span(b"ab", b"ac")]));
+
+        let one = head(&scope, 1, b"aa", 1);
+        registers.put(&head_key(&one.db), one.bytes().into(), Condition::Absent).await.unwrap();
+        assert!(futures::poll!(Box::pin(first.changed())).is_ready());
+        assert!(futures::poll!(Box::pin(second.changed())).is_pending());
+        let two = head(&scope, 2, b"ac", 1);
+        registers.put(&head_key(&two.db), two.bytes().into(), Condition::Absent).await.unwrap();
+        assert!(futures::poll!(Box::pin(first.changed())).is_pending());
+        assert!(futures::poll!(Box::pin(second.changed())).is_ready());
+        assert!(futures::poll!(Box::pin(quiet.changed())).is_pending());
+        assert_eq!(*relay.0.lock().unwrap(), [
+            (b'a', BTreeSet::from([b"aa".to_vec()])), (b'a', BTreeSet::from([b"ac".to_vec()])),
+        ]);
+
+        let pages = feed.pages(&scope, &intervals, &cursor, 4).await.unwrap();
+        assert_eq!(pages.iter().flat_map(|page| &page.entries).map(|event| event.db.db).collect::<Vec<_>>(), [DbId(1), DbId(2)]);
+        let prefix = summary_repair_prefix(&scope.pool);
+        assert!(!raw.objects.lock().unwrap().keys().any(|key| key.starts_with(&prefix)));
+    }
+
+    #[tokio::test]
+    async fn summary_repair_recovers_a_visible_batch_after_an_interrupted_advance() {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
         registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
-        let mut changed = feed.notifier().listen_ranges(&scope.pool, Arc::from([
-            span(b"aa", b"ab"), span(b"ac", b"ad"),
-        ]));
+        let interval = [span(b"aa", b"ab")];
+        let cursor = feed.tails(&scope, &interval).await.unwrap().into_iter().collect();
+        let mut changed = feed.notifier().listen_ranges(&scope.pool, Arc::from(interval.clone()));
         let mut quiet = feed.notifier().listen_ranges(&scope.pool, Arc::from([span(b"ab", b"ac")]));
+        let record = head(&scope, 1, b"aa", 1);
 
-        for (id, key) in [(1, b"aa"), (2, b"ac")] {
-            let record = head(&scope, id, key, 1);
-            registers.put(&head_key(&record.db), record.bytes().into(), Condition::Absent).await.unwrap();
-        }
+        raw.fail_summary.store(true, Ordering::SeqCst);
+        assert_eq!(registers.put(&head_key(&record.db), record.bytes().into(), Condition::Absent).await, Err(RegisterError::Ambiguous));
+        let pages = feed.key_pages(&scope, &interval[0], &BTreeMap::new(), 4).await.unwrap();
+        assert_eq!(pages[0].through, 1);
+        let pages = feed.pages(&scope, &interval, &cursor, 4).await.unwrap();
+        assert!(pages.iter().all(|page| page.entries.is_empty()));
         assert!(futures::poll!(Box::pin(changed.changed())).is_pending());
+
         let prefix = summary_repair_prefix(&scope.pool);
         let marks = raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
+        assert_eq!(marks.len(), 1);
         feed.repair_summary(&scope.pool, &marks).await.unwrap();
         assert!(futures::poll!(Box::pin(changed.changed())).is_ready());
         assert!(futures::poll!(Box::pin(quiet.changed())).is_pending());
+        let pages = feed.pages(&scope, &interval, &cursor, 4).await.unwrap();
+        assert_eq!(pages.iter().flat_map(|page| &page.entries).count(), 1);
+        assert!(raw.get(&marks[0]).await.unwrap().is_none());
+
+        let through = feed.tails(&scope, &interval).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
+        feed.repair_summary(&scope.pool, &marks).await.unwrap();
+        assert_eq!(feed.tails(&scope, &interval).await.unwrap(), through);
+        assert!(futures::poll!(Box::pin(changed.changed())).is_pending());
     }
 
     #[tokio::test(start_paused = true)]
@@ -1275,10 +1336,7 @@ mod tests {
         let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"ab00000000000000")) };
         let interval = [span(b"ab", b"ac")];
         let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
-        let prefix = summary_repair_prefix(&scope.pool);
-        let marks = || raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
         publisher.publish_due(&db, &due).await.unwrap();
-        publisher.repair_summary(&scope.pool, &marks()).await.unwrap();
         let cursor = reader.tails(&scope, &interval).await.unwrap().into_iter().collect();
         let shard = summary::summary_key(&scope.pool, b'a');
         raw.reads.lock().unwrap().clear();
@@ -1300,7 +1358,6 @@ mod tests {
 
         let due = DeadlineDue { token: Uuid::from_u128(5), ..due };
         publisher.publish_due(&db, &due).await.unwrap();
-        publisher.repair_summary(&scope.pool, &marks()).await.unwrap();
         reader.notifier().wake_summary(&scope.pool, b'a', [b"ab00000000000000".as_slice()]);
         let page = reader.pages(&scope, &interval, &cursor, 4).await.unwrap();
         assert_eq!(page.iter().flat_map(|page| &page.entries).count(), 1);
@@ -1309,7 +1366,6 @@ mod tests {
         let caught_up = page.into_iter().map(|page| (page.shard, page.after)).collect();
         let due = DeadlineDue { token: Uuid::from_u128(6), ..due };
         publisher.publish_due(&db, &due).await.unwrap();
-        publisher.repair_summary(&scope.pool, &marks()).await.unwrap();
         let page = reader.pages(&scope, &interval, &caught_up, 4).await.unwrap();
         assert!(page.iter().all(|page| page.entries.is_empty()));
 

@@ -134,6 +134,12 @@ class ShellTests(unittest.TestCase):
             (f"return Ok(tag);\n        {publication}",),
         )
 
+    def test_head_publisher_cannot_drop_the_inline_summary_advance(self):
+        self.check_rejected_replacements(
+            "head-feed-publication", "summary advance before the publisher returns",
+            "        self.advance_summary(pool, shard, state.tail).await?;\n", ("",),
+        )
+
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
         gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
         self.check_rejected_replacements(

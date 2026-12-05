@@ -1304,7 +1304,10 @@ rule DisposeNativeApplication {
 -- Sibling leaves fold into their parent after a quiet rate sample.
 -- The fold seals both child tails and records their continuation in the parent's stream.
 -- A cursor on a folded child drains that child's retained entries before advancing in the parent.
--- Pool repair advances a separate summary for each changed root of the head feed.
+-- Each head feed root has its own summary watermark.
+-- Publication advances the root watermark after exposing the batch and before acknowledging it.
+-- An interrupted summary advance stays discoverable at the ring position of its root.
+-- The first live node clockwise from that position completes the interrupted advance.
 -- The node shares current summary observations across readers and conditionally revalidates invalidated or expired observations by tag.
 -- A consumer caught up through its interval watermark consults the summaries of the roots intersecting that interval.
 -- A recoverable range intent precedes each authority CAS and any publisher or watcher can finish it.

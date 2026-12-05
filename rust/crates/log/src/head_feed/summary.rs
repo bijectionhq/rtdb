@@ -21,6 +21,10 @@ pub fn summary_repair_prefix(pool: &PoolId) -> String {
     format!("headfeed-summary/{pool}/pending/")
 }
 
+fn summary_mark_key(pool: &PoolId, shard: &str, through: u64) -> String {
+    format!("{}{shard}/{through:020}", summary_repair_prefix(pool))
+}
+
 pub(super) fn summary_key(pool: &PoolId, root: u8) -> String {
     format!("headfeed-summary/{pool}/current/{root:02x}")
 }
@@ -152,13 +156,23 @@ impl HeadFeed {
         &self, pool: &PoolId, shard: &str, through: u64, keys: impl IntoIterator<Item = &'a [u8]>,
     ) -> Result<(), RegisterError> {
         if shard == ROOTS_SHARD { return Ok(()); }
-        let key = format!("{}{shard}/{through:020}", summary_repair_prefix(pool));
+        let key = summary_mark_key(pool, shard, through);
         let mut body = DIRTY_TAG.to_vec();
         for changed in keys { field(&mut body, changed)?; }
         match self.0.put(&key, body.into(), Condition::Absent).await {
             Ok(_) | Err(RegisterError::Lost) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    pub(super) async fn advance_summary(&self, pool: &PoolId, shard: &str, through: u64) -> Result<(), RegisterError> {
+        let mark = summary_mark_key(pool, shard, through);
+        if let Some((body, _)) = self.0.get(&mark).await? {
+            let root = u8::from_str_radix(&shard[..2], 16).map_err(|_| corrupted())?;
+            let keys = decode_mark(shard, &body).ok_or_else(corrupted)?;
+            self.publish_summary(pool, root, VisibleMarks { marks: vec![&mark], keys: keys.into_iter().collect() }).await?;
+        }
+        Ok(())
     }
 
     pub async fn repair_summary(&self, pool: &PoolId, keys: &[String]) -> Result<(), RegisterError> {

@@ -183,6 +183,7 @@ impl HeadFeed {
         parent.activity = Default::default();
         match self.0.put(key, parent.bytes()?, expected).await {
             Ok(_) => {
+                self.advance_summary(pool, shard, sequence).await?;
                 if sequence > super::RETAINED {
                     self.0.delete(&entry_key(pool, shard, sequence - super::RETAINED)).await?;
                 }

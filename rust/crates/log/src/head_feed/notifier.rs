@@ -100,11 +100,9 @@ impl FeedNotifier {
     }
 
     pub(super) fn publish_summary(&self, pool: &PoolId, shard: u8, keys: BTreeSet<Vec<u8>>) {
+        self.wake_summary(pool, shard, keys.iter().map(Vec::as_slice));
         if let Some(relay) = self.relay.get() {
-            self.summaries.invalidate(pool, shard);
             relay.publish_summary(pool, shard, keys);
-        } else {
-            self.wake_summary(pool, shard, keys.iter().map(Vec::as_slice));
         }
     }
 
