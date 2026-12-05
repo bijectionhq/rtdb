@@ -856,7 +856,7 @@ mod writer_scope {
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-        writer.database().lock().await.writes().witness_beacon().await.unwrap();
+        writer.maintenance().witness_beacon().await.unwrap();
         let pending = tokio::spawn(async move {
             scoped_exchange(&mut client, epoch, "rtdb.adapter.v1.read", read()).await
         });
@@ -893,7 +893,7 @@ mod writer_scope {
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-        writer.database().lock().await.writes().witness_beacon().await.unwrap();
+        writer.maintenance().witness_beacon().await.unwrap();
         let pending = tokio::spawn(async move {
             scoped_exchange(&mut client, epoch, "rtdb.adapter.v1.read", read()).await
         });
@@ -903,7 +903,7 @@ mod writer_scope {
         tokio::time::resume();
         let successor = cell.writer(DATABASE, 2).await;
         assert!(log.head().await.unwrap().version.0 > epoch);
-        assert!(writer.database().lock().await.require_scope(epoch).await.is_err());
+        assert!(writer.handle().adapter_scope(epoch, None).await.is_err());
         delay.release.notify_one();
         assert!(matches!(read_outcome(pending.await.unwrap()), read_reply::Outcome::Page(_)));
         drop(successor);
@@ -921,7 +921,7 @@ mod writer_scope {
             scoped_exchange(&mut client, epoch, "rtdb.adapter.v1.read", read()).await
         });
         delay.ready.notified().await;
-        writer.database().lock().await.writes().witness_beacon().await.unwrap();
+        writer.maintenance().witness_beacon().await.unwrap();
         let db = Db(DATABASE);
         let suspending = SuspensionRecord::Suspending {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
@@ -1044,12 +1044,12 @@ mod erase {
         let integers = [1, 2, 3].map(EntityId::Integer);
         let strings = ["sa", "sb", "sc"].map(|id| EntityId::String(id.into()));
         let (integer_kept, string_kept) = (EntityId::Integer(4), EntityId::String("z".into()));
-        let written = serving.database().lock().await.writes().transact(&request(1, vec![
+        let written = serving.handle().transact(request(1, vec![
             put("ints", &[&integers[..], &[integer_kept.clone()]].concat()),
             put("strs", &[&strings[..], &[string_kept.clone()]].concat()),
             erasable("ints"),
             erasable("strs"),
-        ])).await.unwrap();
+        ]).into()).await.unwrap();
 
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let ids = integers.iter().map(|id| {
@@ -1100,7 +1100,7 @@ mod erase {
         };
         check("before the erase job").await;
 
-        serving.database().lock().await.forks().retained_root(None).await.unwrap();
+        serving.maintenance().retained_root(None).await.unwrap();
         let outcomes = cell.collector().run_erasures(DATABASE).await.unwrap();
         assert_eq!(outcomes.len(), 2, "{outcomes:?}");
         for outcome in outcomes.values() {
@@ -1135,13 +1135,13 @@ mod erase {
             permit,
         ).await.unwrap();
         let ids = [1, 2].map(EntityId::Integer);
-        let written = serving.database().lock().await.writes().transact(&request(1, vec![put("ints", &ids), erasable("ints")])).await.unwrap();
+        let written = serving.handle().transact(request(1, vec![put("ints", &ids), erasable("ints")]).into()).await.unwrap();
         let fence = written.basis.position();
-        serving.database().lock().await.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+        serving.maintenance().admit_writes(WriterAdmission::Suspended {
             scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
             fence: Some(TerminalCut { position: fence, time_micros: None }),
             retired_through: 0,
-        });
+        }).await.unwrap();
         let keys = |id: i64| erase_request::Selector::Keys(proto::EraseKeys {
             keys: vec![], ids: vec![proto::EraseId { id: Some(erase_id::Id::Integer(id)) }],
         });

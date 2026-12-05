@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
-use rtdb_tx::transact::{ScopedTransact, prepare_custody};
+use rtdb_tx::transact::prepare_custody;
 use rtdb_types::transaction_api::ROW_CUSTODY;
 use rtdb_types::{
     Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
@@ -39,23 +39,23 @@ impl DatabaseHandle {
     }
 
     pub async fn tx_status(&self, key: &[u8]) -> Result<OrderedReceipt> {
-        self.database.lock().await.writes().tx_status(key).await.map(Into::into)
+        self.writes.tx_status(key).await.map(Into::into)
     }
 
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {
-        self.database.lock().await.writes().tx_status_scoped(key, ScopedTransact { labels, receipt_namespace }).await.map(Into::into)
+        self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Into::into)
     }
 
     pub async fn original_custody_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
-        self.database.lock().await.writes().original_custody_receipt(key, basis).await.map(Into::into)
+        self.writes.original_custody_receipt(key, basis).await.map(Into::into)
     }
 
     pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
-        self.database.lock().await.writes().original_writer_receipt(key, basis).await.map(Into::into)
+        self.writes.original_writer_receipt(key, basis).await.map(Into::into)
     }
 
     pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<StoreWriterSettlement> {
-        self.database.lock().await.writes().store_writer_handoff_receipt(handoff).await.map(Into::into)
+        self.writes.store_writer_handoff_receipt(handoff).await.map(Into::into)
     }
 }
 

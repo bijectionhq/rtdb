@@ -143,8 +143,8 @@ async fn an_ordered_pack_is_rebuilt_from_patched_tries_before_data_compaction() 
     assert!(!outcomes.is_empty());
     let serving = placed.serving("xtdb");
     let (root, catalog) = {
-        let database = serving.database().lock().await;
-        (database.flush_read().job_root().unwrap(), database.head().catalog)
+        let maintenance = serving.maintenance();
+        (maintenance.job_root().await.unwrap(), maintenance.applied_head().await.unwrap().catalog)
     };
     let tries = catalog.tries(&orders()).await.unwrap();
     assert!(tries.descriptors().iter().any(|file| file.data.as_ref().and_then(|data| data.sealed.as_ref())
@@ -189,9 +189,9 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
 
     let (parent_id, child_id) = (placed.database_id("xtdb"), Uuid::new_v4());
     let (at, root) = {
-        let mut parent = placed.serving("xtdb").database().lock().await;
-        let (at, root) = parent.forks().retained_root(None).await.unwrap();
-        parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let parent = placed.serving("xtdb");
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         (at, root)
     };
     placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -200,7 +200,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let placement = PlacementAt { database: child_id, version: 1_000, segment: 0 };
     placed.node.attach_multi("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
 
-    let child_catalog = Arc::clone(serving.database().lock().await.head().snapshot.trie_catalog_ref());
+    let child_catalog = Arc::clone(serving.maintenance().applied_head().await.unwrap().snapshot.trie_catalog_ref());
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
         .any(|(record, _)| record.kind() == ORDERED_INDEX_ARTEFACT_KIND);
     assert!(inherited, "the child's root records its parent's packs");

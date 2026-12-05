@@ -1,10 +1,14 @@
+mod ports;
+
 use rtdb_types::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
 use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},
-    sync::{Arc, OnceLock},
+    future::Future,
+    pin::Pin,
+    sync::Arc,
 };
 
 use bytes::Bytes;
@@ -33,11 +37,10 @@ use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, TableRef, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
-    sync::{Mutex, MutexGuard, OnceCell, mpsc, oneshot},
-    task::JoinHandle,
+    sync::{mpsc, oneshot, watch},
 };
 
-use tokio_util::sync::CancellationToken;
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use rtdb_tx::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
@@ -89,9 +92,10 @@ enum Command {
     },
     Workload(Box<workload::Request>, Reply<workload::Reply>),
     ScanStoreClosure(Reply<bool>),
-    Status(Vec<u8>, Reply<Receipt>),
-    ConfirmRead(rtdb_log::FreshCut, Reply<()>),
-    Shutdown { reply: Reply<()> },
+    Ordered(Operation),
+    AfterCut(Operation),
+    Shutdown(Reply<()>),
+    FenceForMove(Reply<Lsn>),
     PublishStorePurgeFloor {
         since: Basis,
         keep_from: u64,
@@ -136,9 +140,10 @@ enum Command {
     PublishDerived(Box<Derived>, Reply<CatalogDecision>),
 }
 
-/// Bypasses the ordered queue, so a shutdown is taken between append groups.
+/// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
 enum Control {
-    Shutdown { reply: Reply<()> },
+    Shutdown(Reply<()>),
+    FenceForMove(Reply<Lsn>),
 }
 
 struct Scope {
@@ -179,41 +184,79 @@ impl Work {
     }
 }
 
-pub struct WritePipeline {
-    worker: OnceLock<Worker>,
-    database: Arc<Mutex<MultiDatabase>>,
-    append_settlement: Arc<Mutex<()>>,
-    tokens: OnceCell<TokenAuthority>,
-    /// The writer's fresh probe, read once from the database so a read's round runs outside its lock and command queue.
-    fresh: OnceCell<rtdb_log::FreshProbe>,
-}
+type OperationFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+type Operation = Box<dyn for<'a> FnOnce(&'a mut MultiDatabase, &'a Observations) -> OperationFuture<'a, ()> + Send>;
 
-struct Worker {
+pub struct WritePipeline {
     input: mpsc::Sender<Command>,
     control: mpsc::Sender<Control>,
-    task: JoinHandle<()>,
+    _task: AbortOnDropHandle<()>,
+    tokens: TokenAuthority,
+    fresh: Option<rtdb_log::FreshProbe>,
+    status: watch::Receiver<WriterStatus>,
+    applied: rtdb_log::AppliedWatch,
+    witnessed: Arc<rtdb_log::WitnessedTime>,
 }
 
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.task.abort();
+#[derive(Clone)]
+pub struct WriterStatus {
+    pub role: Role,
+    pub failure: Option<Anomaly>,
+    pub retained_log_bytes: u64,
+    pub unflushed_bytes: u64,
+    pub needs_reseal: bool,
+    pub roll_due: Option<tokio::time::Instant>,
+    pub handed_off: bool,
+    pub revocation_owed: bool,
+}
+
+impl WriterStatus {
+    fn of(database: &MultiDatabase) -> Self {
+        let seat = database.seat_status();
+        Self {
+            role: database.role(),
+            failure: database.require_locally_clear().err(),
+            retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
+            unflushed_bytes: database.write_view().unflushed_bytes(),
+            needs_reseal: seat.needs_reseal(),
+            roll_due: seat.roll_due(),
+            handed_off: seat.handed_off(),
+            revocation_owed: database.erasure().revocation_owed(),
+        }
+    }
+}
+
+struct Observations(watch::Sender<WriterStatus>);
+
+impl Observations {
+    fn publish(&self, database: &MultiDatabase) {
+        self.0.send_replace(WriterStatus::of(database));
     }
 }
 
 impl WritePipeline {
-    /// The root this writer's jobs are planned at (`MultiDatabase::job_root`).
+    pub fn status(&self) -> WriterStatus { self.status.borrow().clone() }
+
+    pub fn watch_applied(&self) -> rtdb_log::AppliedWatch {
+        let mut applied = self.applied.clone();
+        applied.mark_seen();
+        applied
+    }
+
+    pub fn witness_beacon_due(&self, beta: std::time::Duration) -> bool {
+        matches!(self.status().role, Role::Writer(_)) && self.witnessed.beacon_due(beta)
+    }
+
     pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
-        let database = self.database.lock().await;
-        database.observe_reader_leases().await;
-        database.flush_read().job_root()
+        self.ordered(|database| Box::pin(async move {
+            database.observe_reader_leases().await;
+            Ok(database.flush_read().job_root())
+        })).await.ok().flatten()
     }
 
     pub async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest,
     ) -> Result<StoreVersionHoldReply> {
-        if let Some(mut database) = self.idle_database().await {
-            return Box::pin(database.store_retention().store_version_hold(reader, request)).await;
-        }
         self.request(|reply| Command::StoreVersionHold { reader, request, reply }).await
     }
 
@@ -233,9 +276,6 @@ impl WritePipeline {
     async fn enter_held_store_turn(
         &self, point: StoreReadPoint, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
     ) -> Result<StoreReadTurn> {
-        if let Some(mut database) = self.idle_database().await {
-            return Box::pin(database.store_retention().enter_held_store_turn(point, reader, hold, receiver)).await;
-        }
         self.request(|reply| Command::EnterHeldStoreRead { point, reader, hold, receiver, reply }).await
     }
 
@@ -249,17 +289,11 @@ impl WritePipeline {
 
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
     pub async fn flush(&self) -> Result<Option<LogPosition>> {
-        if let Some(mut database) = self.idle_database().await {
-            return Box::pin(database.flush_writer().flush()).await;
-        }
         self.request(Command::Flush).await
     }
 
-    /// Parks the database between ordered writes (`MultiDatabase::park`).
+    /// Parks the database between ordered writes.
     pub async fn park(&self) -> Result<Parked> {
-        if let Some(mut database) = self.idle_database().await {
-            return Box::pin(database.flush_writer().park()).await;
-        }
         self.request(Command::Park).await
     }
 
@@ -289,39 +323,17 @@ impl WritePipeline {
         self.request(|reply| Command::UnbindSource { retry_key, reply }).await
     }
 
-    pub fn new(database: Arc<Mutex<MultiDatabase>>) -> Self {
-        Self {
-            worker: OnceLock::new(),
-            database,
-            append_settlement: Arc::new(Mutex::new(())),
-            tokens: OnceCell::new(),
-            fresh: OnceCell::new(),
-        }
+    pub fn new(database: MultiDatabase) -> Self {
+        let tokens = database.token_authority();
+        let fresh = database.seat_status().fresh_probe();
+        let applied = database.watch_applied();
+        let witnessed = Arc::clone(&database.seat.witnessed);
+        let (input, receive) = mpsc::channel(CAPACITY);
+        let (control, controls) = mpsc::channel(1);
+        let (observations, status) = watch::channel(WriterStatus::of(&database));
+        let task = tokio::spawn(run(database, Observations(observations), receive, controls));
+        Self { input, control, _task: AbortOnDropHandle::new(task), tokens, fresh, status, applied, witnessed }
     }
-
-    async fn worker(&self) -> Result<&Worker> {
-        if let Some(worker) = self.worker.get() { return Ok(worker); }
-        let database = self.database.lock().await;
-        if !matches!(database.role(), Role::Writer(_)) {
-            return Err(no_writer());
-        }
-        Ok(self.worker.get_or_init(|| {
-            let (input, receive) = mpsc::channel(CAPACITY);
-            let (control, controls) = mpsc::channel(1);
-            let task = tokio::spawn(run(Arc::clone(&self.database), Arc::clone(&self.append_settlement), receive, controls));
-            Worker { input, control, task }
-        }))
-    }
-
-    // Holding the database lock keeps the worker from starting during an idle operation.
-    async fn idle_database(&self) -> Option<MutexGuard<'_, MultiDatabase>> {
-        if self.worker.get().is_some() { return None; }
-        let database = self.database.lock().await;
-        self.worker.get().is_none().then_some(database)
-    }
-
-    #[cfg(test)]
-    pub(super) fn has_worker(&self) -> bool { self.worker.get().is_some() }
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {
         self.submit(request, None).await
@@ -348,15 +360,11 @@ impl WritePipeline {
     }
 
     async fn submit(&self, request: Transact, scope: Option<Scope>) -> Result<Receipt> {
-        let tokens = self
-            .tokens
-            .get_or_init(|| async { self.database.lock().await.token_authority() })
-            .await;
-        let claims = tokens
+        let claims = self.tokens
             .verify_claims_in(request.claims(), scope.as_ref().map(|scope| &scope.labels))
             .await;
         let (reply, result) = oneshot::channel();
-        self.worker().await?.input
+        self.input
             .send(Command::Transact(Work {
                 request,
                 scope,
@@ -368,19 +376,7 @@ impl WritePipeline {
         result.await.map_err(|_| pipeline_closed())?
     }
 
-    pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
-        if let Some(mut database) = self.idle_database().await {
-            return database.writes().tx_status(key).await;
-        }
-        self.request(|reply| Command::Status(key.to_vec(), reply)).await
-    }
-
     pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
-        if !matches!(&request.operation, workload::Operation::Submit { .. } | workload::Operation::Settle { .. })
-            && let Some(mut database) = self.idle_database().await
-        {
-            return Box::pin(database.writes().managed_workload(request)).await;
-        }
         self.request(|reply| Command::Workload(Box::new(request), reply)).await
     }
 
@@ -406,9 +402,6 @@ impl WritePipeline {
     /// Advances the Store closure scan by a step that progresses, past routes that cannot yet
     /// ([`Writes::advance_store_closure`]); answers whether one did. The writer tick drives it.
     pub async fn scan_store_closure(&self) -> Result<bool> {
-        if let Some(mut database) = self.idle_database().await {
-            return Box::pin(database.writes().advance_store_closure(&mut None)).await;
-        }
         self.request(Command::ScanStoreClosure).await
     }
 
@@ -418,20 +411,15 @@ impl WritePipeline {
     /// at, which the read is at or above ([`rtdb_log::FreshCut::position`]).
     pub async fn confirm_read(&self) -> Result<rtdb_log::FreshCut> {
         let cut = self.fresh_cut().await?;
-        if let Some(mut database) = self.idle_database().await {
-            database.seat_lifecycle().confirm_cut(cut).await?;
-        } else {
-            self.request(|reply| Command::ConfirmRead(cut, reply)).await?;
-        }
+        self.ordered(move |database| Box::pin(async move {
+            database.seat_lifecycle().confirm_cut(cut).await.map(drop)
+        })).await?;
         Ok(cut)
     }
 
     /// The cut of a fresh round sent after this call (`FreshProbe::cut`).
     async fn fresh_cut(&self) -> Result<rtdb_log::FreshCut> {
-        let probe = self.fresh.get_or_try_init(|| async {
-            self.database.lock().await.seat_status().fresh_probe().ok_or_else(super::fresh::unprobed)
-        }).await?;
-        probe.cut().await
+        self.fresh.as_ref().ok_or_else(super::fresh::unprobed)?.cut().await
     }
 
     /// The applied head, under the same settled append boundary that the log confirms.
@@ -443,13 +431,14 @@ impl WritePipeline {
     /// masks hold them.
     pub async fn planned_head(&self) -> Result<(HeadState, PlannedPublisher<'_>)> {
         let cut = self.fresh_cut().await?;
-        let _settlement = self.append_settlement.lock().await;
-        let mut database = self.database.lock().await;
-        if !matches!(database.role(), Role::Writer(_)) {
-            return Err(no_writer());
-        }
-        database.seat_lifecycle().confirm_cut(cut).await?;
-        Ok((database.head(), self.planned(database.ledger_reads.mark())))
+        let (head, mark) = self.ordered(move |database| Box::pin(async move {
+            if !matches!(database.role(), Role::Writer(_)) {
+                return Err(no_writer());
+            }
+            database.seat_lifecycle().confirm_cut(cut).await?;
+            Ok((database.head(), database.ledger_reads.mark()))
+        })).await?;
+        Ok((head, self.planned(mark)))
     }
 
     /// Builds every derived file `builders` lack over the writer's confirmed head and publishes each through its write
@@ -472,26 +461,56 @@ impl WritePipeline {
         Ok(())
     }
 
-    pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
-        let _settlement = self.append_settlement.lock().await;
-        self.database.lock().await.check_local_store_basis(basis, ranges, turn).await
-    }
-
     /// Settles and withdraws the writer between append groups; the caller then ends the writer epoch.
     pub async fn shutdown(&self) -> Result<()> {
-        if let Some(mut database) = self.idle_database().await {
-            return Box::pin(database.writes().shutdown_writer()).await;
-        }
+        self.control(Control::Shutdown).await
+    }
+
+    pub async fn fence_for_move(&self) -> Result<Lsn> {
+        self.control(Control::FenceForMove).await
+    }
+
+    async fn control<T>(&self, control: impl FnOnce(Reply<T>) -> Control) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.worker().await?.control.send(Control::Shutdown { reply }).await.map_err(|_| pipeline_closed())?;
+        self.control.send(control(reply)).await.map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
+    }
+
+    async fn ordered<T: Send + 'static>(
+        &self, run: impl for<'a> FnOnce(&'a mut MultiDatabase) -> OperationFuture<'a, Result<T>> + Send + 'static,
+    ) -> Result<T> {
+        self.request(move |reply| Command::Ordered(operation(run, reply))).await
+    }
+
+    async fn after_cut<T: Send + 'static>(
+        &self, run: impl for<'a> FnOnce(&'a mut MultiDatabase) -> OperationFuture<'a, Result<T>> + Send + 'static,
+    ) -> Result<T> {
+        self.request(move |reply| Command::AfterCut(operation(run, reply))).await
+    }
+
+    #[cfg(test)]
+    pub(super) async fn inspect<T: Send + 'static>(
+        &self, inspect: impl FnOnce(&MultiDatabase) -> T + Send + 'static,
+    ) -> T {
+        self.ordered(move |database| Box::pin(async move { Ok(inspect(database)) })).await.unwrap()
     }
 
     async fn request<T>(&self, command: impl FnOnce(Reply<T>) -> Command) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.worker().await?.input.send(command(reply)).await.map_err(|_| pipeline_closed())?;
+        self.input.send(command(reply)).await.map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
     }
+}
+
+fn operation<T: Send + 'static>(
+    run: impl for<'a> FnOnce(&'a mut MultiDatabase) -> OperationFuture<'a, Result<T>> + Send + 'static,
+    reply: Reply<T>,
+) -> Operation {
+    Box::new(move |database, status| Box::pin(async move {
+        let result = run(database).await;
+        status.publish(database);
+        let _ = reply.send(result);
+    }))
 }
 
 #[async_trait::async_trait]
@@ -704,8 +723,8 @@ pub(super) enum AttemptError {
 }
 
 async fn run(
-    database: Arc<Mutex<MultiDatabase>>,
-    append_settlement: Arc<Mutex<()>>,
+    mut database: MultiDatabase,
+    status: Observations,
     mut input: mpsc::Receiver<Command>,
     mut controls: mpsc::Receiver<Control>,
 ) {
@@ -713,17 +732,17 @@ async fn run(
     let mut pending = None;
     let mut closure_route = None;
     // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
-    let mut upload: Option<JoinHandle<Result<UploadedCut>>>;
+    let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
     let mut waiting = Waiting::default();
     #[cfg(test)]
     {
-        waiting.held = Arc::clone(&database.lock().await.write_state.waiting_held);
+        waiting.held = Arc::clone(&database.write_state.waiting_held);
     }
-    upload = start_cut(&database, &append_settlement).await;
     loop {
         let command = if let Some(control) = pending.take() {
             match control {
-                Control::Shutdown { reply } => Command::Shutdown { reply },
+                Control::Shutdown(reply) => Command::Shutdown(reply),
+                Control::FenceForMove(reply) => Command::FenceForMove(reply),
             }
         } else if let Some(command) = barrier.take() {
             command
@@ -740,112 +759,122 @@ async fn run(
                 }
                 uploaded = async { upload.as_mut().expect("guarded by the branch condition").await }, if upload.is_some() => {
                     upload = None;
-                    Box::pin(finish_cut(&database, &append_settlement, uploaded, &mut waiting)).await;
+                    Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
                     continue;
                 }
             }
         };
         match &command {
-            Command::Shutdown { .. } => {
+            Command::Shutdown(_) | Command::FenceForMove(_) => {
                 // The `FlushCut` stays in the log, and the next writer resumes the cut.
                 if let Some(handle) = upload.take() {
                     handle.abort();
                 }
+                for (_, _, reply) in waiting.drain() {
+                    let _ = reply.send(Err(no_writer()));
+                }
             }
-            Command::Flush(_) | Command::Park(_) => {
+            Command::Flush(_) | Command::Park(_) | Command::AfterCut(_) => {
                 if let Some(handle) = upload.take() {
-                    Box::pin(finish_cut(&database, &append_settlement, handle.await, &mut waiting)).await;
+                    Box::pin(finish_cut(&mut database, &status, handle.await, &mut waiting)).await;
                 }
             }
             _ => {}
         }
         match command {
             Command::Transact(work) if work.batchable() => {
-                Box::pin(burst(&database, &append_settlement, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
+                Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
                 if upload.is_none() {
-                    upload = start_cut(&database, &append_settlement).await;
+                    upload = start_cut(&mut database).await;
+                    status.publish(&database);
                 }
-                let _settlement = append_settlement.lock().await;
-                if let Err(error) = Box::pin(async { database.lock().await.writes().advance_store_closure(&mut closure_route).await }).await {
+                if let Err(error) = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await {
                     tracing::warn!(code = %error.code, "A Store closure scan could not advance");
                 }
+                status.publish(&database);
             }
             Command::Transact(work) => {
                 let result = Box::pin(async {
                     database
-                        .lock()
-                        .await
                         .writes()
                         .transact_in(&work.request, work.scope.as_ref().map(Scope::authority))
                         .await
                 })
                 .await;
+                status.publish(&database);
                 let _ = work.reply.send(result);
             }
             Command::ServingSubmit { request, epoch, expiry, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.writes().transact_at_epoch(&request, epoch, expiry).await
+                    database.writes().transact_at_epoch(&request, epoch, expiry).await
                 }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::Workload(request, reply) => {
-                let result = Box::pin(async { database.lock().await.writes().managed_workload(*request).await }).await;
+                let result = Box::pin(async { database.writes().managed_workload(*request).await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::Funded { transaction, scope, owner, command, managed, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.writes().transact_funded_serial(
+                    database.writes().transact_funded_serial(
                         &transaction, scope.as_ref().map(Scope::authority), owner, command, managed.as_deref(),
                     ).await
                 }).await;
-                let _ = reply.send(result);
-            }
-            Command::Status(key, reply) => {
-                let result = database.lock().await.writes().tx_status(&key).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::ScanStoreClosure(reply) => {
-                let _settlement = append_settlement.lock().await;
-                let result = Box::pin(async { database.lock().await.writes().advance_store_closure(&mut closure_route).await }).await;
+                    let result = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
-            Command::ConfirmRead(cut, reply) => {
-                let result = Box::pin(async { database.lock().await.seat_lifecycle().confirm_cut(cut).await.map(|_| ()) }).await;
+            Command::Shutdown(reply) => {
+                let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
-            Command::Shutdown { reply } => {
-                input.close();
-                let result = Box::pin(async { database.lock().await.writes().shutdown_writer().await }).await;
+            Command::FenceForMove(reply) => {
+                let result = Box::pin(async {
+                    database.writes().settle_on_exit().await?;
+                    database.seat_lifecycle().fence_for_move().await
+                }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
-                return;
             }
+            Command::Ordered(run) | Command::AfterCut(run) => run(&mut database, &status).await,
             Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory: _request_memory, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.store_retention().publish_store_purge_floor(since, keep_from, retention_micros, &reads, writer).await
+                    database.store_retention().publish_store_purge_floor(since, keep_from, retention_micros, &reads, writer).await
                 }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::StoreVersionHold { reader, request, reply } => {
-                let result = Box::pin(async { database.lock().await.store_retention().store_version_hold(reader, request).await }).await;
+                let result = Box::pin(async { database.store_retention().store_version_hold(reader, request).await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::EnterHeldStoreRead { point, reader, hold, receiver, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.store_retention().enter_held_store_turn(point, reader, hold, receiver).await
+                    database.store_retention().enter_held_store_turn(point, reader, hold, receiver).await
                 }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::Flush(reply) => {
-                let result = Box::pin(async { database.lock().await.flush_writer().flush().await }).await;
+                let result = Box::pin(async { database.flush_writer().flush().await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::Park(reply) => {
-                let result = Box::pin(async { database.lock().await.flush_writer().park().await }).await;
+                let result = Box::pin(async { database.flush_writer().park().await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
                 let result = Box::pin(async {
-                    let mut database = database.lock().await;
                     let receipt = match grant_expiry {
                         Some(expiry) => database.writes().transact_at_epoch(&Transact::adapter(principal, *submit), epoch, expiry).await?,
                         None => database.writes().adapter_submit(epoch, principal, *submit).await?,
@@ -859,40 +888,47 @@ async fn run(
                 let appended = result.as_ref().is_ok_and(|(receipt, _)| {
                     !receipt.replayed && matches!(receipt.adapter, Some(rtdb_types::adapter::Evidence::Applied { .. }))
                 });
+                status.publish(&database);
                 let _ = reply.send(result);
                 if appended && upload.is_none() {
-                    upload = start_cut(&database, &append_settlement).await;
+                    upload = start_cut(&mut database).await;
+                    status.publish(&database);
                 }
             }
             Command::BindSource { retry_key, binding, cursor, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.source_ingest().bind_source(&retry_key, *binding, cursor).await
+                    database.source_ingest().bind_source(&retry_key, *binding, cursor).await
                 }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::UnbindSource { retry_key, reply } => {
-                let result = Box::pin(async { database.lock().await.source_ingest().unbind_source(&retry_key).await }).await;
+                let result = Box::pin(async { database.source_ingest().unbind_source(&retry_key).await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::RestartSource { bound_at, snapshot_until, reply } => {
-                let result = Box::pin(async { database.lock().await.source_ingest().restart_source(bound_at, snapshot_until).await }).await;
+                let result = Box::pin(async { database.source_ingest().restart_source(bound_at, snapshot_until).await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::Ingest(batch, reply) => {
-                let result = Box::pin(async { database.lock().await.source_ingest().ingest(*batch).await }).await;
+                let result = Box::pin(async { database.source_ingest().ingest(*batch).await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::TimedStore(request, reply) => {
-                let result = Box::pin(async { database.lock().await.writes().append_timed_store_serial(*request).await }).await;
+                let result = Box::pin(async { database.writes().append_timed_store_serial(*request).await }).await;
+                status.publish(&database);
                 let _ = reply.send(result);
             }
             Command::PublishDerived(record, reply) => {
                 if upload.is_none() {
-                    upload = start_cut(&database, &append_settlement).await;
+                    upload = start_cut(&mut database).await;
+                    status.publish(&database);
                 }
                 if upload.is_some() {
                     let class = {
-                        let database = database.lock().await;
                         let head = database.head();
                         let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, &record.record).await.unwrap_or_else(|error| {
                             tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
@@ -906,7 +942,8 @@ async fn run(
                     }
                 } else {
                     let Derived { record, planned } = *record;
-                    let result = Box::pin(async { database.lock().await.flush_writer().publish_derived(record, planned).await }).await;
+                    let result = Box::pin(async { database.flush_writer().publish_derived(record, planned).await }).await;
+                    status.publish(&database);
                     let _ = reply.send(result);
                 }
             }
@@ -914,17 +951,14 @@ async fn run(
     }
 }
 
-/// Begins a flush cut if policy calls for one, or resumes an unpublished one, between append groups, and spawns its
-/// upload: the database is not held while the files are written.
-async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()>) -> Option<JoinHandle<Result<UploadedCut>>> {
-    let _settlement = append_settlement.lock().await;
+/// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.
+async fn start_cut(database: &mut MultiDatabase) -> Option<AbortOnDropHandle<Result<UploadedCut>>> {
     let begun = Box::pin(async {
-        let mut database = database.lock().await;
         let Ok(writer_epoch) = database.authority() else { return Ok(None) };
         database.flush_writer().begin_cut(writer_epoch, super::flush::Trigger::Policy).await
     }).await;
     match begun {
-        Ok(cut) => cut.map(|cut| tokio::spawn(cut.upload())),
+        Ok(cut) => cut.map(|cut| AbortOnDropHandle::new(tokio::spawn(cut.upload()))),
         Err(error) => {
             tracing::warn!(code = %error.code, "A flush cut did not begin; the next group retries it");
             None
@@ -935,13 +969,11 @@ async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()
 /// Appends an uploaded cut's publications and its `RootPublish` between append groups, then admits what waited for it:
 /// erasure rewrites, then a catalog-only root, then the other derived publications.
 async fn finish_cut(
-    database: &Mutex<MultiDatabase>,
-    append_settlement: &Mutex<()>,
+    database: &mut MultiDatabase,
+    status: &Observations,
     uploaded: std::result::Result<Result<UploadedCut>, tokio::task::JoinError>,
     waiting: &mut Waiting,
 ) {
-    let _settlement = append_settlement.lock().await;
-    let mut database = database.lock().await;
     let finished = match uploaded {
         Ok(Ok(uploaded)) => match database.authority() {
             Ok(writer_epoch) => Box::pin(database.flush_writer().finish_cut(writer_epoch, uploaded)).await.map(drop),
@@ -963,6 +995,7 @@ async fn finish_cut(
         }
         let Derived { record, planned } = *record;
         let result = Box::pin(database.flush_writer().publish_derived(record, planned)).await;
+        status.publish(database);
         let _ = reply.send(result);
     }
     if !resealed
@@ -971,6 +1004,7 @@ async fn finish_cut(
     {
         tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
     }
+    status.publish(database);
 }
 
 /// Which derived publications a flush cut admits first once it is published: by deadline, so a backlog of compactions
@@ -1054,8 +1088,8 @@ impl Waiting {
 }
 
 async fn burst(
-    database: &Mutex<MultiDatabase>,
-    append_settlement: &Mutex<()>,
+    database: &mut MultiDatabase,
+    status: &Observations,
     input: &mut mpsc::Receiver<Command>,
     barrier: &mut Option<Command>,
     controls: &mut mpsc::Receiver<Control>,
@@ -1065,23 +1099,17 @@ async fn burst(
     let mut queued = vec![first];
     fill(input, barrier, &mut queued, CAPACITY);
     let mut staged = VecDeque::new();
-    stage_batch(&mut *database.lock().await, &mut staged, queued).await;
+    stage_batch(database, &mut staged, queued).await;
     let mut input_open = true;
     let mut controls_open = true;
     while let Some(front) = staged.front() {
-        // The log can acknowledge this append while the database lock is free.
-        // A Store reply certifies the prefix only after the group has been applied.
-        let _settlement = append_settlement.lock().await;
-        let authority = database
-            .lock()
-            .await
-            .write_view()
-            .append_authority(front.write.entry.epoch);
+        let authority = database.write_view().append_authority(front.write.entry.epoch);
         let authority = match authority {
             Ok(authority) => authority,
             Err(error) => {
                 fail(
                     database,
+                    status,
                     &mut staged,
                     Vec::new(),
                     AttemptError::Local(error),
@@ -1125,7 +1153,7 @@ async fn burst(
                             Some(Command::Transact(work)) if work.batchable() => {
                                 let mut group = vec![work];
                                 fill(input, barrier, &mut group, CAPACITY - occupied);
-                                stage_batch(&mut *database.lock().await, &mut staged, group).await;
+                                stage_batch(database, &mut staged, group).await;
                             }
                             Some(command) => *barrier = Some(command),
                             None => input_open = false,
@@ -1137,26 +1165,25 @@ async fn burst(
         let Appended { upper, accepted, frame_digests } = match result {
             Ok(appended) => appended,
             Err(error) => {
-                fail(database, &mut staged, waiters, error).await;
+                fail(database, status, &mut staged, waiters, error).await;
                 return;
             }
         };
         let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
-        let mut database_guard = database.lock().await;
-        let mut receipts = match database_guard.writes().publish_staged(authority.writer_epoch, accepted, frame_digests).await {
+        let mut receipts = match database.writes().publish_staged(authority.writer_epoch, accepted, frame_digests).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
-                drop(database_guard);
-                fail(database, &mut staged, waiters, AttemptError::Local(error)).await;
+                fail(database, status, &mut staged, waiters, AttemptError::Local(error)).await;
                 return;
             }
         };
+        status.publish(database);
         for ((work, original_timed), position) in waiters.into_iter().zip(positions) {
             if original_timed {
                 let result = async {
-                    let (write, redecide) = database_guard.writes().decide_terminal(authority.writer_epoch, position, upper)?;
+                    let (write, redecide) = database.writes().decide_terminal(authority.writer_epoch, position, upper)?;
                     let queued = take_redecisions(&mut staged, &redecide)?;
-                    stage_batch(&mut database_guard, &mut staged, queued).await;
+                    stage_batch(database, &mut staged, queued).await;
                     Ok(write)
                 }.await;
                 match result {
@@ -1166,9 +1193,9 @@ async fn burst(
                         original_timed: false,
                     }),
                     Err(error) => {
-                        drop(database_guard);
                         fail(
                             database,
+                            status,
                             &mut staged,
                             vec![(work, false)],
                             AttemptError::Local(error),
@@ -1180,16 +1207,16 @@ async fn burst(
             } else {
                 let result = match receipts.next() {
                     Some(receipt)
-                        if database_guard.state().coordinates.lsn(receipt.basis.position()) == Ok(position)
+                        if database.state().coordinates.lsn(receipt.basis.position()) == Ok(position)
                             && receipt.key == work.key().key =>
                     {
-                        database_guard.write_view()
+                        database.write_view()
                             .project_receipt(receipt, work.scope.as_ref().map(Scope::authority))
                             .await
                     }
                     _ => Err(missing_receipt()),
                 };
-                trace_store_receipt(&database_guard, &work.request, &result);
+                trace_store_receipt(database, &work.request, &result);
                 let _ = work.reply.send(result);
             }
         }
@@ -1306,12 +1333,14 @@ fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Re
 }
 
 async fn fail(
-    database: &Mutex<MultiDatabase>,
+    database: &mut MultiDatabase,
+    status: &Observations,
     staged: &mut VecDeque<Staged>,
     waiters: Vec<(Work, bool)>,
     error: AttemptError,
 ) {
-    let error = database.lock().await.writes().append_failed(error).await;
+    let error = database.writes().append_failed(error).await;
+    status.publish(database);
     for (work, _) in waiters {
         let _ = work.reply.send(Err(error.clone()));
     }
@@ -1322,12 +1351,12 @@ async fn fail(
             "An earlier append failed. Recover the write outcome with TxStatus",
         )));
     }
-    let mut database = database.lock().await;
     if database.write_state.writer.is_some() {
         database.writes().recover_after_failure().await;
     } else if let Err(error) = database.refresh().await {
         tracing::warn!(database = %database.options.database, code = %error.code, "Refresh after a failed write did not finish; the next read retries it");
     }
+    status.publish(database);
 }
 
 #[expect(clippy::large_enum_variant, reason = "both variants are large, and a plan moves once from decision to append")]
@@ -2328,14 +2357,16 @@ impl Writes<'_> {
     /// Settles what the writer left pending and withdraws it. The control plane ends the writer epoch afterwards; this
     /// database appends nothing more under it.
     pub async fn shutdown_writer(&mut self) -> Result<()> {
-        let result = async {
-            let Ok(writer_epoch) = self.database.authority() else { return Ok(()) };
-            self.refuse_pending(writer_epoch).await?;
-            self.database.erasure_work().finish_pending_erasure().await
-        }.await;
+        let result = self.settle_on_exit().await;
         self.database.seat.epoch = None;
         self.withdraw_writer();
         result
+    }
+
+    async fn settle_on_exit(&mut self) -> Result<()> {
+        let Ok(writer_epoch) = self.database.authority() else { return Ok(()) };
+        self.refuse_pending(writer_epoch).await?;
+        self.database.erasure_work().finish_pending_erasure().await
     }
 
     /// Appends a `Beacon`, whose signed header folds the witness of this writer's newest append, so an "after T" action

@@ -16,7 +16,7 @@ use crate::{history::StoreReadTurn, timed_store::{TimedStoreReceipt, TimedStoreR
 
 impl DatabaseHandle {
     pub async fn admits_timed_append(&self) -> bool {
-        self.database.lock().await.write_view().supports_timed_store_append()
+        self.writes.supports_timed_store_append().await.unwrap_or(false)
     }
 
     pub async fn append_timed_store(&self, request: TimedStoreRequest) -> Result<TimedStoreReceipt> {
@@ -35,7 +35,7 @@ impl DatabaseHandle {
     }
 
     pub async fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
-        self.database.lock().await.store_retention().require_store_basis_retained(basis)
+        self.writes.require_store_basis_retained(basis)
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
@@ -43,11 +43,11 @@ impl DatabaseHandle {
     }
 
     pub async fn enter_local_store_read(&self, at: At) -> Result<StoreReadTurn> {
-        self.database.lock().await.store_retention().enter_local_store_read(at).await.map(StoreReadTurn::from_writer)
+        self.writes.enter_local_store_read(at).await.map(StoreReadTurn::from_writer)
     }
 
     pub async fn enter_local_store_watch(&self, after: Basis) -> Result<StoreReadTurn> {
-        self.database.lock().await.store_retention().enter_local_store_watch(after).await.map(StoreReadTurn::from_writer)
+        self.writes.enter_local_store_watch(after).await.map(StoreReadTurn::from_writer)
     }
 
     pub async fn enter_held_store_read(

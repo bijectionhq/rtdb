@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(writer): make the pipeline own each attachment` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer read_commands_share_the_actor`, `cargo test --locked -p rtdb-writer the_actor_fences_a_move`, the affected writer and cell tests, and `cargo check --locked -p rtdb-session -p rtdb-conformance -p rtdb-flight-sql -p rtdb-node -p rtdb-pgwire --all-targets`.
+
 - `refactor(writer): seal local seat health` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer a_regressed_seat_keeps_its_prefix` and the quarantine and replay cases.
 
 - `refactor(cell): own routing, membership and timer registers` (w2-cas). Built: no. Run `cargo test --locked -p rtdb-cell registers::`, `cargo test --locked -p rtdb-testkit a_route_without_a_tier_reads_as_standard`, and `cargo check --locked -p rtdb-host -p rtdb-multi -p rtdb-e2e --all-targets`.

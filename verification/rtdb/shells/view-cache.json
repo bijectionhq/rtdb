@@ -33,10 +33,10 @@
         "rust/crates/cell/src/database_handle.rs"
       ],
       "require": {
-        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn open_with_reader\\(database: MultiDatabase, reader: Option<adapter::ReaderScope>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);\\s*let writes = Arc::new\\(WritePipeline::new\\(Arc::clone\\(&database\\)\\)\\);\\s*Self \\{\\s*database: DatabaseControl\\(database\\), writes, database_id, clock, tokens, features, row_custody, buffers,",
+        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn open_with_reader\\(database: MultiDatabase, reader: Option<adapter::ReaderScope>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let writes = Arc::new\\(WritePipeline::new\\(database\\)\\);\\s*Self \\{\\s*writes, database_id, clock, tokens, features, row_custody, buffers,",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\.into\\(\\)\\)\\)",
         "the placed handle uses the holder-confirmed head": "pub async fn linearizable_head\\(&self\\) -> Result<CapturedHead> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\.map\\(CapturedHead::from\\)\\.map_err\\(not_held\\)\\s*\\}",
-        "the placed handle watches the database applied head": "pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*let database = self\\.database\\.lock\\(\\)\\.await;\\s*AppliedProgress::watch\\(&database\\)"
+        "the placed handle watches the database applied head": "pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*AppliedProgress::watch\\(self\\.writes\\.watch_applied\\(\\)\\)"
       }
     },
     {
@@ -44,7 +44,7 @@
         "rust/crates/cell/src/database_handle/writes.rs"
       ],
       "require": {
-        "the cell refreshes a receipt through the writer at its database": "pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<OrderedReceipt> \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await"
+        "the cell refreshes a receipt through the writer at its database": "pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<OrderedReceipt> \\{\\s*self\\.writes\\.tx_status\\(key\\)\\.await"
       }
     },
     {
@@ -68,7 +68,7 @@
         "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
-        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<'_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\),"
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\.ordered\\(move \\|database\\| Box::pin\\(async move \\{\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.ledger_reads\\.mark\\(\\)\\)\\)"
       }
     },
     {
@@ -186,6 +186,14 @@
       ],
       "require": {
         "the admitted unscoped and labelled routes use the same attached writer with their own scopes": "(?s)fn transaction_writer\\(&self\\) -> Result<TransactionWriter<\\x27_>> \\{\\s*let writer = self\\.ports\\(\\)\\.database\\.serving\\(\\)\\.write\\(\\);\\s*match self \\{\\s*Self::Unscoped\\(_\\) => Ok\\(TransactionWriter::Unscoped\\(writer\\)\\),\\s*Self::Labelled\\(_, scope\\) => Ok\\(TransactionWriter::Scoped \\{ writer, scope: scope\\.clone\\(\\) \\}\\),\\s*Self::Workload\\(\\.\\.\\) => Err\\(denied\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/pipeline/ports.rs"
+      ],
+      "require": {
+        "receipt lookup waits on the actor before replying": "pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<Receipt> \\{\\s*let key = key\\.to_vec\\(\\);\\s*self\\.ordered\\(move \\|db\\| Box::pin\\(async move \\{ db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await \\}\\)\\)\\.await"
       }
     }
   ]

@@ -681,7 +681,9 @@ Conditional puts and version guards load their dependencies for both possible ou
 Visibility rules, global constraints, timed writes, and other operations that require additional state use full recovery.
 The writer rechecks its epoch, generation, checkpoint, and logical cut after the reads, then publishes the effects and receipt only after the normal ordered append is acknowledged.
 An operation needing the full transaction fold captures the exact checkpoint, generation, writer epoch and acknowledged cut.
-The write pipeline runs page reads and replay outside the database lock and continues to admit writer ticks while ordered work waits in its bounded queue.
+The write pipeline owns the attached database and orders writer ticks, transaction admission and cut confirmation through its bounded command queue.
+Flush uploads run from captured cuts, and the pipeline publishes their results between append groups.
+Fresh keeper probes run outside the queue and return a cut for the pipeline to confirm.
 Each hosted holding runs at most one maintenance operation at a time, independently of the placement agent’s writer ticks.
 Replay authenticates the complete writer pack and referenced run pack, restores the row images, and applies the retained suffix through the captured cut.
 Backup, restore, and retirement follow the manifest's object closure, with one writer pack identity covering its entire tree.

@@ -31,7 +31,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, RecordedRestore, Roll};
+use rtdb_writer::{JobDispatcher, JobPacing, RecordedRestore, Roll};
 use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool};
@@ -107,7 +107,7 @@ pub struct AgentOptions {
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
     /// β: how long a written database's pending keeper witness may wait for an append before the writer tick appends a
-    /// `Beacon` to fold it (`MultiDatabase::witness_beacon_due`). An append's database is visited β after it.
+    /// `Beacon` to fold it (`rtdb_writer::WritePipeline::witness_beacon_due`). An append's database is visited β after it.
     pub witness_beacon_every: Duration,
     /// How often the writer tick visits a database that parks on no timer here (`park_after` unset, or in use).
     pub quiet_visit_every: Duration,
@@ -287,7 +287,7 @@ impl Drop for InUse {
         agent.visit_soon(self.db_id);
         // After an append error: an operation that ends on a writer whose segment a member fenced, or whose member
         // was lost, reseals now rather than at the next tick.
-        if serving.control().try_lock().is_ok_and(|database| database.seat_status().needs_reseal())
+        if serving.writer().status().needs_reseal
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
             let db = Db(self.db_id.0);
@@ -768,7 +768,7 @@ impl Agent {
         let _turn = self.cell.hold_turn(db).await;
         let current = self.holdings.lock().get(&LineageDbId(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if !current { return }
-        let flushed = Box::pin(async { serving.control().lock().await.flush_writer().flush().await }).await;
+        let flushed = serving.writer().flush().await;
         if let Err(error) = flushed {
             self.cover_failures.fetch_add(1, Ordering::Relaxed);
             tracing::warn!(%db, code = %error.code, message = ?error.message,
@@ -1196,22 +1196,17 @@ async fn prepared_filtered_fork(
     Err(Anomaly::new(AnomalyCategory::Forbidden, crate::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
 }
 
-async fn write_fork_birth(
-    database: &mut MultiDatabase, storage: &rtdb_writer::DomainStorage, child: Db,
-    origin: rtdb_writer::ForkOrigin, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_types::applied_cut::Cut {
+    rtdb_types::applied_cut::Cut {
+        basis: rtdb_types::rtdb_v1::Basis::new(*parent.0.as_bytes(), selection.position),
+        system_time: Timestamp(selection.time_micros),
+    }
+}
+
+async fn publish_fork_birth(
+    storage: &rtdb_writer::DomainStorage, parent: Db, child: Db, cold: ColdImage,
+    at: ForkAt, selection: Option<ForkSelection>,
 ) -> Result<ForkPoint> {
-    let window = window.of(origin.point.window);
-    let parent = Db(uuid::Uuid::from_u128(origin.parent.db.db.0));
-    let cold = match &selection {
-        None => origin.cold(window)?,
-        Some(selection) => {
-            let cut = rtdb_types::applied_cut::Cut {
-                basis: rtdb_types::rtdb_v1::Basis::new(*parent.0.as_bytes(), selection.position),
-                system_time: Timestamp(selection.time_micros),
-            };
-            database.forks().filtered_birth(child.0, &origin, window, &selection.filter, cut).await?
-        }
-    };
     let cold = if let ForkAt::Exact { position, time_micros } = at {
         let ColdRoot::Fork(mut fork) = cold.decode()? else { return Err(rtdb_types::seal_pack::malformed()); };
         fork.cut = rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time: Timestamp(time_micros), cap: fork.as_of() };
@@ -1340,8 +1335,13 @@ impl ForkStorage for NodeStorage {
         Box::pin(async move {
             let agent = self.agent()?;
             let mut database = agent.databases.reader_database(LineageDbId(parent.0)).await?;
-            let basis = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
-            write_fork_birth(&mut database, agent.databases.storage(), child, basis, at, window, selection).await
+            let origin = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
+            let window = window.of(origin.point.window);
+            let cold = match &selection {
+                Some(selection) => database.forks().filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection)).await?,
+                None => origin.cold(window)?,
+            };
+            publish_fork_birth(agent.databases.storage(), parent, child, cold, at, selection).await
         })
     }
 
@@ -1532,10 +1532,7 @@ impl NodeWriter {
 
     fn settled_head(&self) -> Fut<'_, Option<SettledHead>> {
         Box::pin(async move {
-            let database = self.serving.control().lock().await;
-            let Some((position, frame)) = database.write_view().settled_frame().await? else { return Ok(None) };
-            let sealed = database.write_view().exact_seal(position).await?;
-            Ok(Some(SettledHead { position, frame, sealed }))
+            Ok(self.serving.writer().settled_head().await?.map(|(position, frame, sealed)| SettledHead { position, frame, sealed }))
         })
     }
 }
@@ -1544,18 +1541,16 @@ impl SeatWriter for NodeWriter {
     fn fence_for_move(&self) -> Fut<'_, Lsn> {
         Box::pin(async move {
             self.agent()?.close_view(self.db_id).await;
-            self.serving.shutdown_writer().await?;
-            self.serving.control().lock().await.seat_lifecycle().fence_for_move().await
+            self.serving.fence_for_move().await
         })
     }
 
-    /// A database busy under its lock reads as not needing it; the next tick looks again.
     fn needs_reseal(&self) -> bool {
-        self.serving.control().try_lock().is_ok_and(|database| database.seat_status().needs_reseal())
+        self.serving.writer().status().needs_reseal
     }
 
     fn roll(&self) -> Fut<'_, Roll> {
-        Box::pin(async move { self.serving.control().lock().await.seat_lifecycle().roll().await })
+        Box::pin(async move { self.serving.writer().roll().await })
     }
 
     /// Storage's adapter handoff fenced and withdrew this writer (`SeatStatus::handed_off`).
@@ -1565,16 +1560,16 @@ impl SeatWriter for NodeWriter {
     /// checkpoint in flight returned (`SeatLifecycle::withdraw`): the database writes nothing more. `None` when it
     /// holds none, as after an adapter handoff or an earlier withdrawal.
     fn withdraw(&self) -> Fut<'_, Option<Withdrawn>> {
-        Box::pin(async move { Ok(self.serving.control().lock().await.seat_lifecycle().withdraw().await) })
+        Box::pin(async move { self.serving.writer().withdraw().await })
     }
 
     fn owed(&self) -> Fut<'_, Vec<Owed>> {
-        Box::pin(async move { Ok(owed(&self.serving.control().lock().await.erasure().owing(false).await?)) })
+        Box::pin(async move { Ok(owed(&self.serving.writer().owing().await?)) })
     }
 
-    /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
+    /// The drain order (§9 Q7) uses the last applied charge.
     fn unflushed_bytes(&self) -> u64 {
-        self.serving.control().try_lock().map_or(0, |database| database.write_view().unflushed_bytes())
+        self.serving.writer().status().unflushed_bytes
     }
 
     fn close(&self) -> Fut<'_, ()> {
@@ -1588,12 +1583,12 @@ impl SeatWriter for NodeWriter {
 impl ParkWriter for NodeWriter {
     fn prepare_park(&self) -> Fut<'_, PreparedPark<'_>> {
         Box::pin(async move {
-            let parked = self.serving.control().lock().await.seat_lifecycle().park_cold().await?;
+            let parked = self.serving.writer().park_cold().await?;
             Ok(PreparedPark {
                 owed: owed(&parked.owing),
                 settled_head: self.settled_head(),
                 seal: Box::pin(async move {
-                    self.serving.control().lock().await.seat_lifecycle().seal_parked(parked).await
+                    self.serving.writer().seal_parked(parked).await
                 }),
             })
         })
@@ -1603,10 +1598,10 @@ impl ParkWriter for NodeWriter {
 impl ForkWriter for NodeWriter {
     fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let mut database = self.serving.control().lock().await;
-            let basis = database.forks().fork_root(child.0, fork_from(at)).await?;
             let agent = self.agent()?;
-            write_fork_birth(&mut database, agent.databases.storage(), child, basis, at, window, selection).await
+            let filter = selection.as_ref().map(|selection| (selection.filter.clone(), selection_cut(Db(self.db_id.0), selection)));
+            let cold = self.serving.writer().fork_image(child.0, fork_from(at), window.asked, window.cap, filter).await?;
+            publish_fork_birth(agent.databases.storage(), Db(self.db_id.0), child, cold, at, selection).await
         })
     }
 }
@@ -1614,25 +1609,19 @@ impl ForkWriter for NodeWriter {
 impl RestoreWriter for NodeWriter {
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
-            let database = self.serving.control().lock().await;
-            Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
+            Ok(self.serving.writer().restore_cap_time(position).await?.map(|time| time.0))
         })
     }
 
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
-        Box::pin(async move {
-            let mut database = self.serving.control().lock().await;
-            if database.history_window() == window { return Ok(()); }
-            database.set_history_window(window).await
-        })
+        Box::pin(self.serving.writer().set_history_window(window))
     }
 
     fn restore_points(&self) -> Fut<'_, RestorePoints> {
         Box::pin(async move {
-            let database = self.serving.control().lock().await;
-            let range = database.fork_history().restorable_range().await?;
+            let (floor, window, range) = self.serving.writer().restore_points().await?;
             Ok(RestorePoints {
-                readable_floor: ReadableFloor { system_time_micros: database.history_floor().0, history_window_secs: database.history_window().as_secs() },
+                readable_floor: ReadableFloor { system_time_micros: floor.0, history_window_secs: window.as_secs() },
                 restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
             })
         })
@@ -1641,12 +1630,11 @@ impl RestoreWriter for NodeWriter {
 
 impl DisposalWriter for NodeWriter {
     fn reclaim(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.control().lock().await.erasure_work().reclaim_keys().await.map(drop) })
+        Box::pin(async move { self.serving.writer().reclaim_keys().await.map(drop) })
     }
 
-    /// A database busy under its lock reads as not owing; the next tick looks again.
     fn reclaim_due(&self) -> bool {
-        self.serving.control().try_lock().is_ok_and(|database| database.erasure().revocation_owed())
+        self.serving.writer().status().revocation_owed
     }
 }
 
@@ -1671,7 +1659,7 @@ impl SourceWriter for NodeWriter {
 impl SuspensionWriter for NodeWriter {
     fn read_suspended(&self, to: rtdb_writer::ReadTo, retry_from: Option<u64>) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
         Box::pin(async move {
-            let reading = self.serving.control().lock().await.write_view().read_suspended(to, retry_from).await?;
+            let reading = self.serving.writer().read_suspended(to, retry_from).await?;
             if let Some(rtdb_writer::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
                 let agent = self.agent()?;
                 rtdb_erasure::raise_if_suspended_segment_late(agent.databases.storage(), self.db_id.0, end, erase_by).await;
@@ -1681,21 +1669,17 @@ impl SuspensionWriter for NodeWriter {
     }
 
     fn release_segments(&self, through: u64) -> Fut<'_, ()> {
-        Box::pin(async move {
-            self.serving.control().lock().await.seat_lifecycle().release_segments(through);
-            Ok(())
-        })
+        Box::pin(self.serving.writer().release_segments(through))
     }
 }
 
 impl MaintenanceWriter for NodeWriter {
-    /// A database busy under its lock is appending, which folds the witness anyway; the next tick looks again.
     fn witness_beacon_due(&self, beta: Duration) -> bool {
-        self.serving.control().try_lock().is_ok_and(|database| database.write_view().witness_beacon_due(beta))
+        self.serving.writer().witness_beacon_due(beta)
     }
 
     fn witness_beacon(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.control().lock().await.writes().witness_beacon().await })
+        Box::pin(async move { self.serving.writer().witness_beacon().await })
     }
 
     fn scan_store_closure(&self) -> Fut<'_, bool> {
@@ -1709,10 +1693,9 @@ impl ParkedSource for NodeWriter {
     }
 }
 
-/// Storage's adapter handoff fenced and withdrew this database's writer (`SeatStatus::handed_off`). A database
-/// busy under its lock reads as not handed off: a hint, not a guard.
+/// Storage's adapter handoff fenced and withdrew this database's writer (`SeatStatus::handed_off`).
 fn handed_off(serving: &DatabaseHandle) -> bool {
-    serving.control().try_lock().is_ok_and(|database| database.seat_status().handed_off())
+    serving.writer().status().handed_off
 }
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`

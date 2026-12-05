@@ -160,19 +160,17 @@ impl Running {
 
     /// The identity keys of `table` in `name` at its writer's head.
     pub async fn iids(&self, name: &str, table: &TableRef) -> TableIids {
-        self.serving(name).database().lock().await.head().snapshot.iids(table)
+        self.serving(name).maintenance().applied_head().await.unwrap().snapshot.iids(table)
     }
 
     /// Flushes `name`'s head into a published root, so later reads find its rows in published files.
     pub async fn flush(&self, name: &str) {
-        self.serving(name).database().lock().await.forks().retained_root(None).await.unwrap();
+        self.serving(name).maintenance().retained_root(None).await.unwrap();
     }
 
     /// Runs every compaction `name`'s root offers, as its job loop would.
     pub async fn compact(&self, name: &str) {
-        let (id, serving) = self.placed(name, |placed| (placed.id, Arc::clone(&placed.serving)));
-        let mut database = serving.database().lock().await;
-        self.cell.logs().compact_all(id, &mut database).await.unwrap();
+        self.serving(name).maintenance().compact_once(self.cell.storage()).await.unwrap();
     }
 
     /// Stops the listener and the node and opens both again over the same cell, each database reopened by a writer on

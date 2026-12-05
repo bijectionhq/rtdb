@@ -133,12 +133,8 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let (writer, epoch) = writer_with_history(&cell).await;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
-    let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = crate::WritePipeline::new(Arc::clone(&database));
-    {
-        let _writer = database.lock().await;
-        assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).now_or_never().is_none());
-    }
+    let pipeline = crate::WritePipeline::new(writer);
+    assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).now_or_never().is_none());
 
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
     seals_exactly(seal, retried.basis.position());
@@ -153,7 +149,7 @@ async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let pipeline = crate::WritePipeline::new(Arc::new(tokio::sync::Mutex::new(writer)));
+    let pipeline = crate::WritePipeline::new(writer);
 
     let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
@@ -175,15 +171,13 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
-    let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = crate::WritePipeline::new(Arc::clone(&database));
+    let pipeline = crate::WritePipeline::new(writer);
     let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     let status = pipeline.tx_status(&key).await.unwrap();
     assert_eq!(status.basis, receipt.basis);
-    let database = database.lock().await;
-    let cut = database.state().cut.as_ref().expect("the writer ordered the due cut");
+    let cut = pipeline.inspect(|db| db.state().cut.clone()).await.expect("the writer ordered the due cut");
     assert_eq!(u64::try_from(cut.hi.tx_id.0).unwrap(), receipt.basis.position());
 }
 

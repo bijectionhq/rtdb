@@ -39,13 +39,12 @@ impl Clock for FixtureClock {
 }
 
 async fn flush(running: &Running) -> Result<(), Error> {
-    running.serving.database().lock().await.forks().retained_root(None).await?;
+    running.serving.maintenance().retained_root(None).await?;
     Ok(())
 }
 
 async fn published_through(running: &Running) -> Result<u64, Error> {
-    let database = running.serving.database().lock().await;
-    let root = database.flush_read().job_root().ok_or("erase fixture has no published root")?;
+    let root = running.serving.maintenance().job_root().await.ok_or("erase fixture has no published root")?;
     Ok(root.through)
 }
 

@@ -154,8 +154,7 @@ impl Agent {
     /// An append whose outcome Logkeeper could not settle (`Unknown(Append)`, a post-send `Fenced` among them), or one
     /// refused `Expired` that the seat's own roll in place (`SeatWriter::append`) did not clear, leaves the writer's
     /// capability needing a reseal (`SeatWriter::needs_reseal`): the call's [`super::InUse`] reseals at once, and the
-    /// reseal's recovered end decides what landed; a writer busy under its lock then, which reads as not needing a
-    /// reseal, is caught by the visit its use scheduled. A segment that nears its lifetime is visited when it comes due
+    /// reseal's recovered end decides what landed. A segment that nears its lifetime is visited when it comes due
     /// to roll; one that loses a member while its database is idle is caught by the next append, whose refusal rolls
     /// it, or by the next visit.
     async fn visit(&self, db_id: LineageDbId) {
@@ -171,8 +170,7 @@ impl Agent {
         let left = {
             let holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return };
-            // A writer busy under its lock is appending, and its append schedules the next visit.
-            let roll = tenancy.serving.control().try_lock().ok().and_then(|database| database.seat_status().roll_due());
+            let roll = tenancy.serving.writer().status().roll_due;
             Left {
                 again,
                 roll,
@@ -191,16 +189,12 @@ impl Agent {
     }
 
     /// Starts job planning once a writer makes progress or takes over an unparked segment with a root.
-    /// A busy writer gets another visit so a root published during this one is still planned.
     async fn plan_jobs(&self, db_id: LineageDbId) -> bool {
         let serving = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
             .map(|tenancy| Arc::clone(&tenancy.serving));
         let Some(serving) = serving else { return false; };
-        let root = {
-            let Ok(database) = serving.control().try_lock() else { return true; };
-            let Some(root) = database.flush_read().job_root() else { return false; };
-            (root.through, root.digest)
-        };
+        let Some(root) = serving.writer().job_root().await else { return false; };
+        let root = (root.through, root.digest);
         let demand = {
             let mut holdings = self.holdings.lock();
             holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving))
@@ -231,7 +225,7 @@ impl Agent {
         let mut again = false;
         let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
         if let Some(serving) = serving
-            && let Err(error) = serving.control().lock().await.seat_status().observe_head().await
+            && let Err(error) = serving.writer().observe_head().await
         {
             tracing::debug!(%db, code = %error.code, "A writer tick could not read the head");
         }

@@ -76,7 +76,7 @@ impl Running {
     /// Moves the clock past the cell's flush age and cuts a flush of everything written so far.
     pub async fn flush(&self) {
         self.clock.0.fetch_add(FLUSH_AGE_MICROS, Ordering::Relaxed);
-        let flushed = self.multi.database().lock().await.flush().await.unwrap();
+        let flushed = self.multi.maintenance().flush().await.unwrap();
         assert!(flushed.is_some(), "a write past the flush age is flushed");
     }
 

@@ -473,6 +473,11 @@ contract HostedMulti {
         -- Verification of an unchanged log head keeps the writer's applied prefix while waiting for the log.
         -- A cancelled verification preserves the writer's eligibility while the head still names it and its segment is unfenced.
 
+    @invariant AttachedWriterOrdering
+        -- One write pipeline owns the local seat and applied database state of an attachment.
+        -- Seat changes and confirmations occur between append groups.
+        -- A flush upload works from a captured cut, and its publication returns through the pipeline.
+
     @invariant WithdrawnWriterPrefix
         -- A writer withdrawn for a regressed log or an equivocation retains its last verified prefix for inspection.
         -- Its local seat refuses further recovery and appends.

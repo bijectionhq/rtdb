@@ -25,6 +25,7 @@ impl SeatLifecycle<'_> {
     ///   head moved past it: it withdraws.
     /// - **A reader** catches up to a `Hot` cut, and answers a `Cold` one only at the root it opened.
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<Lsn> {
+        self.database.require_locally_clear()?;
         if self.database.write_state.writer.is_some() {
             // A roll of this seat installs its fresh segment before it publishes it, so a cut of another segment waits for
             // the roll in flight before it reads as the head moving past this writer.

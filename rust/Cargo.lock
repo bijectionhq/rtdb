@@ -5089,6 +5089,7 @@ dependencies = [
  "rtdb-identity",
  "rtdb-keys",
  "rtdb-log",
+ "rtdb-maintenance",
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-store",

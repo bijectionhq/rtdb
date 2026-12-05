@@ -234,7 +234,7 @@ impl Placed {
 
     /// Flushes every row of `name`'s head into a published root, which also names every definition since the last one.
     pub async fn flush(&self, name: &str) {
-        self.serving(name).database().lock().await.forks().retained_root(None).await.unwrap();
+        self.serving(name).maintenance().retained_root(None).await.unwrap();
     }
 
     /// Builds, in this process, every compaction and artefact `name`'s newest root offers, pass after pass until a pass
@@ -243,14 +243,13 @@ impl Placed {
         let (serving, db_id) = (self.serving(name), self.database_id(name));
         let cancellation = CancellationToken::new();
         loop {
-            let mut database = serving.database().lock().await;
-            let Some(root) = database.flush_read().job_root() else { return };
+            let Some(root) = serving.maintenance().job_root().await else { return };
             let mut requests = self.cell.storage().compaction_requests(db_id, root).await.unwrap();
             requests.extend(self.cell.storage().artefact_requests(db_id, root, &cancellation).await.unwrap());
             let mut applied = false;
             for request in requests {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {
-                    applied |= database.flush_writer().accept_job(&request, reply).await.unwrap() == Some(Decision::Applied);
+                    applied |= serving.maintenance().accept_job(request, reply).await.unwrap() == Some(Decision::Applied);
                 }
             }
             if !applied {
@@ -262,12 +261,12 @@ impl Placed {
     pub async fn apply_job(&self, name: &str, request: JobRequest) -> Option<Decision> {
         let reply = self.jobs.dispatch(request.clone()).await.unwrap()?;
         let serving = self.serving(name);
-        serving.database().lock().await.flush_writer().accept_job(&request, reply).await.unwrap()
+        serving.maintenance().accept_job(request, reply).await.unwrap()
     }
 
     /// `name`'s applied head, as its writer last folded it.
     pub async fn head(&self, name: &str) -> HeadState {
-        self.serving(name).database().lock().await.head()
+        self.serving(name).maintenance().applied_head().await.unwrap()
     }
 
     /// The tries of `name`'s applied head whose leaves are resident.

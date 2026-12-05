@@ -65,7 +65,8 @@ A Monitor Object exposes progress that another task can wait for and read again.
 | `multi/obligation_sink.rs` | Passive delivery of newly committed obligations and identification of requests that can revoke custody. |
 | `multi/obligations.rs` | Passive calculation of what the writer owes from its applied head and the park cut it is handing off. |
 | `multi/park.rs` | Passive park cut, fence, root publication and final epoch release. |
-| `multi/pipeline.rs` | Active write pipeline choosing write, control and upload events. Passive admission, views, publication capabilities and state. |
+| `multi/pipeline.rs` | Active owner of attached database state, choosing ordered commands, priority controls and completed flush uploads. |
+| `multi/pipeline/ports.rs` | Passive request ports for the actor, returning values and capabilities to the cell. |
 | `multi/quarantine.rs` | Passive writer withdrawal on equivocation and checked recovery-bound recording. |
 | `multi/reclaim.rs` | Passive completion of committed erase receipts, key-destroy work and publication of successor views. |
 | `multi/restore.rs` | Passive retained cut selection, restore append, and private successor publication. |
@@ -112,5 +113,8 @@ The checked-in [thin shells](../../verification/rtdb/shells/) bind each moved ev
 The cell installs the ports for a writer's seat together.
 Each park attempt carries its prepared cut through timer arming and evidence retention to its cold seal.
 Nodes supply pool lookup independently of their head feed and keeper watch.
+The cell transfers each opened database to the pipeline and sends its lifecycle operations to the same queue as transaction admission.
+The actor publishes settled status for synchronous scheduler and health reads.
+Fresh keeper probes and captured flush uploads can run concurrently with the actor, which confirms the cut and installs the results.
 The writer tests inspect writer-local state, and the erasure tests exercise their own passes over the shared placed fixture.
 Compile and execution checks are deferred in [VERIFY-DEBT.md](../../VERIFY-DEBT.md).

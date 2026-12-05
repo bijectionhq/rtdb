@@ -17,10 +17,10 @@ impl DatabaseHandle {
     }
 
     pub async fn managed_appointment_ready(&self, appointment: &ManagedAppointment) -> Result<bool> {
-        self.database.lock().await.writes().managed_appointment_ready(&appointment.0).await
+        self.writes.managed_appointment_ready(&appointment.0).await
     }
 
     pub async fn managed_appointment_status(&self, appointment: &ManagedAppointment, key: &[u8]) -> Result<OrderedReceipt> {
-        self.database.lock().await.writes().managed_appointment_status(&appointment.0, key).await.map(Into::into)
+        self.writes.managed_appointment_status(&appointment.0, key).await.map(Into::into)
     }
 }

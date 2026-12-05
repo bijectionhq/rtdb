@@ -86,7 +86,7 @@
       ],
       "require": {
         "the agent hands a reseal to the cell lifecycle": "match\\s+self\\.cell\\.reseal_reopening\\(db,\\s+\\|\\|\\s+self\\.node\\.reopen\\(\\&name\\)\\)\\.await\\s+\\{",
-        "the node roll invokes the database seat lifecycle": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.serving\\.control\\(\\)\\.lock\\(\\)\\.await\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\s+\\}\\)",
+        "the node roll sends the writer an ordered command": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.serving\\.writer\\(\\)\\.roll\\(\\)\\.await\\s+\\}\\)",
         "an append error schedules the same reseal as the writer tick": "runtime\\.spawn\\(async\\s+move\\s+\\{\\s+agent\\.reseal\\(db\\)\\.await\\s+\\}\\);"
       }
     },
@@ -104,6 +104,14 @@
       ],
       "require": {
         "the lifecycle tears down a fenced or lost roll and never tries it again in place": "match\\s+writer\\.seat\\.roll\\(\\)\\.await\\?\\s+\\{\\s+Roll::InPlace\\(_\\)\\s+=>\\s+\\{\\s+self\\.read_rolled_or_warn\\(db,\\s*writer\\.suspension\\.as_ref\\(\\)\\)\\.await;\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+Roll::NotDue\\s+=>\\s+return\\s+Ok\\(false\\),\\s+Roll::Lost\\s+=>\\s+\\{\\s+self\\.drop_writer\\(db\\)\\.await;\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+Roll::Fenced\\s+=>\\s+\\{\\}\\s+\\}\\s+let\\s+_reopen\\s+=\\s+reopening\\(\\);\\s+let\\s+withdrawn\\s+=\\s+writer\\.seat\\.withdraw\\(\\)\\.await;\\s+self\\.drop_writer\\(db\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.seat\\.reseal_writer\\(db,\\s+withdrawn,\\s+admission\\)\\.await\\?;\\s+self\\.adopt_writer\\(db,\\s+version,\\s+writer\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/pipeline/ports.rs"
+      ],
+      "require": {
+        "the actor rolls its owned seat": "pub async fn roll\\(&self\\) -> Result<Roll> \\{\\s*self\\.ordered\\(\\|db\\| Box::pin\\(async move \\{ db\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await \\}\\)\\)\\.await"
       }
     }
   ]

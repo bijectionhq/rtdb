@@ -1,19 +1,19 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_fold_persisted::{HeadState};
 use rtdb_fold_core::{erase_mask::LineageErasures};
 use rtdb_fold_persisted::meta::erase_inflight::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
-use rtdb_writer::MultiDatabase;
-use tokio::{sync::Mutex, time::Instant};
+use rtdb_writer::WritePipeline;
+use tokio::time::Instant;
 
 /// Progress of an attached database, without a lease on the attachment itself.
 pub struct AppliedProgress(AppliedWatch);
 
 impl AppliedProgress {
-    pub fn watch(database: &MultiDatabase) -> Self {
-        Self(database.watch_applied())
+    pub(crate) fn watch(applied: AppliedWatch) -> Self {
+        Self(applied)
     }
 
     pub fn mark_seen(&mut self) {
@@ -91,18 +91,12 @@ impl Missed {
 
 /// Checks outstanding in-flight erasures against fresh signed keeper time.
 pub(crate) async fn check_erased_since(
-    database: &Mutex<MultiDatabase>, head: &HeadState, basis: &InflightBasis,
+    writes: &WritePipeline, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {
-    let (deadline, witnesses) = {
-        let database = database.lock().await;
-        let (current, witnesses) = database.erasure().erase_inflight();
-        let Some(missed) = basis.missed(head, current) else { return Ok(()) };
-        let mut bounds = BTreeMap::new();
-        for (position, _) in &missed.own {
-            bounds.insert(*position, database.erasure().recorded_inflight(*position).await?);
-        }
-        (missed.deadline(|position| Ok(bounds[&position]))?, witnesses)
-    };
+    let positions = head.erases_above(basis.position).into_iter().map(|(position, _)| position).collect();
+    let (current, bounds, witnesses) = writes.erase_inflight(positions).await?;
+    let Some(missed) = basis.missed(head, current) else { return Ok(()) };
+    let deadline = missed.deadline(|position| Ok(bounds[&position]))?;
     match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
         Ok(now) => require_within(deadline, now.lower),
         Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(

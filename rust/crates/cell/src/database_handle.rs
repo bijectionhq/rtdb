@@ -1,4 +1,6 @@
 mod adapter;
+mod maintenance;
+pub use maintenance::DatabaseMaintenance;
 mod read;
 mod store;
 mod managed_workload;
@@ -11,14 +13,13 @@ use crate::read_capture::CapturedHead;
 use rtdb_keys::storage::{cache::BufferPool, crypt::tokens::TokenAuthority};
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_tx::{
-    external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind},
+    external_source::{IngestPort, SourceFactories, unknown_source_kind},
     transact::Receipt,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, rtdb_v1::At, source::{SourceBinding, SourceCursor}};
 use rtdb_writer::{
     IngestActivity, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WritePipeline, run_source_ingest,
 };
-use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -26,7 +27,6 @@ use crate::{read_progress::{AppliedProgress, MirrorEvidence}, view_cache::FreshV
 
 /// A local database's monitor. The log-confirmed head and write pipeline refer to the same placement.
 pub struct DatabaseHandle {
-    database: DatabaseControl,
     database_id: [u8; 16],
     clock: &'static dyn HostClock,
     tokens: TokenAuthority,
@@ -49,14 +49,9 @@ pub enum AttachmentHealth {
     Writing { writer_epoch: u64, unflushed_bytes: u64 },
     /// This node only reads the database.
     Following,
-    /// Work that holds the database, such as a flush upload, is in progress.
-    Busy,
     /// The database refuses to catch up again.
     Failed(Anomaly),
 }
-
-/// The placement owner uses this to drive the writer seat and its workers.
-pub struct DatabaseControl(Arc<Mutex<MultiDatabase>>);
 
 impl DatabaseHandle {
     pub fn open(database: MultiDatabase) -> Self {
@@ -71,10 +66,9 @@ impl DatabaseHandle {
         let row_custody = database.supports_row_custody();
         let buffers = database.buffers();
         let exact_mirror = database.exact_mirror();
-        let database = Arc::new(Mutex::new(database));
-        let writes = Arc::new(WritePipeline::new(Arc::clone(&database)));
+        let writes = Arc::new(WritePipeline::new(database));
         Self {
-            database: DatabaseControl(database), writes, database_id, clock, tokens, features, row_custody, buffers, exact_mirror, reader,
+            writes, database_id, clock, tokens, features, row_custody, buffers, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
@@ -88,14 +82,16 @@ impl DatabaseHandle {
     pub fn read_tokens(&self) -> crate::read_tokens::ReadTokens { self.tokens.clone().into() }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn supports_row_custody(&self) -> bool { self.row_custody }
-    pub fn control(&self) -> &DatabaseControl { &self.database }
+    pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
+
+    pub(crate) fn writer(&self) -> &WritePipeline { &self.writes }
 
     pub fn status(&self) -> AttachmentHealth {
-        let Ok(database) = self.database.try_lock() else { return AttachmentHealth::Busy };
-        if let Some(failure) = database.failure() { return AttachmentHealth::Failed(failure.clone()); }
-        match database.role() {
+        let status = self.writes.status();
+        if let Some(failure) = status.failure { return AttachmentHealth::Failed(failure); }
+        match status.role {
             Role::Writer(epoch) => AttachmentHealth::Writing {
-                writer_epoch: epoch.0, unflushed_bytes: database.write_view().unflushed_bytes(),
+                writer_epoch: epoch.0, unflushed_bytes: status.unflushed_bytes,
             },
             Role::Follower => AttachmentHealth::Following,
         }
@@ -107,17 +103,14 @@ impl DatabaseHandle {
     }
 
     pub async fn reclaim_keys(&self) -> Result<Vec<rtdb_types::custody_release::CustodyGroupId>> {
-        self.database.lock().await.erasure_work().reclaim_keys().await.map(|reclaimed| reclaimed.custody_groups)
+        self.writes.reclaim_keys().await.map(|reclaimed| reclaimed.custody_groups)
     }
 
     /// The writer's log-confirmed head, or the database's uncapped replay head while following.
     pub async fn current_head(&self) -> Result<CapturedHead> {
         match self.writes.confirmed_head().await {
             Err(error) if error.is(AnomalyKind::NoWriter) => {
-                let mut database = self.database.lock().await;
-                let applied = database.head().cut();
-                database.head_at(applied).await?;
-                Ok(database.head().into())
+                self.writes.replayed_head().await.map(CapturedHead::from)
             }
             reply => reply.map(CapturedHead::from),
         }
@@ -155,30 +148,34 @@ impl DatabaseHandle {
     }
 
     pub async fn written_stream(&self) -> Option<u128> {
-        let database = self.database.lock().await;
-        matches!(database.role(), Role::Writer(_)).then(|| database.log_number())
+        matches!(self.writes.status().role, Role::Writer(_)).then(|| u128::from_be_bytes(self.database_id))
     }
 
     pub async fn local_writer_epoch(&self) -> Option<u64> {
-        match self.database.lock().await.role() {
+        match self.writes.status().role {
             Role::Follower => None,
             Role::Writer(epoch) => Some(epoch.0),
         }
     }
 
     pub async fn watch_applied(&self) -> AppliedProgress {
-        let database = self.database.lock().await;
-        AppliedProgress::watch(&database)
+        AppliedProgress::watch(self.writes.watch_applied())
     }
 
     pub fn retained_log_bytes(&self) -> u64 {
-        self.database.try_lock().ok().and_then(|database| database.retained_log_bytes()).unwrap_or_default()
+        self.writes.status().retained_log_bytes
     }
 
     pub async fn shutdown_writer(&self) -> Result<()> {
         self.stop_source();
         self.stop_jobs();
         self.writes.shutdown().await
+    }
+
+    pub(crate) async fn fence_for_move(&self) -> Result<logkeeper_contract::Lsn> {
+        self.stop_source();
+        self.stop_jobs();
+        self.writes.fence_for_move().await
     }
 
     /// Advances the Store closure scan by one step that progresses, between ordered writes; the writer tick drives it.
@@ -209,22 +206,17 @@ impl DatabaseHandle {
     }
 
     pub async fn source_at_head(&self) -> Option<(SourceBinding, Option<SourceCursor>)> {
-        SourceStart::running(&self.database.lock().await.head().meta).map(|(binding, start)| (binding, start.cursor))
+        self.writes.source_start().await.ok().flatten().map(|(binding, start)| (binding, start.cursor))
     }
 
     pub async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, Option<SourceCursor>)>> {
-        let mut database = self.database.lock().await;
-        database.forks().load_newest_root().await?;
-        Ok(SourceStart::running(&database.head().meta).map(|(binding, start)| (binding, start.cursor)))
+        Ok(self.writes.source_at_newest_root().await?.map(|(binding, start)| (binding, start.cursor)))
     }
 
     /// Starts ingesting the database's running source, if it runs one, with its kind from `kinds`. A later call replaces
     /// the running ingest. Refuses `rtdb/source-kind` when this node does not register the binding's kind.
     pub async fn run_source(&self, kinds: &SourceFactories) -> Result<bool> {
-        if !self.is_writer().await {
-            return Err(no_writer());
-        }
-        let Some((binding, _)) = SourceStart::running(&self.database.lock().await.head().meta) else {
+        let Some((binding, _)) = self.writes.writer_source_start().await? else {
             self.stop_source();
             return Ok(false);
         };
@@ -232,7 +224,7 @@ impl DatabaseHandle {
         let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes), self.clock) };
         let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
         tokio::spawn(run_source_ingest(
-            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.database.0), port, running.cancellation.clone(),
+            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.writes), port, running.cancellation.clone(),
         ));
         if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
             previous.cancellation.cancel();
@@ -295,7 +287,14 @@ impl DatabaseHandle {
     }
 
     pub async fn is_writer(&self) -> bool {
-        matches!(self.database.lock().await.role(), Role::Writer(_))
+        matches!(self.writes.status().role, Role::Writer(_))
+    }
+}
+
+impl Drop for DatabaseHandle {
+    fn drop(&mut self) {
+        self.stop_source();
+        self.stop_jobs();
     }
 }
 
@@ -338,15 +337,12 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
         Role::Writer(epoch) => epoch.0,
         Role::Follower => panic!("test writer was opened as a follower"),
     };
+    let buffers = writer.buffers();
     let handle = DatabaseHandle::open(writer);
     let files = handle.files();
-    assert!(Arc::ptr_eq(files.engine_files(), &handle.control().lock().await.buffers()));
+    assert!(Arc::ptr_eq(files.engine_files(), &buffers));
     assert_eq!(handle.local_writer_epoch().await, Some(expected_epoch));
     assert_eq!(handle.written_stream().await, Some(expected_stream));
-    {
-        let _owned_writer = handle.control().lock().await;
-        assert_eq!(handle.status(), AttachmentHealth::Busy);
-    }
     assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
     assert_eq!(handle.linearizable_head().await.unwrap().cut().basis.database_id(), *id.as_bytes());
 }

@@ -35,7 +35,7 @@
         "rust/crates/cell/src/database_handle/adapter.rs"
       ],
       "require": {
-        "the cell calls erasure under its placed database lock": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.erase_rows\\(request\\)\\.await"
+        "the cell calls erasure through its placed write pipeline": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*self\\.writes\\.erase_rows\\(request\\)\\.await"
       }
     },
     {
@@ -44,6 +44,14 @@
       ],
       "require": {
         "the writer gives the configured erasure pass its own database": "pub\\s+async\\s+fn\\s+erase_rows\\(&mut\\s+self,\\s*request:\\s*rtdb_types::adapter_erase::EraseRows\\)\\s*->\\s*Result<rtdb_types::adapter_erase::ErasedRows>\\s*\\{\\s*let\\s+erasure\\s*=\\s*Arc::clone\\(&self\\.options\\.domain_storage\\.options\\(\\)\\.adapter_erasure\\);\\s*erasure\\.erase\\(self,\\s*request\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/pipeline/ports.rs"
+      ],
+      "require": {
+        "the actor runs adapter erasure between write groups": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*self\\.ordered\\(move \\|db\\| Box::pin\\(async move \\{ db\\.erase_rows\\(request\\)\\.await \\}\\)\\)\\.await"
       }
     }
   ]

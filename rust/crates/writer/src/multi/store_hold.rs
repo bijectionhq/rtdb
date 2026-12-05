@@ -27,6 +27,7 @@ pub(super) fn stale_read_turn() -> Anomaly {
 
 /// A local writer read keeps its basis through materialization and encoding.
 /// The original attachment still needs its final delivery check.
+#[derive(Clone)]
 pub struct StoreReadTurn {
     basis: Basis,
     retained_from: Basis,
@@ -35,7 +36,7 @@ pub struct StoreReadTurn {
     retained_transport: bool,
     epoch: u64,
     writer_fence_position: Option<u64>,
-    lease: LeaseGuard,
+    lease: Arc<LeaseGuard>,
 }
 
 impl StoreReadTurn {
@@ -243,7 +244,7 @@ impl StoreRetention<'_> {
         let lease = self.database.reader_leases.turn(retained_from, expires_at, lease_floor, watch);
         Ok(StoreReadTurn {
             basis, retained_from, expires_at, deadline, retained_transport: watch.is_some(), epoch: writer.epoch.0,
-            writer_fence_position: head.meta.writer_fence_position(), lease,
+            writer_fence_position: head.meta.writer_fence_position(), lease: Arc::new(lease),
         })
     }
 

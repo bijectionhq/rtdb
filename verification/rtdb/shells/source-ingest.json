@@ -72,7 +72,7 @@
         "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
-        "the write pipeline serializes each batch through the database writer": "Command::Ingest\\(batch, reply\\) => \\{\\s*let result = Box::pin\\(async \\{ database\\.lock\\(\\)\\.await\\.source_ingest\\(\\)\\.ingest\\(\\*batch\\)\\.await \\}\\)\\.await;\\s*let _ = reply\\.send\\(result\\);"
+        "the write pipeline serializes each batch through the database writer": "Command::Ingest\\(batch, reply\\) => \\{\\s*let result = Box::pin\\(async \\{ database\\.source_ingest\\(\\)\\.ingest\\(\\*batch\\)\\.await \\}\\)\\.await;\\s*status\\.publish\\(&database\\);\\s*let _ = reply\\.send\\(result\\);"
       }
     },
     {
@@ -80,7 +80,7 @@
         "rust/crates/writer/src/source_ingest.rs"
       ],
       "require": {
-        "a reopened driver uses the running binding and its folded cursor": "(?s)let Some\\(\\(binding, start\\)\\) = SourceStart::running\\(&database\\.lock\\(\\)\\.await\\.head\\(\\)\\.meta\\) else \\{ return \\};.*?driver\\.run\\(start, Arc::clone\\(&port\\), cancellation\\.child_token\\(\\)\\)\\.await"
+        "a reopened driver uses the running binding and its folded cursor": "(?s)let Ok\\(Some\\(\\(binding, start\\)\\)\\) = writes\\.source_start\\(\\)\\.await else \\{ return \\};.*?driver\\.run\\(start, Arc::clone\\(&port\\), cancellation\\.child_token\\(\\)\\)\\.await"
       }
     },
     {
@@ -98,6 +98,14 @@
       ],
       "require": {
         "Connect sends the next consumed offset and awaits the writer": "let end = SourceCursor::Partitions\\(BTreeMap::from\\(\\[\\(self\\.options\\.partition, end\\)\\]\\)\\);\\s*let ingested = port\\.ingest\\(IngestBatch \\{ bound_at: start\\.bound_at, rows, end \\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/pipeline/ports.rs"
+      ],
+      "require": {
+        "the actor captures the running binding and cursor from the same head": "pub async fn source_start\\(&self\\) -> Result<Option<\\(SourceBinding, SourceStart\\)>> \\{\\s*self\\.ordered\\(\\|db\\| Box::pin\\(async move \\{ Ok\\(SourceStart::running\\(&db\\.head\\(\\)\\.meta\\)\\) \\}\\)\\)\\.await"
       }
     }
   ]

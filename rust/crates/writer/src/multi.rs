@@ -63,7 +63,7 @@ pub use flush::Parked;
 use flush::FlushCut;
 pub use flush::page_cache;
 pub use erase_predicate::PREDICATE_READ_BYTES;
-pub use pipeline::{PlannedPublisher, WritePipeline};
+pub use pipeline::{PlannedPublisher, WritePipeline, WriterStatus};
 pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::StoreReadTurn;
@@ -528,14 +528,6 @@ impl MultiDatabase {
     /// The number this database's log is traced under: its database id.
     pub fn log_number(&self) -> u128 {
         self.db_log.number()
-    }
-
-    /// Why this database refuses to catch up again, once its log moved backwards; nothing rebuilds a rewound log.
-    pub fn failure(&self) -> Option<&Anomaly> {
-        match &self.seat.health {
-            seat::Health::Regressed { error, .. } => Some(error),
-            _ => None,
-        }
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {

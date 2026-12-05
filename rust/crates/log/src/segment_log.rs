@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 /// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
 /// It never holds the database, so the waiter reads afresh after each wake.
+#[derive(Clone)]
 pub struct AppliedWatch {
     applied: tokio::sync::watch::Receiver<u64>,
     db_log: SegmentLog,

@@ -15,7 +15,7 @@ use rtdb_cell::store_reads::StoreWatchResult;
 use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::{
-    database_handle::{AttachmentHealth, DatabaseControl, DatabaseHandle}, read_progress::InflightBasis,
+    database_handle::{AttachmentHealth, DatabaseHandle, DatabaseMaintenance}, read_progress::InflightBasis,
     work_gate::WriterWorkGate,
 };
 use rtdb_cell::{read_capture::CapturedHead, transaction::OrderedTransaction};
@@ -254,7 +254,7 @@ impl Attachment {
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
-    pub fn database(&self) -> &DatabaseControl { self.handle.control() }
+    pub fn maintenance(&self) -> DatabaseMaintenance<'_> { self.handle.maintenance() }
 
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
 
@@ -1337,7 +1337,7 @@ mod tests {
         }).into(), &cancellation)
             .await.unwrap().basis;
 
-        let stale = follower.database().lock().await.follower_head(&assigned.owner).unwrap().cut().basis;
+        let stale = follower.handle.follower_head(&assigned.owner).await.unwrap().cut().basis;
         assert_eq!(stale, first);
         let err = assigned.check_store_delivery(&delivery, std::slice::from_ref(&range), &cancellation).await.unwrap_err();
         assert_eq!(err.code, "rtdb.store/derivative-building");
@@ -1407,7 +1407,7 @@ mod tests {
     }
 
     async fn owes_closure(writer: &Attachment) -> bool {
-        writer.database().lock().await.erasure().obligations().await.unwrap().obligations.iter()
+        writer.maintenance().obligations().await.unwrap().obligations.iter()
             .any(|obligation| obligation.reason == rtdb_store::directory::obligations::ObligationReason::Closure)
     }
 
@@ -1948,9 +1948,9 @@ mod tests {
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
         let second = writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
-        writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
-        let floor = writer.database().lock().await.history_floor();
+        writer.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
+        writer.maintenance().retained_root(None).await.unwrap();
+        let floor = writer.maintenance().history_floor().await.unwrap();
         assert!(first.system_time < floor && floor <= second.system_time, "the floor trails the root by the window");
         clock.store(30, Ordering::Relaxed);
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
@@ -1975,12 +1975,12 @@ mod tests {
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
+        writer.maintenance().retained_root(None).await.unwrap();
         let six_days = i64::try_from(Duration::from_secs(6 * 24 * 60 * 60).as_micros()).unwrap();
         clock.store(first.system_time.0 + six_days, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
-        assert!(writer.database().lock().await.history_floor() <= first.system_time);
+        writer.maintenance().retained_root(None).await.unwrap();
+        assert!(writer.maintenance().history_floor().await.unwrap() <= first.system_time);
 
         for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
             let view = writer.query().open(notes_at(at), false, now(), &cancellation).await.unwrap();
@@ -1999,9 +1999,9 @@ mod tests {
         let page = rtdb_types::read_tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
-        writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
-        assert!(writer.database().lock().await.history_floor() > first.system_time);
+        writer.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
+        writer.maintenance().retained_root(None).await.unwrap();
+        assert!(writer.maintenance().history_floor().await.unwrap() > first.system_time);
 
         let reads = || Reads::Tables(vec![TableRef::new("public", "notes")]);
         for source in [QuerySource::continuing(&page, reads()), QuerySource::new(At::Exactly(page.basis), reads())] {
@@ -2063,8 +2063,8 @@ mod tests {
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
         let second = writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
-        writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
+        writer.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
+        writer.maintenance().retained_root(None).await.unwrap();
         clock.store(30, Ordering::Relaxed);
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
@@ -2114,27 +2114,31 @@ mod tests {
         JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls))
     }
 
+    async fn fixture_custody_vault(cell: &TestCell, attachment: &Attachment) -> rtdb_keys::storage::crypt::CustodyVault {
+        cell.storage().reader_database(Uuid::from_bytes(attachment.database_id())).await.unwrap().token_authority().custody_vault()
+    }
+
     async fn notes_tainted(writer: &Attachment) -> bool {
         writer.handle.coalesced_head().await.unwrap();
-        let reply = writer.database().lock().await.head();
+        let reply = writer.maintenance().applied_head().await.unwrap();
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
     }
 
     async fn notes_revoked(writer: &Attachment) -> bool {
         writer.handle.coalesced_head().await.unwrap();
-        let reply = writer.database().lock().await.head();
+        let reply = writer.maintenance().applied_head().await.unwrap();
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().revoked().contains(&true)
     }
 
     /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
     async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &Attachment) {
         let dispatcher = no_workers(cell);
-        let mut database = writer.database().lock().await;
-        database.forks().retained_root(None).await.unwrap();
-        let root = database.flush_read().job_root().unwrap();
+        let maintenance = writer.maintenance();
+        maintenance.retained_root(None).await.unwrap();
+        let root = maintenance.job_root().await.unwrap();
         for request in cell.storage().compaction_requests(id, root).await.unwrap() {
             if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
-                database.flush_writer().accept_job(&request, reply).await.unwrap();
+                maintenance.accept_job(request, reply).await.unwrap();
             }
         }
     }
@@ -2146,7 +2150,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let written = writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap().basis;
         writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
+        writer.maintenance().retained_root(None).await.unwrap();
         let erased = writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap().basis;
         assert!(notes_tainted(&writer).await, "the flushed file still holds the erased row");
         (cell, Uuid::from_u128(1), writer, written, erased)
@@ -2190,7 +2194,7 @@ mod tests {
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = rtdb_cell::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         cut::require_erasures_masked(&head, below, &reads).await.unwrap();
-        let unread = writer.database().lock().await.head().with_lineage_erasures(rtdb_fold_core::erase_mask::LineageErasures::none());
+        let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erase_mask::LineageErasures::none());
         assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
         cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads).await.unwrap();
     }
@@ -2325,16 +2329,15 @@ mod tests {
         let cancellation = CancellationToken::new();
         let shared = parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap().basis;
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        let mut parent = parent.database().lock().await;
-        let (at, root) = parent.forks().retained_root(None).await.unwrap();
-        parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
 
         clock.store(30, Ordering::Relaxed);
-        parent.writes().transact(&erase_note(4, 1)).await.unwrap();
+        parent.handle.transact(erase_note(4, 1).into()).await.unwrap();
         cell.past_lease();
         child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
         child.handle.coalesced_head().await.unwrap();
@@ -2361,12 +2364,11 @@ mod tests {
         let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
-        parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+        fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
         parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        let mut parent = parent.database().lock().await;
-        let (at, root) = parent.forks().retained_root(None).await.unwrap();
-        parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
@@ -2376,8 +2378,8 @@ mod tests {
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
         child.write().transact(protected.into(), &cancellation).await.unwrap();
 
-        let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
-        parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
+        parent.handle.transact(single(4, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
         cell.past_lease();
         let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         let installed = view.custody_scan.clone().expect("the child holds custody groups");
@@ -2404,12 +2406,11 @@ mod tests {
         let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
-        parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+        fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
         parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        let mut parent = parent.database().lock().await;
-        let (at, root) = parent.forks().retained_root(None).await.unwrap();
-        parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
@@ -2422,8 +2423,8 @@ mod tests {
         let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert!(titles(view, &cell).await.contains(&Value::Utf8("revoked".into())));
 
-        let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
-        parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
+        parent.handle.transact(single(4, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
         cell.past_lease();
         assert!(child.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's revocation counts as masking past the mirror");
         let view = child.query().open(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
@@ -2438,7 +2439,7 @@ mod tests {
         let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
-        parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+        fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
         parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         let mut protected = note(2, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2447,11 +2448,10 @@ mod tests {
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
         parent.write().transact(protected.into(), &cancellation).await.unwrap();
         parent.write().transact(note(3, 2, "kept").into(), &cancellation).await.unwrap();
-        let mut parent = parent.database().lock().await;
-        let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
-        parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-        let (at, root) = parent.forks().retained_root(None).await.unwrap();
-        parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
+        parent.handle.transact(single(4, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let own = child.write().transact(note(5, 3, "own").into(), &cancellation).await.unwrap().basis;
@@ -2472,7 +2472,7 @@ mod tests {
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let group = [5; 16];
-        writer.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+        fixture_custody_vault(&cell, &writer).await.create(group).await.unwrap();
         writer.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         let mut protected = note(2, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2480,11 +2480,9 @@ mod tests {
         rows[0].protected_columns = vec!["secret".into()];
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
         let written = writer.write().transact(protected.into(), &cancellation).await.unwrap().basis;
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
-        let mut database = writer.database().lock().await;
-        let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
-        database.writes().transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-        drop(database);
+        writer.maintenance().retained_root(None).await.unwrap();
+        let inventory_sha256 = writer.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
+        writer.handle.transact(single(3, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
         assert!(notes_revoked(&writer).await, "the revocation tainted the flushed file holding the row");
 
         let view = writer.query().open(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
@@ -2497,9 +2495,8 @@ mod tests {
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let cancellation = CancellationToken::new();
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
-        let mut parent = parent.database().lock().await;
-        let (at, root) = parent.forks().retained_root(None).await.unwrap();
-        parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2508,7 +2505,7 @@ mod tests {
         assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
         clock.store(30, Ordering::Relaxed);
-        parent.writes().transact(&erase_note(3, 1)).await.unwrap();
+        parent.handle.transact(erase_note(3, 1).into()).await.unwrap();
         cell.past_lease();
         let titles = imaged_titles(&child).await.unwrap();
         assert!(!titles.contains(&pii), "{titles:?}");
@@ -2520,9 +2517,8 @@ mod tests {
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let cancellation = CancellationToken::new();
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
-        let mut parent = parent.database().lock().await;
-        let (at, root) = parent.forks().retained_root(None).await.unwrap();
-        parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2532,7 +2528,7 @@ mod tests {
         assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
         clock.store(30, Ordering::Relaxed);
-        parent.writes().transact(&erase_note(3, 1)).await.unwrap();
+        parent.handle.transact(erase_note(3, 1).into()).await.unwrap();
         cell.past_lease();
         assert!(child.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
         let view = child.query().open(notes_at(At::Exactly(written)), false, Timestamp(30), &cancellation).await.unwrap();
@@ -2555,14 +2551,14 @@ mod tests {
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         if custody {
-            parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+            fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
             parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         } else {
             parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
         }
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        let (at, root) = parent.database().lock().await.forks().retained_root(None).await.unwrap();
-        parent.database().lock().await.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = cell.writer(child_id, 1).await;
         let child = Attachment::new(DatabaseHandle::open(if custody { child.with_row_custody().unwrap() } else { child }), Arc::clone(&cell.memory));
@@ -2578,7 +2574,7 @@ mod tests {
         let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap().len(), 3, "the child leases the keys of every row it reads");
         cell.advance_lease(L_KEY / 2);
-        child.database().lock().await.forks().retained_root(None).await.unwrap();
+        child.maintenance().retained_root(None).await.unwrap();
         (cell, parent, child)
     }
 
@@ -2619,10 +2615,8 @@ mod tests {
         use rtdb_keys::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
-        let mut parent = parent.database().lock().await;
-        let inventory_sha256 = parent.head().meta.custody_inventory([5; 16]).unwrap().sha256;
-        parent.writes().transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
-        drop(parent);
+        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory([5; 16]).unwrap().sha256;
+        parent.handle.transact(single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 }).into()).await.unwrap();
         cell.advance_lease(L_KEY / 2);
         let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
@@ -2634,11 +2628,9 @@ mod tests {
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
         let before = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap().cut;
-        let mut parent = parent.database().lock().await;
-        let inventory_sha256 = parent.head().meta.custody_inventory([5; 16]).unwrap().sha256;
-        parent.writes().transact(&single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
-        assert!(parent.token_authority().custody_vault().destroyed([5; 16]).await.unwrap(), "the revocation destroyed the key at once");
-        drop(parent);
+        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory([5; 16]).unwrap().sha256;
+        parent.handle.transact(single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 }).into()).await.unwrap();
+        assert!(fixture_custody_vault(&cell, &parent).await.destroyed([5; 16]).await.unwrap(), "the revocation destroyed the key at once");
         cell.advance_lease(L_KEY / 2);
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
         for at in [At::Exactly(before.basis), At::AsOf(before.system_time)] {
@@ -2653,7 +2645,7 @@ mod tests {
         use rtdb_keys::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
-        parent.database().lock().await.token_authority().custody_vault().revoke([5; 16]).await.unwrap();
+        fixture_custody_vault(&cell, &parent).await.revoke([5; 16]).await.unwrap();
         cell.advance_lease(L_KEY / 2);
         let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap_err().code, rtdb_fold_persisted::meta::UNIT_UNREADABLE);
@@ -2686,7 +2678,7 @@ mod tests {
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
         writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        writer.database().lock().await.forks().retained_root(None).await.unwrap();
+        writer.maintenance().retained_root(None).await.unwrap();
         writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
         let objects = || async {
             raw.list(Some(&rtdb_types::store::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
@@ -2722,14 +2714,14 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let mut database = cell.writer(id, 1).await.with_row_custody().unwrap();
+        let database = cell.writer(id, 1).await.with_row_custody().unwrap();
         let group = [5; 16];
         database.token_authority().custody_vault().create(group).await.unwrap();
-        database.writes().transact(&single(1, Op::CreateCustodyGroup { group })).await.unwrap();
-        let written = database.writes().transact(&write(2, "one", None)).await.unwrap();
-        let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
-        database.writes().transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         let writer = Attachment::new(DatabaseHandle::open(database), Arc::clone(&cell.memory));
+        writer.handle.transact(single(1, Op::CreateCustodyGroup { group }).into()).await.unwrap();
+        let written = writer.handle.transact(write(2, "one", None).into()).await.unwrap();
+        let inventory_sha256 = writer.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
+        writer.handle.transact(single(3, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
 
         for reply in both_heads(&writer, At::Exactly(written.basis)).await {
             assert_eq!(reply.require_live_custody_group(group).unwrap_err().code, rtdb_types::custody_release::erased_under_view().code);
@@ -2822,7 +2814,7 @@ mod tests {
         let (cell, clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
-        writer.database().lock().await.set_history_window(Duration::from_micros(100)).await.unwrap();
+        writer.maintenance().set_history_window(Duration::from_micros(100)).await.unwrap();
         clock.store(first.system_time.0 + 1_000_000, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
 
@@ -3142,21 +3134,14 @@ mod tests {
         assert_ne!(live_digest, *batch_digest);
         assert_eq!(driver.adapter_exact_seal(position, &cancel).await.unwrap(), original);
         assert_eq!(live.exact_seal, original);
-        {
-            let mut writer = driver.database().lock().await;
-            writer.flush_writer().flush().await.unwrap();
-            writer.forks().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
-        }
+        driver.maintenance().flush().await.unwrap();
+        driver.maintenance().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
         clock.store(1_000, Ordering::SeqCst);
         driver.adapter_submit(epoch, principal, request(2, 1_000, b"two"), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
         let segment = log.head().await.unwrap().value.segment().unwrap();
-        let cold = {
-            let mut writer = driver.database().lock().await;
-            let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-            writer.seat_lifecycle().seal_parked(parked).await.unwrap()
-        };
+        let cold = driver.maintenance().park_cold().await.unwrap();
         assert!(log.reads.read(&segment, segment.genesis.base, 1).await.is_ok());
         log.maintenance.drop_segment(&segment, cold.value.checkpoint().unwrap()).await.unwrap();
         assert!(log.reads.read(&segment, segment.genesis.base, 1).await.is_err());
@@ -3174,10 +3159,10 @@ mod tests {
         assert_eq!(read.exact_seal, original);
         assert_eq!(read.ranges[0].rows[0].1, AdapterValue::Bytes(Bytes::from_static(b"one")));
 
-        reopened.database().lock().await.forks().release_pin("original").await.unwrap();
+        reopened.maintenance().release_pin("original").await.unwrap();
         clock.store(2_000, Ordering::SeqCst);
         reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
-        reopened.database().lock().await.flush_writer().flush().await.unwrap();
+        reopened.maintenance().flush().await.unwrap();
         let refused = reopened.adapter_read(vec![range], Some(position), Exact, &cancel).await.err().unwrap();
         assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
     }
@@ -3248,14 +3233,14 @@ mod tests {
         assert_eq!(origins, vec![(b"k".to_vec(), crate::feeds::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
-        driver.database().lock().await.forks().restore_to(first.system_time, None).await.unwrap();
+        driver.maintenance().restore_to(first.system_time, None).await.unwrap();
         let restored = driver.adapter_changes(request(second.basis.position(), None), &cancel).await.unwrap();
         let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
         assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
 
         clock.store(10_000, Ordering::SeqCst);
-        driver.database().lock().await.set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
-        driver.database().lock().await.forks().retained_root(None).await.unwrap();
+        driver.maintenance().set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
+        driver.maintenance().retained_root(None).await.unwrap();
         let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();
         let AdapterChanges::Expired { floor, floor_time, last_restore } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
         assert!(floor > first.basis.position());

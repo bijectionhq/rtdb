@@ -4,11 +4,10 @@
 use std::{sync::Arc, time::{Duration, Instant}};
 
 use async_trait::async_trait;
-use crate::{MultiDatabase, WritePipeline};
+use crate::WritePipeline;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_types::source::SourceCursor;
 use rtdb_types::Result;
-use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -51,12 +50,12 @@ const RETRY_AT_MOST: Duration = Duration::from_secs(60);
 /// after a backoff, under whichever binding then runs and from its cursor, so what it had read and not ingested is
 /// read again, and a rebind, whether a lifecycle command's or a driver's restart, takes the new binding's settings.
 pub async fn run_source_ingest(
-    db_id: Uuid, kinds: SourceFactories, database: Arc<Mutex<MultiDatabase>>, port: Arc<dyn IngestPort>,
+    db_id: Uuid, kinds: SourceFactories, writes: Arc<WritePipeline>, port: Arc<dyn IngestPort>,
     cancellation: CancellationToken,
 ) {
     let mut backoff = RETRY_AFTER;
     loop {
-        let Some((binding, start)) = SourceStart::running(&database.lock().await.head().meta) else { return };
+        let Ok(Some((binding, start))) = writes.source_start().await else { return };
         let run = async {
             let factory = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
             let driver = factory.open(&binding).await?;
