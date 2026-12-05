@@ -29,7 +29,11 @@
         "a roll must start immediately after the certified end": "if\\s+end\\.last\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(self\\.base\\.0\\)\\s+\\{\\s+return\\s+Err\\(Gap\\);\\s+\\}",
         "a roll must match the verified predecessor end and its chain digest": "let\\s+reached\\s+=\\s+match\\s+final_seal\\s+\\{\\s+Some\\(seal\\)\\s+=>\\s+VerifiedSeal::verify\\(prior,\\s+seal\\)\\?\\.end\\(\\),\\s+None\\s+=>\\s+BatchEnd::genesis\\(prior\\),\\s+\\};\\s+if\\s+reached\\s+!=\\s+end\\s+\\|\\|\\s+final_seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.last\\s+<\\s+prior\\.base\\)\\s+\\{\\s+return\\s+Err\\(WrongEnd\\);\\s+\\}",
         "a roll requires an authenticated quorum for the same end and chain": "if\\s+fence\\.check_for\\(prior_id,\\s+prior\\.predecessor_end\\(\\),\\s+\\&prior\\.members,\\s+verifier\\)\\.ok\\(\\)\\s+!=\\s+Some\\(\\(end\\.last,\\s+end\\.chain,\\s+true\\)\\)\\s+\\{\\s+return\\s+Err\\(Unfenced\\);\\s+\\}",
-        "a roll preserves the held seal at the recovered end": "if\\s+held_end\\s+!=\\s+end\\s+\\|\\|\\s+final_seal\\.is_some_and\\(\\|seal\\|\\s+!seal\\.reseals\\(held\\)\\)\\s+\\{\\s+return\\s+Err\\(ResealMismatch\\);\\s+\\}"
+        "both continuity cases require the same database and feed": "if\\s+self\\.db\\s+!=\\s+prior\\.db\\s+\\|\\|\\s+self\\.feed_key\\s+!=\\s+prior\\.feed_key\\s+\\{\\s+return\\s+Err\\(OtherPredecessor\\);\\s+\\}",
+        "checkpoint continuation names the held predecessor header": "Predecessor::Checkpoint\\(checkpoint\\)\\s+if\\s+checkpoint\\.genesis\\(\\)\\s+==\\s+\\&prior_header\\s+\\&\\&\\s+checkpoint\\.db\\s+==\\s+prior\\.db\\s+=>\\s+\\{\\s+\\(BatchEnd\\s+\\{\\s+segment:\\s+prior_id,\\s+last:\\s+checkpoint\\.through,\\s+chain:\\s+checkpoint\\.chain\\s+\\},\\s+None\\)\\s+\\}",
+        "a parked continuation requires verified sealed evidence and its masking mark": "Predecessor::Checkpoint\\(checkpoint\\)\\s+=>\\s+\\{\\s+if\\s+!matches!\\(\\&checkpoint\\.evidence,\\s+CheckpointEvidence::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(Unfenced\\);\\s+\\}\\s+if\\s+checkpoint\\.last_masking\\s+!=\\s+self\\.masking_base\\s+\\{\\s+return\\s+Err\\(BadCheckpoint\\);\\s+\\}\\s+\\}",
+        "the held seal verifies before a certified end can wait or match": "if\\s+let\\s+Some\\(held\\)\\s+=\\s+held\\s+\\{\\s+let\\s+held_end\\s+=\\s+VerifiedSeal::verify\\(prior,\\s+held\\)\\?\\.end\\(\\);\\s+if\\s+held_end\\.last\\s+<\\s+end\\.last\\s+\\{\\s+return\\s+Err\\(HeldBehind\\);\\s+\\}",
+        "continuity succeeds only after matching the held evidence": "if\\s+held_end\\s+!=\\s+end\\s+\\|\\|\\s+final_seal\\.is_some_and\\(\\|seal\\|\\s+!seal\\.reseals\\(held\\)\\)\\s+\\{\\s+return\\s+Err\\(ResealMismatch\\);\\s+\\}\\s+\\}\\s+Ok\\(end\\)"
       }
     },
     {
@@ -46,7 +50,45 @@
         "rust/crates/cell/src/pool_watch.rs"
       ],
       "require": {
-        "the keeper path accepts only links and genuine reseals": "if\\s+seal\\.reseals\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(if\\s+seal\\.commit\\s*>\\s*before\\.commit\\s*\\{\\s*SealStep::Advance\\s*\\}\\s*else\\s*\\{\\s*SealStep::Duplicate\\s*\\}\\);\\s*\\}[\\s\\S]*?if\\s+seal\\.links_onto\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(SealStep::Advance\\);\\s*\\}"
+        "the keeper path accepts only links and genuine reseals": "if\\s+seal\\.reseals\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(if\\s+seal\\.commit\\s*>\\s*before\\.commit\\s*\\{\\s*SealStep::Advance\\s*\\}\\s*else\\s*\\{\\s*SealStep::Duplicate\\s*\\}\\);\\s*\\}[\\s\\S]*?if\\s+seal\\.links_onto\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(SealStep::Advance\\);\\s*\\}",
+        "a hot watch waits only behind a checked direct roll": "Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\s+if\\s+matches!\\(\\&genesis\\.predecessor,\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+let\\s+held\\s+=\\s+last\\.as_ref\\(\\)\\.filter\\(\\|\\(genesis,\\s+_\\)\\|\\s+genesis\\.id\\(\\)\\s+==\\s+previous\\.id\\(\\)\\)\\.map\\(\\|\\(_,\\s+seal\\)\\|\\s+seal\\);\\s+match\\s+genesis\\.continuation_of\\(previous,\\s+held,\\s+Some\\(self\\.log\\.verifier\\.as_ref\\(\\)\\)\\)\\s+\\{\\s+Ok\\(end\\)\\s+=>\\s+Some\\(\\(end\\.last,\\s+end\\.chain\\)\\),\\s+Err\\(ContinuityRefusal::HeldBehind\\)\\s+=>\\s+return\\s+Ok\\(false\\),\\s+Err\\(_\\)\\s+=>\\s+return\\s+Err\\(IncompleteHistory\\),\\s+\\}\\s+\\}\\s+Head::Hot\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+return\\s+Err\\(IncompleteHistory\\),",
+        "the watch advances only once its cursor reaches the certified end and chain": "let\\s+before\\s+=\\s+last\\.as_ref\\(\\)\\.filter\\(\\|\\(genesis,\\s+_\\)\\|\\s+genesis\\.id\\(\\)\\s+==\\s+previous\\.id\\(\\)\\)\\s+\\.map_or\\(\\(previous\\.predecessor_end\\(\\),\\s+chain_base\\(previous\\.id\\(\\)\\)\\),\\s+\\|\\(_,\\s+seal\\)\\|\\s+\\(seal\\.last,\\s+seal\\.chain\\)\\);\\s+if\\s+before\\.0\\s+<\\s+through\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+if\\s+before\\s+!=\\s+\\(through,\\s+chain\\)\\s+\\{\\s+return\\s+Err\\(IncompleteHistory\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/heads/route/pool_watch.rs"
+      ],
+      "require": {
+        "the adapter passes its authenticated cursor to the cell continuity check": "let\\s+previous\\s+=\\s+cursor_head\\(log,\\s+db,\\s+state\\)\\?;\\s+let\\s+last\\s+=\\s+last_seal\\(log,\\s+db,\\s+state\\)\\?;\\s+log\\.links_head\\(previous,\\s+last,\\s+\\&observed\\.head\\.value,\\s+change\\.kind\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)",
+        "the adapter checks continuity before updating the cursor": "if\\s+!links_head\\(log,\\s+\\&change\\.db,\\s+state,\\s+change,\\s+\\&head\\)\\?\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}(?:(?!state\\.head\\s*=)[\\s\\S])*?state\\.head\\s+=\\s+Some\\(head\\);",
+        "the adapter authenticates the held seal under the cursor database's genesis": "if\\s+\\&genesis\\.db\\s+!=\\s+db\\s+\\|\\|\\s+!log\\.verify_genesis\\(\\&genesis\\)\\s+\\|\\|\\s+VerifiedSeal::verify\\(\\&genesis,\\s+\\&seal\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+Ok\\(\\(genesis,\\s+seal\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold/src/placed_roots/recovery.rs"
+      ],
+      "require": {
+        "recovery checks a certified direct predecessor before walking the tail above a root": "while\\s+let\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\s+=\\s+\\&above\\.genesis\\.predecessor\\s+\\&\\&\\s+let\\s+Ok\\(Some\\(older\\)\\)\\s+=\\s+reads\\.predecessor\\(\\&above\\)\\.await\\s+\\&\\&\\s+above\\.genesis\\.continuation_of\\(\\&older\\.genesis,\\s+None,\\s+Some\\(verifier\\)\\)\\.is_ok\\(\\)\\s+\\&\\&\\s+!matches!\\(reads\\.read\\(\\&older,\\s+older\\.genesis\\.base,\\s+1\\)\\.await,\\s+Err\\(Refusal::Punctured\\)\\)\\s+\\{\\s+tail\\.push\\(older\\.clone\\(\\)\\);",
+        "recovery requires the shared check before following a predecessor without a root": "segment\\.genesis\\.continuation_of\\(\\&older\\.genesis,\\s+None,\\s+Some\\(verifier\\)\\)\\.map_err\\(\\|reason\\|\\s+\\{\\s+Anomaly::fault\\(\"rtdb/predecessor\\-unsigned\",\\s+\"The\\s+segment's\\s+recorded\\s+predecessor\\s+evidence\\s+failed\\s+verification\"\\)\\s+\\.with_context\\(\"reason\",\\s+format!\\(\"\\{reason:\\?\\}\"\\)\\.into\\(\\)\\)\\s+\\}\\)\\?;\\s+tail\\.push\\(older\\.clone\\(\\)\\);\\s+segment\\s+=\\s+older;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/seal_history.rs"
+      ],
+      "require": {
+        "history links the next batch from the certified predecessor and held seal": "if\\s+genesis\\.predecessor_end\\(\\)\\s+!=\\s+before\\.last\\s+\\|\\|\\s+seal\\.previous_last\\s+!=\\s+before\\.last\\s+\\|\\|\\s+seal\\.previous\\s+!=\\s+chain_base\\(genesis\\.id\\(\\)\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+Ok\\(genesis\\.continuation_of\\(\\&prior\\.genesis,\\s+Some\\(before\\),\\s+Some\\(log\\.verifier\\.as_ref\\(\\)\\)\\)\\.is_ok\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/quarantine.rs"
+      ],
+      "require": {
+        "quarantine requires a direct roll continuing the exact held batch": "let\\s+continues\\s+=\\s+\\|next:\\s+\\&SegmentRef\\|\\s+matches!\\(\\&next\\.genesis\\.predecessor,\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+next\\.genesis\\.continuation_of\\(\\&segment\\.genesis,\\s+Some\\(\\&held\\),\\s+Some\\(self\\.own\\.verifier\\.as_ref\\(\\)\\)\\)\\.is_ok\\(\\);",
+        "quarantine checks both a fresh roll and an installed successor before acceptance": "let\\s+successor\\s+=\\s+sealed\\.head\\(\\)\\.value\\.segment\\(\\)\\.filter\\(continues\\)\\s+\\.ok_or_else\\(\\|\\|\\s+outside_bound\\(db,\\s+verified\\.through\\)\\)\\?;\\s+installed\\s+=\\s+Some\\(\\(sealed,\\s+head\\.value,\\s+admission\\)\\);\\s+successor\\s+\\}\\s+else\\s+\\{\\s+(?://[^\\n]*\\n\\s*)?head\\.value\\.segment\\(\\)\\.filter\\(continues\\)\\s+\\.ok_or_else\\(\\|\\|\\s+outside_bound\\(db,\\s+verified\\.through\\)\\)\\?\\s+\\};\\s+let\\s+accepted\\s+=\\s+QuarantineStatus::Accepted\\s+\\{\\s+bound,\\s+successor:\\s+successor\\.id\\.0\\.to_be_bytes\\(\\)\\s+\\};"
       }
     },
     {

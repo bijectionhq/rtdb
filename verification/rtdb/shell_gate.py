@@ -22,6 +22,7 @@ LOGKEEPER_PAGE_SUCCESSORS = HERE / "dependencies" / "logkeeper-page-successors.j
 LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment.json"
 LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor.json"
 LOGKEEPER_SPLIT_DIGESTS = HERE / "dependencies" / "logkeeper-split-digests.json"
+LOGKEEPER_SEGMENT_CONTINUITY = HERE / "dependencies" / "logkeeper-segment-continuity.json"
 
 
 def shell_paths(root, patterns):
@@ -735,6 +736,47 @@ class ShellTests(unittest.TestCase):
             "seal-evidence", "a roll must match the verified predecessor end and its chain digest",
             matches, (matches.replace("reached != end", "reached.last != end.last"),),
         )
+
+    def test_roll_and_park_require_their_own_authenticated_continuity_evidence(self):
+        quorum = "!= Some((end.last, end.chain, true))"
+        held = "if held_end != end || final_seal.is_some_and(|seal| !seal.reseals(held)) {"
+        checkpoint = "if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
+        for law, original, replacements in (
+            ("a roll must use the named predecessor and its roster", "if members != &prior.members {", ("if false {",)),
+            ("a roll requires an authenticated quorum for the same end and chain", quorum,
+             (".map(|(last, chain, _)| (last, chain)) != Some((end.last, end.chain))",
+              ".map(|(last, _, quorum)| (last, quorum)) != Some((end.last, true))")),
+            ("continuity succeeds only after matching the held evidence", held, ("if held_end != end {",)),
+            ("checkpoint continuation names the held predecessor header", "checkpoint.genesis() == &prior_header && ", ("",)),
+            ("a parked continuation requires verified sealed evidence and its masking mark", checkpoint, ("if false",)),
+            ("a parked continuation requires verified sealed evidence and its masking mark",
+             "|| checkpoint.verify_evidence(verifier).is_err()\n                {", ("{",)),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, replacements)
+
+    def test_continuity_callers_use_their_own_held_evidence_before_advancing(self):
+        tail = "above.genesis.continuation_of(&older.genesis, None, Some(verifier)).is_ok()"
+        recovery = "segment.genesis.continuation_of(&older.genesis, None, Some(verifier))"
+        history = "genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok()"
+        quarantine = "next.genesis.continuation_of(&segment.genesis, Some(&held), Some(self.own.verifier.as_ref())).is_ok()"
+        for law, original, replacement in (
+            ("recovery checks a certified direct predecessor before walking the tail above a root", tail, "true"),
+            ("recovery requires the shared check before following a predecessor without a root", recovery, "Ok(())"),
+            ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
+            ("quarantine requires a direct roll continuing the exact held batch", quarantine, quarantine.replace("Some(&held)", "None")),
+            ("quarantine checks both a fresh roll and an installed successor before acceptance",
+             "head.value.segment().filter(continues)", "head.value.segment()"),
+            ("a hot watch waits only behind a checked direct roll", "genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref()))",
+             "genesis.continuation_of(previous, None, Some(self.log.verifier.as_ref()))"),
+            ("a hot watch waits only behind a checked direct roll", "Err(ContinuityRefusal::HeldBehind) => return Ok(false),",
+             "Err(ContinuityRefusal::HeldBehind) => return Ok(true),"),
+            ("the watch advances only once its cursor reaches the certified end and chain", "if before != (through, chain)",
+             "if before.0 != through"),
+            ("the adapter passes its authenticated cursor to the cell continuity check",
+             "log.links_head(previous, last, &observed.head.value, change.kind).map_err(|_| incomplete())", "Ok(true)"),
+            ("the adapter checks continuity before updating the cursor", "if !links_head(log, &change.db, state, change, &head)? { return Ok(false); }", ""),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
     def test_signed_paths_require_the_prior_chain_and_full_reseal_identity(self):
         law = "the starting seal links to the exact prior end and later reseals preserve the span"
@@ -1901,6 +1943,8 @@ def main():
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_RESTORABLE_FLOOR))
             if "fork-filter-opening" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_SPLIT_DIGESTS))
+            if "seal-evidence" in names:
+                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_SEGMENT_CONTINUITY))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

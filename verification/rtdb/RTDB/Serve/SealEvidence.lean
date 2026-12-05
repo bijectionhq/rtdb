@@ -241,6 +241,80 @@ theorem a_roll_continues_the_verified_final_seal_or_the_genesis [DecidableEq Dig
     | some batch => exact Or.inl (congrArg some selected)
   · simp [compatible] at linked
 
+structure SegmentOrigin where
+  database : Nat
+  feed : Nat
+  segment : Nat
+  base : Nat
+  members : List Nat
+
+structure FinalBatch (Digest : Type) where
+  span : SignedSpan Digest
+  plainRoot : Digest
+
+def holdsFinal (verified : FinalBatch Digest → Prop) (held carried : Option (FinalBatch Digest))
+    (endPoint : BatchEnd Digest) : Prop :=
+  match held with
+  | none => True
+  | some batch => verified batch ∧ batch.span.after = endPoint ∧
+      ∀ final, carried = some final → final = batch
+
+structure RollAdmission [DecidableEq Digest] (verified : FinalBatch Digest → Prop)
+    (quorumEnd : SegmentOrigin → BatchEnd Digest → Prop) (prior named : SegmentOrigin)
+    (base : Nat) (genesis endPoint : BatchEnd Digest) (carried held : Option (FinalBatch Digest)) : Prop where
+  namedPredecessor : named = prior
+  segment : endPoint.segment = prior.segment
+  finalVerified : ∀ batch, carried = some batch → verified batch ∧ prior.base ≤ batch.span.after.last
+  endpoint : continues base endPoint genesis (carried.map fun batch => batch.span.after) = some endPoint
+  quorum : quorumEnd prior endPoint
+  heldFinal : holdsFinal verified held carried endPoint
+
+theorem a_segment_roll_binds_the_named_predecessor_quorum_and_held_batch [DecidableEq Digest]
+    {verified : FinalBatch Digest → Prop} {quorumEnd : SegmentOrigin → BatchEnd Digest → Prop}
+    {prior named : SegmentOrigin} {base : Nat} {genesis endPoint : BatchEnd Digest}
+    {carried held : Option (FinalBatch Digest)}
+    (admission : RollAdmission verified quorumEnd prior named base genesis endPoint carried held) :
+    named = prior ∧ endPoint.segment = prior.segment ∧ base = endPoint.last + 1 ∧
+      quorumEnd prior endPoint ∧ holdsFinal verified held carried endPoint ∧
+      ((carried = none ∧ endPoint = genesis) ∨ ∃ batch, carried = some batch ∧
+        verified batch ∧ prior.base ≤ batch.span.after.last ∧ batch.span.after = endPoint) := by
+  obtain ⟨baseAtEnd, endpoint⟩ := a_roll_continues_the_verified_final_seal_or_the_genesis admission.endpoint
+  refine ⟨admission.namedPredecessor, admission.segment, baseAtEnd, admission.quorum, admission.heldFinal, ?_⟩
+  cases carried with
+  | none => exact Or.inl ⟨rfl, (endpoint.resolve_left (by simp)).2⟩
+  | some batch =>
+    have finalEnd : some batch.span.after = some endPoint := endpoint.resolve_right (by simp)
+    obtain ⟨signed, inSegment⟩ := admission.finalVerified batch rfl
+    exact Or.inr ⟨batch, rfl, signed, inSegment, Option.some.inj finalEnd⟩
+
+theorem a_segment_roll_cannot_advance_past_a_held_batch [DecidableEq Digest]
+    {verified : FinalBatch Digest → Prop} {quorumEnd : SegmentOrigin → BatchEnd Digest → Prop}
+    {prior named : SegmentOrigin} {base : Nat} {genesis endPoint : BatchEnd Digest}
+    {carried : Option (FinalBatch Digest)} {held : FinalBatch Digest}
+    (behind : held.span.after.last < endPoint.last) :
+    ¬ RollAdmission verified quorumEnd prior named base genesis endPoint carried (some held) := by
+  intro admission
+  have same := congrArg BatchEnd.last admission.heldFinal.2.1
+  exact (Nat.ne_of_lt behind) same
+
+def parkedContinuation (verified : FinalBatch Digest → Prop)
+    (sealedCheckpoint : Nat → BatchEnd Digest → Prop) (priorHeader checkpointHeader base masking checkpointMasking : Nat)
+    (endPoint : BatchEnd Digest) (held : Option (FinalBatch Digest)) : Prop :=
+  checkpointHeader = priorHeader ∧ base = endPoint.last + 1 ∧
+    sealedCheckpoint priorHeader endPoint ∧ checkpointMasking = masking ∧ holdsFinal verified held none endPoint
+
+theorem a_parked_continuation_agrees_with_the_held_end_under_its_sealed_checkpoint
+    {verified : FinalBatch Digest → Prop} {sealedCheckpoint : Nat → BatchEnd Digest → Prop}
+    {priorHeader checkpointHeader base masking checkpointMasking : Nat} {endPoint : BatchEnd Digest}
+    {held : FinalBatch Digest}
+    (admission : parkedContinuation verified sealedCheckpoint priorHeader checkpointHeader base masking
+      checkpointMasking endPoint (some held)) :
+    checkpointHeader = priorHeader ∧ base = endPoint.last + 1 ∧ sealedCheckpoint priorHeader endPoint ∧
+      checkpointMasking = masking ∧ verified held ∧ held.span.after = endPoint := by
+  unfold parkedContinuation holdsFinal at admission
+  obtain ⟨header, nextBase, sealed, mask, signed, same, _⟩ := admission
+  exact ⟨header, nextBase, sealed, mask, signed, same⟩
+
 def receiptSeal (position : Nat) (keeper pack : Nat → Option Evidence) : Option Evidence :=
   (keeper position).or (pack position)
 
