@@ -91,6 +91,23 @@ async fn a_collection_pass_that_missed_the_lost_head_leaves_the_unmarked_final_r
 }
 
 #[tokio::test]
+async fn collection_reports_each_object_retained_by_unknown_coverage_once() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let store = store.as_ref();
+    let object = Passthrough::collection("release-test/unknown-coverage").unwrap();
+    object.write(store, Bytes::from_static(b"pending")).await.unwrap();
+    for at in [1, 2] {
+        let record = Retirement::new(at, [0; 32], BTreeSet::from([object.key().clone()]), BTreeSet::new());
+        retirements::record(store, CHILD, &record).await.unwrap();
+    }
+
+    let collected = Reclamation::over(cell.storage()).collect_db(&cell.logs().observer(CHILD)).await.unwrap();
+    assert_eq!(collected, Collected { deleted: 0, pending: 2, bytes_held_unknown: 7 });
+    assert_eq!(store.head_fresh(object.key()).await.unwrap().size, 7);
+}
+
+#[tokio::test]
 async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     let (cell, store) = fixture();
     let store = store.as_ref();

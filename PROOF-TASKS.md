@@ -1051,7 +1051,7 @@ No prover runs until the final pass: a written task names its checker command in
 - status: written a60528235b
 - claimed: codex-rtdb 2026-12-05T09:37:46+01:00
 - status (masking mark before a recovered `EraseRecorded`): todo
-- status (authenticated generation ledger projection): blocked (the placed records lack certified ranges and intake watermarks)
+- status (authenticated generation ledger projection): todo
 - files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
 - obligation: In the ReverseBirth binding, replace the traversal in `Reachability::reader` and `ErasePlan::outside_reach` with `reclaim::collection::reach` and `BranchWalk::follow`.
   Bind incoming and outgoing edges to `lineage::{incoming_birth_catalog,live_birth_catalogs}` and bind catalog membership to the current catalog reads, the historical successor reads at the birth cut, and the birth index page walk.
@@ -1070,7 +1070,9 @@ No prover runs until the final pass: a written task names its checker command in
   Mutation control: return success from the recorded-entry arm before re-driving key publication and mark advance.
 - proof: The placed collection and disposal effects are gated by reach and checked drop evidence, with separate controls for reach errors and retirement order.
   The receipt proof covers the ledger decision, same-position admission, deadline selection and fresh-ledger masking for an unrooted publication.
-- open: The authenticated generation ledger expects allocation digests, complete replica and source edge ranges, and certified intake watermarks.
-  The placed root and lineage registers store catalog positions and digests, and the fold stores external-source cursors.
-  A binding to `reclaim::Edges` and `SourceWatermarks` needs evidence for those additional ranges and a projection that preserves identity and unknown coverage.
+- answered: Bind the conservative projection to `collection_evidence` and `reclaim::collection::projection::PlacedProjection`.
+  The projection retains each catalog anchor's original database, position and digest and attaches the unchanged upstream cursor to its original anchor.
+  Bind nonempty uncertified catalog, replica and source ranges to `EdgeSet::Unknown(Scope::Database)` and uncertified source inventories and intake watermarks to `None`.
+  Prove the identity-preserving projection and bind `CollectionEvidence::permits_removal` before each retirement, orphan, root and disposal sweep removal.
+  Mutation control: change the unknown coverage branch to authorize removal and require `collection_reports_each_object_retained_by_unknown_coverage_once` to reject it.
 - mutation-controls: Bypass the birth catalog sharing test, skip the last fresh reach check, swap the tombstone and retirement effects, or acknowledge `EraseRecorded` at a different receipt position.

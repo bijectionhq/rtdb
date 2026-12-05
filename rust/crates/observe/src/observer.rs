@@ -55,6 +55,10 @@ pub trait ThreadCpuClock: rtdb_types::HostClock {
     fn thread_cpu_nanos(&self) -> Option<u64>;
 }
 
+pub trait ReclaimObserver: Send + Sync {
+    fn record_bytes_held_unknown(&self, database: &str, bytes: u64);
+}
+
 static THREAD_CPU_CLOCK: OnceLock<&'static dyn ThreadCpuClock> = OnceLock::new();
 
 pub fn install_thread_cpu_clock(clock: &'static dyn ThreadCpuClock) {

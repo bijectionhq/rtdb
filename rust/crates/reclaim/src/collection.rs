@@ -6,6 +6,7 @@ use rtdb_types::{Result, store::ObjectKey};
 use uuid::Uuid;
 
 pub mod disposal;
+pub mod projection;
 
 pub type CatalogRoot = (Uuid, u64, [u8; 32]);
 

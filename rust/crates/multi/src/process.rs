@@ -272,7 +272,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
-        let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
+        let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?
+            .with_reclaim_observer(server.metrics().clone());
         let domain = storage_configuration.domain_storage.as_ref().ok_or_else(||
             Anomaly::incorrect("rtdb.multi/domain-storage", "A node needs its pool's domain storage"))?;
         let due_keys = crate::resources::domain_due_signing_keys(

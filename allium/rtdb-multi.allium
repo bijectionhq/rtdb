@@ -456,6 +456,10 @@ rule CollectUnreachableObjects {
     ensures:
         WalkFromRegisteredCurrentAndPinnedRoots(domain)
         DeleteUnreachableObjectsNoLiveUploadTags(domain)
+        -- The generation projection preserves each catalog anchor's database, position and digest and each folded upstream cursor.
+        -- Only certified coverage establishes absence of a generation reference.
+        -- An unknown range protects its scope from collection.
+        -- The database reports physical bytes held solely by unknown coverage in collection status and the reclaim bytes gauge.
 }
 
 contract HostedMulti {

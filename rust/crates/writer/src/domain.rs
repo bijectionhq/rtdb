@@ -154,6 +154,7 @@ pub struct DomainStorage {
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::parent_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
+    reclaim_observer: Option<Arc<dyn rtdb_observe::ReclaimObserver>>,
 }
 
 /// Orders an adapter erase on the database's writer.
@@ -216,7 +217,18 @@ impl DomainStorage {
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
             directory_registers: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
+            reclaim_observer: None,
         })
+    }
+
+    pub fn with_reclaim_observer(self, observer: Arc<dyn rtdb_observe::ReclaimObserver>) -> Self {
+        Self { reclaim_observer: Some(observer), ..self }
+    }
+
+    pub fn observe_reclaim_bytes_held_unknown(&self, database: Uuid, bytes: u64) {
+        if let Some(observer) = &self.reclaim_observer {
+            observer.record_bytes_held_unknown(&database.to_string(), bytes);
+        }
     }
 
     /// Decides timed and funded writes on `witnesses` in place of each database's keeper-witnessed interval: for a

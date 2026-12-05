@@ -61,6 +61,7 @@ pub async fn collect_all(cell: &Cell) -> Collected {
         let pass = Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
+        collected.bytes_held_unknown = collected.bytes_held_unknown.saturating_add(pass.bytes_held_unknown);
     }
     collected
 }

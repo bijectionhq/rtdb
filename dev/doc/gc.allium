@@ -11,6 +11,8 @@
 -- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
 -- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
 -- See: erasure/src/passes/collection.rs (Reclamation::collect_db), fold-persisted/src/pages/pages/read.rs (reachable_pages), fold-persisted/src/pages/pages.rs (BoundedCatalog::changes_to)
+-- The collector counts each otherwise eligible object held by unknown generation coverage once per database pass.
+-- It publishes the count of physical bytes in the pass status and `reclaim_bytes_held_unknown{db}` gauge.
 --
 -- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
 -- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.

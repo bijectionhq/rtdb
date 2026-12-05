@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(reclaim): retain objects under unknown generation coverage` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-reclaim placed_anchors_and_cursors_preserve_identity_without_certifying_ranges`, `cargo test --locked -p rtdb-erasure collection_reports_each_object_retained_by_unknown_coverage_once` and `cargo test --locked -p rtdb-metrics reclaim_unknown_bytes_is_a_per_database_gauge`. Certified edge ranges and intake watermarks refine the conservative projection.
+
 - `fix(writer): finish masking before acknowledging recovered erases` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-writer recovered_erase_acknowledgement_carries_the_advanced_masking_mark`, `cargo test --locked -p rtdb-reclaim placed_arm_accepts_only_the_pending_receipts_record` and `cargo test --locked -p rtdb-format erase_acknowledgements_without_a_masking_mark_are_refused`.
 
 - `fix(writer): withdraw the seat when a move fence fails` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer a_failed_move_fence_leaves_the_actor_withdrawn` and `cargo test --locked -p rtdb-writer the_actor_fences_a_move`.
