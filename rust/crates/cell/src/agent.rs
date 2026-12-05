@@ -60,9 +60,10 @@ use crate::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use crate::edge::writer_digest;
 use crate::decide::{Outcome, loss_undeclared};
 use crate::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
-use crate::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Storage, Writer};
+use crate::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Writer};
+use crate::seam::{BirthStorage, DisposalStorage, ForkStorage, LifecycleStorage, LossStorage, ParkedStorage, RestoreStorage, RetainedForkSeals, SeatStorage, SourceWatch};
 use crate::wire::parse_writer;
-use crate::timers::{LocalRequests, Runner, TimerSink};
+use crate::timers::{Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
 use deadlines::Deadlines;
 use crate::fresh::FreshProbes;
@@ -432,7 +433,12 @@ impl Agent {
             worker_client_tls(&identity)?,
         ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
-        let cell = CellLifecycle::new(registers.clone(), logs, Arc::clone(&storage) as Arc<dyn Storage>, CellOptions {
+        let ports = LifecycleStorage {
+            birth: storage.clone(), seat: storage.clone(), parked: storage.clone(),
+            forks: storage.clone(), restore: storage.clone(), loss: storage.clone(), disposal: storage.clone(),
+            source_watch: Some(storage.clone()), fork_seals: Some(storage.clone()),
+        };
+        let cell = CellLifecycle::new(registers.clone(), logs, ports, CellOptions {
             cell: rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
             pool: pool.clone(),
             node: member.clone(),
@@ -522,12 +528,11 @@ impl Agent {
     /// This node's runner of its pool's `due/` timers, as its timer loop runs it: a test or a tool fires one marker
     /// through it ([`Runner::fire`]).
     pub fn timer_runner(&self) -> Arc<Runner> {
-        let storage: Arc<dyn Storage> = Arc::new(NodeStorage { agent: OnceLock::from(self.me.clone()) });
         Arc::new(Runner {
             registers: self.registers.clone(), pool: self.pool.clone(),
             me: MemberKey { ring: ring_position(self.member_record().rank_id(&self.member)), node: self.member.clone() },
             log: self.log.clone(),
-            requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&self.cell), storage }),
+            requests: Arc::new(self.cell.timer_requests()),
             awake: self.options.timing.awake, batch: 64,
         })
     }
@@ -1227,7 +1232,7 @@ impl NodeStorage {
     }
 }
 
-impl Storage for NodeStorage {
+impl BirthStorage for NodeStorage {
     fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes> {
         Box::pin(async move {
             let cold = ColdImage::empty(window)?;
@@ -1238,6 +1243,37 @@ impl Storage for NodeStorage {
         })
     }
 
+    fn born(&self, db: Db) -> Fut<'_, bool> {
+        Box::pin(async move { Ok(self.agent()?.databases.storage().newest_root(db.0).await?.is_some()) })
+    }
+
+    fn birth_origin(&self, db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> {
+        Box::pin(async move {
+            use rtdb_keys::storage::crypt::lineage::{Birth, lineage};
+            use rtdb_log::scoped_head::BirthOrigin;
+
+            let agent = self.agent()?;
+            let buffers = agent.databases.storage().buffers();
+            let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
+            Ok(manifest.born_of.map(|parent| match parent.birth {
+                Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
+                Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
+            }))
+        })
+    }
+
+    fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut> {
+        Box::pin(async move {
+            let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
+            database.forks().load_birth_root().await?;
+            let cut = database.head().cut();
+            let position = cut.basis.position();
+            Ok(SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })
+        })
+    }
+}
+
+impl SeatStorage for NodeStorage {
     fn open_writer(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
     ) -> Fut<'_, Arc<dyn Writer>> {
@@ -1267,18 +1303,63 @@ impl Storage for NodeStorage {
             Ok((version, agent.open_won(db, won, admission).await?))
         })
     }
+}
 
-    /// The parent a `Cold` root's fold would name (`MultiDatabase::lost_parent`) is its `ForkRoot`'s, when the cut is
-    /// a declared loss; [`Agent::open_won`] checks the opened fold again.
-    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let root = ColdRoot::decode(root);
+impl ParkedStorage for NodeStorage {
+    fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
-            let root = root?;
-            let agent = self.agent()?;
-            agent.loss_declared(db, root.lost()).await
+            let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
+            database.forks().load_newest_root().await?;
+            Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
         })
     }
 
+    fn puncture_parked_records<'a>(
+        &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
+    ) -> Fut<'a, ()> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let database = agent.databases.reader_database(LineageDbId(log.database())).await?;
+            database.write_view().puncture_parked_records(log, segment, coverage).await
+        })
+    }
+}
+
+impl ForkStorage for NodeStorage {
+    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let mut database = agent.databases.reader_database(LineageDbId(parent.0)).await?;
+            let basis = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
+            write_fork_birth(&mut database, agent.databases.storage(), child, basis, at, window, selection).await
+        })
+    }
+
+    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            prepared_filtered_fork(agent.databases.storage(), parent, child, selection).await
+        })
+    }
+
+    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let buffers = agent.databases.storage().buffers();
+            rtdb_keys::storage::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
+        })
+    }
+
+    /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            Reclamation::over(agent.databases.storage()).close_fork_edge(&agent.log.database(parent.0), child.0).await
+        })
+    }
+}
+
+impl RestoreStorage for NodeStorage {
     fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut> {
         Box::pin(async move {
             let agent = self.agent()?;
@@ -1317,70 +1398,17 @@ impl Storage for NodeStorage {
             Ok(restored)
         })
     }
+}
 
-    fn puncture_parked_records<'a>(
-        &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
-    ) -> Fut<'a, ()> {
+impl LossStorage for NodeStorage {
+    /// The parent a `Cold` root's fold would name (`MultiDatabase::lost_parent`) is its `ForkRoot`'s, when the cut is
+    /// a declared loss; [`Agent::open_won`] checks the opened fold again.
+    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
+        let root = ColdRoot::decode(root);
         Box::pin(async move {
+            let root = root?;
             let agent = self.agent()?;
-            let database = agent.databases.reader_database(LineageDbId(log.database())).await?;
-            database.write_view().puncture_parked_records(log, segment, coverage).await
-        })
-    }
-
-    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
-        Box::pin(async move {
-            let agent = self.agent()?;
-            let mut database = agent.databases.reader_database(LineageDbId(parent.0)).await?;
-            let basis = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
-            write_fork_birth(&mut database, agent.databases.storage(), child, basis, at, window, selection).await
-        })
-    }
-
-    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
-        Box::pin(async move {
-            let agent = self.agent()?;
-            prepared_filtered_fork(agent.databases.storage(), parent, child, selection).await
-        })
-    }
-
-    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
-        Box::pin(async move {
-            let agent = self.agent()?;
-            let storage = agent.databases.storage();
-            let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, Lsn(position)).await?;
-            Ok(kept.map(|(_, seal)| seal))
-        })
-    }
-
-    fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
-        Box::pin(async move {
-            let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
-            database.forks().load_newest_root().await?;
-            Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
-        })
-    }
-
-    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
-        Box::pin(async move {
-            let agent = self.agent()?;
-            let buffers = agent.databases.storage().buffers();
-            rtdb_keys::storage::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
-        })
-    }
-
-    fn birth_origin(&self, db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> {
-        Box::pin(async move {
-            use rtdb_keys::storage::crypt::lineage::{Birth, lineage};
-            use rtdb_log::scoped_head::BirthOrigin;
-
-            let agent = self.agent()?;
-            let buffers = agent.databases.storage().buffers();
-            let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
-            Ok(manifest.born_of.map(|parent| match parent.birth {
-                Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
-                Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
-            }))
+            agent.loss_declared(db, root.lost()).await
         })
     }
 
@@ -1415,27 +1443,15 @@ impl Storage for NodeStorage {
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }
+}
 
-    fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut> {
-        Box::pin(async move {
-            let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
-            database.forks().load_birth_root().await?;
-            let cut = database.head().cut();
-            let position = cut.basis.position();
-            Ok(SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })
-        })
-    }
-
-    /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
-    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
-        Box::pin(async move {
-            let agent = self.agent()?;
-            Reclamation::over(agent.databases.storage()).close_fork_edge(&agent.log.database(parent.0), child.0).await
-        })
-    }
-
+impl DisposalStorage for NodeStorage {
     fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> {
         Box::pin(async move { self.agent()?.dispose_until(ended).await })
+    }
+
+    fn disposed(&self, db: Db) -> Fut<'_, bool> {
+        Box::pin(async move { self.agent()?.databases.storage().disposed(db.0).await })
     }
 
     /// A declared-loss successor's pass also releases the database it succeeds, once that database's checked `End`
@@ -1457,6 +1473,12 @@ impl Storage for NodeStorage {
         })
     }
 
+    fn erase(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move { Collector::over(&self.agent()?.databases.storage()).run_erasures(db.0).await.map(drop) })
+    }
+}
+
+impl SourceWatch for NodeStorage {
     fn watch_source(&self, db: Db, epoch: u64, binding: SourceBinding, cursor: Option<SourceCursor>) -> Fut<'_, ()> {
         Box::pin(async move {
             let agent = self.agent()?;
@@ -1475,17 +1497,16 @@ impl Storage for NodeStorage {
             Ok(())
         })
     }
+}
 
-    fn disposed(&self, db: Db) -> Fut<'_, bool> {
-        Box::pin(async move { self.agent()?.databases.storage().disposed(db.0).await })
-    }
-
-    fn born(&self, db: Db) -> Fut<'_, bool> {
-        Box::pin(async move { Ok(self.agent()?.databases.storage().newest_root(db.0).await?.is_some()) })
-    }
-
-    fn erase(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(async move { Collector::over(&self.agent()?.databases.storage()).run_erasures(db.0).await.map(drop) })
+impl RetainedForkSeals for NodeStorage {
+    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let storage = agent.databases.storage();
+            let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, Lsn(position)).await?;
+            Ok(kept.map(|(_, seal)| seal))
+        })
     }
 }
 

@@ -67,7 +67,7 @@ impl CellLifecycle {
             Some(existing) if claimed => return Err(claim_refused(name, db, &existing.value)),
             Some(existing) => unended(name, existing)?,
             None => {
-                let root = self.storage.empty_root(db, window).await?;
+                let root = self.storage.birth.empty_root(db, window).await?;
                 let log = self.db_log(db);
                 match log.create(root).await {
                     Ok(created) => created,
@@ -106,10 +106,10 @@ impl CellLifecycle {
     /// tombstone, or a birth root that a head never followed.
     pub(super) async fn unclaimed(&self, name: &str, db: Db) -> Result<()> {
         if let Some(existing) = self.head(db).await? { return Err(claim_refused(name, db, &existing.value)); }
-        if self.storage.disposed(db).await? {
+        if self.storage.disposal.disposed(db).await? {
             return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{name}: {db} is disposed")));
         }
-        if self.storage.born(db).await? {
+        if self.storage.birth.born(db).await? {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, format!("{name}: {db} has a birth root")));
         }
         Ok(())

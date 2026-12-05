@@ -598,7 +598,7 @@ async fn a_fired_deadline_edit_replays_its_first_acknowledgement() {
     let first = backend.edit_deadline(request.clone()).await.unwrap();
     let due = registers.timers().markers_of(&p, &db.to_string()).await.unwrap().into_iter()
         .find(|marker| marker.kind == DueKind::Deadline).unwrap();
-    cell::runner_of(&registers, &storage, &p, &local.node, "x").fire(&due, due.at).await.unwrap();
+    cell::runner_of(&registers, &p, &local.node, "x").fire(&due, due.at).await.unwrap();
     assert!(registers.shared().deadlines().state(&p, db).await.unwrap().unwrap().value.slots["refresh"].is_none());
     assert_eq!(api.bind("alice").edit_deadline(request).await.unwrap(), first);
     assert!(registers.shared().deadlines().state(&p, db).await.unwrap().unwrap().value.slots["refresh"].is_none());
@@ -873,7 +873,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     let retry = RetryId::new("alice", &request.retry_key);
     assert!(registers.retries().retry(api.cell.retry_pool(), &retry).await.unwrap().unwrap().value.outcome.is_none());
     let pool = pool("p");
-    let runner = cell::runner_of(&registers, &storage, &pool, &local.node, "o");
+    let runner = cell::runner_of(&registers, &pool, &local.node, "o");
     cell::fire_disposals(&registers, &runner, &pool, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
     let record = registers.shared().drops().dropped(&pool, db).await.unwrap().unwrap();
@@ -1296,7 +1296,7 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
     kinds.sort();
     assert_eq!(kinds, ["Dispose", "ForkEdge"], "only its disposal and edge timers are left");
-    let runner = cell::runner_of(registers, storage, &pool("p"), &local.node, "o");
+    let runner = cell::runner_of(registers, &pool("p"), &local.node, "o");
     cell::fire_disposals(registers, &runner, &pool("p"), *successor).await;
     assert_eq!(*storage.disposed.lock(), vec![*successor], "D′ is disposed");
 }

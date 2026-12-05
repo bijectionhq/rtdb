@@ -62,7 +62,7 @@ impl CellLifecycle {
                 format!("{name} was woken again before its terminal seal; retry"))),
             Place::Parked { .. } => {
                 let through = current.value.recorded().0;
-                let recorded = if through == 0 { None } else { self.storage.cold_cut_time(db, through).await? };
+                let recorded = if through == 0 { None } else { self.storage.parked.cold_cut_time(db, through).await? };
                 if through != decision.expected.position || !decide::expected_time_holds(decision.expected.time_micros, recorded) {
                     return Ok((Outcome::Done, Some(TerminalAnswer::HeadMoved { position: through, time_micros: recorded })));
                 }
@@ -117,7 +117,7 @@ impl CellLifecycle {
                         Err(logkeeper_contract::Refusal::NotFound) => return Ok(refused(SplitChildRefusal::NotReserved)),
                         Err(error) => return Err(rtdb_log::log_error(error)),
                     };
-                    if !matches!(self.storage.child_birth(db, *child).await?,
+                    if !matches!(self.storage.forks.child_birth(db, *child).await?,
                         rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { .. })
                     {
                         return Ok(refused(SplitChildRefusal::NotReserved));
@@ -142,7 +142,7 @@ impl CellLifecycle {
     }
 
     async fn not_forked_at(&self, name: &str, db: Db, successor: Db, expected: &TerminalCut) -> Result<Option<TerminalAnswer>> {
-        let birth = self.storage.child_birth(db, successor).await?;
+        let birth = self.storage.forks.child_birth(db, successor).await?;
         Ok(match decide::successor_fork(birth, expected) {
             SuccessorFork::At => None,
             SuccessorFork::NotAt { fork: None } => Some(TerminalAnswer::NotForkedAt { fork_cut: None }),

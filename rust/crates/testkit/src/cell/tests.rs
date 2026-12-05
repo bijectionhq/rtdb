@@ -17,6 +17,50 @@ use rtdb_cell::wire::{self, Act, TerminalAnswer};
 /// Logkeeper's id of `db`.
 fn log_db(db: Db) -> logkeeper_contract::DbId { logkeeper_contract::DbId(db.0.as_u128()) }
 
+#[tokio::test]
+async fn a_cold_source_timer_reinstalls_the_watch_at_the_observed_epoch() {
+    use rtdb_cell::seam::SourceWatch;
+    use rtdb_types::source::{SourceBinding, SourceCursor};
+
+    #[derive(Default)]
+    struct Watch(Mutex<Vec<(Db, u64)>>);
+
+    impl SourceWatch for Watch {
+        fn watch_source(&self, _: Db, _: u64, _: SourceBinding, _: Option<SourceCursor>) -> Fut<'_, ()> {
+            panic!("source restoration must read the cold root through its port")
+        }
+
+        fn restore_source_watch(&self, db: Db, epoch: u64) -> Fut<'_, ()> {
+            self.0.lock().push((db, epoch));
+            ok(())
+        }
+    }
+
+    let storage = Arc::new(FakeStorage::default());
+    let pool = pool("p");
+    let me = key(1);
+    let log = SharedLog::default().as_writer(me).pool_log(&pool, &storage);
+    let logs = LifecycleLogs {
+        pools: Arc::new(Pools { logs: HashMap::from([(pool.clone(), log)]) }),
+        head_feed: None,
+        parent_roots: None,
+    };
+    let watch = Arc::new(Watch::default());
+    let mut ports = storage.lifecycle_ports();
+    ports.source_watch = Some(watch.clone());
+    let lifecycle = CellLifecycle::new(registers(), logs, ports, Options {
+        cell: Cell::new("c"), pool, node: NodeId::new("x"), me, timing: Timing::default(),
+    }, &crate::TestHostClock).unwrap();
+    let Outcome::Created { db } = lifecycle.create("source", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap()
+        else { panic!("expected birth") };
+    let (_, epoch) = lifecycle.log().database(db.0).head_with_epoch().await.unwrap();
+
+    lifecycle.source_due(db, None).await.unwrap();
+
+    assert_eq!(*watch.0.lock(), vec![(db, epoch)]);
+    assert!(lifecycle.writer(db).is_none());
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 1: one winning seal
 
@@ -161,7 +205,7 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
     let later = SystemClock.unix_millis() + 3_600_000;
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("y"), log: y.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        requests: Arc::new(y.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     };
     let awake = markers(&registers, &p, db, DueKind::Awake).await;
@@ -366,7 +410,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     registers.timers().arm(&marker, "y").await.expect("arm");
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("y"), log: y.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        requests: Arc::new(y.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     };
     assert_eq!(runner.fire(&marker, SystemClock.unix_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
@@ -393,7 +437,7 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     forged.forge(forged_minority);
     let runner = |node: &Node, me: &str| Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        requests: Arc::new(node.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     };
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
@@ -424,7 +468,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     let y = node(&registers, &storage, vec![(p.clone(), forged.clone())], "y", key(2));
     let runner = |node: &Node, me: &str| Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        requests: Arc::new(node.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     };
     let db = created(&x, "n").await;
@@ -468,7 +512,7 @@ async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
     let storage = Arc::new(FakeStorage::default());
     let runner = Runner {
         registers: registers.clone(), pool: a.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        requests: Arc::new(x.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     };
     runner.fire(&marker, SystemClock.unix_millis()).await.expect("fire");
@@ -501,7 +545,7 @@ async fn an_unbound_end_is_disposed_and_the_sweep_rearms_a_lost_disposal_marker(
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let db = Db(uuid::Uuid::new_v4());
     x.log.heads.create(&x.db(db).db, Bytes::from_static(b"empty")).await.expect("head");
     assert_eq!(x.lifecycle.end_unbound(db, None).await.expect("end unbound"), Outcome::Gone);
@@ -527,7 +571,7 @@ async fn a_drop_that_crashed_between_its_seal_and_its_marker_is_disposed_through
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     // The drop's seal, with no marker after it (the one before it was cleared by a runner that read Hot).
@@ -558,7 +602,7 @@ async fn a_cold_drop_that_crashed_after_its_seal_is_disposed_through_its_awake_b
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let db = created(&x, "n").await;
     assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "a parked database has no awake marker");
     assert_eq!(x.lifecycle.end(db).await.expect("end"), Outcome::Done);
@@ -583,7 +627,7 @@ async fn an_awake_marker_on_a_cold_head_settles_without_waking_it() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let db = created(&x, "n").await;
     let parked = head(&x.log, db).await;
     let marker = rtdb_cell::timers::awake_marker(&p, db, SystemClock.unix_millis(), Duration::from_secs(300));
@@ -604,7 +648,7 @@ async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
     let p = pool("p");
     let shared = SharedLog::default();
     let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
@@ -651,7 +695,7 @@ async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
     // A witness the keepers cannot give leaves the marker for the next pass.
     let failing = shared.as_writer(key(1));
     failing.inject(LogCall::Witness, WriteError::unknown(logkeeper_contract::UnknownCause::Keepers));
-    let blind = Runner { log: failing.pool_log(&p, &storage), ..runner_of(&registers, &storage, &p, &x, "x") };
+    let blind = Runner { log: failing.pool_log(&p, &storage), ..runner_of(&registers, &p, &x, "x") };
     registers.timers().arm(&hot, "x").await.expect("arm");
     assert!(blind.fire(&hot, expires).await.is_err(), "no witness, no judgement");
     assert_eq!(markers(&registers, &p, db, DueKind::PinExpiry).await.len(), 1, "the marker stays");
@@ -664,7 +708,7 @@ async fn a_shared_upstream_wakes_only_the_parked_database_whose_offset_advanced(
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let behind = created(&x, "behind").await;
     let current = created(&x, "current").await;
     let watches = registers.shared().source_watches();
@@ -700,7 +744,7 @@ async fn a_sweep_beside_a_disposed_drop_arms_nothing() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop"), Outcome::Done);
     fire_disposals(&registers, &runner, &p, db).await;
@@ -896,7 +940,7 @@ async fn a_never_flushed_fork_childs_loss_successor_serves() {
 }
 
 /// The fork edge to a never-flushed fork child's successor is named as every other fork edge is, by the child's
-/// `Db` name, so `Storage::close_fork_edge(parent, successor)` (its `fork_edge` timer) closes it.
+/// `Db` name, so `ForkStorage::close_fork_edge(parent, successor)` (its `fork_edge` timer) closes it.
 #[tokio::test]
 async fn a_never_flushed_fork_childs_loss_successor_edge_is_named_as_close_fork_edge_closes_it() {
     let (_, storage, _, parent, _, _, successor) = lost_fork_child().await;
@@ -932,7 +976,7 @@ async fn a_declared_loss_with_a_reachable_quorum_fails_over_and_disposes_of_its_
     let shared = SharedLog::default();
     let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
     let o = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(3)))], "o", key(3));
-    let runner = runner_of(&registers, &storage, &p, &o, "o");
+    let runner = runner_of(&registers, &p, &o, "o");
     let db = created(&x, "n").await;
     parked_checkpoint(&x, db).await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
@@ -990,7 +1034,7 @@ async fn a_collect_timer_collects_its_database_without_waking_it() {
 
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        requests: Arc::new(x.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     };
     let armed = markers(&registers, &p, db, DueKind::Collect).await;
@@ -1024,7 +1068,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     storage.refuse_close.store(false, Ordering::SeqCst);
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        requests: Arc::new(x.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     };
     runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");
@@ -1218,14 +1262,6 @@ async fn a_route_without_a_tier_reads_as_standard_and_route_writes_keep_the_tier
 // -------------------------------------------------------------------------------------------------
 // The r4 writer seam: segment timers, self-seal, planned move, loss service
 
-fn runner(registers: &Registers, pool: &Pool, me: &str, node: &Node, storage: &Arc<FakeStorage>) -> Runner {
-    Runner {
-        registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(storage) as Arc<dyn Storage> }),
-        awake: Duration::from_secs(300), batch: 100,
-    }
-}
-
 /// y tries to fail x over while x is alive: the keepers refuse the fence and y redirects, but the `orphan` timer it
 /// armed before its CAS stays, carrying x's segment's members. x then dies. The timer fences the segment through the
 /// log (addressed by the genesis its members return), finds the head still naming it, and fails the database over.
@@ -1253,7 +1289,7 @@ async fn an_orphan_timer_fences_a_silent_writers_segment_and_fails_it_over() {
 
     // x crashes: the keepers stop hearing from it.
     shared.silence(key(1));
-    runner(&registers, &p, "y", &y, &storage).pass_prefix(orphans[0].prefix(), orphans[0].at).await.expect("pass");
+    runner_of(&registers, &p, &y, "y").pass_prefix(orphans[0].prefix(), orphans[0].at).await.expect("pass");
 
     assert!(y.log.reads.query(&segment).await.expect("query").fenced, "the timer fenced the segment");
     let after = head(&y.log, db).await;
@@ -1578,7 +1614,7 @@ async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_
 
     let awake = markers(&registers, &p, db, DueKind::Awake).await;
     assert!(!awake.is_empty(), "x's wake left its awake timer");
-    runner(&registers, &p, "x", &x, &storage).pass_prefix(awake[0].prefix(), SystemClock.unix_millis() + 3_600_000).await.expect("pass");
+    runner_of(&registers, &p, &x, "x").pass_prefix(awake[0].prefix(), SystemClock.unix_millis() + 3_600_000).await.expect("pass");
 
     let after = head(&x.log, db).await;
     let Head::Hot { writer, segment, .. } = &after.value else { panic!("not awake") };
@@ -1665,7 +1701,7 @@ async fn a_declared_loss_arms_no_disposal_and_a_stray_dispose_marker_settles_onc
     let shared = SharedLog::default();
     let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
     let o = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(3)))], "o", key(3));
-    let runner = runner_of(&registers, &storage, &p, &o, "o");
+    let runner = runner_of(&registers, &p, &o, "o");
     let db = created(&x, "n").await;
     let successor = lose_unflushed(&shared, &x, &o, "n", db).await;
     assert!(matches!(head(&o.log, db).await.value, Head::End { cause: EndCause::Lost { .. }, .. }), "D is lost");
@@ -1697,7 +1733,7 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let runner = runner_of(&registers, &p, &x, "x");
     let db = created(&x, "n").await;
     parked_checkpoint(&x, db).await;
     let successor = forked(&x, "n", "s").await;

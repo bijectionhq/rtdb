@@ -57,7 +57,7 @@
         "rust/crates/cell/src/lifecycle/create.rs"
       ],
       "require": {
-        "claiming a database checks its head before any storage evidence": "async\\s+fn\\s+unclaimed\\(\\&self,\\s*name:\\s*\\&str,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(existing\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(claim_refused\\(name,\\s*db,\\s*\\&existing\\.value\\)\\);\\s*\\}\\s*if\\s+self\\.storage\\.disposed\\(db\\)\\.await\\?"
+        "claiming a database checks its head before any storage evidence": "async\\s+fn\\s+unclaimed\\(\\&self,\\s*name:\\s*\\&str,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(existing\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(claim_refused\\(name,\\s*db,\\s*\\&existing\\.value\\)\\);\\s*\\}\\s*if\\s+self\\.storage\\.disposal\\.disposed\\(db\\)\\.await\\?"
       }
     },
     {

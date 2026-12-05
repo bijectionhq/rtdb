@@ -79,7 +79,7 @@ impl CellLifecycle {
                     // The parent's writer rolls in place inside `fork_root` when it must, and stays this node's writer.
                     self.fork_root(parent_db, db, from, window, None).await?
                 }
-                Place::Parked { .. } => self.storage.cold_fork_root(parent_db, db, from, window, None).await?,
+                Place::Parked { .. } => self.storage.forks.cold_fork_root(parent_db, db, from, window, None).await?,
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
@@ -87,7 +87,7 @@ impl CellLifecycle {
             if let Some(tier) = tier { self.reserve_route(child, tier).await?; }
             self.settle_child(child, db, point).await
         }.await;
-        match self.storage.close_fork_edge(parent_db, db).await {
+        match self.storage.forks.close_fork_edge(parent_db, db).await {
             Ok(()) => self.clear(&edge).await,
             Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open until its timer"),
         }
@@ -123,12 +123,12 @@ impl CellLifecycle {
                         && birth.filter_digest.is_some() == selection.is_some()
                 });
                 if same_cut && let Some(selection) = &selection {
-                    self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some()
+                    self.storage.forks.prepared_filtered_fork(parent, child, selection).await?.is_some()
                 } else {
                     same_cut
                 }
             } else if let Some(selection) = &selection {
-                self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some()
+                self.storage.forks.prepared_filtered_fork(parent, child, selection).await?.is_some()
             } else if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&existing.value)
                 && let rtdb_fold_persisted::placed_roots::ColdRoot::Fork(fork) = cold.decode()?
                 && let rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut
@@ -136,7 +136,7 @@ impl CellLifecycle {
                 fork.parent == parent.0 && position == cut.position && Some(time.0) == cut.time_micros
                     && fork.filtered.is_none()
             } else {
-                matches!(self.storage.child_birth(parent, child).await?,
+                matches!(self.storage.forks.child_birth(parent, child).await?,
                     rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
                         && as_of.is_none_or(|time| Some(time) == cut.time_micros))
             };
@@ -146,11 +146,11 @@ impl CellLifecycle {
         }
 
         if let Some(selection) = &selection
-            && let Some(point) = self.storage.prepared_filtered_fork(parent, child, selection).await?
+            && let Some(point) = self.storage.forks.prepared_filtered_fork(parent, child, selection).await?
         {
             let adopted = self.adopt_child(child, point).await?;
             unended(&db_name, adopted)?;
-            if let Err(error) = self.storage.close_fork_edge(parent, child).await {
+            if let Err(error) = self.storage.forks.close_fork_edge(parent, child).await {
                 tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code, "A settled fork's edge stays open until its timer");
             }
             return Ok(Outcome::Created { db: child });
@@ -169,7 +169,7 @@ impl CellLifecycle {
         let asked = rtdb_types::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
         let exact = match self.cut_seal_for(parent, cut.position).await? {
             Some(exact) => exact,
-            None => self.storage.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
+            None => self.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
         };
         let header = exact.genesis.header();
         if exact.genesis != asked.genesis
@@ -185,7 +185,7 @@ impl CellLifecycle {
                 if self.writer(parent).is_none() { self.wake_locked(parent, false).await?; }
                 self.writer(parent).ok_or_else(|| unknown(&parent_name))?.cut_time(cut.position).await?
             }
-            _ => self.storage.cold_cut_time(parent, cut.position).await?,
+            _ => self.storage.parked.cold_cut_time(parent, cut.position).await?,
         };
         if time != cut.time_micros {
             return Err(unavailable());
@@ -199,10 +199,10 @@ impl CellLifecycle {
         });
         let point = match place {
             Place::Here => self.fork_root(parent, child, from, window, selection).await?,
-            _ => self.storage.cold_fork_root(parent, child, from, window, selection).await?,
+            _ => self.storage.forks.cold_fork_root(parent, child, from, window, selection).await?,
         };
         let adopted = self.adopt_child(child, point).await;
-        if self.storage.close_fork_edge(parent, child).await.is_ok() {
+        if self.storage.forks.close_fork_edge(parent, child).await.is_ok() {
             self.clear(&edge).await;
         }
         unended(&db_name, adopted?)?;
@@ -299,7 +299,14 @@ impl CellLifecycle {
         if let Some(seal) = self.parked_seal_at(db, &head.value, at).await? {
             return Ok(Some(seal));
         }
-        self.storage.kept_fork_seal(db, position).await
+        self.kept_fork_seal(db, position).await
+    }
+
+    async fn kept_fork_seal(&self, db: Db, position: u64) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
+        match &self.storage.fork_seals {
+            Some(seals) => seals.kept_fork_seal(db, position).await,
+            None => Ok(None),
+        }
     }
 
     /// The system time of `parent`'s cut at `position`, including the restore cap at a marker.
@@ -316,7 +323,7 @@ impl CellLifecycle {
                 if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
                 self.writer(db).ok_or_else(unreadable)?.cut_time(position).await
             }
-            Place::Parked { .. } => self.storage.cold_cut_time(db, position).await,
+            Place::Parked { .. } => self.storage.parked.cold_cut_time(db, position).await,
             Place::Writer(_) | Place::Ended { .. } => Err(unreadable()),
         }
     }

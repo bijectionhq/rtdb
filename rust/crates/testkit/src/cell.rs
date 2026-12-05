@@ -47,8 +47,9 @@ use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Storage, Writer};
-use rtdb_cell::timers::{LocalRequests, Runner};
+use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Writer};
+use rtdb_cell::seam::{BirthStorage, DisposalStorage, ForkStorage, LifecycleStorage, LossStorage, ParkedStorage, RestoreStorage, SeatStorage};
+use rtdb_cell::timers::Runner;
 use rtdb_cell::PoolLogs;
 
 /// What the fake storage holds of a database's newest flush.
@@ -525,6 +526,14 @@ async fn held_tail(log: &DatabaseLog, won: &Head) -> Option<HeldTail> {
 }
 
 impl FakeStorage {
+    pub fn lifecycle_ports(self: &Arc<Self>) -> LifecycleStorage {
+        LifecycleStorage {
+            birth: self.clone(), seat: self.clone(), parked: self.clone(),
+            forks: self.clone(), restore: self.clone(), loss: self.clone(), disposal: self.clone(),
+            source_watch: None, fork_seals: None,
+        }
+    }
+
     fn writer(&self, db: Db, log: DatabaseLog, won: &Versioned<Head>, capability: Box<dyn LogWriter>, tail: Option<HeldTail>) -> Arc<dyn Writer> {
         let segment = won.value.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
@@ -579,7 +588,7 @@ async fn restore_end(log: &DatabaseLog, head: &Head) -> Result<u64> {
     }
 }
 
-impl Storage for FakeStorage {
+impl BirthStorage for FakeStorage {
     fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes> {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
@@ -590,6 +599,17 @@ impl Storage for FakeStorage {
         })
     }
 
+    fn born(&self, db: Db) -> Fut<'_, bool> {
+        let born = self.born.lock().contains_key(&db);
+        ok(born)
+    }
+
+    fn birth_origin(&self, _db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> { ok(None) }
+
+    fn birth_cut(&self, _db: Db) -> Fut<'_, SurvivingCut> { ok(ROOT_CUT) }
+}
+
+impl SeatStorage for FakeStorage {
     fn open_writer(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
     ) -> Fut<'_, Arc<dyn Writer>> {
@@ -630,32 +650,60 @@ impl Storage for FakeStorage {
             Ok((won.version, self.writer(db, log, &won, writer, None)))
         })
     }
+}
 
-    /// The root's loss parent stands for the fold's `lost_parent()`, read as the node's storage reads it: a fork root cut
-    /// `DeclaredLoss` names it as its parent (or, for the fake's checkpointed successors, a `loss:` root); the successor
-    /// serves once that parent's checked lost `End` names it.
-    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let parent = match rtdb_fold_persisted::placed_roots::ColdRoot::decode(root) {
-            Ok(root) if root.lost().is_some() => root.lost().map(Db),
-            _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
-                .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
-        };
-        let heads = self.heads.lock().clone();
+impl ParkedStorage for FakeStorage {
+    fn cold_cut_time(&self, _db: Db, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
+
+    fn puncture_parked_records<'a>(
+        &'a self, _: &'a DatabaseLog, _: &'a SegmentRef, _: &'a logkeeper_contract::Checkpoint,
+    ) -> Fut<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl ForkStorage for FakeStorage {
+    /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
+    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let Some(parent) = parent else { return Ok(true) };
-            let Some(heads) = heads else { return Ok(false) };
-            let log = heads.database(parent.0);
-            let head = match log.head().await {
-                Ok(versioned) => versioned.value,
-                Err(Refusal::NotFound) => return Ok(false),
-                Err(error) => return Err(log_error(error)),
+            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
+            birth_window(window.of(parent_window))?;
+            let Some(from) = self.newest(parent).await? else {
+                return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
             };
-            rtdb_cell::lifecycle::checked(&log, &head)?;
-            Ok(matches!(&head, Head::End { cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, .. }
-                if log_address::successor(named).1 == db.0))
+            born_child(&self.objects, &self.born, parent, child, parent_window, window, from.checkpoint, selection).await
         })
     }
 
+    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
+        Box::pin(async move {
+            use rtdb_fold_persisted::placed_roots::{ColdRoot, birth_object};
+            let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
+            let filter_digest = rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?;
+            if matches!(birth.decode()?, ColdRoot::Fork(fork) if fork.parent == parent.0
+                && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
+                    && image.time.0 == selection.time_micros && image.filter_digest == filter_digest))
+            {
+                return Ok(Some(ForkPoint { fork_root: birth.root, basis: birth.basis }));
+            }
+            Err(Anomaly::new(AnomalyCategory::Forbidden, rtdb_cell::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
+        })
+    }
+
+    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
+        Box::pin(async move { rtdb_keys::storage::crypt::lineage::child_birth(self.objects.as_ref(), parent.0, child.0).await })
+    }
+
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
+        if self.refuse_close.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/storage-unavailable", "edge close refused")) });
+        }
+        self.closed_edges.lock().push((parent, child));
+        ok(())
+    }
+}
+
+impl RestoreStorage for FakeStorage {
     fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut> {
         Box::pin(async move {
             let end = restore_end(&log, &head.value).await?;
@@ -725,44 +773,32 @@ impl Storage for FakeStorage {
             Ok(Some(recorded))
         })
     }
+}
 
-    fn puncture_parked_records<'a>(
-        &'a self, _: &'a DatabaseLog, _: &'a SegmentRef, _: &'a logkeeper_contract::Checkpoint,
-    ) -> Fut<'a, ()> {
-        Box::pin(async { Ok(()) })
-    }
-
-    /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
-    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
+impl LossStorage for FakeStorage {
+    /// The root's loss parent stands for the fold's `lost_parent()`, read as the node's storage reads it: a fork root cut
+    /// `DeclaredLoss` names it as its parent (or, for the fake's checkpointed successors, a `loss:` root); the successor
+    /// serves once that parent's checked lost `End` names it.
+    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
+        let parent = match rtdb_fold_persisted::placed_roots::ColdRoot::decode(root) {
+            Ok(root) if root.lost().is_some() => root.lost().map(Db),
+            _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
+                .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
+        };
+        let heads = self.heads.lock().clone();
         Box::pin(async move {
-            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
-            birth_window(window.of(parent_window))?;
-            let Some(from) = self.newest(parent).await? else {
-                return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
+            let Some(parent) = parent else { return Ok(true) };
+            let Some(heads) = heads else { return Ok(false) };
+            let log = heads.database(parent.0);
+            let head = match log.head().await {
+                Ok(versioned) => versioned.value,
+                Err(Refusal::NotFound) => return Ok(false),
+                Err(error) => return Err(log_error(error)),
             };
-            born_child(&self.objects, &self.born, parent, child, parent_window, window, from.checkpoint, selection).await
+            rtdb_cell::lifecycle::checked(&log, &head)?;
+            Ok(matches!(&head, Head::End { cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, .. }
+                if log_address::successor(named).1 == db.0))
         })
-    }
-
-    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
-        Box::pin(async move {
-            use rtdb_fold_persisted::placed_roots::{ColdRoot, birth_object};
-            let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
-            let filter_digest = rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?;
-            if matches!(birth.decode()?, ColdRoot::Fork(fork) if fork.parent == parent.0
-                && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
-                    && image.time.0 == selection.time_micros && image.filter_digest == filter_digest))
-            {
-                return Ok(Some(ForkPoint { fork_root: birth.root, basis: birth.basis }));
-            }
-            Err(Anomaly::new(AnomalyCategory::Forbidden, rtdb_cell::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
-        })
-    }
-
-    fn cold_cut_time(&self, _db: Db, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
-
-    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
-        Box::pin(async move { rtdb_keys::storage::crypt::lineage::child_birth(self.objects.as_ref(), parent.0, child.0).await })
     }
 
     /// The newest checkpoint, else the birth basis and birth root, as storage's `durable_point` reads them.
@@ -788,18 +824,9 @@ impl Storage for FakeStorage {
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }
+}
 
-    fn birth_origin(&self, _db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> { ok(None) }
-    fn birth_cut(&self, _db: Db) -> Fut<'_, SurvivingCut> { ok(ROOT_CUT) }
-
-    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
-        if self.refuse_close.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/storage-unavailable", "edge close refused")) });
-        }
-        self.closed_edges.lock().push((parent, child));
-        ok(())
-    }
-
+impl DisposalStorage for FakeStorage {
     fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> {
         self.disposed.lock().push(Db(ended.db()));
         ok(None)
@@ -811,17 +838,12 @@ impl Storage for FakeStorage {
         ok(disposed)
     }
 
-    fn born(&self, db: Db) -> Fut<'_, bool> {
-        let born = self.born.lock().contains_key(&db);
-        ok(born)
-    }
-
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         self.collected.lock().push(db);
         ok(())
     }
-    fn erase(&self, _db: Db) -> Fut<'_, ()> { ok(()) }
 
+    fn erase(&self, _db: Db) -> Fut<'_, ()> { ok(()) }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1147,10 +1169,9 @@ pub fn node_with_head_feed(
     let options = Options {
         cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(),
     };
-    let storage: Arc<dyn Storage> = Arc::clone(storage) as Arc<dyn Storage>;
     let pools = Pools { logs: logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect() };
     let logs = LifecycleLogs { pools: Arc::new(pools), head_feed, parent_roots: None };
-    let lifecycle = CellLifecycle::new(registers.clone(), logs, storage, options, &crate::TestHostClock).expect("lifecycle");
+    let lifecycle = CellLifecycle::new(registers.clone(), logs, storage.lifecycle_ports(), options, &crate::TestHostClock).expect("lifecycle");
     Node { lifecycle, log, handle }
 }
 
@@ -1184,10 +1205,10 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 // -------------------------------------------------------------------------------------------------
 // Timers and declared loss
 
-pub fn runner_of(registers: &Registers, storage: &Arc<FakeStorage>, pool: &Pool, node: &Node, me: &str) -> Runner {
+pub fn runner_of(registers: &Registers, pool: &Pool, node: &Node, me: &str) -> Runner {
     Runner {
         registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(storage) as Arc<dyn Storage> }),
+        requests: Arc::new(node.lifecycle.timer_requests()),
         awake: Duration::from_secs(300), batch: 100,
     }
 }

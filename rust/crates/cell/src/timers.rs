@@ -36,7 +36,7 @@ use uuid::Uuid;
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, checked, millis};
 use super::membership::Membership;
-use super::seam::{Fut, Owed};
+use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
 use rtdb_identity::Clock as _;
 
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
@@ -158,7 +158,7 @@ pub trait Requests: Send + Sync {
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
-    /// Whether storage has tombstoned `db` (`Storage::disposed`).
+    /// Whether storage has tombstoned `db` (`DisposalStorage::disposed`).
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
     fn source_due(&self, _db: Db, _epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
     fn deadline<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
@@ -175,8 +175,15 @@ pub trait Requests: Send + Sync {
 
 /// The node's own lifecycle as the act's executor: the runner is a node of the pool, and the act re-reads the head.
 pub struct LocalRequests {
-    pub lifecycle: Arc<CellLifecycle>,
-    pub storage: Arc<dyn super::seam::Storage>,
+    lifecycle: Arc<CellLifecycle>,
+    disposal: Arc<dyn DisposalStorage>,
+    forks: Arc<dyn ForkStorage>,
+}
+
+impl LocalRequests {
+    pub(crate) fn new(lifecycle: Arc<CellLifecycle>, disposal: Arc<dyn DisposalStorage>, forks: Arc<dyn ForkStorage>) -> Self {
+        Self { lifecycle, disposal, forks }
+    }
 }
 
 impl Requests for LocalRequests {
@@ -186,9 +193,9 @@ impl Requests for LocalRequests {
         Box::pin(async move { self.lifecycle.end_unbound(db, name.as_deref()).await })
     }
 
-    fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> { self.storage.dispose(ended) }
+    fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> { self.disposal.dispose(ended) }
 
-    fn collect(&self, db: Db) -> Fut<'_, ()> { self.storage.collect(db) }
+    fn collect(&self, db: Db) -> Fut<'_, ()> { self.disposal.collect(db) }
 
     fn reclaim(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
@@ -200,15 +207,15 @@ impl Requests for LocalRequests {
 
     fn writes(&self, db: Db, writer: KeyDigest) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
 
-    fn erase(&self, db: Db) -> Fut<'_, ()> { self.storage.erase(db) }
+    fn erase(&self, db: Db) -> Fut<'_, ()> { self.disposal.erase(db) }
 
-    fn disposed(&self, db: Db) -> Fut<'_, bool> { self.storage.disposed(db) }
+    fn disposed(&self, db: Db) -> Fut<'_, bool> { self.disposal.disposed(db) }
 
     fn source_due(&self, db: Db, epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(self.lifecycle.source_due(db, epoch)) }
     fn deadline<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> { Box::pin(self.lifecycle.deadline_timer(marker)) }
 
     /// Storage closes the edge from the parent's lineage manifest alone, so a parked parent is never woken for it.
-    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.storage.close_fork_edge(parent, child) }
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.forks.close_fork_edge(parent, child) }
 }
 
 /// One pool node's timer runner.

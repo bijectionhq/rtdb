@@ -24,7 +24,7 @@
       ],
       "require": {
         "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_with_admission[\\s\\S]*?let\\s+Some\\(\\(current, epoch\\)\\)\\s+=\\s+self\\.scoped_head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+require\\(admission,\\s*&self\\.db_log\\(db\\)\\.db\\)\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+return\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,",
-        "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.reseal_writer\\(db,\\s+withdrawn,\\s+admission\\)\\.await\\?;",
+        "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.seat\\.reseal_writer\\(db,\\s+withdrawn,\\s+admission\\)\\.await\\?;",
         "both the writer tick and a won in place roll read the rolled segment": "let\\s+Some\\(writer\\)\\s+=\\s+self\\.writer\\(db\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+self\\.read_rolled_or_warn\\(db,\\s+\\&\\*writer\\)\\.await;[\\s\\S]*?Roll::InPlace\\(_\\)\\s+=>\\s+\\{\\s+self\\.read_rolled_or_warn\\(db,\\s+\\&\\*writer\\)\\.await;"
       }
     },
@@ -144,7 +144,7 @@
         "rust/crates/cell/src/lifecycle/restore.rs"
       ],
       "require": {
-        "the cold restore checks suspension against the head it will replace": "let\\s+\\(current,\\s+epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+checked\\(&log,\\s+&current\\.value\\)\\?;[\\s\\S]*?self\\.admission\\(db\\)\\.await\\?\\.require_scope\\(&log\\.db,\\s*epoch,\\s*scope\\.writer_epoch\\)\\?;\\s+self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?Place::Parked\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+version,[\\s\\S]*?self\\.finish_restore\\(db,\\s+log,\\s+to,\\s+version,\\s+predecessor,\\s+kept,\\s+retry\\)\\.await[\\s\\S]*?self\\.storage\\.cold_restore\\(db,\\s+log,\\s+to,\\s+version,\\s+scope_change\\)\\.await\\?;"
+        "the cold restore checks suspension against the head it will replace": "let\\s+\\(current,\\s+epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+checked\\(&log,\\s+&current\\.value\\)\\?;[\\s\\S]*?self\\.admission\\(db\\)\\.await\\?\\.require_scope\\(&log\\.db,\\s*epoch,\\s*scope\\.writer_epoch\\)\\?;\\s+self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?Place::Parked\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+version,[\\s\\S]*?self\\.finish_restore\\(db,\\s+log,\\s+to,\\s+version,\\s+predecessor,\\s+kept,\\s+retry\\)\\.await[\\s\\S]*?self\\.storage\\.restore\\.cold_restore\\(db,\\s+log,\\s+to,\\s+version,\\s+scope_change\\)\\.await\\?;"
       }
     },
     {

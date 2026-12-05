@@ -40,7 +40,7 @@ use super::decide::{
     self, AfterUnknown, Continued, Loss, LossEvidence, Outcome, check_loss_evidence, check_window,
     not_lost, successor_ended,
 };
-use super::seam::{RestorePoints, SourceDeclaration, Storage, Writer};
+use super::seam::{LifecycleStorage, RestorePoints, SourceDeclaration, Writer};
 use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{PoolLogs, pool_id};
 use rtdb_identity::Clock as _;
@@ -128,16 +128,22 @@ pub struct CellLifecycle {
     registers: Registers,
     logs: LifecycleLogs,
     own: PoolLog,
-    storage: Arc<dyn Storage>,
+    storage: LifecycleStorage,
     options: Options,
     held: Mutex<HashMap<Db, Held>>,
     turns: Mutex<HashMap<Db, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl CellLifecycle {
-    pub fn new(registers: Registers, logs: LifecycleLogs, storage: Arc<dyn Storage>, options: Options, clock: &'static dyn rtdb_types::HostClock) -> Result<Arc<Self>> {
+    pub fn new(
+        registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options, clock: &'static dyn rtdb_types::HostClock,
+    ) -> Result<Arc<Self>> {
         let own = logs.pools.of(&options.pool)?;
         Ok(Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() }))
+    }
+
+    pub fn timer_requests(self: &Arc<Self>) -> super::timers::LocalRequests {
+        super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone())
     }
 
     pub fn pool(&self) -> &Pool { &self.options.pool }
@@ -391,7 +397,7 @@ impl CellLifecycle {
             return Err(Anomaly::fault("rtdb.multi/wake", "A wake installed a head that is not Hot"));
         };
         let version = won.version;
-        let writer = self.storage.open_writer(db, self.db_log(db), won, writer, previous, admission).await?;
+        let writer = self.storage.seat.open_writer(db, self.db_log(db), won, writer, previous, admission).await?;
         self.adopt_writer(db, version, writer).await
     }
 
@@ -434,8 +440,8 @@ impl CellLifecycle {
         } else {
             let (head, epoch) = head.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
                 format!("{db} has not arrived in this pool")))?;
-            if matches!(head.value, Head::Cold { .. }) {
-                self.storage.restore_source_watch(db, epoch).await?;
+            if matches!(head.value, Head::Cold { .. }) && let Some(watch) = &self.storage.source_watch {
+                watch.restore_source_watch(db, epoch).await?;
             }
         }
         Ok(())
@@ -469,9 +475,11 @@ impl CellLifecycle {
         }
         let parked: Result<_> = async {
             let due = writer.park_cold().await?;
-            if let Some((binding, cursor)) = writer.parked_source().await? {
+            if let Some(watch) = &self.storage.source_watch
+                && let Some((binding, cursor)) = writer.parked_source().await?
+            {
                 let epoch = parked_epoch.ok_or_else(|| Anomaly::fault("rtdb/source-watch", "The park has no successor version"))?;
-                self.storage.watch_source(db, epoch, binding, cursor).await?;
+                watch.watch_source(db, epoch, binding, cursor).await?;
             }
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
             arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
@@ -646,7 +654,7 @@ impl CellLifecycle {
             .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
         // Idempotent: an unknown outcome is the park's refusal, and the next writer drops the segment again.
         let log = self.own.database(rtdb_types::log_address::database(segment.db()));
-        self.storage.puncture_parked_records(&log, segment, coverage).await?;
+        self.storage.parked.puncture_parked_records(&log, segment, coverage).await?;
         self.own.maintenance.drop_segment(segment, coverage).await.map_err(write_error)
     }
 
@@ -824,7 +832,7 @@ impl CellLifecycle {
         }
         // What survives the lost database is its newest checkpoint, else its birth basis (Logkeeper's ruling 5); a
         // successor continues it from either.
-        let Some(durable) = self.storage.durable(db).await? else {
+        let Some(durable) = self.storage.loss.durable(db).await? else {
             return match self.seal_lost_head(db, current.version, evidence, None, deadline).await? {
                 Ok(_) => {
                     self.drop_writer(db).await;
@@ -843,7 +851,7 @@ impl CellLifecycle {
                 self.arm(&timer, Some(name)).await?;
                 let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
                 self.arm(&edge, Some(&db.to_string())).await?;
-                let point = self.storage.loss_successor_root(db, durable.point, successor).await?;
+                let point = self.storage.loss.loss_successor_root(db, durable.point, successor).await?;
                 let child = self.db_log(successor);
                 match point.basis {
                     RootBasis::Empty => child.create(point.fork_root).await.map(drop).map_err(write_error)?,
@@ -858,7 +866,7 @@ impl CellLifecycle {
 
     /// A prepared loss's answer: `D′`, and the cut of its birth root.
     async fn prepared(&self, successor: Db) -> Result<(Outcome, Option<SurvivingCut>)> {
-        Ok((Outcome::Created { db: successor }, Some(self.storage.birth_cut(successor).await?)))
+        Ok((Outcome::Created { db: successor }, Some(self.storage.birth.birth_cut(successor).await?)))
     }
 
     /// Steps 3 and 4 of [`CellLifecycle::declare_lost`], over the `D′` [`CellLifecycle::prepare_loss`] made: the fence
@@ -899,7 +907,7 @@ impl CellLifecycle {
             self.clear_fork_timer(successor).await;
             return Err(successor_ended(successor));
         }
-        let durable = self.storage.durable(db).await?
+        let durable = self.storage.loss.durable(db).await?
             .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-durable", format!("{name} has a loss successor but no durable point")))?;
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), self.clock.unix_millis(), DueKind::Fence, segment.0);
@@ -936,7 +944,7 @@ impl CellLifecycle {
     async fn keep_declared_loss(&self, db: Db, successor: Db, ended: &Head) -> Result<()> {
         let log = self.db_log(successor);
         if log.scoped_heads.is_none() { return Ok(()); }
-        let cut = self.storage.birth_cut(successor).await?;
+        let cut = self.storage.birth.birth_cut(successor).await?;
         let floor = rtdb_log::restorable_floor::RestorableFloor { position: cut.position, time_micros: cut.time_micros };
         log.record_declared_loss(&self.db_log(db), ended, floor).await.map_err(log_error)
     }

@@ -222,7 +222,7 @@ impl CellLifecycle {
         let position = parked.head.value.recorded().0;
         let time_micros = match position {
             0 => None,
-            _ => self.storage.cold_cut_time(db, position).await?,
+            _ => self.storage.parked.cold_cut_time(db, position).await?,
         };
         Ok(TerminalCut { position, time_micros })
     }

@@ -76,7 +76,7 @@ impl CellLifecycle {
         self.arm(&DueMarker::of_db(self.options.pool.clone(), 0, DueKind::Source, db), None).await?;
         let log = self.db_log(db);
         if self.head(db).await?.is_none() {
-            let time = if moved.end.0 == 0 { None } else { self.storage.cold_cut_time(db, moved.end.0).await? };
+            let time = if moved.end.0 == 0 { None } else { self.storage.parked.cold_cut_time(db, moved.end.0).await? };
             let cut = RecordedCut::adopted(time, old.cut.frame_digest);
             let origin = if log.scoped_heads.is_some() {
                 let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
@@ -92,7 +92,7 @@ impl CellLifecycle {
                         return Err(log_error(Refusal::InvalidBasis));
                     }
                 }
-                self.storage.birth_origin(db).await?
+                self.storage.birth.birth_origin(db).await?
             } else { None };
             match log.adopt_moved(moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, &old, cut, origin).await {
                 Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}

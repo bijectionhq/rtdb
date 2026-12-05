@@ -31,7 +31,7 @@ fn loss_lifecycle(shared: &SharedLog) -> (Arc<CellLifecycle>, PoolLog) {
         cell: Cell::new("c"), pool, node: NodeId::new("operator"), me: key(2), timing: Timing::default(),
     };
     let lifecycle = CellLifecycle::new(
-        registers(), LifecycleLogs { pools: Arc::new(OnePool(operator)), head_feed: None, parent_roots: None }, storage,
+        registers(), LifecycleLogs { pools: Arc::new(OnePool(operator)), head_feed: None, parent_roots: None }, storage.lifecycle_ports(),
         options, &rtdb_testkit::TestHostClock,
     ).unwrap();
     (lifecycle, writer)

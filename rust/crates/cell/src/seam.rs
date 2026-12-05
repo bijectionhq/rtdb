@@ -1,9 +1,4 @@
-//! The writer seam: what the cell lifecycle needs from storage, as a narrow port.
-//!
-//! The storage lane implements it over `rtdb_writer::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
-//! `restore_cold`, `fork_root`/`cold_fork_point`/`close_fork_edge`, `fork_lost`); the lifecycle never touches storage otherwise. Every
-//! method that writes through the log does so only through the `DatabaseLog` it is handed, and a writer appends only
-//! through the `Writer` capability the seal of the `Hot` head this node's CAS installed returned.
+//! Storage and writer ports for cell lifecycle decisions.
 
 use std::sync::Arc;
 
@@ -250,11 +245,34 @@ pub trait Writer: Send + Sync {
     fn settled_head(&self) -> Fut<'_, Option<SettledHead>>;
 }
 
-/// Storage's side of every lifecycle event that has no writer.
-pub trait Storage: Send + Sync {
+pub struct LifecycleStorage {
+    pub birth: Arc<dyn BirthStorage>,
+    pub seat: Arc<dyn SeatStorage>,
+    pub parked: Arc<dyn ParkedStorage>,
+    pub forks: Arc<dyn ForkStorage>,
+    pub restore: Arc<dyn RestoreStorage>,
+    pub loss: Arc<dyn LossStorage>,
+    pub disposal: Arc<dyn DisposalStorage>,
+    pub source_watch: Option<Arc<dyn SourceWatch>>,
+    pub fork_seals: Option<Arc<dyn RetainedForkSeals>>,
+}
+
+pub trait BirthStorage: Send + Sync {
     /// The root of a new, empty database `db`, keeping `window` from its first cut, written as its root object before
     /// its head is created. Refuses `rtdb.multi/history-window` for a zero window or one past 35 days.
     fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes>;
+
+    /// Whether `db` has a birth root or any root in the domain's store, read fresh: whether anything was ever born
+    /// under it.
+    fn born(&self, db: Db) -> Fut<'_, bool>;
+
+    fn birth_origin(&self, db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>>;
+
+    /// The cut `db`'s birth root reads at: a loss successor's is the prefix it shares with the lost database.
+    fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut>;
+}
+
+pub trait SeatStorage: Send + Sync {
     /// Installs a writer on `won`, the `Hot` head this node's CAS just installed, from `previous`, the head it sealed:
     /// a `Cold` root, or the predecessor segment (whose newest root storage finds by listing, §9 Q16) and its tail.
     /// The writer appends only through `writer`, the capability the seal returned (`Sealed::Hot`), which writes only the
@@ -264,81 +282,101 @@ pub trait Storage: Send + Sync {
     /// The writer admits what `admission`, the database's suspension register read before the seal, lets it.
     fn open_writer(&self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission)
         -> Fut<'_, Arc<dyn Writer>>;
+
     /// The self-seal's storage half, over the capability the lifecycle withdrew from the old writer
     /// ([`Writer::withdraw`]): storage's `Withdrawn::reseal(store)` seals the head, which names this node's segment,
     /// onto fresh members with this node as writer, consuming the capability, and a fresh writer opens on the returned
     /// `Won` (`open_writer`) under `admission`. Returns the head version the reseal installed and the new writer.
     fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
+}
+
+pub trait ParkedStorage: Send + Sync {
+    /// [`Writer::cut_time`] of a parked database, read over its newest root.
+    fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
+
+    fn puncture_parked_records<'a>(
+        &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
+    ) -> Fut<'a, ()>;
+}
+
+pub trait ForkStorage: Send + Sync {
+    /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
+    /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
+    /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root lacks a checkpoint. The child is
+    /// born keeping `window` resolved over the parent's.
+    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
+
+    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;
+
+    /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
+    /// placed and whether or not either is awake (`rtdb_keys::storage::crypt::lineage::child_birth`).
+    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth>;
+
+    /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
+}
+
+pub trait RestoreStorage: Send + Sync {
+    fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut>;
+
+    fn recorded_restore(&self, db: Db, retry: [u8; 32]) -> Fut<'_, Option<RecordedRestore>>;
+
+    fn check_restore(&self, log: DatabaseLog, head: Versioned<Head>, to: TerminalCut) -> Fut<'_, RestoreCheck>;
+
+    /// Commits the restore frame and saves its receipt before exposing the successor.
+    fn cold_restore(
+        &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
+    ) -> Fut<'_, Option<RecordedRestore>>;
+}
+
+pub trait LossStorage: Send + Sync {
     /// Whether `db`, whose `Cold` head root is `root`, may serve: a declared-loss successor (the parent its fold
     /// names, storage's `MultiDatabase::lost_parent`, here read from its `ForkRoot`) serves only once the parent's
     /// checked `End` names it as its lost successor (`DomainStorage::admits_cold_root`). A wake refuses
     /// `rtdb.multi/loss-undeclared` otherwise.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
-    fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut>;
-    fn recorded_restore(&self, db: Db, retry: [u8; 32]) -> Fut<'_, Option<RecordedRestore>>;
-    fn check_restore(&self, log: DatabaseLog, head: Versioned<Head>, to: TerminalCut) -> Fut<'_, RestoreCheck>;
-    /// Commits the restore frame and saves its receipt before exposing the successor.
-    fn cold_restore(
-        &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
-    ) -> Fut<'_, Option<RecordedRestore>>;
-    /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
-    /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
-    /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root lacks a checkpoint. The child is
-    /// born keeping `window` resolved over the parent's.
-    fn puncture_parked_records<'a>(
-        &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
-    ) -> Fut<'a, ()>;
 
-    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
-
-    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;
-
-    fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
-        Box::pin(async { Ok(None) })
-    }
-
-    /// [`Writer::cut_time`] of a parked database, read over its newest root.
-    fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
-    /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
-    /// placed and whether or not either is awake (`rtdb_keys::storage::crypt::lineage::child_birth`).
-    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth>;
-    fn birth_origin(&self, db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>>;
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>>;
+
     /// A declared-loss successor's root, written as its root object and recorded in the lost database's lineage
     /// manifest as born of its declared loss, on the basis its head takes:
     /// - over a checkpoint, a fork of the root object it names, on `Fork { durable, cap: durable.through }`;
     /// - over a fork child's birth, that birth's `Fork { parent, cap }`, with the edge in `parent`'s lineage manifest;
     /// - over an empty birth, an empty root on `Empty`, which the lifecycle creates rather than adopts.
     ///
-    /// Every case names `lost` in its root (`ColdRoot::lost`), so [`Storage::may_serve`] holds it until `lost`'s `End`
+    /// Every case names `lost` in its root (`ColdRoot::lost`), so [`LossStorage::may_serve`] holds it until `lost`'s `End`
     /// names it.
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint>;
+}
 
-    /// The cut `db`'s birth root reads at: a loss successor's is the prefix it shares with the lost database.
-    fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut>;
-    /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
-    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
+pub trait DisposalStorage: Send + Sync {
     /// Disposal by reachability of the database whose log `ended`. `Some(at)`: files remain, try again at `at`.
     fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>>;
-    /// `collect`: storage's collection pass for `db`, `Reclamation::collect_db`. Needs no writer.
-    fn collect(&self, db: Db) -> Fut<'_, ()>;
-    fn watch_source(&self, _db: Db, _epoch: u64, _binding: SourceBinding, _cursor: Option<SourceCursor>) -> Fut<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-    fn restore_source_watch(&self, _db: Db, _epoch: u64) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
-    /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
-    fn erase(&self, db: Db) -> Fut<'_, ()>;
+
     /// Whether storage has tombstoned `db` (under `disposed/<db>`, read fresh): its disposal began, and its `dispose` timer
     /// owns the rest. The timers' disposal backstop arms nothing for such a database. The tombstone goes last once the
     /// disposal has finished, and a marker the backstop arms after that settles at once. Refuses [`DISPOSED_UNKNOWN`]
     /// while storage does not answer it.
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
-    /// Whether `db` has a birth root or any root in the domain's store, read fresh: whether anything was ever born
-    /// under it.
-    fn born(&self, db: Db) -> Fut<'_, bool>;
+
+    /// `collect`: storage's collection pass for `db`, `Reclamation::collect_db`. Needs no writer.
+    fn collect(&self, db: Db) -> Fut<'_, ()>;
+
+    /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
+    fn erase(&self, db: Db) -> Fut<'_, ()>;
 }
 
-/// The code of [`Storage::disposed`] when storage cannot answer whether a database is disposed.
+pub trait SourceWatch: Send + Sync {
+    fn watch_source(&self, db: Db, epoch: u64, binding: SourceBinding, cursor: Option<SourceCursor>) -> Fut<'_, ()>;
+
+    fn restore_source_watch(&self, db: Db, epoch: u64) -> Fut<'_, ()>;
+}
+
+pub trait RetainedForkSeals: Send + Sync {
+    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>>;
+}
+
+/// The code of [`DisposalStorage::disposed`] when storage cannot answer whether a database is disposed.
 pub const DISPOSED_UNKNOWN: &str = "rtdb.multi/disposed-unknown";

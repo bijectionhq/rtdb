@@ -39,7 +39,7 @@ impl CellLifecycle {
             Place::Here | Place::Parked { .. } => {}
         }
         self.require_unsuspended(db).await?;
-        let cut = self.storage.resolve_restore_time(log, head, as_of_micros).await?;
+        let cut = self.storage.restore.resolve_restore_time(log, head, as_of_micros).await?;
         Ok((Outcome::Done, Some((self.scope_at(db, epoch), cut))))
     }
 
@@ -66,7 +66,7 @@ impl CellLifecycle {
             if let Some(time) = time { digest.update(time); }
             digest.chain_update([0]).chain_update(keep_as.unwrap_or_default().as_bytes()).finalize().into()
         });
-        let saved = self.storage.recorded_restore(db, retry).await?;
+        let saved = self.storage.restore.recorded_restore(db, retry).await?;
         let pending = match &log.scoped_heads {
             Some(registers) => registers.restore_state(&log.db, retry, scope.writer_epoch).await.map_err(rtdb_log::log_error)?,
             None => None,
@@ -87,7 +87,7 @@ impl CellLifecycle {
             let (current, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
             checked(&log, &current.value)?;
             if epoch > scope.writer_epoch
-                && let Some(saved) = self.storage.recorded_restore(db, retry).await?
+                && let Some(saved) = self.storage.restore.recorded_restore(db, retry).await?
             {
                 return recorded_receipt(saved);
             }
@@ -99,7 +99,7 @@ impl CellLifecycle {
             }
             self.admission(db).await?.require_scope(&log.db, epoch, scope.writer_epoch)?;
             self.require_unsuspended(db).await?;
-            let check = self.storage.check_restore(log.clone(), current, to).await?;
+            let check = self.storage.restore.check_restore(log.clone(), current, to).await?;
             if let Some(keep_as) = keep_as.filter(|_| kept.is_none()) {
                 drop(guard);
                 let tier = self.tier(name).await?;
@@ -141,7 +141,7 @@ impl CellLifecycle {
             pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None, proof: None,
             kept_database: kept.map(|kept| kept.0.into_bytes()),
         };
-        let restored = self.storage.cold_restore(db, log, to, version, scope_change).await?;
+        let restored = self.storage.restore.cold_restore(db, log, to, version, scope_change).await?;
         match restored {
             Some(restored) => recorded_receipt(restored),
             None => Ok((Outcome::Done, kept, Some(unchanged(predecessor)))),

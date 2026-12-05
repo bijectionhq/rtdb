@@ -65,7 +65,7 @@ impl CellLifecycle {
                 return Ok(outcome);
             }
             if let Place::Parked { root, .. } = &place
-                && !self.storage.may_serve(db, root).await?
+                && !self.storage.loss.may_serve(db, root).await?
             {
                 return Err(loss_undeclared(db));
             }
@@ -158,7 +158,7 @@ impl CellLifecycle {
         // with no writer here, which the next request seals onward through a wake, or the `awake` timer fails over.
         let Some(withdrawn) = withdrawn? else { return Ok(false) };
         let admission = self.admission(db).await?;
-        let (version, writer) = self.storage.reseal_writer(db, withdrawn, admission).await?;
+        let (version, writer) = self.storage.seat.reseal_writer(db, withdrawn, admission).await?;
         self.adopt_writer(db, version, writer).await?;
         Ok(true)
     }
