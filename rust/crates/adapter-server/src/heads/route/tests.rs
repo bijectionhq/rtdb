@@ -496,7 +496,7 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: id.clone(), head: Some(wire_head(&observed, &address, &id).unwrap()), ..Default::default()
     };
-    let mut entry = KeeperWatchEntry { sequence: 1, feed_key: genesis.feed_key.clone().into(), genesis, seal };
+    let mut entry = KeeperWatchEntry { sequence: 1, feed_key: genesis.feed_key.clone().into(), genesis, seal, encoded_bytes: 0 };
     assert_eq!(seal_step(&log, &cursor, &entry), Ok(SealStep::Advance));
     entry.seal.chain[3] ^= 1;
     assert_eq!(seal_step(&log, &cursor, &entry), Err(Reason::IncompleteHistory(Empty {})));

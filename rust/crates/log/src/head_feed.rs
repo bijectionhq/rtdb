@@ -71,6 +71,7 @@ pub struct HeadChange {
     pub kind: ChangeKind,
     pub head: Option<HeadObservation>,
     pub detail: Bytes,
+    pub encoded_bytes: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -110,6 +111,7 @@ pub struct HeadFeedPage {
     pub entries: Vec<HeadChange>,
     pub after: u64,
     pub through: u64,
+    pub more: bool,
 }
 
 #[derive(Debug)]
@@ -521,17 +523,21 @@ impl HeadFeed {
                     if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
                     Some(HeadObservation::from_parts(record.into(), writer_epoch, last_seal, cut))
                 };
-                entries.push(HeadChange { shard: shard.clone(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head, detail: Bytes::copy_from_slice(detail) });
+                entries.push(HeadChange {
+                    shard: shard.clone(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head,
+                    detail: Bytes::copy_from_slice(detail), encoded_bytes: value.len(),
+                });
             }
-            pages.push(HeadFeedPage { shard, entries, after, through: state.tail });
+            let more = state.tail - after > entries.len() as u64 || state.split && after < state.tail;
+            pages.push(HeadFeedPage { shard, entries, after, through: state.tail, more });
         }
         let drained = pages.iter().all(|page| page.after == page.through);
         pages.extend(cursors.iter().filter(|(shard, _)| {
             valid_shard(shard) && intersects(shard, &idle_ranges) && !intersects(shard, &ranges)
-        }).map(|(shard, through)| HeadFeedPage { shard: shard.clone(), after: *through, through: *through, entries: Vec::new() }));
+        }).map(|(shard, through)| HeadFeedPage { shard: shard.clone(), after: *through, through: *through, entries: Vec::new(), more: false }));
         pages.extend(idle.into_iter().map(|(_, checkpoint)| checkpoint).chain(
             active.into_iter().filter(|_| drained).map(|(_, checkpoint)| checkpoint),
-        ).map(|(shard, through)| HeadFeedPage { shard, after: through, through, entries: Vec::new() }));
+        ).map(|(shard, through)| HeadFeedPage { shard, after: through, through, entries: Vec::new(), more: false }));
         Ok(pages)
     }
 }
@@ -855,6 +861,7 @@ mod tests {
 
         let parent = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), tail - 1)]), 1).await.unwrap();
         assert_eq!(parent[0].entries[0].sequence, tail);
+        assert!(parent[0].more);
         assert_eq!(parent.len(), 1);
 
         let child = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), tail)]), 1).await.unwrap();

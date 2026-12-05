@@ -204,6 +204,7 @@ pub struct KeeperWatchEntry {
     pub feed_key: bytes::Bytes,
     pub genesis: Arc<SegmentGenesis>,
     pub seal: logkeeper_contract::BatchSeal,
+    pub encoded_bytes: usize,
 }
 
 pub struct KeeperWatchPage {
@@ -314,6 +315,7 @@ pub(crate) async fn advances(
     })?;
     Ok(advances.pages.into_iter().map(|page| KeeperWatchPage {
         entries: page.entries.into_iter().map(|entry| KeeperWatchEntry {
+            encoded_bytes: entry.genesis.bytes().len() + entry.feed_key.as_bytes().len() + logkeeper_contract::BATCH_SEAL_BYTES,
             sequence: entry.keeper_seq, feed_key: entry.feed_key.into(), genesis: entry.genesis, seal: entry.seal,
         }).collect(),
         next: KeeperWatchCursor { generation: page.next.incarnation, sequence: page.next.keeper_seq },

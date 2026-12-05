@@ -1940,3 +1940,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(log): wake feed watchers at their visible cut` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-log --lib summary_rollup_reopens_only_intervals_with_progress` and `cargo test --locked -p rtdb-cell --lib a_broker_stream_wakes_a_remote_database_without_waking_its_neighbour`.
 - `refactor(cell): bind pool acts to lifecycle and member presence` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib agent::pool_acts` and `cargo check --locked -p rtdb-multi --all-targets`.
+
+- `fix(adapter): refill pool-watch source batches within the page budget` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-cell --lib drain_preserves_the_first_entry_that_does_not_fit`, `cargo test --locked -p rtdb-log --lib feed`, and `cargo test --locked -p rtdb-adapter-server --lib pool_watch`.

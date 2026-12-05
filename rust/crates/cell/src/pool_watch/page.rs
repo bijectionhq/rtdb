@@ -23,6 +23,10 @@ impl Entry {
         match self { Self::Head(change) => &change.feed_key, Self::Seal(change) => &change.feed_key }
     }
 
+    pub fn encoded_bytes(&self) -> usize {
+        match self { Self::Head(change) => change.encoded_bytes, Self::Seal(change) => change.encoded_bytes }
+    }
+
     fn sequence(&self) -> u64 {
         match self { Self::Head(change) => change.sequence, Self::Seal(change) => change.sequence }
     }
@@ -41,6 +45,7 @@ enum SourcePosition {
 pub struct PageSource {
     position: SourcePosition,
     entries: VecDeque<Entry>,
+    more: bool,
 }
 
 impl PageSource {
@@ -48,12 +53,14 @@ impl PageSource {
         Self {
             position: SourcePosition::Head { shard: page.shard, sequence: page.after, through: page.through },
             entries: page.entries.into_iter().map(Entry::Head).collect(),
+            more: page.more,
         }
     }
 
-    pub fn keeper(keeper: u128, range: FeedInterval, held: Option<KeeperWatchCursor>, page: KeeperWatchPage) -> Self {
+    pub fn keeper(keeper: u128, range: FeedInterval, held: Option<KeeperWatchCursor>, page: KeeperWatchPage, limit: usize) -> Self {
         Self {
             position: SourcePosition::Keeper { keeper, range, held, complete: page.next },
+            more: page.entries.len() == limit,
             entries: page.entries.into_iter().map(Entry::Seal).collect(),
         }
     }
@@ -67,6 +74,8 @@ impl PageSource {
             }
         }
     }
+
+    pub fn needs_refill(&self) -> bool { self.more && self.entries.is_empty() }
 
     pub fn position(self) -> Option<Position> {
         match self.position {
@@ -85,12 +94,18 @@ pub enum Applied {
     PageFull,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Drain {
+    Continue(u32),
+    Full(u32),
+}
+
 pub async fn drain<E, C: Send>(
     sources: &mut [PageSource],
     start: u32,
     context: &mut C,
     mut apply: impl for<'a> FnMut(&'a mut C, &'a Entry) -> futures::future::BoxFuture<'a, Result<Applied, E>> + Send,
-) -> Result<Option<u32>, E> {
+) -> Result<Option<Drain>, E> {
     let mut consumed = false;
     let offset = (start as usize).checked_rem(sources.len()).unwrap_or_default();
     loop {
@@ -107,11 +122,11 @@ pub async fn drain<E, C: Send>(
                     consumed = true;
                 }
                 Applied::AwaitingPredecessor => {}
-                Applied::PageFull => return Ok(Some(index as u32)),
+                Applied::PageFull => return Ok(Some(Drain::Full(index as u32))),
             }
         }
         if !progressed {
-            return Ok((consumed || sources.iter().all(|source| source.entries.is_empty())).then_some(offset as u32));
+            return Ok((consumed || sources.iter().all(|source| source.entries.is_empty())).then_some(Drain::Continue(offset as u32)));
         }
     }
 }
@@ -156,11 +171,11 @@ mod tests {
     #[tokio::test]
     async fn drain_preserves_the_first_entry_that_does_not_fit() {
         let mut sources = [PageSource::head(HeadFeedPage {
-            shard: "61".into(), after: 0, through: 100,
+            shard: "61".into(), after: 0, through: 100, more: true,
             entries: (1..=100).map(|sequence| HeadChange {
                 shard: "61".into(), sequence,
                 db: DbRef { cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: logkeeper_contract::PoolId::new("pool").unwrap(), db: logkeeper_contract::DbId(1) },
-                feed_key: Bytes::from_static(b"a"), kind: super::super::ChangeKind::Created, head: None, detail: Bytes::new(),
+                feed_key: Bytes::from_static(b"a"), kind: super::super::ChangeKind::Created, head: None, detail: Bytes::new(), encoded_bytes: 1,
             }).collect(),
         })];
         let mut count = 0;
@@ -168,10 +183,17 @@ mod tests {
             if *count == 65 { return Ok::<_, ()>(Applied::PageFull); }
             *count += 1;
             Ok(Applied::Consumed)
-        })).await, Ok(Some(0)));
+        })).await, Ok(Some(Drain::Full(0))));
         assert_eq!(count, 65);
         assert!(matches!(sources[0].entries.front(), Some(entry) if entry.sequence() == 66));
         assert!(matches!(&sources[0].position, SourcePosition::Head { sequence: 65, through: 100, .. }));
+        assert!(!sources[0].needs_refill());
+        assert_eq!(drain(&mut sources, 0, &mut count, |count, _| Box::pin(async move {
+            *count += 1;
+            Ok::<_, ()>(Applied::Consumed)
+        })).await, Ok(Some(Drain::Continue(0))));
+        assert_eq!(count, 100);
+        assert!(sources[0].needs_refill());
     }
 
     #[tokio::test(start_paused = true)]

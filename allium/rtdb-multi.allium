@@ -1297,7 +1297,8 @@ rule DisposeNativeApplication {
 -- The watch verifies inline head evidence and writer seals, checks continuity against supplied database cursors, and delivers one entry per changed database.
 -- A watch cursor on the predecessor waits until it reaches the authenticated end of a roll before advancing to the successor.
 -- The source vector records exclusive head-range and keeper-interval positions, and each head range exposes its observed tail.
--- Encoded database changes share a page byte budget.
+-- The watch refills a drained source until the available tail or its page byte budget.
+-- Consumed evidence and encoded database changes each have a page byte budget.
 -- The source vector leaves any change beyond that budget available to the next page.
 -- An authorized database reader or a client with a feed grant for its birth key can request signed batches up to a database cut, starting above a retained seal or an admitted segment genesis.
 -- A genesis anchor matches the database's own segment identity, chain base and preceding cut, and its first batch links directly to that genesis.

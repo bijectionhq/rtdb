@@ -10,7 +10,7 @@ use crate::protocol::seal_evidence::decode;
 use rtdb_cell::pool_watch::{
     ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
     PoolKeeperId, PoolWatchLog, SealStep, WatchTime,
-    page::{self, Applied, Entry, PageSource, Position},
+    page::{self, Applied, Drain, Entry, PageSource, Position},
 };
 use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
 use rtdb_cell::grant_roots::GrantSource;
@@ -27,6 +27,7 @@ const CHANGE_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Default)]
 struct PageChanges {
     bytes: usize,
+    consumed_bytes: usize,
     by_database: BTreeMap<Bytes, EncodedChange>,
 }
 
@@ -163,7 +164,7 @@ impl PoolWatch {
             let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
             let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
                 .ok_or(Reason::Unavailable(Empty {}))?;
-            let prior = match request.position {
+            let mut position = match request.position {
                 Some(prior) => {
                     if prior.cell != node.access.cell() || prior.pool != self.pool.as_str()
                         || !ranges.iter().all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
@@ -174,40 +175,59 @@ impl PoolWatch {
                 }
                 None => proto::PoolWatchPosition::default(),
             };
+            let prior_root_version = position.root_set_version;
             let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
-            let selection = database.map(|db| {
-                let state = states.get(db.as_bytes().as_slice());
-                (db, state)
-            });
-            let mut sources = self.sources(node, &log, &ranges, &prior, selection).await?;
             let mut changes = PageChanges::default();
-            let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, &mut states, &mut changes);
-            let offset = page::drain(&mut sources, prior.next_source, &mut context, |context, entry| Box::pin(async move {
-                let (watch, node, log, grant, capability, ranges, database, states, changes) = context;
-                if database.is_some_and(|db| db != rtdb_types::log_address::database(entry.address())) {
-                    Ok(Applied::Consumed)
-                } else {
-                    watch.apply(node, log, grant, capability, ranges, entry, states, changes).await
-                }
-            })).await?.ok_or_else(incomplete)?;
-            let mut position = proto::PoolWatchPosition {
-                cell: node.access.cell().into(), pool: self.pool.as_str().into(),
-                intervals: request.intervals, next_source: offset, ..Default::default()
-            };
-            for source in sources {
-                match source.position() {
-                    Some(Position::Head { shard, sequence, through }) => {
-                        position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through });
+            let mut read_any = false;
+            loop {
+                let selection = database.map(|db| (db, states.get(db.as_bytes().as_slice())));
+                let mut sources = self.sources(node, &log, &ranges, &position, selection).await?;
+                let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, &mut states, &mut changes);
+                let drain = page::drain(&mut sources, position.next_source, &mut context, |context, entry| Box::pin(async move {
+                    let (watch, node, log, grant, capability, ranges, database, states, changes) = context;
+                    let bytes = entry.encoded_bytes();
+                    if changes.consumed_bytes > 0 && bytes > CHANGE_BYTES.saturating_sub(changes.consumed_bytes) {
+                        return Ok(Applied::PageFull);
                     }
-                    Some(Position::Keeper { keeper, range, cursor }) => {
-                        position.keeper_streams.push(keeper_cursor(&Bytes::copy_from_slice(&keeper.to_be_bytes()), &range, &cursor));
+                    let applied = if database.is_some_and(|db| db != rtdb_types::log_address::database(entry.address())) {
+                        Applied::Consumed
+                    } else {
+                        watch.apply(node, log, grant, capability, ranges, entry, states, changes).await?
+                    };
+                    if matches!(applied, Applied::Consumed) {
+                        changes.consumed_bytes += bytes;
                     }
-                    None => {}
+                    Ok::<_, Reason>(applied)
+                })).await?;
+                let (offset, refill) = match drain {
+                    Some(Drain::Continue(next)) => (next, sources.iter().any(PageSource::needs_refill)),
+                    Some(Drain::Full(next)) => (next, false),
+                    None if read_any => break,
+                    None => return Err(incomplete()),
+                };
+                read_any = true;
+                position.next_source = offset;
+                position.head_shards.clear();
+                position.keeper_streams.clear();
+                for source in sources {
+                    match source.position() {
+                        Some(Position::Head { shard, sequence, through }) => {
+                            position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through });
+                        }
+                        Some(Position::Keeper { keeper, range, cursor }) => {
+                            position.keeper_streams.push(keeper_cursor(&Bytes::copy_from_slice(&keeper.to_be_bytes()), &range, &cursor));
+                        }
+                        None => {}
+                    }
                 }
+                if !refill { break; }
             }
+            position.cell = node.access.cell().into();
+            position.pool = self.pool.as_str().into();
+            position.intervals = request.intervals;
             capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
             let version = self.roots.version();
-            let pool_lifecycle = (database.is_none() && version > prior.root_set_version).then(|| proto::PoolWatchLifecycle {
+            let pool_lifecycle = (database.is_none() && version > prior_root_version).then(|| proto::PoolWatchLifecycle {
                 kind: ChangeKind::RootsRotated as i32, head: None,
                 detail: Some(proto::pool_watch_lifecycle::Detail::RootsRotated(proto::PoolRootsRotated {
                     pool: self.pool.to_string(), root_set_version: version,
@@ -269,7 +289,7 @@ impl PoolWatch {
                     })?;
                 if pages.len() != intervals.len() { return Err(incomplete()); }
                 Ok(pages.into_iter().zip(intervals).map(|(page, interval)| {
-                    PageSource::keeper(keeper, interval.range, interval.cursor.map(|(_, cursor)| cursor), page)
+                    PageSource::keeper(keeper, interval.range, interval.cursor.map(|(_, cursor)| cursor), page, PER_SOURCE)
                 }).collect::<Vec<_>>())
             }).buffered(IN_FLIGHT).collect::<Vec<Reply<Vec<PageSource>>>>().await;
         for page in pages { sources.extend(page?); }
