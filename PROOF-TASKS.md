@@ -356,7 +356,13 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the register's transitions form `Deciding → {Refused, Sealed}`, `Refused → Deciding`, `Sealed → Dropped`, `Dropped → Dropped` and nothing else; `replay` is `Some` exactly on `Sealed` and `Dropped` and names the same decision on both; `TerminalMemo::encode` is never empty and `decode ∘ encode = id`; `LogEnded::checked` succeeds exactly on a `Terminal` end with an empty memo, or on a `Terminal` end whose memo decodes to the decision a `TerminalDropped` names at its expected position.
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
-- status (successor and expected-time checks): todo
+- status (already-ended recovery and checked admission): claimed: codex-rtdb 2026-12-05T01:54:44+01:00
+- status (expected time at a restore marker): blocked (the parked time lookup returns the restore cap)
+- question: Should the expected terminal time at a cold restore marker be the restore cap, or the result of `fold::persisted::recorded_time` at that position?
+  `CellLifecycle::seal_terminal` calls `cold_cut_time`, which loads the newest root and calls `restore_cap_time`.
+  At the restore marker, `restore_cap_time` returns the cap (absent for `Timestamp::MIN`) before consulting `recorded_time`.
+  `restore_cold_cut` publishes a cold head whose through is that marker, so the terminal check can take this branch before any new batch arrives.
+  The proto and P22 currently describe the last batch time at or below the position.
 - question: Will the already-ended route refuse a new order before taking `Begin::Decide`?
   In `07bfc55904`, `Place::Ended { moved: None }` still reaches `order::seal_terminal` without the parked cut and child checks.
   With an absent register, `Begin::Decide` writes `Deciding` before `seal` observes the plain-drop end and refuses it.

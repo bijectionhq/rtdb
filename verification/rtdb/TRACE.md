@@ -10,7 +10,7 @@
 | P4 custody destroy disposal and masking guard | `erasure/src/passes/collection.rs` `discharge_before_disposal`, `refuse_while_owed`, `forget_ended`; `erase_ledger.rs` `MaskedThrough`; `writer/src/domain.rs` `destroy_custody`; `fold/src/meta/fold_meta/missing_key.rs` | `RTDB.Erase.CustodyDestroy` and `shells/custody-destroy.json` |
 | P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
 | P6 adapter erase receipts | `erasure/src/passes/adapter_erase.rs` `erase_rows`, `never_committed`, `writer/src/multi/erase_port.rs` `ErasureView::committed_since`, and `erasure/src/passes/erase_progress.rs` `record_attempt` | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
-| P7 parked terminal lifecycle ordering | `cell/src/decide.rs` `expected_time_holds` and `successor_fork`, and `cell/src/lifecycle/terminal.rs` `seal_terminal` | `shells/terminal-successor.json` checks both decisions before the terminal order supplies the recovered seal |
+| P7 parked terminal lifecycle ordering | `cell/src/decide.rs` `expected_time_holds` and `successor_fork`, and `cell/src/lifecycle/terminal.rs` `seal_terminal` | `shells/terminal-successor.json` checks both gates before the lifecycle selects `TerminalMode::Order` |
 | P8 document payloads, rebuilt summaries and fixed block layout | `format/src/{page_patch,statistics,ipc/java_stream}.rs` | `RTDB.Erase.PageValues` and `shells/page-values.json` |
 | P10 same-head read admission | `node/src/multi_serving.rs` `MultiServing::admit_read` | `shells/view-cache.json` `read admission selects the cut and checks erasure on the same head` |
 | P11 event admission and captured masking | `fold/src/temporal/event_step.rs`, `query/src/{read_capture,context}.rs`, and `fold/src/erase_mask/lineage_erasures.rs` | `temporal`, `RTDB.Core.Temporal.EventAdmission`, and `shells/captured-erasure.json` |
@@ -36,7 +36,7 @@
 | P21 incident paging for unfinished erases | `erasure/src/passes/erasure.rs` `erase_positions`, `still_owed`, `run_erasures` | `RTDB.Erase.DerivedCoverage` owed-position and paging laws, and `shells/page-successors.json` |
 | Held row admission correspondence, retired at `6b28d62a2d` | `node/src/node/owned_rows.rs` and the owned row history API | Historical `system_time` mount and `shells/held-rows.json` at `6b28d62a2d^` |
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `directory/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
-| P22 successor manifests and expected cut | `writer/src/{domain/lineage,multi/roots,head}.rs` and `cell/src/{decide,lifecycle/terminal}.rs` | `RTDB.Serve.TerminalSuccessor` and `shells/terminal-successor.json` |
+| P22 successor manifests, checked admission and ended recovery | `keys/src/storage/crypt/lineage.rs`, `fold/src/{placed_roots,persisted/batch_times,persisted/read_set}.rs`, `cell/src/{agent,decide,lifecycle/terminal,lifecycle/terminal/order}.rs`, `store/src/directory/registers/terminal.rs`, and `log/src/terminal.rs` | `RTDB.Serve.TerminalSuccessor`, `shells/terminal-successor.json`, and the pinned Logkeeper `law/src/head.rs` `terminal_end` |
 | Terminal split correspondence | `cell/src/lifecycle/terminal{.rs,/order.rs}`, `multi/src/{agent,lifecycle_api}.rs`, `fold/src/placed_roots.rs`, `store/src/directory/{log_ended.rs,registers/terminal.rs}`, and `adapter-server/src/protocol/validate.rs` | `RTDB.Serve.{TerminalSuccessor,Terminal,SealEvidence}` and `shells/{terminal-split,terminal-disposal,seal-evidence}.json` |
 | Held access path correspondence, retired at `6b28d62a2d` | `node/src/node/owned_paths.rs` and the owned path API | Historical `system_time` mount and `shells/held-paths.json` at `6b28d62a2d^` |
 | P23 ordered-index chain, structural replay, and erasure gate | `ordered-index/src/pack.rs` `PackSpan::decode`, `chain`, `PackPages::read`, `ordered-index/src/maintenance.rs` frontier, tail, replay and publication, and `ordered-index/src/tree.rs` `decode_opened_page` | `RTDB.Repr.OrderedPack` and `shells/ordered-packs.json` |
@@ -269,9 +269,15 @@ The drop preserves this scope, even when the name is rebound.
 A matching replay reads the same kept evidence, and a new order must resolve a live serving name.
 
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
-The parked path checks the recorded time, including absence, and the successor before ordering the terminal decision.
-A new order on an already-ended plain drop can still write a deciding register before it is refused.
-That case remains blocked under the successor and expected-time obligation.
+The successor check reads the same domain store regardless of the successor's pool or writer placement.
+A local awake head is parked and reread before routing.
+`Begin::Decide` requires a parked observation at the expected position, equality of both time options and a matching successor check.
+Logkeeper compares `expected_end` with the cold through position or the recovered hot segment end before installing the terminal head through the versioned compare-and-swap.
+An ended head in the local pool uses recovery, which returns `Gone` before `Begin::Decide` when the register is absent.
+Recovery can resume a matching pending decision, settle a competing pending decision against the head, or return the standing decision from Sealed or Dropped.
+The time equality law uses the option that storage returns.
+At a cold restore marker, storage returns the restore cap before consulting the batch predecessor.
+The required time at that marker remains a question in P22.
 
 The split check reads each completed fork reservation, both lineage manifests and the immutable filtered birth.
 It compares the birth position, recorded time and filter with the order.

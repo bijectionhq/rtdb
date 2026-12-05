@@ -32,7 +32,9 @@
       ],
       "require": {
         "a parked terminal seal checks time and successor before ordering": "Place::Parked\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+through\\s+=\\s+current\\.value\\.recorded\\(\\)\\.0;\\s+let\\s+recorded\\s+=\\s+if\\s+through\\s*==\\s*0\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*self\\.storage\\.cold_cut_time\\(db,\\s*through\\)\\.await\\?\\s*\\};\\s+if\\s+through\\s+!=\\s+decision\\.expected\\.position\\s+\\|\\|\\s+!decide::expected_time_holds\\(decision\\.expected\\.time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?if\\s+let\\s+Some\\(refused\\)\\s+=\\s+self\\.check_terminal_children\\(name,\\s+db,\\s+\\&decision\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(Outcome::Done,\\s+Some\\(refused\\)\\)\\);\\s+\\}\\s+TerminalMode::Order\\s+\\}\\s+\\};[\\s\\S]*?let\\s+reply\\s+=\\s+order::seal_terminal\\(\\&self\\.registers,\\s+\\&self\\.options\\.cell,\\s+\\&self\\.db_log\\(db\\),\\s+name,\\s+decision,\\s+mode,\\s+parked_seal\\.as_ref\\(\\)\\)\\.await\\?;",
-        "the successor check uses lineage and refuses an unrecorded cut": "let\\s+birth\\s+=\\s+self\\.storage\\.child_birth\\(db,\\s+successor\\)\\.await\\?;\\s+Ok\\(match\\s+decide::successor_fork\\(birth,\\s+expected\\)\\s+\\{\\s+SuccessorFork::At\\s+=>\\s+None,[\\s\\S]*?SuccessorFork::Unrecorded\\s+=>\\s+return\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),"
+        "only a confirmed fork admits the successor order": "(?s)async fn check_terminal_children\\([^\\n]*\\{\\s*match &decision\\.cause \\{\\s*TerminalCause::Successor\\(successor\\) => self\\.not_forked_at\\(name, db, \\*successor, &decision\\.expected\\)\\.await,.*?async fn not_forked_at\\([^\\n]*\\{\\s*let birth = self\\.storage\\.child_birth\\(db, successor\\)\\.await\\?;\\s*Ok\\(match decide::successor_fork\\(birth, expected\\) \\{\\s*SuccessorFork::At => None,\\s*SuccessorFork::NotAt \\{ fork: None \\} => Some\\(TerminalAnswer::NotForkedAt \\{ fork_cut: None \\}\\),\\s*SuccessorFork::NotAt \\{ fork: Some\\(\\(position, as_of\\)\\) \\} => \\{\\s*let time_micros = match as_of \\{\\s*Some\\(as_of\\) => Some\\(as_of\\),\\s*None => self\\.cut_time\\(name, position\\)\\.await\\.ok\\(\\)\\.flatten\\(\\),\\s*\\};\\s*Some\\(TerminalAnswer::NotForkedAt \\{ fork_cut: Some\\(TerminalCut \\{ position, time_micros \\}\\) \\}\\)\\s*\\}\\s*SuccessorFork::Unrecorded => return Err\\(decide::successor_unrecorded\\(successor\\)\\),\\s*\\}\\)\\s*\\}",
+        "the ended recovery refusal is delivered as gone": "TerminalReply::Refused\\(TerminalRefusal::Gone\\) => TerminalAnswer::Gone,",
+        "a local writer is parked before routing and an ended local head uses recovery": "(?s)pub async fn seal_terminal\\(.*?if matches!\\(decide::place\\(&current, self\\.options\\.me\\), Place::Here\\) \\{\\s*if !self\\.held\\.lock\\(\\)\\.contains_key\\(&db\\) \\{ self\\.wake\\(db, false\\)\\.await\\?; \\}\\s*self\\.park\\(db\\)\\.await\\?;\\s*let Some\\(parked\\) = self\\.head\\(db\\)\\.await\\? else \\{ return Ok\\(\\(Outcome::Gone, None\\)\\) \\};\\s*current = parked;\\s*\\}\\s*let mode = match decide::place\\(&current, self\\.options\\.me\\) \\{\\s*Place::Writer\\(writer\\) => return Ok\\(\\(Outcome::Redirect \\{ writer \\}, None\\)\\),\\s*Place::Ended \\{ moved: Some\\(pool\\) \\} => return Ok\\(\\(Outcome::Elsewhere \\{ pool \\}, None\\)\\),\\s*Place::Ended \\{ moved: None \\} => TerminalMode::Recover,\\s*Place::Here => return Err\\(Anomaly::new\\(AnomalyCategory::Conflict,"
       }
     },
     {
@@ -41,6 +43,57 @@
       ],
       "require": {
         "a cut with no batch time returns absence": "if\\s+position\\s+==\\s+0\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+resident_recorded_time\\(\\&with_batches\\(head\\)\\.await\\?,\\s+storage,\\s+position\\)\\.await[\\s\\S]*?let\\s+reads\\s+=\\s+prefetch\\(head,\\s+storage,\\s+\\&BTreeSet::from\\(\\[ReadKey::BatchTime\\s+\\{\\s+pos:\\s+position\\s+\\}\\]\\),\\s+head\\.cut\\(\\),\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+reads\\.batch_time\\(position\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "require": {
+        "a hot local head must park and only cold heads classify as parked": "Head::End \\{ cause: EndCause::Moved \\{ to: \\(pool, _\\) \\}, \\.\\. \\} => Place::Ended \\{ moved: Some\\(pool_of\\(pool\\)\\) \\},\\s*Head::End \\{ \\.\\. \\} => Place::Ended \\{ moved: None \\},\\s*Head::Hot \\{ writer, \\.\\. \\} if \\*writer != me => Place::Writer\\(\\*writer\\),\\s*Head::Hot \\{ \\.\\. \\} => Place::Here,\\s*Head::Cold \\{ root, \\.\\. \\} => Place::Parked \\{ version: current\\.version, root: root\\.clone\\(\\) \\},",
+        "an unrecorded fork refuses retryably": "Anomaly::new\\(AnomalyCategory::Unavailable, TERMINAL_SUCCESSOR_UNRECORDED, format!\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent.rs"
+      ],
+      "require": {
+        "the successor birth reads the domain store with no placement lookup": "fn child_birth\\(&self, parent: Db, child: Db\\) -> Fut<'_, ChildBirth> \\{\\s*Box::pin\\(async move \\{\\s*let agent = self\\.agent\\(\\)\\?;\\s*let buffers = agent\\.databases\\.storage\\(\\)\\.buffers\\(\\);\\s*rtdb_keys::storage::crypt::lineage::child_birth\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), parent\\.0, child\\.0\\)\\.await\\s*\\}\\)\\s*\\}",
+        "a parked cut resolves its time over the newest stored root": "fn cold_cut_time\\(&self, db: Db, position: u64\\) -> Fut<'_, Option<i64>> \\{\\s*Box::pin\\(async move \\{\\s*let mut database = self\\.agent\\(\\)\\?\\.databases\\.reader_database\\(LineageDbId\\(db\\.0\\)\\)\\.await\\?;\\s*database\\.forks\\(\\)\\.load_newest_root\\(\\)\\.await\\?;\\s*Ok\\(database\\.fork_history\\(\\)\\.restore_cap_time\\(position\\)\\.await\\?\\.map\\(\\|time\\| time\\.0\\)\\)\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+      ],
+      "require": {
+        "recovery refuses an absent or refused register before begin": "let record = current\\.as_ref\\(\\)\\.map\\(\\|record\\| &record\\.value\\.record\\);\\s*if mode == TerminalMode::Recover && matches!\\(record, None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\)\\) \\{\\s*return Ok\\(TerminalReply::Refused\\(TerminalRefusal::Gone\\)\\);\\s*\\}\\s*let deciding = match TerminalRecord::begin\\(record, &decision\\) \\{\\s*Begin::Stands\\(stands\\) => return Ok\\(standing\\(stands, &decision\\)\\),\\s*Begin::Busy => return settle_other\\(registers, cell, log, current\\.ok_or_else\\(busy\\)\\?, &decision, parked\\)\\.await,\\s*Begin::Resume => current\\.ok_or_else\\(busy\\)\\?,\\s*Begin::Decide => \\{\\s*let record = ScopedTerminalRecord \\{\\s*pool: Pool::new\\(log\\.db\\.pool\\.as_str\\(\\)\\), name: name\\.to_owned\\(\\), record: TerminalRecord::Deciding\\(decision\\.clone\\(\\)\\),\\s*\\};\\s*match registers\\.terminals\\(\\)\\.put_terminal\\(",
+        "the terminal ending passes the requested position to the versioned seal": "(?s)async fn ending\\([^\\n]*\\{\\s*let expected_end = Lsn\\(decision\\.expected\\.position\\);\\s*match &decision\\.cause \\{\\s*TerminalCause::Successor\\(_\\) => Ok\\(terminal::decision\\(expected_end, decision\\.memo\\(\\)\\.ok_or_else\\(undecided\\)\\?\\.encode\\(\\)\\)\\),.*?let ending = ending\\(registers, cell, log, decision\\)\\.await\\?;\\s*let next = Next::End\\(ending\\.clone\\(\\)\\);\\s*match log\\.heads\\.seal\\(&log\\.db, head\\.version, next\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/registers/terminal.rs"
+      ],
+      "require": {
+        "only an absent or refused register begins a new decision": "pub fn begin\\([^\\n]*\\{\\s*match current \\{\\s*None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\) => Begin::Decide,\\s*Some\\(TerminalRecord::Deciding\\(deciding\\)\\) if deciding == decision => Begin::Resume,\\s*Some\\(TerminalRecord::Deciding\\(_\\)\\) => Begin::Busy,\\s*Some\\(TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\)\\) => Begin::Stands\\(sealed\\.clone\\(\\)\\),\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "the batch predecessor returns absence when no event was found": "(?s)async fn batch_time\\([^\\n]*\\{.*?if event\\.iid <= target && found\\.as_ref\\(\\)\\.is_none_or\\(\\|found\\| event\\.iid > found\\.iid\\) \\{ found = Some\\(event\\); \\}.*?let Some\\(event\\) = found else \\{ return Ok\\(None\\); \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/terminal.rs"
+      ],
+      "require": {
+        "the log terminal decision retains the expected end": "pub fn decision\\(expected_end: Lsn, memo: NonEmptyMemo\\) -> Ending \\{\\s*Ending::Terminal \\{ expected_end, memo: memo\\.into_bytes\\(\\) \\}\\s*\\}"
       }
     }
   ]

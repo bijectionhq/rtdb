@@ -1,4 +1,4 @@
-import Std
+import RTDB.Serve.Terminal
 
 namespace RTDB.Serve.TerminalSuccessor
 
@@ -78,6 +78,22 @@ theorem a_mismatched_fork_names_its_own_cut (cut expected : Cut)
 
 theorem unrecorded_cannot_pass_as_a_fork (expected : Cut) : successor .unrecorded expected = .unrecorded := rfl
 
+theorem a_non_fork_has_no_fork_cut (expected : Cut) : successor .notForked expected = .notAt none := rfl
+
+inductive ForkPublication where
+  | beforeManifest | childRecorded | parentIndexed | rootPublished
+
+def publishedBirth (phase : ForkPublication) (parent : Nat) (cut : Cut) : Bool × Option Birth :=
+  match phase with
+  | .beforeManifest => (false, none)
+  | .childRecorded => (false, some (.fork parent cut))
+  | .parentIndexed | .rootPublished => (true, some (.fork parent cut))
+
+theorem an_indexed_fork_names_the_birth_cut (phase : ForkPublication) (parent : Nat) (cut : Cut)
+    (indexed : (publishedBirth phase parent cut).1 = true) :
+    childBirth parent true (publishedBirth phase parent cut).2 = .forked cut := by
+  cases phase <;> simp_all [publishedBirth, childBirth]
+
 inductive ForkReservation where
   | missing
   | attached
@@ -144,5 +160,109 @@ theorem no_batches_at_or_below_the_cut_returns_no_recorded_time (cut : Nat) (bat
       by_cases zero : cut = 0
       · simp [lookupTime, zero]
       · simpa [lookupTime, zero, List.find?_cons, outside] using smaller
+
+inductive Placement where
+  | awakeHere | awakeElsewhere | moved | ended
+  | parked (through : Nat) (recorded : Option Int)
+
+def afterLocalPark (observed : Placement) (reread : Option Placement) : Option Placement :=
+  match observed with
+  | .awakeHere => reread
+  | other => some other
+
+inductive Mode where
+  | order | recover
+  deriving DecidableEq
+
+def route (placement : Placement) (expected : Cut) (checked : Check) : Option Mode :=
+  match placement with
+  | .ended => some .recover
+  | .parked through recorded =>
+      if through = expected.position ∧ expectedTime expected.time recorded = true ∧ checked = .atCut then
+        some .order else none
+  | .awakeHere | .awakeElsewhere | .moved => none
+
+theorem an_order_checks_the_parked_position_time_and_successor (placement : Placement) (expected : Cut)
+    (checked : Check) : route placement expected checked = some .order ↔
+      ∃ through recorded, placement = .parked through recorded ∧ through = expected.position ∧
+        expected.time = recorded ∧ checked = .atCut := by
+  cases placement with
+  | parked through recorded =>
+      have order : route (.parked through recorded) expected checked = some .order ↔
+          through = expected.position ∧ expected.time = recorded ∧ checked = .atCut := by
+        by_cases admitted : through = expected.position ∧ expected.time = recorded ∧ checked = .atCut <;>
+          simp [route, an_expected_time_checks_exactly_the_recorded_option, admitted]
+      rw [order]
+      constructor
+      · intro admitted
+        exact ⟨through, recorded, rfl, admitted⟩
+      · rintro ⟨_, _, sameParked, admitted⟩
+        injection sameParked with sameThrough sameRecorded
+        cases sameThrough
+        cases sameRecorded
+        exact admitted
+  | awakeHere | awakeElsewhere | moved | ended => simp [route]
+
+theorem an_awake_local_order_uses_the_head_reread_after_parking (reread : Option Placement)
+    (expected : Cut) (checked : Check) :
+    (afterLocalPark .awakeHere reread).bind (fun head => route head expected checked) =
+      reread.bind (fun head => route head expected checked) := rfl
+
+inductive Admission where
+  | gone | begin (action : Terminal.Begin)
+
+def start (mode : Mode) (record : Option Terminal.Record) (decision : Terminal.Decision) : Admission :=
+  match mode, record with
+  | .recover, none | .recover, some (.refused _ _) => .gone
+  | _, _ => .begin (Terminal.begin record decision)
+
+theorem an_ended_head_without_a_register_returns_gone (expected : Cut) (checked : Check)
+    (decision : Terminal.Decision) :
+    (route .ended expected checked).map (fun mode => start mode none decision) = some .gone := rfl
+
+theorem recovery_cannot_begin_a_new_decision (record : Option Terminal.Record) (decision : Terminal.Decision) :
+    start .recover record decision ≠ .begin .decide := by
+  cases record with
+  | none => simp [start]
+  | some record =>
+      cases record with
+      | deciding other => by_cases same : other = decision <;> simp [start, Terminal.begin, same]
+      | refused | sealed | dropped => simp [start, Terminal.begin]
+
+theorem an_ended_head_cannot_begin_a_new_decision (expected : Cut) (checked : Check)
+    (record : Option Terminal.Record) (decision : Terminal.Decision) :
+    (route .ended expected checked).map (fun mode => start mode record decision) ≠ some (.begin .decide) := by
+  intro begun
+  exact recovery_cannot_begin_a_new_decision record decision (by simpa [route] using begun)
+
+theorem an_ended_head_resumes_a_matching_pending_decision (decision : Terminal.Decision) :
+    start .recover (some (.deciding decision)) decision = .begin .resume := by
+  simp [start, Terminal.begin]
+
+theorem an_ended_head_returns_the_standing_sealed_or_dropped_decision (asked kept : Terminal.Decision) :
+    start .recover (some (.sealed kept)) asked = .begin (.stands kept) ∧
+    start .recover (some (.dropped kept)) asked = .begin (.stands kept) := ⟨rfl, rfl⟩
+
+theorem a_new_decision_requires_a_checked_parked_head (placement : Placement) (expected : Cut)
+    (checked : Check) (record : Option Terminal.Record) (decision : Terminal.Decision)
+    (begun : (route placement expected checked).map (fun mode => start mode record decision) =
+      some (.begin .decide)) :
+    ∃ through recorded, placement = .parked through recorded ∧ through = expected.position ∧
+      expected.time = recorded ∧ checked = .atCut := by
+  apply (an_order_checks_the_parked_position_time_and_successor placement expected checked).mp
+  cases selected : route placement expected checked with
+  | none => simp [selected] at begun
+  | some mode =>
+      cases mode with
+      | order => simp [selected]
+      | recover => exact False.elim (recovery_cannot_begin_a_new_decision record decision (by simpa [selected] using begun))
+
+def terminalEnd (expected actual : Nat) : Option Nat := if expected = actual then some actual else none
+
+theorem a_terminal_seal_installs_only_at_the_checked_position (through actual : Nat)
+    (installed : terminalEnd through actual = some actual) : actual = through := by
+  by_cases same : through = actual
+  · exact same.symm
+  · simp [terminalEnd, same] at installed
 
 end RTDB.Serve.TerminalSuccessor
