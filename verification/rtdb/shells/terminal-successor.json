@@ -139,6 +139,31 @@
       "require": {
         "Heads delivers the cut time from the same head observation": "let\\s+position\\s+=\\s+observed\\.head\\.value\\.recorded\\(\\)\\.0;[\\s\\S]*?Ok\\(ConfirmedHead\\s+\\{\\s+version:\\s+observed\\.head\\.version\\.0,\\s+writer_epoch:\\s+observed\\.writer_epoch,\\s+position,\\s+time_micros:\\s+observed\\.cut\\.time_micros,\\s+frame_digest:\\s+observed\\.cut\\.frame_digest,\\s+kind,\\s+restorable_floor,\\s+\\}\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_move.rs"
+      ],
+      "require": {
+        "pool adoption resolves the moved position through the terminal cut time lookup": "let\\s+old\\s+=\\s+from_log\\.observe_head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+checked\\(\\&from_log,\\s+\\&old\\.head\\.value\\)\\?;\\s+let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&old\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+moved\\s+=\\s+decide::moved_in\\(old\\.head\\.value,\\s+db,\\s+from,\\s+\\&self\\.options\\.pool\\)\\?;[\\s\\S]*?if\\s+self\\.head\\(db\\)\\.await\\?\\.is_none\\(\\)\\s+\\{\\s+let\\s+time\\s+=\\s+if\\s+moved\\.end\\.0\\s+==\\s+0\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.storage\\.cold_cut_time\\(db,\\s+moved\\.end\\.0\\)\\.await\\?\\s+\\};\\s+let\\s+cut\\s+=\\s+RecordedCut::adopted\\(time,\\s+old\\.cut\\.frame_digest\\);\\s+match\\s+log\\.adopt_moved\\(moved\\.root,\\s+moved\\.end,\\s+moved\\.chain,\\s+moved\\.basis,\\s+moved\\.last_masking,\\s+old\\.head\\.version,\\s+cut\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_log.rs"
+      ],
+      "require": {
+        "moved adoption scopes its evidence to the destination and exact position": "ADOPT_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\),\\s+through,\\s+cut\\),\\s+self\\.adopt\\(root,\\s+through,\\s+chain,\\s+basis,\\s+last_masking,\\s+after\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "a positive moved end keeps its source cut": "let\\s+keeps_cut\\s+=\\s+matches!\\(next\\.head,\\s+Head::End\\s+\\{\\s+cause:\\s+logkeeper_contract::EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+logkeeper_contract::EndCause::Moved\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\);\\s+if\\s+at\\s+==\\s+Lsn\\(0\\)\\s+\\|\\|\\s+matches!\\(next\\.head,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+!keeps_cut\\s+\\{\\s+return\\s+Ok\\(RecordedCut::default\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+current\\.head\\.recorded\\(\\)\\s+==\\s+at\\s+\\{\\s+return\\s+Ok\\(\\*cut\\);\\s+\\}",
+        "a fresh cold adoption uses only the supplied cut at the matching destination and position": "if\\s+current\\.head\\.recorded\\(\\)\\s+==\\s+at\\s+\\{\\s+return\\s+Ok\\(\\*cut\\);\\s+\\}\\s+\\}\\s+else\\s+if\\s+matches!\\(next\\.head,\\s+Head::Cold\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+let\\s+Ok\\(Some\\(cut\\)\\)\\s+=\\s+ADOPT_CUT\\.try_with\\(\\|\\(db,\\s+position,\\s+cut\\)\\|\\s+\\{\\s+\\(\\*db\\s+==\\s+next\\.db\\s+\\&\\&\\s+\\*position\\s+==\\s+at\\)\\.then_some\\(\\*cut\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Ok\\(cut\\);\\s+\\}\\s+let\\s+Some\\(\\(log,\\s+codec\\)\\)\\s+=\\s+self\\.source\\.get\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(RecordedCut::default\\(\\)\\);\\s+\\};"
+      }
     }
   ]
 }

@@ -792,6 +792,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
+    def test_terminal_adoption_uses_the_moved_cut_time_and_digest(self):
+        adoption = (
+            "} else if matches!(next.head, Head::Cold { .. })\n"
+            "            && let Ok(Some(cut)) = ADOPT_CUT.try_with(|(db, position, cut)| {\n"
+            "                (*db == next.db && *position == at).then_some(*cut)\n"
+            "            })\n"
+            "        {\n"
+            "            return Ok(cut);\n"
+            "        }"
+        )
+        for law, original, replacement in (
+            ("a fresh cold adoption uses only the supplied cut at the matching destination and position", adoption, "}"),
+            ("a fresh cold adoption uses only the supplied cut at the matching destination and position",
+             "(*db == next.db && *position == at).then_some(*cut)", "Some(*cut)"),
+            ("a positive moved end keeps its source cut",
+             "logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }",
+             "logkeeper_contract::EndCause::Split { .. }"),
+            ("pool adoption resolves the moved position through the terminal cut time lookup",
+             "RecordedCut::adopted(time, old.cut.frame_digest)", "RecordedCut::adopted(time, None)"),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
+
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (
             "let head = self.advance_history_floor(self.database.authority()?).await?;\n"

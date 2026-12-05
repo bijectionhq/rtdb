@@ -205,6 +205,48 @@ theorem an_exposed_restore_retains_the_checked_cap
     exact ⟨rfl, same, a_parked_heads_cut_passes_the_terminal_time_check minimum cut markers batches⟩
   · simp [exposeRestore, same] at exposed
 
+structure AdoptionCut where
+  database : Nat
+  cut : Cut
+  frameDigest : Option Nat
+
+def movedEndDigest (source : AdoptionCut) (position : Nat) : Option Nat :=
+  if position ≠ 0 ∧ source.cut.position = position then source.frameDigest else none
+
+def prepareAdoption (source : AdoptionCut) (minimum : Int) (position : Nat)
+    (markers batches : List (Nat × Int)) : AdoptionCut :=
+  ⟨source.database, parkedCut minimum position markers batches, movedEndDigest source position⟩
+
+def installAdoption (pending : AdoptionCut) (occupied : Bool) (database position : Nat) : Option AdoptionCut :=
+  if occupied = false ∧ pending.database = database ∧ pending.cut.position = position then some pending else none
+
+theorem adoption_can_only_publish_the_requested_databases_cut (pending installed : AdoptionCut)
+    (occupied : Bool) (database position : Nat)
+    (adopted : installAdoption pending occupied database position = some installed) :
+    occupied = false ∧ installed.database = database ∧ installed.cut.position = position ∧ installed = pending := by
+  by_cases eligible : occupied = false ∧ pending.database = database ∧ pending.cut.position = position
+  · have retained : pending = installed := by simpa [installAdoption, eligible] using adopted
+    subst installed
+    exact ⟨eligible.1, eligible.2.1, eligible.2.2, rfl⟩
+  · simp [installAdoption, eligible] at adopted
+
+theorem an_adopted_heads_cut_passes_the_terminal_time_check (source installed : AdoptionCut)
+    (minimum : Int) (position : Nat) (markers batches : List (Nat × Int))
+    (adopted : installAdoption (prepareAdoption source minimum position markers batches)
+      false source.database position = some installed) :
+    expectedTime installed.cut.time (if position = 0 then none else restoreCapTime minimum position markers batches) = true := by
+  have retained := (adoption_can_only_publish_the_requested_databases_cut _ _ _ _ _ adopted).2.2.2
+  rw [retained]
+  exact a_parked_heads_cut_passes_the_terminal_time_check minimum position markers batches
+
+theorem an_adopted_positive_cut_keeps_the_moved_frames_digest (source installed : AdoptionCut)
+    (minimum : Int) (position : Nat) (markers batches : List (Nat × Int))
+    (positive : position ≠ 0) (same : source.cut.position = position)
+    (adopted : installAdoption (prepareAdoption source minimum position markers batches)
+      false source.database position = some installed) : installed.frameDigest = source.frameDigest := by
+  have retained := (adoption_can_only_publish_the_requested_databases_cut _ _ _ _ _ adopted).2.2.2
+  simp [retained, prepareAdoption, movedEndDigest, positive, same]
+
 inductive Placement where
   | awakeHere | awakeElsewhere | moved | ended
   | parked (through : Nat) (recorded : Option Int)

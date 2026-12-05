@@ -38,6 +38,7 @@
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `directory/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
 | P22 successor manifests, checked admission and ended recovery | `keys/src/storage/crypt/lineage.rs`, `fold/src/{placed_roots,persisted/batch_times,persisted/read_set}.rs`, `cell/src/{agent,decide,lifecycle/terminal,lifecycle/terminal/order}.rs`, `store/src/directory/registers/terminal.rs`, and `log/src/terminal.rs` | `RTDB.Serve.TerminalSuccessor`, `shells/terminal-successor.json`, and the pinned Logkeeper `law/src/head.rs` `terminal_end` |
 | P22 Heads and terminal cut time through park and cold restore | `writer/src/multi/{park,restore}.rs`, `log/src/{database_log,scoped_head}.rs`, and `cell/src/{agent,head_evidence,lifecycle/terminal}.rs` | `RTDB.Serve.TerminalSuccessor` and `shells/terminal-successor.json` |
+| P22 moved Heads cut time and source digest | `cell/src/lifecycle/pool_move.rs`, `log/src/{database_log,scoped_head}.rs`, `cell/src/{agent,head_evidence}.rs` | `RTDB.Serve.TerminalSuccessor` adoption laws and `shells/terminal-successor.json` |
 | Terminal split correspondence | `cell/src/lifecycle/terminal{.rs,/order.rs}`, `multi/src/{agent,lifecycle_api}.rs`, `fold/src/placed_roots.rs`, `store/src/directory/{log_ended.rs,registers/terminal.rs}`, and `adapter-server/src/protocol/validate.rs` | `RTDB.Serve.{TerminalSuccessor,Terminal,SealEvidence}` and `shells/{terminal-split,terminal-disposal,seal-evidence}.json` |
 | Held access path correspondence, retired at `6b28d62a2d` | `node/src/node/owned_paths.rs` and the owned path API | Historical `system_time` mount and `shells/held-paths.json` at `6b28d62a2d^` |
 | P23 ordered-index chain, structural replay, and erasure gate | `ordered-index/src/pack.rs` `PackSpan::decode`, `chain`, `PackPages::read`, `ordered-index/src/maintenance.rs` frontier, tail, replay and publication, and `ordered-index/src/tree.rs` `decode_opened_page` | `RTDB.Repr.OrderedPack` and `shells/ordered-packs.json` |
@@ -306,7 +307,9 @@ The time equality law uses the option that storage returns.
 Park and cold restore resolve the time through the same fold lookup as terminal admission.
 At a committed restore marker that lookup uses its cap, mapping `Timestamp::MIN` to absence, and otherwise it uses the batch predecessor.
 The head register binds the parked observation to the version and cut and carries the full time option through restore exposure to Heads.
-Pool adoption currently derives its time from the root's publication timestamp and remains a separate P22 question for a moved restore marker.
+A moved End retains the source cut evidence when it ends at the same positive position.
+Pool adoption resolves the moved position through the same terminal cut-time lookup and pairs it with the source frame digest.
+The destination installs that pair with the newly created cold head only when the adoption's database and position match.
 
 The split check reads each completed fork reservation, both lineage manifests and the immutable filtered birth.
 It compares the birth position, recorded time and filter with the order.

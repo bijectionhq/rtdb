@@ -358,7 +358,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
 - status (already-ended recovery and checked admission): written 5f9bbd6817
 - status (expected time for park and cold restore): written 48854c0988
-- status (expected time after pool adoption): todo
+- status (expected time after pool adoption): claimed: codex-rtdb 2026-12-05T02:43:44+01:00
 - question: Should pool adoption preserve the recorded cut time from the source head or resolve the adopted cut through `restore_cap_time`?
   `CellLifecycle::adopt_moved` adopts the source end's root and position without a `RecordedCut`.
   For a new target head at a positive position, `ScopedHeadRegisters::cut` falls back to `cold_root_time`; an ordinary root returns `root_publish.t_through`.
