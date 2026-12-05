@@ -56,6 +56,7 @@
 | P29 kept receipts and original submit evidence | `writer/src/multi/{adapter_submit,cut_evidence}.rs`, `keys/src/storage/{receipt_seals,seal_archive}.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, and `cell/src/lifecycle.rs` | `RTDB.Serve.SealEvidence` original receipt position and persisted evidence laws and `shells/seal-evidence.json` |
 | P29 restorable floor and annex-bound reclamation | `log/src/{restorable_floor,database_scope,scoped_head,head_feed}.rs`, `writer/src/{domain,multi/flush}.rs`, `erasure/src/passes/{collection,collection/root_objects}.rs`, `fold/src/placed_roots.rs`, `keys/src/storage/seal_archive.rs`, and `cell/src/head_evidence.rs` | `RTDB.Serve.RestorableFloor`, `shells/restorable-floor.json`, and `dependencies/logkeeper-restorable-floor.json` |
 | P29 inherited floor and FORMAT 141 rewind | `cell/src/{head_evidence,lifecycle/restore}.rs`, `adapter-server/src/{heads,protocol/validate}.rs`, `writer/src/multi/{fork,restore}.rs`, `types/src/{applied_cut,sealed_frame}.rs`, `tx/src/replay.rs`, `fold/src/meta/fold_meta/restore.rs`, and `format/src/log_record/wire.rs` | `RTDB.Serve.InheritedRestore`, `RTDB.Core.FoldMetaLaws`, and `shells/inherited-restore.json` |
+| P29 FORMAT 143 pool adoption, scoped inherited proof and archive eligibility | `log/src/{database_scope,scoped_head}.rs`, `cell/src/{lifecycle,lifecycle/pool_move,head_evidence}.rs`, `writer/src/multi/{restore,cut_evidence}.rs`, `keys/src/storage/seal_archive.rs`, and `erasure/src/passes/collection.rs` | `RTDB.Serve.{InheritedRestore,RestorableFloor}`, `RTDB.Erase.ReverseBirth`, and `shells/{terminal-successor,inherited-restore,restorable-floor,reverse-birth}.json` |
 | P29 original and competing terminal recovery | `cell/src/lifecycle/terminal/order.rs` `settle_sealed`, `multi/src/control.rs`, and `adapter-server/src/protocol/anomaly.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | H6 parked fence provenance and terminal settlement | `cell/src/lifecycle/terminal/order.rs` `keep_seal` and `fence_matches`, `types/src/fence_backed.rs`, and the pinned Logkeeper `Checkpoint::verify_evidence`, `FenceCertificate::admits_for` and `law::fence_end` | `RTDB.Serve.SealEvidence` terminal recovery and trusted quorum laws, and `shells/seal-evidence.json` |
 | P29 clause (5) terminal and parked evidence | `adapter-server/src/protocol/{validate,seal_evidence}.rs`, `cell/src/lifecycle/terminal/order.rs` `terminal_evidence`, `store/src/directory/registers/terminal.rs`, and `rust/proto/rtdb.adapter.v1.proto` | `RTDB.Serve.SealEvidence` offline binding, Exact projection and retained-register replay; `shells/seal-evidence.json` |
@@ -284,7 +285,7 @@ The keeper's original signed span or the immutable segment pack supplies the evi
 Awake and parked reclamation use the returned head after the annex raise or a read of the already committed floor.
 The collector takes the database from that log and the cutoff from that head's annex.
 An unfinished or failed raise supplies no new cutoff for deletion, and a crash after a successful raise can leave excess history for a later pass.
-A pack can retire below the committed floor; the batch covering the inclusive floor and the protected birth pack stay.
+A pack can retire strictly below the committed floor, and the pack at the inclusive floor stays until disposal or a later advance.
 Root retirement uses both annex coordinates and protects the newest published basis at or below the effective boundary.
 Heads projects and verifies the floor from the same observation as the recorded cut.
 An annex-only CAS advances the version and preserves the writer epoch, cut, last seal and feed tail.
@@ -298,7 +299,9 @@ The child's Exact singleton birth opening authenticates the fork coordinates, an
 Rewind keeps the birth selection and the accumulated erasure state when it masks the child's later writes.
 FORMAT 141 encodes separate inherited proof arms in the Restored record.
 The writer verifies the Exact marker and reads back the matching saved proof before exposing the new head, and a retry returns that receipt.
-Availability of inherited proof after a pool move with an empty annex remains open in P29.
+FORMAT 143 installs the checked inherited evidence and source annex together in the destination's create-only head write.
+Heads and Rewind use the destination observation, with the committed annex taking precedence over the inherited evidence.
+A declared-loss successor records its checked predecessor basis before its name binds.
 
 H3/H5 binds the writer's salt-prefixed payload to separate digest and leaf domains and commits the encoded header with that leaf.
 The writer adapter constructs and seals one new payload per prepared frame.
@@ -367,4 +370,5 @@ Collection and outside-erasure discovery walk a birth edge only when the catalog
 An unflushed declared-loss successor retains the filtered projection and registers its reverse reference under that catalog's owner.
 A child with a remaining child or open edge keeps its birth record and reverse reference.
 The archive encoder retains the first singleton birth opening and original seal before segment reclamation.
-History retirement skips the birth pack, and a disposal keeps it while child edges remain.
+History retirement and disposal apply the same pack rule to the birth batch.
+The scoped head retains the signed birth opening independently of the archive.

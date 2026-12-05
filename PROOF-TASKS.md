@@ -477,7 +477,7 @@ No prover runs until the final pass: a written task names its checker command in
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
 - status (inherited floor in Heads and restore admissibility): written 6e920c5905
-- status (inherited floor evidence after pool adoption and archive collection): todo
+- status (inherited floor evidence after pool adoption and archive collection): claimed: codex-rtdb 2026-12-05T09:46:08+01:00
 - answered: A pool move carries its floor evidence in the destination head's create.
   An inherited fork carries the parent cut, filter digest and the child's Exact singleton birth seal, and an inherited loss carries the surviving cut and basis checked against the predecessor's lost End before the successor could serve.
   Adoption validates the carried evidence against the moved cut and refuses an inherited floor with empty evidence.
@@ -491,6 +491,10 @@ No prover runs until the final pass: a written task names its checker command in
   Bind `HeadObservation::checked_loss_basis` to the destination observation, with `DatabaseLog::record_declared_loss` checking the old End before the successor name binds.
   Replace the birth-pack exemptions in the reverse-birth proof with independence of the scoped birth proof from pack collection at the floor or on disposal.
   The shell mutation fixtures for terminal adoption and birth-pack collection must target the new create and strict archive predicates in `verification/rtdb/shells/{terminal-successor,restorable-floor,reverse-birth}.json`.
+- proof: The FORMAT 143 create binds the destination and atomically installs the source annex and verified birth evidence.
+  The scoped Heads and Rewind proofs use the same inherited evidence after the source head is unavailable.
+  A declared-loss publication binds the surviving basis to the predecessor's checked End before binding the successor name.
+  Archive collection uses the committed annex's strict cutoff, and collecting the birth pack leaves the scoped birth proof intact.
 - proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal`.
   Require both awake and parked floor-based deletions to consume the `Versioned<Head>` returned by the completed annex CAS, or a linearizable read confirming that the floor already committed.
   Bind the deletion's database and cutoff to that observation's annex and keep the restore basis and evidence at the inclusive floor.

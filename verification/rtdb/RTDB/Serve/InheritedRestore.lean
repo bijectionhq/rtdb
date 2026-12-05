@@ -18,6 +18,7 @@ structure ForkBirth where
   child : Nat
   parent : Nat
   inherited : Cut
+  filterDigest : Nat
   genesisBase : Nat
   openingVerified : Bool
   singleton : Exact
@@ -129,6 +130,107 @@ theorem a_committed_owned_floor_supersedes_the_birth (observed : Observation) (c
     (batch : Option Exact) (committed : observed.annex = some (cut, batch)) :
     effectiveCut observed = cut ∧ floorProof observed = batch.map Proof.exact := by
   simp [effectiveCut, floorProof, committed]
+
+structure AdoptionTarget where
+  cell : Nat
+  pool : Nat
+  database : Nat
+  version : Nat
+  through : Nat
+  deriving DecidableEq
+
+structure AdoptedFloor where
+  target : AdoptionTarget
+  observation : Observation
+
+def carriedThrough (cut : Cut) : Proof → Nat
+  | .forkBirth birth => birth.genesisBase
+  | _ => cut.position
+
+def adoptFloor (target requested : AdoptionTarget) (occupied cold bareAnnex : Bool)
+    (source : Observation) : Option AdoptedFloor :=
+  if occupied = false ∧ cold = true ∧ bareAnnex = true ∧ requested = target ∧ source.database = target.database then
+    (headsFloor source).bind fun (cut, proof) =>
+      if cut.position ≤ target.through ∧ carriedThrough cut proof ≤ target.through then some ⟨target, source⟩ else none
+  else none
+
+theorem adoption_creates_the_requested_head_with_the_source_annex_and_proof
+    {target requested : AdoptionTarget} {occupied cold bareAnnex : Bool}
+    {source : Observation} {installed : AdoptedFloor}
+    (created : adoptFloor target requested occupied cold bareAnnex source = some installed) :
+    occupied = false ∧ cold = true ∧ bareAnnex = true ∧ requested = target ∧
+      installed.target = target ∧ installed.observation = source ∧
+      ∃ cut proof, headsFloor installed.observation = some (cut, proof) ∧
+        cut.position ≤ target.through ∧ carriedThrough cut proof ≤ target.through := by
+  by_cases eligible : occupied = false ∧ cold = true ∧ bareAnnex = true ∧ requested = target ∧ source.database = target.database
+  · cases evidence : headsFloor source with
+    | none => simp [adoptFloor, eligible, evidence] at created
+    | some answer =>
+      obtain ⟨cut, proof⟩ := answer
+      by_cases boundary : cut.position ≤ target.through ∧ carriedThrough cut proof ≤ target.through
+      · have retained : AdoptedFloor.mk target source = installed := by
+          simpa [adoptFloor, eligible, evidence, boundary] using created
+        subst installed
+        exact ⟨eligible.1, eligible.2.1, eligible.2.2.1, eligible.2.2.2.1, rfl, rfl, cut, proof, evidence, boundary⟩
+      · simp [adoptFloor, eligible, evidence, boundary] at created
+  · simp [adoptFloor, eligible] at created
+
+theorem a_moved_forks_heads_and_rewind_use_the_same_scoped_birth_proof
+    {target requested : AdoptionTarget} {occupied cold bareAnnex : Bool} {installed : AdoptedFloor}
+    (database : Nat) (cut : Cut) (birth : ForkBirth)
+    (signed : authenticates database cut (.forkBirth birth))
+    (created : adoptFloor target requested occupied cold bareAnnex ⟨database, .fork cut (some birth), none⟩ = some installed) :
+    headsFloor installed.observation = some (cut, .forkBirth birth) ∧
+      restoreFloorAllows installed.observation cut.position = true := by
+  obtain ⟨_, _, _, _, _, same, _⟩ := adoption_creates_the_requested_head_with_the_source_annex_and_proof created
+  rw [same]
+  exact ⟨by simp [headsFloor, effectiveCut, floorProof, Origin.cut, Origin.evidence, signed],
+    by simp [restoreFloorAllows, effectiveCut, Origin.cut]⟩
+
+theorem a_moved_loss_successor_reads_its_checked_basis_in_the_destination
+    {target requested : AdoptionTarget} {occupied cold bareAnnex : Bool} {installed : AdoptedFloor}
+    (database : Nat) (cut : Cut) (basis : LossBasis)
+    (checked : authenticates database cut (.declaredLoss basis))
+    (created : adoptFloor target requested occupied cold bareAnnex
+      ⟨database, .declaredLoss cut (some basis), none⟩ = some installed) :
+    headsFloor installed.observation = some (cut, .declaredLoss basis) ∧
+      restoreFloorAllows installed.observation cut.position = true := by
+  obtain ⟨_, _, _, _, _, same, _⟩ := adoption_creates_the_requested_head_with_the_source_annex_and_proof created
+  rw [same]
+  exact ⟨by simp [headsFloor, effectiveCut, floorProof, Origin.cut, Origin.evidence, checked],
+    by simp [restoreFloorAllows, effectiveCut, Origin.cut]⟩
+
+theorem an_adopted_committed_annex_keeps_precedence_over_the_birth
+    {target requested : AdoptionTarget} {occupied cold bareAnnex : Bool}
+    {source : Observation} {installed : AdoptedFloor} {cut : Cut} {batch : Option Exact}
+    (committed : source.annex = some (cut, batch))
+    (created : adoptFloor target requested occupied cold bareAnnex source = some installed) :
+    effectiveCut installed.observation = cut ∧ floorProof installed.observation = batch.map Proof.exact := by
+  obtain ⟨_, _, _, _, _, same, _⟩ := adoption_creates_the_requested_head_with_the_source_annex_and_proof created
+  rw [same]
+  exact a_committed_owned_floor_supersedes_the_birth source cut batch committed
+
+theorem a_move_with_no_annex_refuses_to_create_an_inherited_head_without_its_proof
+    (target requested : AdoptionTarget) (occupied cold bareAnnex : Bool) (database : Nat) (cut : Cut) :
+    adoptFloor target requested occupied cold bareAnnex ⟨database, .fork cut none, none⟩ = none ∧
+      adoptFloor target requested occupied cold bareAnnex ⟨database, .declaredLoss cut none, none⟩ = none := by
+  have missing := a_missing_inherited_proof_cannot_be_a_successful_heads_answer database cut
+  simp [adoptFloor, missing.1, missing.2]
+
+def recordLossFloor (database : Nat) (floor : Cut) (endEvidence : LossBasis) : Option LossBasis :=
+  if authenticates database floor (.declaredLoss endEvidence) ∧ endEvidence.endedThrough = floor.position then
+    some endEvidence
+  else none
+
+theorem the_stored_loss_basis_comes_from_the_checked_end_for_its_successor
+    {database : Nat} {floor : Cut} {endEvidence kept : LossBasis}
+    (recorded : recordLossFloor database floor endEvidence = some kept) :
+    kept = endEvidence ∧ authenticates database floor (.declaredLoss kept) ∧ kept.endedThrough = floor.position := by
+  by_cases checked : authenticates database floor (.declaredLoss endEvidence) ∧ endEvidence.endedThrough = floor.position
+  · have same : endEvidence = kept := by simpa [recordLossFloor, checked] using recorded
+    subst kept
+    exact ⟨rfl, checked⟩
+  · simp [recordLossFloor, checked] at recorded
 
 structure Row where
   id : Nat

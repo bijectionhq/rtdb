@@ -83,20 +83,20 @@ structure Pack where
 def retirePack (database : Nat) (observation : FloorObservation) (pack : Pack) : Bool :=
   match confirmedFloor database observation with
   | none => false
-  | some floor => decide (pack.database = database) && !pack.birth && decide (pack.last < floor.position)
+  | some floor => decide (pack.database = database ∧ pack.last < floor.position)
 
 theorem a_retired_pack_is_strictly_below_its_own_committed_floor
     (database : Nat) (observation : FloorObservation) (pack : Pack)
     (retired : retirePack database observation pack = true) :
     ∃ head, (observation = .returned head ∨ observation = .read head) ∧
-      head.database = pack.database ∧ pack.last < head.floor.position ∧ pack.birth = false := by
+      head.database = pack.database ∧ pack.last < head.floor.position := by
   cases selected : confirmedFloor database observation with
   | none => simp [retirePack, selected] at retired
   | some floor =>
-      have eligible : pack.database = database ∧ pack.birth = false ∧ pack.last < floor.position := by
-        simpa [retirePack, selected, and_assoc] using retired
+      have eligible : pack.database = database ∧ pack.last < floor.position := by
+        simpa [retirePack, selected] using retired
       obtain ⟨head, source, named, annex⟩ := confirmed_floor_names_the_head_and_database database observation floor selected
-      exact ⟨head, source, named.trans eligible.1.symm, annex.symm ▸ eligible.2.2, eligible.2.1⟩
+      exact ⟨head, source, named.trans eligible.1.symm, annex.symm ▸ eligible.2⟩
 
 theorem a_pack_covering_the_floor_is_retained (head : Head) (pack : Pack)
     (coversFloor : head.floor.position ≤ pack.last) :
@@ -104,11 +104,15 @@ theorem a_pack_covering_the_floor_is_retained (head : Head) (pack : Pack)
     retirePack head.database (.read head) pack = false := by
   simp [retirePack, confirmedFloor, Nat.not_lt.mpr coversFloor]
 
-def disposePack (hasLineageHolds : Bool) (pack : Pack) : Bool := !(hasLineageHolds && pack.birth)
+def collectablePack (database : Nat) (observation : FloorObservation) (disposed : Bool) (pack : Pack) : Bool :=
+  if disposed then decide (pack.database = database) else retirePack database observation pack
 
-theorem disposal_sweeps_ordinary_packs_independently_of_the_floor (holds : Bool) (pack : Pack)
-    (ordinary : pack.birth = false) : disposePack holds pack = true := by
-  simp [disposePack, ordinary]
+theorem a_pack_is_collectable_strictly_below_the_observed_floor_or_on_disposal
+    (database : Nat) (observation : FloorObservation) (disposed : Bool) (pack : Pack) :
+    collectablePack database observation disposed pack = true ↔ pack.database = database ∧
+      (disposed = true ∨ ∃ floor, confirmedFloor database observation = some floor ∧ pack.last < floor.position) := by
+  cases disposed <;> cases selected : confirmedFloor database observation <;>
+    simp [collectablePack, retirePack, selected]
 
 structure Root where
   database : Nat

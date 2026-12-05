@@ -1,4 +1,5 @@
 import Std
+import RTDB.Serve.RestorableFloor
 
 namespace RTDB.Erase.ReverseBirth
 
@@ -158,24 +159,34 @@ theorem a_forgotten_birth_cannot_qualify_an_outgoing_reference
 structure BirthEvidence where
   segment : Option Nat
   archive : Option Nat
+  scopedHead : Option Nat
 
 def keepBirthBatch (evidence : BirthEvidence) : BirthEvidence :=
   { evidence with archive := evidence.archive.or evidence.segment }
 
-def retiredByFloor (birth : Bool) (last floor : Nat) : Bool :=
-  !birth && decide (last < floor)
+theorem the_archived_birth_batch_survives_segment_key_drop (batch : Nat) (head : Option Nat) :
+    { keepBirthBatch ⟨some batch, none, head⟩ with segment := none }.archive = some batch := rfl
 
-def keptDuringDisposal (birth : Bool) (children openEdges : Nat) : Bool :=
-  birth && decide (children ≠ 0 ∨ openEdges ≠ 0)
+open RTDB.Serve.RestorableFloor in
+def collectBirthPack (database last : Nat) (observed : FloorObservation) (disposed : Bool)
+    (evidence : BirthEvidence) : BirthEvidence :=
+  if collectablePack database observed disposed ⟨database, last, true⟩ then
+    { evidence with archive := none }
+  else evidence
 
-theorem the_archived_birth_batch_survives_segment_key_drop (batch : Nat) :
-    { keepBirthBatch ⟨some batch, none⟩ with segment := none }.archive = some batch := rfl
+open RTDB.Serve.RestorableFloor in
+theorem collecting_a_birth_pack_does_not_change_scoped_birth_evidence (database last : Nat)
+    (observed : FloorObservation) (disposed : Bool) (evidence : BirthEvidence) :
+    (collectBirthPack database last observed disposed evidence).scopedHead = evidence.scopedHead := by
+  unfold collectBirthPack
+  split <;> rfl
 
-theorem history_retirement_keeps_the_birth_pack (last floor : Nat) :
-    retiredByFloor true last floor = false := rfl
-
-theorem disposal_keeps_the_birth_pack_until_the_final_edge_leaves (children openEdges : Nat) :
-    keptDuringDisposal true children openEdges = true ↔ children ≠ 0 ∨ openEdges ≠ 0 := by
-  simp [keptDuringDisposal]
+open RTDB.Serve.RestorableFloor in
+theorem an_eligible_birth_pack_can_be_collected_with_its_scoped_proof_intact (database last : Nat)
+    (observed : FloorObservation) (disposed : Bool) (evidence : BirthEvidence)
+    (collectable : collectablePack database observed disposed ⟨database, last, true⟩ = true) :
+    (collectBirthPack database last observed disposed evidence).archive = none ∧
+      (collectBirthPack database last observed disposed evidence).scopedHead = evidence.scopedHead := by
+  simp [collectBirthPack, collectable]
 
 end RTDB.Erase.ReverseBirth

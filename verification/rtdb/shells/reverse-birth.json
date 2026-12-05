@@ -8,7 +8,7 @@
         "a sharing probe uses the birth catalog and historical erasure successors": "async fn shares\\([\\s\\S]*?self\\.reclamation\\.reach_catalogs\\(&\\[db_root\\(root\\.0, root\\.1, root\\.2\\)\\], &mut objects, true\\)\\.await\\?;[\\s\\S]*?!self\\.objects\\[&root\\]\\.is_disjoint\\(wanted\\)",
         "disposal forgets the birth reference only after child and open edges leave": "pub\\(crate\\) async fn forget_ended\\([\\s\\S]*?if !lineage::children\\(store, db_id\\)\\.await\\?\\.is_empty\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{[\\s\\S]*?let reference = lineage::incoming_birth_catalog\\(store, db_id\\)\\.await\\?;[\\s\\S]*?lineage_secrets::forget_birth\\(store, db_id\\)\\.await\\?;\\s*if let Some\\(\\(owner, _\\)\\) = reference \\{\\s*lineage::release_birth_root\\(store, owner, db_id\\)\\.await\\?;",
         "disposal sweeps the archive under the tombstone": "async fn sweep_disposed\\([\\s\\S]*?rtdb_keys::storage::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\), db_id\\),[\\s\\S]*?for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;[\\s\\S]*?if !rtdb_keys::storage::disposal::disposed\\(store, db_id\\)\\.await\\? \\{[\\s\\S]*?self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;",
-        "orphan collection uses the committed archive floor or disposal": "async fn collect_orphans\\([\\s\\S]*?let expired: BTreeSet<_> = match head \\{\\s*Some\\(head\\) => archive\\.retired\\(RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.position\\)\\.await\\?[\\s\\S]*?expired\\.contains\\(\\*key\\) \\|\\| \\(!kept\\.contains\\(\\*key\\)\\s*&& \\(family\\.disposed \\|\\| !rtdb_keys::storage::receipt_seals::owns",
+        "orphan collection uses the committed archive floor or disposal": "let\\s+expired:\\s+BTreeSet<_>\\s+=\\s+match\\s+head\\s+\\{\\s+Some\\(head\\)\\s+=>\\s+archive\\.retired\\(RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.position\\)\\.await\\?\\s+\\.into_iter\\(\\)\\.collect\\(\\),\\s+None\\s+=>\\s+BTreeSet::new\\(\\),\\s+\\};(?:(?!\\n    \\})[\\s\\S])*?let\\s+kept\\s+=\\s+self\\.unrooted\\(db\\)\\.await\\?;\\s+let\\s+ended:\\s+Vec<_>\\s+=\\s+ended\\.into_iter\\(\\)\\.filter\\(\\|\\(key,\\s+_\\)\\|\\s+\\{\\s+expired\\.contains\\(\\*key\\)\\s+\\|\\|\\s+\\(!kept\\.contains\\(\\*key\\)\\s+\\&\\&\\s+\\(family\\.disposed\\s+\\|\\|\\s+!rtdb_keys::storage::receipt_seals::owns\\(self\\.storage\\.domain_name\\(\\),\\s+db,\\s+key\\)\\)\\)\\s+\\}\\)\\.collect\\(\\);",
         "collection delegates its candidate check to reclaim": "rtdb_reclaim::collection::reach\\(\\&mut\\s+current,\\s+\\&mut\\s+self\\.probes,\\s+db,\\s+key,\\s+readers\\)\\.await",
         "collection uses the checked lineage registers in both directions": "Ok\\(lineage::incoming_birth_catalog\\(store,\\s+child\\)\\.await\\?[\\s\\S]*?Ok\\(lineage::live_birth_catalogs\\(store,\\s+parent\\)\\.await\\?\\.into_iter\\(\\)",
         "a protected birth page is read from the index page walk": "let\\s+pages\\s+=\\s+reachable_index_pages\\([\\s\\S]*?Ok\\(self\\.pages\\(root\\)\\.await\\?\\.contains\\(key\\)\\)",
@@ -97,6 +97,14 @@
       ],
       "require": {
         "an incoming reference follows loss lineage to its catalog owner": "pub async fn incoming_birth_catalog\\([\\s\\S]*?if\\s+!seen\\.insert\\(birth\\.database\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb/lineage\\-cycle\",\\s+\"A\\s+database's\\s+lineage\\s+contains\\s+a\\s+parent\\s+cycle\"\\)\\);\\s+\\}\\s*if\\s+let\\s+Some\\(\\(at,\\s+digest\\)\\)\\s+=\\s+birth_root_reference\\(store,\\s+birth\\.database,\\s+child\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(\\(birth\\.database,\\s+\\(at,\\s+digest\\)\\)\\)\\);\\s+\\}\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+break;\\s+\\}\\s+parent\\s+=\\s+lineage\\(store,\\s+birth\\.database\\)\\.await\\?\\.born_of;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the scoped birth proof is installed independently of the archive": "let\\s+bytes\\s+=\\s+encode_with_birth\\(epoch,\\s+cut,\\s+raw,\\s+BirthEvidence\\s+\\{\\s+fork:\\s+\\&evidence,\\s+\\.\\.prior\\s+\\},\\s+last_seal\\);\\s+match\\s+self\\.write_head\\(\\&head,\\s+\\&key,\\s+bytes,\\s+Condition::Matches\\(tag\\),\\s+Some\\(\\(ChangeKind::Forked,\\s+\\&evidence\\)\\)\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Err\\(RegisterError::Lost\\)\\s+=>\\s+continue,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(read_error\\(error\\)\\),\\s+\\}"
       }
     }
   ]

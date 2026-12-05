@@ -351,7 +351,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
-    def test_the_singleton_birth_pack_survives_history_and_descendant_disposal(self):
+    def test_scoped_birth_proof_survives_archive_collection(self):
+        strict = ("Ok(self.ranges().await?.into_iter().filter(|(range, _)| range.last < floor)\n"
+                  "            .map(|(_, key)| key).collect())")
+        exempt_birth = ("let ranges = self.ranges().await?;\n"
+                        "        let birth = self.first_birth(&ranges).await?.map(|(_, key)| key);\n"
+                        "        Ok(ranges.into_iter().filter(|(range, key)| range.last < floor && birth.as_ref() != Some(key))\n"
+                        "            .map(|(_, key)| key).collect())")
         for law, original, replacement in (
             ("closing the first fork edge leaves the separate reverse reference",
              "edit(store, parent, |lineage| lineage.edges.remove(&child).is_some()).await",
@@ -360,12 +366,13 @@ class ShellTests(unittest.TestCase):
              "if birth && seals[0].last != first { return Err(malformed()); }", ""),
             ("the rolled segment archives evidence before its per-record punctures",
              "database.write_view().keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;", ""),
-            ("history retirement skips the birth pack",
-             " && birth != Some(key)", ""),
-            ("disposal sweeps ordinary packs while keeping a birth pack held by child edges",
-             "if birth.as_ref() == Some(&key) { continue; }", ""),
-            ("orphan collection keeps the birth pack while disposal has child edges",
-             "birth.as_ref() != Some(*key) && ", ""),
+            ("archive retirement applies to birth packs", strict, exempt_birth),
+            ("disposal sweeps the archive under the tombstone", "for key in listed {\n            family.refresh(db_id).await?;",
+             'for key in listed {\n            if ledger_kept && key.as_str().contains("/packs/") { continue; }\n            family.refresh(db_id).await?;'),
+            ("orphan collection uses the committed archive floor or disposal", "expired.contains(*key) || (!kept.contains(*key)",
+             "!kept.contains(*key) && (!expired.contains(*key)"),
+            ("the scoped birth proof is installed independently of the archive",
+             "BirthEvidence { fork: &evidence, ..prior }", "prior"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
@@ -882,19 +889,20 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
     def test_terminal_adoption_uses_the_moved_cut_time_and_digest(self):
-        adoption = (
-            "} else if matches!(next.head, Head::Cold { .. })\n"
-            "            && let Ok(Some(cut)) = ADOPT_CUT.try_with(|(db, position, cut)| {\n"
-            "                (*db == next.db && *position == at).then_some(*cut)\n"
-            "            })\n"
-            "        {\n"
-            "            return Ok(cut);\n"
-            "        }"
-        )
+        adoption = "if self.db != next.db || self.through != next.head.recorded() || self.version != next.version"
+        atomic = "let next = HeadRecord { annex: adoption.annex.clone(), ..next };"
+        encode = "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);"
+        matching = "a fresh cold adoption uses only the supplied cut at the matching destination and position"
         for law, original, replacement in (
-            ("a fresh cold adoption uses only the supplied cut at the matching destination and position", adoption, "}"),
-            ("a fresh cold adoption uses only the supplied cut at the matching destination and position",
-             "(*db == next.db && *position == at).then_some(*cut)", "Some(*cut)"),
+            (matching, adoption, "if self.version != next.version"),
+            (matching, atomic, "let next = next;"),
+            (matching, encode, encode.replace(", birth,", ", BirthEvidence::default(),")),
+            ("adoption verifies the inherited proof for the recorded origin under the empty annex",
+             "if !has_floor { return Err(Refusal::InvalidBasis); }", ""),
+            ("adoption bounds carried floor evidence by the moved cut",
+             "if annex.position > self.through.0 { return Err(Refusal::InvalidBasis); }", ""),
+            ("pool adoption checks the raised floor seal before it creates the destination",
+             "VerifiedSeal::verify(&witness.genesis, &seal).is_ok()", "true"),
             ("a positive moved end keeps its source cut",
              "logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }",
              "logkeeper_contract::EndCause::Split { .. }"),
@@ -902,6 +910,20 @@ class ShellTests(unittest.TestCase):
              "RecordedCut::adopted(time, old.cut.frame_digest)", "RecordedCut::adopted(time, None)"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
+
+    def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
+        for law, original, replacement in (
+            ("the loss retry stores the basis before it binds the successor", "self.keep_declared_loss(db, successor, &current.value).await?;", ""),
+            ("a new loss declaration stores the basis before it binds the successor", "self.keep_declared_loss(db, successor, &ended.value).await?;", ""),
+            ("scoped Heads reads the checked loss and fork proof from the same observation",
+             "head.checked_loss_basis(&log.db).map_err(log_error)?", "rtdb_writer::declared_loss_floor(log, registers.shared()).await?"),
+            ("scoped rewind uses the retained loss basis for its recorded predecessor",
+             ".filter(|(_, proof)| proof.predecessor == predecessor)", ""),
+            ("scoped rewind reads the fork birth from the observation",
+             "if birth.is_some() || log.scoped_heads.is_some() { return Ok(birth); }", "if birth.is_some() { return Ok(birth); }"),
+            ("a scoped head encodes separate fork and loss evidence slots", "let (loss, bytes) = take_evidence(bytes)?;", "let loss = &[];"),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
 
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (
@@ -934,7 +956,7 @@ class ShellTests(unittest.TestCase):
 
     def test_restorable_floor_retains_its_root_and_original_batch(self):
         for law, original, replacement in (
-            ("a pack at the inclusive floor and the birth pack stay", "range.last < floor", "range.last <= floor"),
+            ("every pack at the inclusive floor stays", "range.last < floor", "range.last <= floor"),
             ("root retirement excludes the restore basis at the floor", "Some(*index) != floor_root && ", ""),
             ("archive retirement uses only the confirmed annex",
              "archive.retired(RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position)",

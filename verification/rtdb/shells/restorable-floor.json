@@ -68,7 +68,8 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "the committed floor is the only floor that can skip a pack": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s+if\\s+through\\.0\\s+<\\s+floor\\.position\\s+\\|\\|\\s+archive\\.contains\\(range\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}"
+        "the committed floor is the only floor that can skip a pack": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s+if\\s+through\\.0\\s+<\\s+floor\\.position\\s+\\|\\|\\s+archive\\.contains\\(range\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}",
+        "archive recovery skips a pack only below the observed annex or if already present": "let\\s+head\\s+=\\s+seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\.map_err\\(log_error\\)\\?;(?:(?!\\n    \\})[\\s\\S])*?if\\s+end\\.0\\s+<\\s+floor\\.position\\s+\\|\\|\\s+archive\\.contains\\(archive_range\\(segment,\\s+end\\)\\)\\.await\\?\\s+\\{\\s+continue;\\s+\\}"
       }
     },
     {

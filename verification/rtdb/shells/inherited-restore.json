@@ -5,7 +5,8 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "a committed owned floor precedes the inherited evidence": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+value\\s+=\\s+\\&head\\.head\\.value;\\s+let\\s+at\\s+=\\s+Lsn\\(floor\\.position\\);\\s+if\\s+floor\\.position\\s+>\\s+0\\s+\\{[\\s\\S]*?return\\s+Ok\\(FloorEvidence::Exact\\s+\\{\\s+floor,\\s+witness\\s+\\}\\);\\s+\\}\\s+let\\s+loss\\s+=\\s+if\\s+log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+head\\.checked_loss_basis\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\}\\s+else\\s+\\{\\s+rtdb_writer::declared_loss_floor\\(log,\\s+registers\\.shared\\(\\)\\)\\.await\\?\\s+\\};\\s+if\\s+let\\s+Some\\(\\(floor,\\s+proof\\)\\)\\s+=\\s+loss\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::DeclaredLoss\\s+\\{\\s+floor,\\s+proof\\s+\\}\\);\\s+\\}\\s+if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}[\\s\\S]*?if\\s+matches!\\(value,\\s+Head::Cold\\s+\\{\\s+basis:\\s+RootBasis::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RootBasis::Lost\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(floor_unavailable\\(\\)\\);\\s+\\}"
+        "a committed owned floor precedes the inherited evidence": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+value\\s+=\\s+\\&head\\.head\\.value;\\s+let\\s+at\\s+=\\s+Lsn\\(floor\\.position\\);\\s+if\\s+floor\\.position\\s+>\\s+0\\s+\\{[\\s\\S]*?return\\s+Ok\\(FloorEvidence::Exact\\s+\\{\\s+floor,\\s+witness\\s+\\}\\);\\s+\\}\\s+let\\s+loss\\s+=\\s+if\\s+log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+head\\.checked_loss_basis\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\}\\s+else\\s+\\{\\s+rtdb_writer::declared_loss_floor\\(log,\\s+registers\\.shared\\(\\)\\)\\.await\\?\\s+\\};\\s+if\\s+let\\s+Some\\(\\(floor,\\s+proof\\)\\)\\s+=\\s+loss\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::DeclaredLoss\\s+\\{\\s+floor,\\s+proof\\s+\\}\\);\\s+\\}\\s+if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}[\\s\\S]*?if\\s+matches!\\(value,\\s+Head::Cold\\s+\\{\\s+basis:\\s+RootBasis::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RootBasis::Lost\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(floor_unavailable\\(\\)\\);\\s+\\}",
+        "scoped Heads reads the checked loss and fork proof from the same observation": "let\\s+loss\\s+=\\s+if\\s+log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+head\\.checked_loss_basis\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\}\\s+else\\s+\\{\\s+rtdb_writer::declared_loss_floor\\(log,\\s+registers\\.shared\\(\\)\\)\\.await\\?\\s+\\};\\s+if\\s+let\\s+Some\\(\\(floor,\\s+proof\\)\\)\\s+=\\s+loss\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::DeclaredLoss\\s+\\{\\s+floor,\\s+proof\\s+\\}\\);\\s+\\}\\s+if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}\\s+if\\s+log\\.scoped_heads\\.is_none\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(history\\)\\s+=\\s+history\\s+\\&\\&\\s+let\\s+Some\\(birth\\)\\s+=\\s+history\\.kept_birth\\(log\\)\\.await\\?"
       }
     },
     {
@@ -84,6 +85,45 @@
       ],
       "require": {
         "format 141 carries the two inherited proofs as distinct arms": "RestoreCutProof::ForkBirth\\(birth\\)\\s+=>\\s+RestoreProof::ForkBirth\\(birth\\.clone\\(\\)\\),\\s+RestoreCutProof::DeclaredLoss\\(loss\\)\\s+=>\\s+RestoreProof::DeclaredLoss\\(RestoreLoss\\s+\\{\\s+predecessor:\\s+loss\\.predecessor\\.to_vec\\(\\),\\s+basis:\\s+loss\\.basis\\.clone\\(\\),\\s+\\}\\),[\\s\\S]*?RestoreProof::ForkBirth\\(birth\\)\\s+=>\\s+RestoreCutProof::ForkBirth\\(birth\\),\\s+RestoreProof::DeclaredLoss\\(loss\\)\\s+=>\\s+RestoreCutProof::DeclaredLoss\\(DeclaredLossBasis\\s+\\{\\s+predecessor:\\s+loss\\.predecessor\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?,\\s+basis:\\s+loss\\.basis,\\s+\\}\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "scoped rewind uses the retained loss basis for its recorded predecessor": "if\\s+log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+return\\s+observed\\.checked_loss_basis\\(\\&log\\.db\\)\\.map_err\\(log_anomaly\\)\\?\\s+\\.filter\\(\\|\\(_,\\s+proof\\)\\|\\s+proof\\.predecessor\\s+==\\s+predecessor\\)\\.ok_or_else\\(missing_restore_evidence\\);\\s+\\}",
+        "scoped rewind reads the fork birth from the observation": "let\\s+birth\\s+=\\s+observed\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_anomaly\\)\\?;\\s+if\\s+birth\\.is_some\\(\\)\\s+\\|\\|\\s+log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(birth\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "a scoped head observation decodes the loss basis from its own bytes": "pub\\s+fn\\s+checked_loss_basis\\(\\&self,\\s+db:\\s+\\&DbRef\\)\\s+\\->\\s+ReadResult<Option<\\(RestorableFloor,\\s+DeclaredLossBasis\\)>>\\s+\\{\\s+decode_loss\\(db,\\s+self\\.register\\.as_ref\\(\\)\\.map_or\\(\\&\\[\\],\\s+\\|register\\|\\s+register\\.loss\\.as_ref\\(\\)\\)\\)\\s+\\}",
+        "a scoped head encodes separate fork and loss evidence slots": "fn\\s+split_birth\\(bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Option<\\(BirthEvidence<'_>,\\s+\\&\\[u8\\]\\)>\\s+\\{\\s+let\\s+\\(_,\\s+bytes\\)\\s+=\\s+bytes\\.strip_prefix\\(TAG\\)\\?\\.split_first_chunk::<16>\\(\\)\\?;\\s+let\\s+\\(fork,\\s+bytes\\)\\s+=\\s+take_evidence\\(bytes\\)\\?;\\s+let\\s+\\(loss,\\s+bytes\\)\\s+=\\s+take_evidence\\(bytes\\)\\?;\\s+Some\\(\\(BirthEvidence\\s+\\{\\s+fork,\\s+loss\\s+\\},\\s+bytes\\)\\)\\s+\\}",
+        "publishing loss evidence requires the scoped cold head at its floor": "if\\s+head\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+if\\s+!prior\\.loss\\.is_empty\\(\\)\\s+\\{\\s+return\\s+if\\s+prior\\.loss\\s+==\\s+evidence\\.as_slice\\(\\)\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(Refusal::Corrupted\\)\\s+\\};\\s+\\}\\s+if\\s+!matches!\\(head\\.head,\\s+Head::Cold\\s+\\{\\s+through,\\s+\\.\\.\\s+\\}\\s+if\\s+through\\.0\\s+==\\s+floor\\.position\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\);\\s+\\}\\s+let\\s+bytes\\s+=\\s+encode_with_birth\\(epoch,\\s+cut,\\s+raw,\\s+BirthEvidence\\s+\\{\\s+loss:\\s+\\&evidence,\\s+\\.\\.prior\\s+\\},\\s+last_seal\\);\\s+match\\s+self\\.write_head\\(\\&head,\\s+\\&key,\\s+bytes,\\s+Condition::Matches\\(tag\\),\\s+None\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Err\\(RegisterError::Lost\\)\\s+=>\\s+continue,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(read_error\\(error\\)\\),\\s+\\}",
+        "the scoped codec writes evidence in the same fork then loss order": "bytes\\.extend_from_slice\\(TAG\\);\\s+bytes\\.extend_from_slice\\(uuid::Uuid::new_v4\\(\\)\\.as_bytes\\(\\)\\);\\s+for\\s+evidence\\s+in\\s+\\[birth\\.fork,\\s+birth\\.loss\\]\\s+\\{\\s+bytes\\.extend_from_slice\\(\\&\\(evidence\\.len\\(\\)\\s+as\\s+u32\\)\\.to_be_bytes\\(\\)\\);\\s+bytes\\.extend_from_slice\\(evidence\\);\\s+\\}\\s+bytes\\.extend_from_slice\\(\\&epoch\\.to_be_bytes\\(\\)\\);",
+        "the scoped birth decoder accepts the verified singleton for the same database across pools": "fn\\s+decode_birth\\(db:\\s+\\&DbRef,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+ReadResult<Option<SealedBirth>>\\s+\\{\\s+if\\s+bytes\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+birth\\s+=\\s+SealedBirth::decode\\(bytes\\)\\.map_err\\(\\|_\\|\\s+Refusal::Corrupted\\)\\?;\\s+if\\s+!birth\\.witness\\.genesis\\.db\\.same_database\\(db\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+Ok\\(Some\\(birth\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle.rs"
+      ],
+      "require": {
+        "the loss retry stores the basis before it binds the successor": "Loss::Declared\\s+=>\\s+\\{\\s+self\\.keep_declared_loss\\(db,\\s+successor,\\s+\\&current\\.value\\)\\.await\\?;\\s+self\\.registers\\.names\\(\\)\\.put_name\\(\\&self\\.options\\.pool,\\s+name,\\s+Some\\(\\&observed\\),\\s+\\&NameRecord::bound\\(successor\\)\\)\\.await\\?;",
+        "a new loss declaration stores the basis before it binds the successor": "self\\.keep_declared_loss\\(db,\\s+successor,\\s+\\&ended\\.value\\)\\.await\\?;\\s+self\\.drop_writer\\(db\\)\\.await;\\s+(?://[^\\n]*\\n\\s*)?let\\s+observed\\s+=\\s+self\\.registers\\.names\\(\\)\\.name\\(\\&self\\.options\\.pool,\\s+name\\)\\.await\\?;\\s+if\\s+observed\\.as_ref\\(\\)\\.and_then\\(\\|observed\\|\\s+observed\\.value\\.serving\\(\\)\\)\\s+==\\s+Some\\(db\\)\\s+\\{\\s+self\\.registers\\.names\\(\\)\\.put_name\\(\\&self\\.options\\.pool,\\s+name,\\s+observed\\.as_ref\\(\\),\\s+\\&NameRecord::bound\\(successor\\)\\)\\.await\\?;",
+        "loss publication uses the recorded successor birth cut": "let\\s+log\\s+=\\s+self\\.db_log\\(successor\\);\\s+if\\s+log\\.scoped_heads\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+cut\\s+=\\s+self\\.storage\\.birth\\.birth_cut\\(successor\\)\\.await\\?;\\s+let\\s+floor\\s+=\\s+rtdb_log::restorable_floor::RestorableFloor\\s+\\{\\s+position:\\s+cut\\.position,\\s+time_micros:\\s+cut\\.time_micros\\s+\\};\\s+log\\.record_declared_loss\\(\\&self\\.db_log\\(db\\),\\s+ended,\\s+floor\\)\\.await\\.map_err\\(log_error\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/types/src/sealed_frame.rs"
+      ],
+      "require": {
+        "the carried fork birth decodes and verifies the original signed opening": "let\\s+witness\\s+=\\s+WriterSeal::decode\\(witness\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+frame\\s+=\\s+FrameProof\\s+\\{\\s+opening:\\s+FrameOpening::decode\\(opening\\)\\?,\\s+path:\\s+PlainCommitmentPath\\s+\\{\\s+index:\\s+0,\\s+siblings:\\s+Vec::new\\(\\)\\s+\\},\\s+\\};\\s+let\\s+birth\\s+=\\s+Self\\s+\\{\\s+witness,\\s+frame\\s+\\};\\s+birth\\.verify\\(\\)\\?;\\s+Ok\\(birth\\)"
       }
     }
   ]
