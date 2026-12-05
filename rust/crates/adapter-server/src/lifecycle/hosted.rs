@@ -494,13 +494,13 @@ impl LifecycleApi {
                                 database_id: wire(resolved.db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
                             }),
                             source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
-                            exact: restore_cut_anchor(cut.mark.cap, cut.exact.as_ref())?,
+                            proof: Some(restore_cut_proof(cut.mark.cap, cut.mark.cap_time_micros, &cut.proof)?),
                         }),
                         Some(proto::RestoreMarkerEvidence {
                             cut: Some(proto::Cut {
                                 database_id: wire(resolved.db), position: cut.mark.at, time_micros: cut.mark.cap_time_micros,
                             }),
-                            exact: restore_cut_anchor(cut.mark.at, Some(&cut.marker))?,
+                            exact: Some(restore_cut_anchor(&cut.marker)?),
                         }),
                     ),
                     None => (None, None, None),
@@ -898,15 +898,25 @@ fn window_secs(micros: Option<u64>) -> Result<Option<u64>> {
     }
 }
 
-fn restore_cut_anchor(position: u64, exact: Option<&rtdb_types::applied_cut::RestoredCutSeal>) -> Result<Option<proto::ReadCutEvidence>> {
+fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_types::applied_cut::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
+    use rtdb_types::{applied_cut::RestoreCutProof, sealed_frame::SealedBirth};
+    use proto::restore_cut_evidence::Proof;
+    Ok(match proof {
+        RestoreCutProof::Genesis => Proof::Exact(proto::ReadCutEvidence {
+            anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})), sealed: None,
+        }),
+        RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(exact)?),
+        RestoreCutProof::ForkBirth(bytes) => Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?),
+        RestoreCutProof::DeclaredLoss(loss) => Proof::DeclaredLoss(crate::heads::declared_loss_evidence(position, time_micros, loss)),
+    })
+}
+
+fn restore_cut_anchor(exact: &rtdb_types::applied_cut::RestoredCutSeal) -> Result<proto::ReadCutEvidence> {
     use proto::read_cut_evidence::{Anchor, Record};
-    if position == 0 {
-        return Ok(Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(Empty {})), sealed: None }));
-    }
-    exact.map(|exact| Ok(proto::ReadCutEvidence {
+    Ok(proto::ReadCutEvidence {
         anchor: Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&exact.frame_digest) })),
         sealed: custody_seal(Some(&exact.sealed))?,
-    })).transpose()
+    })
 }
 
 /// The scope of a lifecycle request: a 16-byte database id and its writer epoch.

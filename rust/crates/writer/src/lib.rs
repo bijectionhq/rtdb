@@ -30,7 +30,7 @@ pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::cut_evidence::read_kept_cut;
 pub use multi::flush::{FlushRead, FlushWriter};
 pub use multi::pipeline::{WriteView, Writes};
-pub use multi::restore::{RecordedRestore, Restored};
+pub use multi::restore::{RecordedRestore, Restored, declared_loss_floor};
 pub use multi::store_hold::StoreRetention;
 pub use multi::StoreReadTurn;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};

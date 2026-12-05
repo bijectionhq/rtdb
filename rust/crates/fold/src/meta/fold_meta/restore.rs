@@ -67,7 +67,10 @@ pub enum FeedRestore {
 }
 
 impl<K> Restore<K> {
-    pub fn mark(&self) -> RestoreMark { RestoreMark { position: self.position, cap: self.cap, at: self.at } }
+    pub fn mark(&self) -> RestoreMark {
+        let cap = self.scope_change.as_ref().map_or(self.cap, |scope| scope.cut_time_micros.map_or(Timestamp::MIN, Timestamp));
+        RestoreMark { position: self.position, cap, at: self.at }
+    }
 }
 
 impl FoldMeta {

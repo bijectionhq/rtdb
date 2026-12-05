@@ -138,7 +138,7 @@ impl CellLifecycle {
             .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
             database: db.0.into_bytes(), retry_digest: retry, predecessor_epoch: predecessor.r#ref.writer_epoch, successor_epoch,
-            pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None, exact_cut: None,
+            pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None, proof: None,
             kept_database: kept.map(|kept| kept.0.into_bytes()),
         };
         let restored = self.storage.cold_restore(db, log, to, version, scope_change).await?;
@@ -167,7 +167,7 @@ fn recorded_receipt(recorded: RecordedRestore) -> Result<(Outcome, Option<Db>, O
             mark: RestoreMark { cap: restore.position, at: restore.at, cap_time_micros: scope.cut_time_micros },
             source_through: restore.through,
             source_root: restore.root,
-            exact: scope.exact_cut,
+            proof: scope.proof.ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no cut evidence"))?,
             marker: recorded.marker,
         }),
     };

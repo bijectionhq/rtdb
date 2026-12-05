@@ -357,16 +357,19 @@ contract DomainCollection {
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 
     @invariant RestoreInPlace
-        -- Rewind names the database's serving scope and an exact committed, surviving cut within its history window.
+        -- Rewind names the database's serving scope and a surviving cut at or above its restorable floor.
         -- A position that was never written receives CutUnsealable and a cut outside surviving history receives CutRetired.
         -- The administration path resolves a requested time to a surviving cut before ordering Rewind.
         -- The database keeps its log, vault, keys and descendants.
         -- A restore that undoes history installs a new directory head before it replies.
         -- The reply identifies the predecessor and successor serving scopes and the published root that supplies the surviving cut.
-        -- A rewind receipt retains the exact requested position, the original frame digest and its Exact seal, or the genesis anchor at position zero.
+        -- A rewind receipt retains the requested cut with its original frame digest and Exact seal, or the genesis anchor for an empty database.
+        -- At a fork's inherited cut the receipt carries the child's singleton Exact birth proof, whose header authenticates the parent cut and the hiding filter digest.
+        -- At a declared-loss successor's inherited cut the receipt carries the declared surviving prefix and the checked lost End's basis.
+        -- Rewinding to the inherited cut restores the database's birth view, including the fork's recorded selection and any erasures and revocations since birth.
         -- A restore at the current cut leaves the serving scope unchanged.
         -- The lifecycle holds the database's turn and parks an awake writer before installing the new directory head.
-        -- The successor's first committed batch is a masking Restored record that binds the predecessor scope, surviving cut and its Exact evidence, the retry key, and the successor scope.
+        -- The successor's first committed batch is a masking Restored record that binds the predecessor scope, surviving cut and its proof, the retry key, and the successor scope.
         -- The writer folds the record from the parked predecessor's exact published root.
         -- The retry receipt includes the marker's cut, frame digest and Exact seal with its inline segment genesis.
         -- The successor head becomes visible after the receipt and root are durable.
@@ -1381,6 +1384,7 @@ rule HeadsReadNeverWakes {
     -- A fork child starts at the parent cut authenticated by its birth frame under the child's Exact seal.
     -- A declared-loss successor starts at the surviving cut named by the loss declaration and backed by the predecessor's checked lost End.
     -- The first completed raise replaces the inherited cut with the database's own retained floor.
+    -- Root publication and parking keep the inherited floor while the proposed retention boundary is within the inherited positions.
     -- A read awaiting the birth seal returns a per-database Unavailable refusal.
     -- At the observed version, the restore floor admits every surviving cut at or above it and retires every cut below it.
     -- An awake head records the end preceding its current segment, and its floor can lie inside that segment.

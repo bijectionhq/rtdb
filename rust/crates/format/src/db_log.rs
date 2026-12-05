@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::PublishRecord;
 
-const RECORD_HEADER: &[u8] = b"RTDBR\x01";
+const RECORD_HEADER: &[u8] = b"RTDBR\x02";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Pin {

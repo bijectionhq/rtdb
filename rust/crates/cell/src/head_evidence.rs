@@ -1,11 +1,11 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use logkeeper_contract::{CheckpointEvidence, EndCause, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
+use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
 use rtdb_fold::placed_roots::ColdRoot;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_store::directory::registers::{name::NameRecord, named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal};
 
 use crate::seal_history::SealHistory;
 
@@ -19,7 +19,7 @@ pub enum FloorEvidence {
     Exact { floor: RestorableFloor, witness: WriterSeal },
     Genesis(Option<SegmentId>),
     Fork(SealedBirth),
-    DeclaredLoss { floor: RestorableFloor, predecessor: Db, basis: RootBasis },
+    DeclaredLoss { floor: RestorableFloor, proof: DeclaredLossBasis },
 }
 
 fn floor_unavailable() -> Anomaly {
@@ -27,26 +27,8 @@ fn floor_unavailable() -> Anomaly {
         "The observed restorable floor's evidence is unavailable")
 }
 
-async fn declared_loss_floor(log: &DatabaseLog, registers: &Registers, cell: &Cell) -> Result<Option<FloorEvidence>> {
-    let db = Db(log.database());
-    let names = registers.named_records();
-    let Some(predecessor) = names.named(cell, db).await?.and_then(|record| record.value.succeeds) else { return Ok(None) };
-    let loss = names.named(cell, predecessor).await?.and_then(|record| record.value.loss)
-        .filter(|loss| loss.successor == db).ok_or_else(floor_unavailable)?;
-    let lost = log.sibling(predecessor.0);
-    let head = lost.head().await.map_err(log_error)?.value;
-    lost.check_head(&head).map_err(log_error)?;
-    let Head::End { end, basis, cause: EndCause::Lost { successor: Some((pool, successor)) }, .. } = head
-        else { return Err(floor_unavailable()); };
-    if pool != log.db.pool || successor != log.db.db || !basis.is_lost() || loss.surviving.position > end.0 {
-        return Err(log_error(Refusal::Corrupted));
-    }
-    let floor = RestorableFloor { position: loss.surviving.position, time_micros: loss.surviving.time_micros };
-    Ok(Some(FloorEvidence::DeclaredLoss { floor, predecessor, basis }))
-}
-
 async fn restorable_floor(
-    log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, registers: &Registers, cell: &Cell,
+    log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, registers: &Registers,
 ) -> Result<FloorEvidence> {
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
     let value = &head.head.value;
@@ -66,8 +48,8 @@ async fn restorable_floor(
         };
         return Ok(FloorEvidence::Exact { floor, witness });
     }
-    if let Some(loss) = declared_loss_floor(log, registers, cell).await? {
-        return Ok(loss);
+    if let Some((floor, proof)) = rtdb_writer::declared_loss_floor(log, registers).await? {
+        return Ok(FloorEvidence::DeclaredLoss { floor, proof });
     }
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
         return Ok(FloorEvidence::Fork(birth));
@@ -278,7 +260,7 @@ pub async fn read(
     }
     let position = observed.head.value.recorded().0;
     let database_log = log.database(db.0);
-    let floor = || restorable_floor(&database_log, &observed, history, registers, cell);
+    let floor = || restorable_floor(&database_log, &observed, history, registers);
     let kind = match &observed.head.value {
         Head::Hot { genesis, .. } => ConfirmedKind::Awake {
             genesis: genesis.clone(),

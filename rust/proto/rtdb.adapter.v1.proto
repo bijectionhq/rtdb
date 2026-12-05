@@ -1412,8 +1412,14 @@ message RestoreCutEvidence {
   // The position and 32-byte top-page digest of the published root whose history supplied the cut.
   uint64 source_through = 2;
   bytes source_root = 3;
-  // The cut's original frame digest and Exact batch seal, or the genesis anchor at position zero.
-  ReadCutEvidence exact = 4;
+  oneof proof {
+    // The cut's original frame digest and Exact batch seal, or the genesis anchor at position zero.
+    ReadCutEvidence exact = 4;
+    // The child's singleton birth batch authenticates the inherited parent cut and filter digest.
+    ForkBirthEvidence fork_birth = 5;
+    // The checked lost End backs the surviving prefix inherited by this successor.
+    DeclaredLossFloor declared_loss = 6;
+  }
 }
 
 message RestoreReply {

@@ -1,5 +1,5 @@
 use prost::{Message, Oneof};
-use rtdb_types::applied_cut::{RestoreScopeChange, RestoredCutSeal};
+use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 use uuid::Uuid;
 
@@ -131,10 +131,33 @@ struct RestoreScope {
     cell: String,
     #[prost(int64, optional, tag = "7")]
     cut_time_micros: Option<i64>,
-    #[prost(message, optional, tag = "8")]
-    exact_cut: Option<RestoreSeal>,
     #[prost(bytes, optional, tag = "9")]
     kept_database: Option<Vec<u8>>,
+    #[prost(oneof = "RestoreProof", tags = "8, 10, 11, 12")]
+    proof: Option<RestoreProof>,
+}
+
+#[derive(Oneof)]
+enum RestoreProof {
+    #[prost(message, tag = "8")]
+    Exact(RestoreSeal),
+    #[prost(bytes, tag = "10")]
+    ForkBirth(Vec<u8>),
+    #[prost(message, tag = "11")]
+    DeclaredLoss(RestoreLoss),
+    #[prost(message, tag = "12")]
+    Genesis(RestoreGenesis),
+}
+
+#[derive(Message)]
+struct RestoreGenesis {}
+
+#[derive(Message)]
+struct RestoreLoss {
+    #[prost(bytes, tag = "1")]
+    predecessor: Vec<u8>,
+    #[prost(bytes, tag = "2")]
+    basis: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -155,8 +178,15 @@ impl From<&RestoreScopeChange> for RestoreScope {
             pool: scope.pool.clone(),
             cell: scope.cell.clone(),
             cut_time_micros: scope.cut_time_micros,
-            exact_cut: scope.exact_cut.as_ref().map(|seal| RestoreSeal {
-                frame_digest: seal.frame_digest.to_vec(), sealed: seal.sealed.clone(),
+            proof: scope.proof.as_ref().map(|proof| match proof {
+                RestoreCutProof::Genesis => RestoreProof::Genesis(RestoreGenesis {}),
+                RestoreCutProof::Exact(seal) => RestoreProof::Exact(RestoreSeal {
+                    frame_digest: seal.frame_digest.to_vec(), sealed: seal.sealed.clone(),
+                }),
+                RestoreCutProof::ForkBirth(birth) => RestoreProof::ForkBirth(birth.clone()),
+                RestoreCutProof::DeclaredLoss(loss) => RestoreProof::DeclaredLoss(RestoreLoss {
+                    predecessor: loss.predecessor.to_vec(), basis: loss.basis.clone(),
+                }),
             }),
             kept_database: scope.kept_database.map(|database| database.to_vec()),
         }
@@ -173,6 +203,16 @@ impl TryFrom<RestoreScope> for RestoreScopeChange {
         {
             return Err(malformed());
         }
+        let proof = match scope.proof.ok_or_else(malformed)? {
+            RestoreProof::Genesis(_) => RestoreCutProof::Genesis,
+            RestoreProof::Exact(seal) => RestoreCutProof::Exact(RestoredCutSeal {
+                frame_digest: seal.frame_digest.try_into().map_err(|_| malformed())?, sealed: seal.sealed,
+            }),
+            RestoreProof::ForkBirth(birth) => RestoreCutProof::ForkBirth(birth),
+            RestoreProof::DeclaredLoss(loss) => RestoreCutProof::DeclaredLoss(DeclaredLossBasis {
+                predecessor: loss.predecessor.try_into().map_err(|_| malformed())?, basis: loss.basis,
+            }),
+        };
         Ok(Self {
             database: scope.database.try_into().map_err(|_| malformed())?,
             retry_digest: scope.retry_digest.try_into().map_err(|_| malformed())?,
@@ -181,10 +221,7 @@ impl TryFrom<RestoreScope> for RestoreScopeChange {
             pool: scope.pool,
             cell: scope.cell,
             cut_time_micros: scope.cut_time_micros,
-            exact_cut: scope.exact_cut.map(|seal| {
-                seal.frame_digest.try_into().map(|frame_digest| RestoredCutSeal { frame_digest, sealed: seal.sealed })
-                    .map_err(|_| malformed())
-            }).transpose()?,
+            proof: Some(proof),
             kept_database: scope.kept_database.map(|database| database.try_into().map_err(|_| malformed())).transpose()?,
         })
     }

@@ -476,13 +476,17 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
-- status (inherited floor in Heads and restore admissibility): blocked (rewind-inherited)
+- status (inherited floor in Heads and restore admissibility): todo
 - proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal`.
   Require both awake and parked floor-based deletions to consume the `Versioned<Head>` returned by the completed annex CAS, or a linearizable read confirming that the floor already committed.
   Bind the deletion's database and cutoff to that observation's annex and keep the restore basis and evidence at the inclusive floor.
   Mutation control must issue the deletion before the raise CAS returns and demonstrate that the ordering obligation rejects it.
   Add `for every successful Heads answer, every restore at or above its reported floor is admissible by the floor and every restore below it is refused at that observation`.
   The floor starts at the authenticated fork cut or the declared-loss basis until a completed raise replaces it.
+  Replace `every nonzero surviving cut in a rewind is covered by an Exact seal of its own batch` with `an ordinary nonzero cut is covered by its original Exact batch; an inherited fork cut is authenticated by the child's Exact singleton birth opening; an inherited declared-loss cut is authenticated by the surviving prefix and the predecessor's checked lost End`.
+  Require a rewind to the inherited boundary to preserve the birth selection and monotone erasure state, including after child writes and the park needed to stage the rewind.
+  In `rust/crates/writer/src/multi/fork.rs`, replace `return Ok(RestorableFloor::default());` in the inherited-boundary branch of `project_floor` with `position = head.meta.lineage().birth_edge().unwrap().predecessor.through.0.saturating_add(1);` and demonstrate that parking can retire an otherwise admissible inherited cut.
+  Require the retry receipt to bind the same cut proof as the first, Exact-sealed Restored record before the successor becomes visible.
   Mutation control must report an absent floor for an inherited basis and demonstrate that the Heads obligation rejects it.
   In `rust/crates/adapter-server/src/heads.rs`, replace `restorable_floor: Some(floor),` with `restorable_floor: if matches!(&floor.evidence, Some(proto::restorable_floor::Evidence::ForkBirth(_) | proto::restorable_floor::Evidence::DeclaredLoss(_))) { None } else { Some(floor) },`.
   Replace the per-retry object winner premise with `the authenticated folded receipt supplies the original batch position, and the keeper or immutable pack yields that position's original signed span`.

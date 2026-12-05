@@ -265,7 +265,7 @@ pub struct RestoredCut {
     pub mark: RestoreMark,
     pub source_through: u64,
     pub source_root: [u8; 32],
-    pub exact: Option<rtdb_types::applied_cut::RestoredCutSeal>,
+    pub proof: rtdb_types::applied_cut::RestoreCutProof,
     pub marker: rtdb_types::applied_cut::RestoredCutSeal,
 }
 

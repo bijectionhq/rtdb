@@ -694,7 +694,9 @@ mod tests {
             cut_evidence: Some(proto::RestoreCutEvidence {
                 surviving_cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),
                 source_through: 8, source_root: Bytes::from_static(&[2; 32]),
-                exact: Some(proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})), sealed: None }),
+                proof: Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
+                    anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})), sealed: None,
+                })),
             }),
             ..Default::default()
         }));

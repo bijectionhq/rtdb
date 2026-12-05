@@ -32,7 +32,7 @@ use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::Withdrawn;
 use rtdb_fold::meta::Restore;
-use rtdb_types::applied_cut::{RestoreScopeChange, RestoredCutSeal};
+use rtdb_types::applied_cut::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_types::writer_seal::WriterSeal;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
@@ -688,16 +688,16 @@ impl Storage for FakeStorage {
             if to.position == through.0 { return Ok(None); }
             let at = Lsn(through.0 + 1);
             scope_change.cut_time_micros = cut_time_at(to.position);
-            if to.position > 0 {
+            scope_change.proof = Some(if to.position > 0 {
                 let position = Lsn(to.position);
                 let segment = log.segment_holding(position).await.map_err(log_error)?.expect("the surviving segment");
                 let seal = log.reads.seal_holding(&segment, position).await.map_err(log_error)?;
                 let page = log.reads.read(&segment, position, 1).await.map_err(log_error)?;
-                scope_change.exact_cut = Some(RestoredCutSeal {
+                RestoreCutProof::Exact(RestoredCutSeal {
                     frame_digest: rtdb_fold::digest::stored_frame_digest(&page.records[0].1.bytes),
                     sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap(),
-                });
-            }
+                })
+            } else { RestoreCutProof::Genesis });
             let cap = scope_change.cut_time_micros.map_or(rtdb_types::Timestamp::MIN, rtdb_types::Timestamp);
             let root = root_digest(&root_at(through));
             let bytes = rtdb_format::db_log::Record::Restored {

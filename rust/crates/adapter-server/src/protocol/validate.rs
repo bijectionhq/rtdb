@@ -693,8 +693,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
 fn restorable_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
 ) -> Result<(), Status> {
-    use crate::protocol::seal_evidence::{decode, verify, verify_fork_birth};
-    use logkeeper_contract::{DurablePoint, RootBasis};
+    use crate::protocol::seal_evidence::{decode, verify};
     let invalid = || Status::internal("invalid adapter restorable floor");
     let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
         .ok_or_else(invalid)?;
@@ -717,34 +716,34 @@ fn restorable_floor(
             }
         }
         Some(Evidence::ForkBirth(proof)) => {
-            let birth = verify_fork_birth(proof).map_err(|_| invalid())?;
-            if birth.child.as_bytes().as_slice() != start.database_id.as_ref()
-                || birth.parent == birth.child || birth.position != start.position
-                || birth.time_micros != start.time_micros || start.position > cut.position
-            {
+            if !fork_birth_proves(start, proof) || start.position > cut.position {
                 return Err(invalid());
             }
         }
         Some(Evidence::DeclaredLoss(loss)) => {
-            let prefix = loss.surviving_prefix.as_ref().ok_or_else(invalid)?;
-            let Some(RootBasis::Lost { durable, .. }) = RootBasis::decode(&loss.basis) else { return Err(invalid()); };
-            let end = match durable {
-                DurablePoint::Empty => 0,
-                DurablePoint::Fork { cap, .. } => cap.0,
-                DurablePoint::Checkpoint(checkpoint) if checkpoint.db.db.0.to_be_bytes().as_slice() == prefix.database_id.as_ref() =>
-                    checkpoint.through.0,
-                _ => return Err(invalid()),
-            };
-            if prefix.database_id.len() != 16 || prefix.database_id == start.database_id
-                || prefix.position != start.position || prefix.time_micros != start.time_micros
-                || start.position > end.min(cut.position)
-            {
+            if !declared_loss_proves(start, loss) || start.position > cut.position {
                 return Err(invalid());
             }
         }
         _ => return Err(invalid()),
     }
     Ok(())
+}
+
+fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {
+    crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
+        let birth = birth.cut;
+        birth.child.as_bytes().as_slice() == cut.database_id.as_ref() && birth.parent != birth.child
+            && birth.position == cut.position && birth.time_micros == cut.time_micros
+    })
+}
+
+fn declared_loss_proves(cut: &proto::Cut, proof: &proto::DeclaredLossFloor) -> bool {
+    let Some(prefix) = &proof.surviving_prefix else { return false };
+    let Ok(predecessor) = prefix.database_id.as_ref().try_into() else { return false };
+    let proof = rtdb_types::applied_cut::DeclaredLossBasis { predecessor, basis: proof.basis.to_vec() };
+    prefix.database_id != cut.database_id && prefix.position == cut.position
+        && prefix.time_micros == cut.time_micros && proof.covers(cut.position)
 }
 
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
@@ -1027,15 +1026,22 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
         (Some(marker), Some(evidence), Some(marker_evidence)) => {
             outcome_cut(evidence.surviving_cut.as_ref(), database_id)?;
             let cut = evidence.surviving_cut.as_ref().ok_or_else(|| Status::internal("adapter restore omitted its surviving cut"))?;
-            read_provenance(cut, evidence.exact.as_ref(), &[], 0, true, false)?;
-            let sealed = evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref());
-            standalone_seal(sealed, cut.position)?;
-            if let Some(sealed) = sealed {
-                let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
-                    .map_err(|_| Status::internal("adapter restore's Exact seal is invalid"))?;
-                if rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id {
-                    return Err(Status::internal("adapter restore's Exact seal names another database"));
+            use proto::restore_cut_evidence::Proof;
+            match evidence.proof.as_ref() {
+                Some(Proof::Exact(exact)) => {
+                    read_provenance(cut, Some(exact), &[], 0, true, false)?;
+                    standalone_seal(exact.sealed.as_ref(), cut.position)?;
+                    if let Some(sealed) = &exact.sealed {
+                        let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
+                            .map_err(|_| Status::internal("adapter restore's Exact seal is invalid"))?;
+                        if rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id {
+                            return Err(Status::internal("adapter restore's Exact seal names another database"));
+                        }
+                    }
                 }
+                Some(Proof::ForkBirth(birth)) if fork_birth_proves(cut, birth) => {}
+                Some(Proof::DeclaredLoss(loss)) if declared_loss_proves(cut, loss) => {}
+                _ => return Err(Status::internal("adapter restore omitted valid evidence for its surviving cut")),
             }
             let invalid = || Status::internal("adapter restore's marker evidence is invalid");
             let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
@@ -1101,12 +1107,12 @@ mod restore_tests {
         assert!(restore_done(&done, &reference, &to, false).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
-            surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), exact: None,
+            surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None,
         });
         assert!(restore_done(&done, &reference, &to, false).is_err());
-        done.cut_evidence.as_mut().unwrap().exact = Some(proto::ReadCutEvidence {
+        done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None,
-        });
+        }));
         assert!(restore_done(&done, &reference, &to, false).is_err());
         use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
         use logkeeper_contract::{CellId, DbId, Lsn, PoolId, Predecessor, Signer, chain_base, chain_link};

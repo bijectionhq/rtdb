@@ -330,7 +330,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [9; 32], predecessor_epoch: observed.version.0,
         successor_epoch: observed.version.0 + 1, pool: log.db.pool.to_string(), cell: log.db.cell.to_string(),
-        cut_time_micros: None, exact_cut: None, kept_database: None,
+        cut_time_micros: None, proof: None, kept_database: None,
     };
     let (restored, receipt) = reader.forks().restore_cold_cut(&log, to, observed.version, scope).await.unwrap();
     assert_eq!(receipt.unwrap().restore.position, floor.position);
@@ -517,7 +517,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
-        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
+        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = rtdb_store::directory::registers::terminal::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
     let (sealed, recorded) = restorer.forks().restore_cold_cut(&handle, to, predecessor.version, scope.clone()).await.unwrap();
@@ -545,7 +545,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(position, cap);
     assert_eq!(entry.epoch.0, scope.successor_epoch);
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
-    let exact = bound.exact_cut.unwrap();
+    let Some(rtdb_types::applied_cut::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };
     assert_eq!(exact.frame_digest, original.0);
     assert_eq!(WriterSeal::decode(&exact.sealed), Some(original.1));
 
@@ -658,7 +658,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let scope = rtdb_types::applied_cut::RestoreScopeChange {
         database: CHILD.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: born.version.0, successor_epoch: born.version.0 + 1,
-        pool: child.db.pool.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
+        pool: child.db.pool.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.reader_database(CHILD).await.unwrap();
     let below = rtdb_store::directory::registers::terminal::TerminalCut { position: position - 1, time_micros: None };
@@ -1104,7 +1104,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     let scope = rtdb_types::applied_cut::RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
-        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
+        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let target = rtdb_store::directory::registers::terminal::TerminalCut {
         position: first.basis.position(), time_micros: Some(first.system_time.0),

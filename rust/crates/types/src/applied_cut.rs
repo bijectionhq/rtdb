@@ -1,4 +1,5 @@
 use crate::{Anomaly, Timestamp, rtdb_v1::Basis};
+use logkeeper_contract::{DurablePoint, Lsn, RootBasis};
 use serde::{Deserialize, Serialize};
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
@@ -37,7 +38,7 @@ pub struct RestoreScopeChange {
     pub pool: String,
     pub cell: String,
     pub cut_time_micros: Option<i64>,
-    pub exact_cut: Option<RestoredCutSeal>,
+    pub proof: Option<RestoreCutProof>,
     pub kept_database: Option<[u8; 16]>,
 }
 
@@ -45,6 +46,50 @@ pub struct RestoreScopeChange {
 pub struct RestoredCutSeal {
     pub frame_digest: [u8; 32],
     pub sealed: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RestoreCutProof {
+    Genesis,
+    Exact(RestoredCutSeal),
+    ForkBirth(Vec<u8>),
+    DeclaredLoss(DeclaredLossBasis),
+}
+
+impl RestoreCutProof {
+    pub fn authenticates(&self, database: [u8; 16], position: u64, time_micros: Option<i64>) -> bool {
+        match self {
+            Self::Genesis => position == 0 && time_micros.is_none(),
+            Self::Exact(exact) => position > 0 && crate::writer_seal::WriterSeal::decode(&exact.sealed).is_some_and(|seal| {
+                crate::log_address::database(&seal.genesis.db).into_bytes() == database
+                    && seal.seal.is_some_and(|batch| batch.span_valid(seal.genesis.base)
+                        && batch.holds(Lsn(position)) && batch.verifies_batch(&seal.genesis.header()))
+            }),
+            Self::ForkBirth(proof) => crate::sealed_frame::SealedBirth::decode(proof).is_ok_and(|birth| {
+                birth.frame.opening.header.birth.is_some_and(|birth| birth.cut.child.into_bytes() == database
+                    && birth.cut.parent != birth.cut.child && birth.cut.position == position && birth.cut.time_micros == time_micros)
+            }),
+            Self::DeclaredLoss(loss) => loss.predecessor != database && loss.covers(position),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredLossBasis {
+    pub predecessor: [u8; 16],
+    pub basis: Vec<u8>,
+}
+
+impl DeclaredLossBasis {
+    pub fn covers(&self, position: u64) -> bool {
+        let Some(RootBasis::Lost { durable, .. }) = RootBasis::decode(&self.basis) else { return false };
+        match durable {
+            DurablePoint::Empty => position == 0,
+            DurablePoint::Fork { cap, .. } => position == cap.0,
+            DurablePoint::Checkpoint(checkpoint) =>
+                crate::log_address::database(&checkpoint.db).into_bytes() == self.predecessor && position == checkpoint.through.0,
+        }
+    }
 }
 
 pub fn history_window(floor: Timestamp) -> Anomaly {

@@ -686,26 +686,27 @@ impl Committed {
             Record::Restored { cap, position, at, root, kept, scope_change } => {
                 if !self.rooted(lsn)? {
                     if let Some(scope) = scope_change {
+                        use rtdb_types::applied_cut::RestoreCutProof;
+
                         let marker = self.coordinates.position(lsn)?;
+                        let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
+                        let lineage = self.transactions.head().meta.lineage();
+                        let matches_basis = match proof {
+                            RestoreCutProof::ForkBirth(_) => lineage.succeeds_loss().is_none()
+                                && lineage.birth_edge().is_some_and(|edge| *position <= edge.predecessor.through.0),
+                            RestoreCutProof::DeclaredLoss(loss) => lineage.succeeds_loss() == Some(loss.predecessor)
+                                && *position == lineage.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
+                            _ => true,
+                        };
                         if scope.database != self.transactions.head().cut().basis.database_id()
                             || scope.successor_epoch != entry.epoch.0 || at.checked_add(1) != Some(marker)
-                            || scope.cut_time_micros.unwrap_or(i64::MIN) != *cap
+                            || scope.cut_time_micros.map_or(
+                                *cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
+                                |time| time != *cap,
+                            )
+                            || !matches_basis || !proof.authenticates(scope.database, *position, scope.cut_time_micros)
                         {
                             return Err(invalid("A restore frame disagrees with its scope or cut"));
-                        }
-                        match (&scope.exact_cut, *position) {
-                            (None, 0) => {}
-                            (Some(exact), position) if position > 0 => {
-                                let seal = rtdb_types::writer_seal::WriterSeal::decode(&exact.sealed)
-                                    .ok_or_else(|| invalid("A restore frame's surviving seal does not decode"))?;
-                                if rtdb_types::log_address::database(&seal.genesis.db).into_bytes() != scope.database
-                                    || !seal.seal.is_some_and(|batch| batch.span_valid(seal.genesis.base)
-                                        && batch.holds(Lsn(position)) && batch.verifies_batch(&seal.genesis.header()))
-                                {
-                                    return Err(invalid("A restore frame's surviving seal does not authenticate its cut"));
-                                }
-                            }
-                            _ => return Err(invalid("A restore frame has no receipt for its surviving cut")),
                         }
                     }
                     let restore = Restore {

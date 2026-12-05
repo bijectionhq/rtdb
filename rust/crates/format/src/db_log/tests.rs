@@ -105,15 +105,20 @@ fn the_old_restore_record_tag_is_refused() {
 
 #[test]
 fn a_restore_record_carries_the_scopes_retry_and_surviving_receipt() {
+    use rtdb_types::applied_cut::{RestoreCutProof, RestoredCutSeal};
+
     let record = Record::Restored {
         cap: 150, position: 3, at: 9, root: [9; 32], kept: None,
         scope_change: Some(RestoreScopeChange {
             database: [1; 16], retry_digest: [2; 32], predecessor_epoch: 6, successor_epoch: 8,
             pool: "pool".into(), cell: "cell".into(), cut_time_micros: Some(150), kept_database: Some([7; 16]),
-            exact_cut: Some(rtdb_types::applied_cut::RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4, 5] }),
+            proof: Some(RestoreCutProof::Exact(RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4, 5] })),
         }),
     };
-    assert_eq!(Record::decode(&record.encode().unwrap()).unwrap(), record);
+    let mut encoded = record.encode().unwrap();
+    assert_eq!(Record::decode(&encoded).unwrap(), record);
+    encoded[RECORD_HEADER.len() - 1] = 1;
+    assert_eq!(Record::decode(&encoded).unwrap_err().code, "rtdb.format/invalid-log-envelope");
 }
 
 #[test]

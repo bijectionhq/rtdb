@@ -2883,13 +2883,16 @@ rule ColdRestore {
     -- The private restore claim fixes the predecessor's register version and its effective restorable floor.
     -- A database starts at its empty genesis or its inherited fork or declared-loss cut, and a completed annex raise replaces that floor.
     -- A cut at the floor is eligible; a cut below it receives CutRetired.
+    -- A fork at its inherited cut uses the birth header under the child's Exact seal as its cut proof.
+    -- A declared-loss successor at its inherited cut uses the surviving prefix backed by the checked lost End.
+    -- A rewind to an inherited cut masks the child's later writes and keeps the inherited selection and all monotone erasure state.
     -- The restore installs a private successor segment at the position after the parked root's through.
     -- Its first batch commits a masking Restored record that binds the predecessor scope, the cut and its receipt, the retry key and the successor scope.
     -- Recovery fences the private segment and reads its committed record, or replaces an empty segment.
     -- The restored catalog root covers the marker's position and takes the recovered end as its checkpoint.
-    -- The published head's cut time at the marker is the restore cap, absent for `Timestamp::MIN`.
+    -- The published head's cut time at the marker is the time recorded in the cut proof, when that proof reports a time.
     -- The same cut-time lookup supplies the time checked by a terminal seal at the marker.
-    -- The writer persists the retry receipt, with both Exact anchors, and the checkpoint root before it exposes the successor.
+    -- The writer persists the retry receipt, including the cut proof and Exact marker, and the checkpoint root before it exposes the successor.
     -- See: writer/src/multi/restore.rs (Forks::restore_cold_cut)
     when: ColdRestoreRequested(database, c)
 

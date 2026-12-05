@@ -300,8 +300,9 @@ impl<'a> ForkHistory<'a> {
             position = position.min(held);
         }
         position = position.max(store_floor).max(state.store_purge_floor).max(head.meta.store().history_floor());
-        if let Some(edge) = head.meta.lineage().birth_edge() {
-            position = position.max(edge.predecessor.through.0.saturating_add(1));
+        // The annex records a sealed cut from this database's own log. Its birth proof covers the inherited boundary.
+        if head.meta.lineage().birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0) {
+            return Ok(RestorableFloor::default());
         }
         for restore in head.meta.lineage().restores() {
             if restore.position < position && position < restore.at { position = restore.at; }

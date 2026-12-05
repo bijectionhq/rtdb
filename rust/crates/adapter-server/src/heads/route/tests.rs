@@ -331,7 +331,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let change = RestoreScopeChange {
         database: db.into_bytes(), retry_digest: retry, kept_database: None,
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
-        pool: pool_id().as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: None, exact_cut: None,
+        pool: pool_id().as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = TerminalCut { position: 0, time_micros: None };
     store.refuse.store(true, Ordering::SeqCst);
@@ -704,7 +704,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     use crate::protocol::seal_evidence::verify_fork_birth;
     use proto::restorable_floor::Evidence;
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_types::{frame_header::ForkBirth, sealed_frame::SealedBirth};
+    use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut}, sealed_frame::SealedBirth};
 
     let fixture = Fixture::new();
     let parent = fixture.create("parent", 1).await;
@@ -732,7 +732,9 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let (hot, writer) = child_log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     let at = Lsn(hot.value.recorded().0 + 1);
-    let fork = ForkBirth { child: child.0, parent: parent.0, position: 1, time_micros: Some(5), filter: None };
+    let fork = ForkBirth {
+        cut: ForkBirthCut { child: child.0, parent: parent.0, position: 1, time_micros: Some(5) }, filter_digest: None,
+    };
     writer.append(at, vec![evidence_record_with_birth(b"birth", Some(fork.clone()))]).await.unwrap();
     let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
     child_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();

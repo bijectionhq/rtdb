@@ -1280,8 +1280,8 @@ impl Storage for NodeStorage {
             let agent = self.agent()?;
             let storage = agent.databases.storage();
             let buffers = storage.buffers();
-            let database = storage.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
-            database.fork_history().resolve_restore_time(Timestamp(as_of_micros)).await
+            let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
+            database.fork_history().resolve_restore_time(&log, Timestamp(as_of_micros)).await
         })
     }
 
