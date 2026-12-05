@@ -377,7 +377,7 @@ impl ExpressionBinder<'_, '_> {
                         ast::AccessExpr::Dot(ast::Expr::Identifier(name)) => expr = field_access(expr, identifier(name).normalized()),
                         ast::AccessExpr::Subscript(ast::Subscript::Index { index }) => {
                             let index = Expr::binary(BinaryOp::Subtract, self.expr_bound(index, input, replacements)?, Expr::Literal(Value::I64(1)));
-                            let data_type = rtdb_plan::function_type("nth", &[expr.data_type(), index.data_type()])?;
+                            let data_type = rtdb_plan::BuiltinFunction::Nth.signature(&[expr.data_type(), index.data_type()])?;
                             expr = Expr::Subscript { expr: Box::new(expr), index: Box::new(index), data_type };
                         }
                         _ => return Err(grammar_rejected("Nested field access or an array slice")),
@@ -702,8 +702,7 @@ pub(crate) fn call(name: String, args: Vec<Expr>) -> Result<Expr> {
     // A search analyzer is part of the plan, so it is named by a known literal.
     let name = rtdb_plan::FunctionId::from(name);
     rtdb_plan::call_analyzer(&name, &args)?;
-    let return_type = rtdb_plan::bound_function_type(&name, &args)?;
-    Ok(Expr::Call { name, args, return_type })
+    Expr::call(name, args)
 }
 
 /// A numeric literal's negation is the negative literal, which evaluates as the negation does; one that overflows stays

@@ -8,7 +8,7 @@ use rtdb_expr::{
     ExpressionRow, RowInput, evaluate_batch, evaluate_projection,
 };
 use rtdb_plan::{
-    BinaryOp as B, CastTarget, ColumnId, Expr, Field, Schema, function_type_with_args,
+    BinaryOp as B, CastTarget, ColumnId, Expr, Field, Schema,
 };
 use rtdb_types::{DecimalValue, LogicalType, Result, ScalarType, Value};
 
@@ -48,7 +48,7 @@ fn text(input: Expr) -> Expr {
 }
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {
-    let return_type = function_type_with_args(name, &args).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
     Expr::Call {
         name: name.into(),
         args,

@@ -1,7 +1,7 @@
 use std::time::Duration;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
-use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema,function_type_with_args};
+use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema};
 use rtdb_types::{LogicalType as L,Result,ScalarType as S,TimeUnit,Value as V};
 
 fn value(value: V) -> Expr { Expr::Literal(value) }
@@ -10,7 +10,7 @@ fn null() -> Expr { value(V::Null) }
 fn divide() -> Expr { Expr::binary(B::Divide,value(V::I64(1)),value(V::I64(0))) }
 fn as_text(expr: Expr) -> Expr { Expr::Cast { expr: Box::new(expr),target: CastTarget::fixed(L::Scalar(S::Utf8)) } }
 fn branch(condition: Expr,yes: Expr,no: Expr) -> Expr { Expr::Case { branches: vec![(condition,yes)],otherwise: Box::new(no) } }
-fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { name: name.into(),return_type: function_type_with_args(name,&args).unwrap(),args } }
+fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::call(name.into(), args).unwrap() }
 fn search(input: Expr,pattern: Expr,flags: Expr) -> Expr { call("like_regex",vec![input,pattern,flags]) }
 fn run(expr: &Expr) -> Result<V> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
 

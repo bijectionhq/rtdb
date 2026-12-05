@@ -1,6 +1,6 @@
 use rtdb_types::transit_value::AnomalyTransitContext;
 use rtdb_types::StructFields;
-use crate::{BinaryOp, Expr};
+use crate::{BinaryOp, BuiltinFunction as B, Expr};
 use rtdb_types::{Anomaly, IntervalUnit, LogicalType as L, Result, ScalarType as S, TimeUnit, Value};
 use rtdb_types::ZoneId;
 use rtdb_types::transit_value::TransitValue as T;
@@ -21,12 +21,12 @@ impl TemporalField {
         })
     }
     /// Tests field applicability after the caller has validated the function's argument types.
-    /// `name` is the canonical lowercase `extract` or `date_trunc` name.
-    pub fn supports(self, name: &str, source: &S) -> bool {
+    /// The function is EXTRACT or DATE_TRUNC.
+    pub fn supports(self, function: B, source: &S) -> bool {
         use TemporalField::*;
         let date = matches!(self,Year | Quarter | Month | Week | Day | Dow | IsoDow | Doy);
         let clock = matches!(self,Hour | Minute | Second);
-        if name == "date_trunc" { return matches!(self,Millennium | Century | Decade | Year | Quarter | Month | Week | Day | Hour | Minute | Second | Millisecond | Microsecond); }
+        if function == B::DateTrunc { return matches!(self,Millennium | Century | Decade | Year | Quarter | Month | Week | Day | Hour | Minute | Second | Millisecond | Microsecond); }
         match source {
             S::DateDay | S::DateMilli => date,
             S::Timestamp { timezone,.. } => date || clock || timezone.is_some() && matches!(self,TimezoneHour | TimezoneMinute | Epoch),
@@ -36,9 +36,9 @@ impl TemporalField {
         }
     }
 
-    pub fn validate_for(self, name: &str, source: &S) -> Result<()> {
-        if self.supports(name, source) { return Ok(()); }
-        if name == "extract" {
+    pub fn validate_for(self, function: B, source: &S) -> Result<()> {
+        if self.supports(function, source) { return Ok(()); }
+        if function == B::Extract {
             let source_name = match source {
                 S::DateDay | S::DateMilli => Some(("date", "date")),
                 S::Timestamp { timezone: None, .. } => Some(("timestamp without timezone", "timestamp-local")),
@@ -74,22 +74,15 @@ impl TemporalField {
     }
 }
 
-pub(crate) fn canonical(name: &str) -> &str {
-    match name { "now" => "current_timestamp","localdate" => "local_date","localtime" => "local_time","localtimestamp" => "local_timestamp",other => other }
-}
 pub(crate) fn clock(name: &crate::FunctionId) -> bool {
     use crate::BuiltinFunction::*;
     matches!(name.builtin(), Some(CurrentTimestamp | CurrentTime | CurrentDate | CurrentTimezone | LocalTimestamp | LocalTime | LocalDate))
 }
 
-fn clock_name(name: &str) -> bool {
-    matches!(name, "current_timestamp" | "current_time" | "current_date" | "current_timezone" | "local_timestamp" | "local_time" | "local_date")
-}
 fn signed(ty: &L) -> bool { matches!(ty,L::Scalar(S::I8 | S::I16 | S::I32 | S::I64)) }
 fn date_time(ty: &S) -> bool { matches!(ty,S::DateDay | S::DateMilli | S::Timestamp {..}) }
 fn interval(ty: &S) -> bool { matches!(ty,S::Interval(_) | S::IntervalMonthDayMicro) }
 fn mismatch(name: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression/function-type-mismatch",format!("{name} not applicable to argument types")) }
-fn arity(name: &str) -> Anomaly { Anomaly::incorrect("xtdb/invalid-function-arity",format!("Wrong argument count for {name}")) }
 
 /// Returns RANGE_BINS cell metadata: microsecond UTC `_from`/`_to` and double `_weight`.
 pub fn range_bin_element_type() -> L {
@@ -116,56 +109,51 @@ pub fn truncation_zone(timezone: &str) -> Result<ZoneId> {
     })
 }
 
-pub(crate) fn signature(name: &str,args: &[L]) -> Option<Result<L>> {
-    let name = canonical(name);
-    if !clock_name(name) && !matches!(name,"extract" | "date_trunc" | "age" | "date_bin" | "range_bins") { return None; }
-    Some((|| {
-        if clock_name(name) {
-            let precisions = matches!(name,"current_timestamp" | "current_time" | "local_timestamp" | "local_time");
-            if args.len() > usize::from(precisions) { return Err(arity(name)); }
-            if let Some(ty) = args.first() {
-                if ty.legs().iter().any(|ty| *ty != L::Null && !signed(ty)) { return Err(mismatch(name)); }
-                if *ty == L::Null { return Ok(L::Null); }
+pub(crate) fn clock_signature(function: B, args: &[L]) -> Result<L> {
+    if let Some(ty) = args.first() {
+        if ty.legs().iter().any(|ty| *ty != L::Null && !signed(ty)) { return Err(mismatch(function.name())); }
+        if *ty == L::Null { return Ok(L::Null); }
+    }
+    Ok(clock_type(function, 6))
+}
+
+pub(crate) fn date_bin_type(_: B, args: &[L]) -> Result<L> {
+    let origin = args.get(2).cloned().unwrap_or(L::Scalar(S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
+    let difference = arithmetic(BinaryOp::Subtract, &args[1], &origin)?;
+    let quotient = arithmetic(BinaryOp::Divide, &difference, &args[0])?;
+    arithmetic(BinaryOp::Add, &origin, &arithmetic(BinaryOp::Multiply, &args[0], &quotient)?)
+}
+
+pub(crate) fn temporal_type(function: B, args: &[L]) -> Result<L> {
+    let mut out = L::Nothing;
+    combinations(args,&mut Vec::with_capacity(args.len()),&mut |row| {
+        if row.contains(&L::Null) { out = out.join(&L::Null);return Ok(()); }
+        let ty = match function {
+            B::Extract | B::DateTrunc => {
+                if row[0] != L::Scalar(S::Utf8) { return Err(mismatch(function.name())); }
+                let L::Scalar(source) = &row[1] else { return Err(mismatch(function.name())); };
+                if !(date_time(source) || interval(source) || function == B::Extract && matches!(source,S::Time {..})) { return Err(mismatch(function.name())); }
+                if row.len() == 3 && (!matches!(source,S::Timestamp { timezone: Some(_),.. }) || row[2] != L::Scalar(S::Utf8)) { return Err(mismatch(function.name())); }
+                if function == B::Extract { L::Scalar(S::I32) } else { row[1].clone() }
             }
-            return Ok(clock_type(name,6));
-        }
-        let valid = match name { "extract" | "age" => args.len() == 2,"date_trunc" | "date_bin" => (2..=3).contains(&args.len()),_ => (3..=4).contains(&args.len()) };
-        if !valid { return Err(arity(name)); }
-        if name == "date_bin" {
-            let origin = args.get(2).cloned().unwrap_or(L::Scalar(S::Timestamp { unit: TimeUnit::Microsecond,timezone: Some("UTC".into()) }));
-            let difference = arithmetic(BinaryOp::Subtract,&args[1],&origin)?;
-            let quotient = arithmetic(BinaryOp::Divide,&difference,&args[0])?;
-            return arithmetic(BinaryOp::Add,&origin,&arithmetic(BinaryOp::Multiply,&args[0],&quotient)?);
-        }
-        let mut out = L::Nothing;
-        combinations(args,&mut Vec::with_capacity(args.len()),&mut |row| {
-            if row.contains(&L::Null) { out = out.join(&L::Null);return Ok(()); }
-            let ty = match name {
-                "extract" | "date_trunc" => {
-                    if row[0] != L::Scalar(S::Utf8) { return Err(mismatch(name)); }
-                    let L::Scalar(source) = &row[1] else { return Err(mismatch(name)); };
-                    if !(date_time(source) || interval(source) || name == "extract" && matches!(source,S::Time {..})) { return Err(mismatch(name)); }
-                    if row.len() == 3 && (!matches!(source,S::Timestamp { timezone: Some(_),.. }) || row[2] != L::Scalar(S::Utf8)) { return Err(mismatch(name)); }
-                    if name == "extract" { L::Scalar(S::I32) } else { row[1].clone() }
+            B::Age => {
+                if !row.iter().all(|ty| matches!(ty,L::Scalar(source) if date_time(source))) { return Err(mismatch(function.name())); }
+                L::Scalar(if row.iter().any(|ty| matches!(ty,L::Scalar(S::Timestamp { unit: TimeUnit::Nanosecond,.. }))) { S::Interval(IntervalUnit::MonthDayNano) } else { S::IntervalMonthDayMicro })
+            }
+            B::RangeBins => {
+                if !matches!(&row[0],L::Scalar(source) if interval(source)) || !row[1..].iter().all(|ty|matches!(ty,L::Scalar(source) if date_time(source))) { return Err(mismatch(function.name())); }
+                crate::TemporalCast { kind: crate::TemporalKind::Duration,unit: TimeUnit::Microsecond,precision: None }.validate_source(&row[0])?;
+                if row[1..].iter().all(|ty|matches!(ty,L::Scalar(S::Timestamp { timezone: Some(_),.. }))) && row[1..].iter().any(|ty|!matches!(ty,L::Scalar(S::Timestamp { unit: TimeUnit::Microsecond,.. }))) {
+                    return Err(Anomaly::unsupported("xtdb.expression/range-bins-unit","Zoned RANGE_BINS inputs require microsecond units"));
                 }
-                "age" => {
-                    if !row.iter().all(|ty| matches!(ty,L::Scalar(source) if date_time(source))) { return Err(mismatch(name)); }
-                    L::Scalar(if row.iter().any(|ty| matches!(ty,L::Scalar(S::Timestamp { unit: TimeUnit::Nanosecond,.. }))) { S::Interval(IntervalUnit::MonthDayNano) } else { S::IntervalMonthDayMicro })
-                }
-                _ => {
-                    if !matches!(&row[0],L::Scalar(source) if interval(source)) || !row[1..].iter().all(|ty|matches!(ty,L::Scalar(source) if date_time(source))) { return Err(mismatch(name)); }
-                    crate::TemporalCast { kind: crate::TemporalKind::Duration,unit: TimeUnit::Microsecond,precision: None }.validate_source(&row[0])?;
-                    if row[1..].iter().all(|ty|matches!(ty,L::Scalar(S::Timestamp { timezone: Some(_),.. }))) && row[1..].iter().any(|ty|!matches!(ty,L::Scalar(S::Timestamp { unit: TimeUnit::Microsecond,.. }))) {
-                        return Err(Anomaly::unsupported("xtdb.expression/range-bins-unit","Zoned RANGE_BINS inputs require microsecond units"));
-                    }
-                    L::list(range_bin_element_type())
-                }
-            };
-            out = out.join(&ty);
-            Ok(())
-        })?;
-        Ok(out)
-    })())
+                L::list(range_bin_element_type())
+            }
+            _ => unreachable!("temporal signature"),
+        };
+        out = out.join(&ty);
+        Ok(())
+    })?;
+    Ok(out)
 }
 fn arithmetic(op: BinaryOp,left: &L,right: &L) -> Result<L> {
     let mut out = L::Nothing;
@@ -186,24 +174,22 @@ fn combinations(args: &[L],row: &mut Vec<L>,visit: &mut impl FnMut(&[L])->Result
     for leg in head.legs() { row.push(leg);combinations(tail,row,visit)?;row.pop(); }
     Ok(())
 }
-pub(crate) fn with_args(name: &str,args: &[Expr],base: L) -> Result<L> {
-    let name = canonical(name);
-    if clock_name(name) {
-        if base == L::Null { return Ok(base); }
-        let precision = args.first().map(literal_precision).transpose()?.unwrap_or(6);
-        return Ok(clock_type(name,precision));
+pub(crate) fn clock_with_literals(function: B, args: &[Expr], _: &[L], base: L) -> Result<L> {
+    if base == L::Null { return Ok(base); }
+    let precision = args.first().map(literal_precision).transpose()?.unwrap_or(6);
+    Ok(clock_type(function, precision))
+}
+
+pub(crate) fn field_with_literals(function: B, args: &[Expr], types: &[L], base: L) -> Result<L> {
+    if types.contains(&L::Null) { return Ok(base); }
+    let Expr::Literal(Value::Utf8(field)) = &args[0] else { return Err(Anomaly::unsupported("xtdb.expression/non-literal-temporal-field","Temporal field must be a literal string")); };
+    let field = TemporalField::parse(field)?;
+    for leg in types[1].legs() {
+        if let L::Scalar(source) = leg { field.validate_for(function, &source)?; }
     }
-    if matches!(name,"extract" | "date_trunc") {
-        if args.iter().any(|arg|arg.data_type() == L::Null) { return Ok(base); }
-        let Expr::Literal(Value::Utf8(field)) = &args[0] else { return Err(Anomaly::unsupported("xtdb.expression/non-literal-temporal-field","Temporal field must be a literal string")); };
-        let field = TemporalField::parse(field)?;
-        for leg in args[1].data_type().legs() {
-            if let L::Scalar(source) = leg { field.validate_for(name, &source)?; }
-        }
-        if let Some(timezone) = args.get(2) {
-            let Expr::Literal(Value::Utf8(timezone)) = timezone else { return Err(Anomaly::unsupported("xtdb.expression/non-literal-timezone","Truncation timezone must be a literal string")); };
-            truncation_zone(timezone)?;
-        }
+    if let Some(timezone) = args.get(2) {
+        let Expr::Literal(Value::Utf8(timezone)) = timezone else { return Err(Anomaly::unsupported("xtdb.expression/non-literal-timezone","Truncation timezone must be a literal string")); };
+        truncation_zone(timezone)?;
     }
     Ok(base)
 }
@@ -216,12 +202,14 @@ fn literal_precision(expr: &Expr) -> Result<u8> {
     Ok(value.clamp(0,9) as u8)
 }
 fn nonliteral() -> Anomaly { Anomaly::unsupported("xtdb.expression/non-literal-precision","Clock precision must be a literal integer") }
-fn clock_type(name: &str,precision: u8) -> L {
-    let unit = match precision { 0 => TimeUnit::Second,1..=3 => TimeUnit::Millisecond,4..=6 => TimeUnit::Microsecond,_ => TimeUnit::Nanosecond };
-    L::Scalar(match name {
-        "current_date" | "local_date" => S::DateDay,"current_timezone" => S::Utf8,
-        "current_time" | "local_time" => S::Time { unit,bit_width: if matches!(unit,TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 } },
-        "local_timestamp" => S::Timestamp { unit,timezone: None },
-        _ => S::Timestamp { unit,timezone: Some("UTC".into()) },
+fn clock_type(function: B, precision: u8) -> L {
+    let unit = match precision { 0 => TimeUnit::Second, 1..=3 => TimeUnit::Millisecond, 4..=6 => TimeUnit::Microsecond, _ => TimeUnit::Nanosecond };
+    L::Scalar(match function {
+        B::CurrentDate | B::LocalDate => S::DateDay,
+        B::CurrentTimezone => S::Utf8,
+        B::CurrentTime | B::LocalTime => S::Time { unit, bit_width: if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 } },
+        B::LocalTimestamp => S::Timestamp { unit, timezone: None },
+        B::CurrentTimestamp => S::Timestamp { unit, timezone: Some("UTC".into()) },
+        _ => unreachable!("clock signature"),
     })
 }

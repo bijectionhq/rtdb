@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use crate::EvalContext;
 use crate::compare::nullish;
 use rtdb_types::numeric::integer;
@@ -29,17 +30,19 @@ impl SearchFunction {
         })
     }
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::Match => "match",
-            Self::SearchScore => "search_score",
-            Self::SearchLength => "search_length",
-            Self::SearchTerms => "search_terms",
-            Self::SearchCorpusFingerprint => "search_corpus_fingerprint",
-            Self::SearchTokenCount => "search_token_count",
-            Self::SearchTermMatches => "search_term_matches",
+            Self::Match => BuiltinFunction::Match,
+            Self::SearchScore => BuiltinFunction::SearchScore,
+            Self::SearchLength => BuiltinFunction::SearchLength,
+            Self::SearchTerms => BuiltinFunction::SearchTerms,
+            Self::SearchCorpusFingerprint => BuiltinFunction::SearchCorpusFingerprint,
+            Self::SearchTokenCount => BuiltinFunction::SearchTokenCount,
+            Self::SearchTermMatches => BuiltinFunction::SearchTermMatches,
         }
     }
+
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
 
     fn analyzer_index(self, arity: usize) -> Option<usize> {
         match (self, arity) {

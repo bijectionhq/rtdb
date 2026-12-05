@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use rtdb_plan::IntervalConstructor;
 use rtdb_types::{Result, Value};
 
@@ -9,12 +10,14 @@ pub(crate) enum IntervalConstructorFunction {
 
 impl IntervalConstructorFunction {
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::SingleField => "single_field_interval",
-            Self::MultiField => "multi_field_interval",
+            Self::SingleField => BuiltinFunction::SingleFieldInterval,
+            Self::MultiField => BuiltinFunction::MultiFieldInterval,
         }
     }
+
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
 
     pub(crate) fn eval(self, args: &[Value]) -> Result<Value> {
         if args.iter().any(crate::compare::nullish) { return Ok(Value::Null); }

@@ -1,11 +1,11 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
-use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema,function_type};
+use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema};
 use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
 fn call(name: &str,args: Vec<Expr>) -> Expr {
-    let return_type = function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: name.into(),args,return_type }
 }
 fn cast(value: Expr,ty: S) -> Expr { Expr::Cast { expr: Box::new(value),target: CastTarget::fixed(L::Scalar(ty)) } }

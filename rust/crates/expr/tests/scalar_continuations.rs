@@ -1,4 +1,4 @@
-use rtdb_expr::{EvalContext, evaluate, evaluate_async, function_type};
+use rtdb_expr::{EvalContext, evaluate, evaluate_async};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{TimeUnit, Value};
 
@@ -6,7 +6,7 @@ fn literal(value: i64) -> Expr { Expr::Literal(Value::I64(value)) }
 fn nil() -> Expr { Expr::Literal(Value::Null) }
 fn divide() -> Expr { Expr::binary(BinaryOp::Divide,literal(1),literal(0)) }
 fn call(name: &str,args: Vec<Expr>) -> Expr {
-    let return_type = function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: name.into(),args,return_type }
 }
 fn choose(condition: Expr,selected: Expr,other: Expr) -> Expr { Expr::Case { branches: vec![(condition,selected)],otherwise: Box::new(other) } }

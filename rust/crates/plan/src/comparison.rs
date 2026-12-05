@@ -1,3 +1,4 @@
+use crate::BuiltinFunction as B;
 use rtdb_types::{Anomaly, IntervalUnit, LogicalType, Result, ScalarType};
 
 /// Checks every pair of vector legs, including unpopulated legs.
@@ -55,17 +56,13 @@ fn scalar_pair(left: &ScalarType, right: &ScalarType) -> Result<bool> {
         | (S::Time { .. }, S::Time { .. }) | (S::Duration(_), S::Duration(_))))
 }
 
-pub(crate) fn signature(name: &str, arguments: &[LogicalType]) -> Option<Result<LogicalType>> {
-    if !matches!(name, "compare" | "compare_nulls_first" | "compare_nulls_last") { return None; }
-    Some((|| {
-        if arguments.len() != 2 { return Err(Anomaly::incorrect("xtdb/invalid-function-arity", format!("{name} requires two arguments"))); }
-        validate_comparison_types(&arguments[0], &arguments[1])?;
-        let mut output = LogicalType::Nothing;
-        for left in arguments[0].legs() { for right in arguments[1].legs() {
-            output = output.join(&if name == "compare" && (left == LogicalType::Null || right == LogicalType::Null) { LogicalType::Null } else { LogicalType::Scalar(ScalarType::I32) });
-        } }
-        Ok(output)
-    })())
+pub(crate) fn compare_type(function: B, arguments: &[LogicalType]) -> Result<LogicalType> {
+    validate_comparison_types(&arguments[0], &arguments[1])?;
+    let mut output = LogicalType::Nothing;
+    for left in arguments[0].legs() { for right in arguments[1].legs() {
+        output = output.join(&if function == B::Compare && (left == LogicalType::Null || right == LogicalType::Null) { LogicalType::Null } else { LogicalType::Scalar(ScalarType::I32) });
+    } }
+    Ok(output)
 }
 
 fn mismatch() -> Anomaly { Anomaly::incorrect("xtdb.expression/function-type-mismatch", "compare is not applicable to these vector types") }

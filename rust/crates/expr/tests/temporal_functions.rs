@@ -1,12 +1,12 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call};
-use rtdb_plan::{Expr, Schema, function_type_with_args};
+use rtdb_plan::{Expr, Schema};
 use rtdb_types::{CivilDate, DateUnit};
 use rtdb_types::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U, Timestamp, Value as V};
 
 fn lit(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { lit(V::Utf8(value.into())) }
-fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: function_type_with_args(name,&args).unwrap(),name: name.into(),args } }
+fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),name: name.into(),args } }
 fn run(expression: &Expr) -> rtdb_types::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
 fn ts(value: i64,unit: U,zone: Option<&str>) -> V { V::Timestamp { value,unit,timezone: zone.map(str::to_owned) } }
 fn date(year: i32,month: u32,day: u32) -> V { V::calendar_date(CivilDate::from_ymd(year,month,day).unwrap(),DateUnit::Day) }
@@ -26,9 +26,9 @@ fn extract_uses_iso_weeks_source_zone_offsets_and_signed_interval_components() {
         assert_eq!(run(&call("extract",vec![text(field),lit(interval(-13,-2,-1))])).unwrap(),V::I32(expected));
     }
     assert_eq!(run(&call("extract",vec![text("EPOCH"),lit(ts(i64::from(i32::MAX)+1,U::Second,Some("UTC")))])).unwrap_err().code,"xtdb.expression/overflow-error");
-    assert!(function_type_with_args("extract",&[text("EPOCH"),lit(ts(0,U::Second,None))]).is_err());
-    assert!(function_type_with_args("extract",&[text("year"),lit(date(2024,1,1))]).is_err());
-    assert!(function_type_with_args("extract",&[Expr::Parameter { index: 0,data_type: L::Scalar(S::Utf8) },lit(date(2024,1,1))]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::Extract.signature_with_args(&[text("EPOCH"),lit(ts(0,U::Second,None))]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::Extract.signature_with_args(&[text("year"),lit(date(2024,1,1))]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::Extract.signature_with_args(&[Expr::Parameter { index: 0,data_type: L::Scalar(S::Utf8) },lit(date(2024,1,1))]).is_err());
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn truncation_preserves_units_and_uses_toward_zero_year_and_interval_multiples()
         assert_eq!(run(&call("date_trunc",vec![text("HOUR"),lit(ts(seconds*1_000_000,U::Microsecond,Some("Europe/Paris")))])).unwrap(),ts((seconds-1800)*1_000_000,U::Microsecond,Some("Europe/Paris")));
     }
     assert_eq!(run(&call("date_trunc",vec![text("DAY"),lit(ts(0,U::Microsecond,Some("UTC"))),text("+05:45")])).unwrap(),ts(-20_700_000_000,U::Microsecond,Some("UTC")));
-    assert!(function_type_with_args("date_trunc",&[text("DAY"),lit(ts(0,U::Microsecond,None)),text("UTC")]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::DateTrunc.signature_with_args(&[text("DAY"),lit(ts(0,U::Microsecond,None)),text("UTC")]).is_err());
 }
 
 #[test]
@@ -83,8 +83,8 @@ fn clock_aliases_distinguish_utc_and_local_fields_and_bind_timestamp_metadata() 
     }
     let retained = rtdb_plan::bind_clock_timezone(call("now",vec![]),None).unwrap();
     assert_eq!(evaluate(&retained,&Schema::default(),&[],&context).unwrap(),ts(-1,U::Microsecond,Some("+05:45")));
-    assert!(function_type_with_args("current_timestamp",&[Expr::Parameter { index: 0,data_type: L::Scalar(S::I64) }]).is_err());
-    assert!(function_type_with_args("current_date",&[lit(V::I64(1))]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::CurrentTimestamp.signature_with_args(&[Expr::Parameter { index: 0,data_type: L::Scalar(S::I64) }]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::CurrentDate.signature_with_args(&[lit(V::I64(1))]).is_err());
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn date_bin_keeps_macro_truncation_and_evaluates_bound_origin_before_source() {
     assert_eq!(run(&call("date_bin",vec![lit(V::I64(1)),source,lit(V::Null)])).unwrap(),V::Null);
     let origin = Expr::binary(rtdb_plan::BinaryOp::Divide,lit(V::I64(1)),lit(V::I64(0)));
     assert_eq!(run(&call("date_bin",vec![lit(V::Null),lit(V::I64(3)),origin])).unwrap_err().code,"xtdb.expression/division-by-zero");
-    assert!(function_type_with_args("date_bin",&[lit(V::IntervalYearMonth(1)),lit(ts(0,U::Microsecond,Some("UTC")))]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::DateBin.signature_with_args(&[lit(V::IntervalYearMonth(1)),lit(ts(0,U::Microsecond,Some("UTC")))]).is_err());
 }
 
 #[test]
@@ -113,8 +113,8 @@ fn range_bins_keep_weighted_intersections_lazy_size_and_signed_reader_size() {
     assert_eq!(run(&call("cardinality",vec![bins(0,i64::from(i32::MAX)+1,1)])).unwrap_err().code,"xtdb.expression/overflow-error");
     assert_eq!(run(&call("array_lower",vec![bins(0,i64::from(i32::MAX)+1,1),lit(V::I64(1))])).unwrap(),V::I32(1));
     assert_eq!(run(&bins(0,10,0)).unwrap_err().code,"xtdb.expression/division-by-zero");
-    assert!(rtdb_plan::function_type("range_bins",&[L::Scalar(S::Interval(IntervalUnit::DayTime)),L::Scalar(S::DateDay),L::Scalar(S::DateDay)]).is_err());
-    assert!(rtdb_plan::function_type("range_bins",&[interval(0,0,1000).logical_type(),ts(0,U::Nanosecond,Some("UTC")).logical_type(),ts(1000,U::Nanosecond,Some("UTC")).logical_type()]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::RangeBins.signature(&[L::Scalar(S::Interval(IntervalUnit::DayTime)),L::Scalar(S::DateDay),L::Scalar(S::DateDay)]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::RangeBins.signature(&[interval(0,0,1000).logical_type(),ts(0,U::Nanosecond,Some("UTC")).logical_type(),ts(1000,U::Nanosecond,Some("UTC")).logical_type()]).is_err());
     let memory = MemoryBudget::new(8 << 20);
     {
         let scope = EvaluationScope::new(&memory).unwrap();let context = EvalContext { allocation: Some(&scope),..Default::default() };
@@ -150,7 +150,7 @@ async fn range_bin_table_views_reserve_one_generated_cell_and_materialization_is
 fn date_trunc_reports_the_same_invalid_timezone_in_planning_and_evaluation() {
     let timezone = "NotRealRegion";
     let value = ts(0, U::Microsecond, Some("UTC"));
-    let prepared = function_type_with_args("date_trunc", &[text("DAY"), lit(value.clone()), text(timezone)]).unwrap_err();
+    let prepared = rtdb_plan::BuiltinFunction::DateTrunc.signature_with_args(&[text("DAY"), lit(value.clone()), text(timezone)]).unwrap_err();
     let evaluated = scalar_call("date_trunc", &[V::Utf8("DAY".into()), value, V::Utf8(timezone.into())], &EvalContext::default()).unwrap_err();
     assert_eq!(prepared, evaluated);
     assert_eq!(prepared.code, "xtdb.expression/invalid-timezone");
@@ -168,7 +168,7 @@ fn extract_rejections_preserve_field_and_source_type_data() {
         ("YEAR", V::Time { value: 0, unit: U::Nanosecond, bit_width: 64 }, "time without timezone", "time-local", T::String("YEAR".into())),
         ("WEEK", interval(0, 3, 0), "interval", "interval", T::String("WEEK".into())),
     ] {
-        let planned = function_type_with_args("extract", &[text(field), lit(value.clone())]).unwrap_err();
+        let planned = rtdb_plan::BuiltinFunction::Extract.signature_with_args(&[text(field), lit(value.clone())]).unwrap_err();
         let evaluated = scalar_call("extract", &[V::Utf8(field.into()), value], &EvalContext::default()).unwrap_err();
         assert_eq!(planned, evaluated);
         let error = decode_anomaly(&encode_anomaly(&planned).unwrap()).unwrap();

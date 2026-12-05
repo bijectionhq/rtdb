@@ -1,12 +1,12 @@
 use std::time::Duration;
 use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, function_type, scalar_call};
+use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_types::{CivilDate, DateUnit};
 use rtdb_types::{ListKind, LogicalType as L, ScalarType as S, TimeUnit, Value as V};
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {
-    let return_type = function_type(name, &args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: name.into(), args, return_type }
 }
 fn count(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
@@ -79,14 +79,14 @@ fn negative_trim_counts_extend_the_view_and_size_cast_is_deferred() {
 fn array_dispatch_preserves_the_pinned_signed_integer_and_list_matrix() {
     let list = L::list(L::Scalar(S::Utf8));
     for count in [S::I8, S::I16, S::I32, S::I64] {
-        assert_eq!(function_type("trim_array", &[list.clone(), L::Scalar(count.clone())]).unwrap(), list);
-        assert_eq!(function_type("array_length", &[list.clone(), L::Scalar(count.clone())]).is_ok(), count == S::I64);
+        assert_eq!(rtdb_plan::BuiltinFunction::TrimArray.signature(&[list.clone(), L::Scalar(count.clone())]).unwrap(), list);
+        assert_eq!(rtdb_plan::BuiltinFunction::ArrayLength.signature(&[list.clone(), L::Scalar(count.clone())]).is_ok(), count == S::I64);
     }
     for invalid in [L::Scalar(S::Utf8), L::List { kind: ListKind::Set, element: Box::new(L::Null) }, L::List { kind: ListKind::FixedSizeList(1), element: Box::new(L::Null) }] {
-        assert!(function_type("trim_array", &[invalid, L::Scalar(S::I64)]).is_err());
+        assert!(rtdb_plan::BuiltinFunction::TrimArray.signature(&[invalid, L::Scalar(S::I64)]).is_err());
     }
-    assert_eq!(function_type("trim_array", &[list.clone().maybe(), L::Scalar(S::I64)]).unwrap(), list.maybe());
-    assert!(function_type("array_length", &[L::Null]).is_err());
+    assert_eq!(rtdb_plan::BuiltinFunction::TrimArray.signature(&[list.clone().maybe(), L::Scalar(S::I64)]).unwrap(), list.maybe());
+    assert!(rtdb_plan::BuiltinFunction::ArrayLength.signature(&[L::Null]).is_err());
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use rtdb_types::numeric::{integer, number};
 use crate::EvalContext;
 use crate::compare::nullish;
@@ -52,30 +53,32 @@ impl StringFunction {
     }
 
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::Like => "like",
-            Self::Ilike => "ilike",
-            Self::Str => "str",
-            Self::Format => "format",
-            Self::Concat => "concat",
-            Self::Trim => "trim",
-            Self::TrimLeading => "trim_leading",
-            Self::TrimTrailing => "trim_trailing",
-            Self::Substring => "substring",
-            Self::Overlay => "overlay",
-            Self::Position => "position",
-            Self::OctetPosition => "octet_position",
-            Self::CharacterLength => "character_length",
-            Self::OctetLength => "octet_length",
-            Self::DefaultOverlayLength => "default_overlay_length",
-            Self::Replace => "replace",
-            Self::Reverse => "reverse",
-            Self::StringToArray => "string_to_array",
-            Self::ParseIdent => "parse_ident",
-            Self::QuoteIdent => "quote_ident",
+            Self::Like => BuiltinFunction::Like,
+            Self::Ilike => BuiltinFunction::Ilike,
+            Self::Str => BuiltinFunction::Str,
+            Self::Format => BuiltinFunction::Format,
+            Self::Concat => BuiltinFunction::Concat,
+            Self::Trim => BuiltinFunction::Trim,
+            Self::TrimLeading => BuiltinFunction::TrimLeading,
+            Self::TrimTrailing => BuiltinFunction::TrimTrailing,
+            Self::Substring => BuiltinFunction::Substring,
+            Self::Overlay => BuiltinFunction::Overlay,
+            Self::Position => BuiltinFunction::Position,
+            Self::OctetPosition => BuiltinFunction::OctetPosition,
+            Self::CharacterLength => BuiltinFunction::CharacterLength,
+            Self::OctetLength => BuiltinFunction::OctetLength,
+            Self::DefaultOverlayLength => BuiltinFunction::DefaultOverlayLength,
+            Self::Replace => BuiltinFunction::Replace,
+            Self::Reverse => BuiltinFunction::Reverse,
+            Self::StringToArray => BuiltinFunction::StringToArray,
+            Self::ParseIdent => BuiltinFunction::ParseIdent,
+            Self::QuoteIdent => BuiltinFunction::QuoteIdent,
         }
     }
+
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
 
     pub(crate) fn eval(self, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
         if matches!(self, Self::Like | Self::Ilike) {

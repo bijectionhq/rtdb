@@ -1,9 +1,9 @@
 use rtdb_expr::{EvalContext,evaluate,evaluate_async,scalar_call};
-use rtdb_plan::{BinaryOp as B,Expr,Schema,function_type};
+use rtdb_plan::{BinaryOp as B,Expr,Schema};
 use rtdb_types::{LogicalType as L,ScalarType as S,TimeUnit as U,Value as V};
 
 fn call(name: &str,args: Vec<Expr>) -> Expr {
-    Expr::Call { name: name.into(),return_type: function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }
+    Expr::Call { name: name.into(),return_type: rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }
 }
 
 #[test]
@@ -30,10 +30,10 @@ fn comparison_calls_keep_byte_pair_magnitudes_and_numeric_ordering() {
     }
     assert!(scalar_call("compare",&[V::Uri("a".into()),V::Uri("b".into())],&EvalContext::default()).is_err());
     for types in [vec![L::Scalar(S::Utf8),L::Scalar(S::Binary)],vec![L::list(L::Null),L::list(L::Null)],vec![L::Scalar(S::F16),L::Scalar(S::I64)],vec![L::Null]] {
-        assert!(function_type("compare",&types).is_err());
+        assert!(rtdb_plan::BuiltinFunction::Compare.signature(&types).is_err());
     }
-    assert_eq!(function_type("compare",&[L::Scalar(S::I64).maybe(),L::Scalar(S::I32)]).unwrap(),L::Scalar(S::I32).maybe());
-    assert_eq!(function_type("compare_nulls_first",&[L::Scalar(S::I64).maybe(),L::Scalar(S::I32)]).unwrap(),L::Scalar(S::I32));
+    assert_eq!(rtdb_plan::BuiltinFunction::Compare.signature(&[L::Scalar(S::I64).maybe(),L::Scalar(S::I32)]).unwrap(),L::Scalar(S::I32).maybe());
+    assert_eq!(rtdb_plan::BuiltinFunction::CompareNullsFirst.signature(&[L::Scalar(S::I64).maybe(),L::Scalar(S::I32)]).unwrap(),L::Scalar(S::I32));
 }
 
 #[tokio::test]

@@ -1,11 +1,11 @@
 use rtdb_expr::{EvalContext,evaluate};
-use rtdb_plan::{BinaryOp,Expr,Schema,function_type_with_args};
+use rtdb_plan::{BinaryOp,Expr,Schema};
 use rtdb_types::Value as V;
 
 fn int(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn divide() -> Expr { Expr::binary(BinaryOp::Divide,int(1),int(0)) }
 fn nth(input: Expr,index: Expr,call: bool) -> Expr {
-    let data_type = function_type_with_args("nth",&[input.clone(),index.clone()]).unwrap();
+    let data_type = rtdb_plan::BuiltinFunction::Nth.signature_with_args(&[input.clone(),index.clone()]).unwrap();
     if call { Expr::Call { name: "nth".into(),args: vec![input,index],return_type: data_type } }
     else { Expr::Subscript { expr: Box::new(input),index: Box::new(index),data_type } }
 }

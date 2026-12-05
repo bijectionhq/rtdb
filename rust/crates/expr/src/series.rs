@@ -31,7 +31,7 @@ enum Position {
 
 pub(crate) fn prepare(args: &[Value], context: &EvalContext<'_>) -> Result<GeneratedSeries> {
     context.reserve(args.iter().try_fold(4096usize, |size,value|size.checked_add(value.retained_bytes()?).ok_or_else(overflow))?.checked_mul(8).ok_or_else(overflow)?)?;
-    let output = rtdb_plan::function_type("generate_series",&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
+    let output = rtdb_plan::BuiltinFunction::GenerateSeries.signature(&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
     if args.iter().any(crate::compare::nullish) { return Ok(GeneratedSeries::Null); }
     let inclusive = match args.get(3) { Some(Value::Bool(value)) => *value,None => false,_ => return Err(inapplicable("generate_series",&[])) };
     if let (Some(start),Some(end),Some(step)) = (integer(&args[0]),integer(&args[1]),integer(&args[2])) {

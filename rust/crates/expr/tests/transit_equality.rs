@@ -1,6 +1,6 @@
 use rtdb_types::StructFields;
 use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, equality_allocation_bound, evaluate, evaluate_async, function_type, scalar_call, sql_eq, strict_eq};
+use rtdb_expr::{EvalContext, EvaluationScope, equality_allocation_bound, evaluate, evaluate_async, scalar_call, sql_eq, strict_eq};
 use rtdb_format::transit::{TransitValue as T, encode_json, encode_msgpack};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::Value as V;
@@ -10,7 +10,7 @@ fn text(value: &str) -> T { T::String(value.into()) }
 fn stored(value: &T, json: bool) -> V { V::Transit(if json { encode_json(value).unwrap() } else { encode_msgpack(value).unwrap() }) }
 fn call(name: &str, left: V, right: V) -> Expr {
     let args = vec![Expr::Literal(left), Expr::Literal(right)];
-    let return_type = function_type(name, &args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: name.into(), args, return_type }
 }
 

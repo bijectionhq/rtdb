@@ -509,7 +509,7 @@ fn series(end: i64) -> Expr {
         .collect::<Vec<_>>();
     Expr::Call {
         name: "generate_series".into(),
-        return_type: rtdb_plan::function_type_with_args("generate_series", &args).unwrap(),
+        return_type: rtdb_plan::BuiltinFunction::GenerateSeries.signature_with_args(&args).unwrap(),
         args,
     }
 }

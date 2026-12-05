@@ -1,7 +1,7 @@
 use std::time::Duration;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async};
-use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema,function_type_with_args};
+use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema};
 use rtdb_types::{LogicalType as L,Result,ScalarType as S,TimeUnit,Value as V};
 
 fn value(value: V) -> Expr { Expr::Literal(value) }
@@ -9,7 +9,7 @@ fn int(n: i64) -> Expr { value(V::I64(n)) }
 fn null() -> Expr { value(V::Null) }
 fn divide() -> Expr { Expr::binary(B::Divide,int(1),int(0)) }
 fn call(name: &str,args: Vec<Expr>) -> Expr {
-    let return_type = function_type_with_args(name,&args).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
     Expr::Call { name: name.into(),args,return_type }
 }
 fn cast(expr: Expr,target: S) -> Expr { Expr::Cast { expr: Box::new(expr),target: CastTarget::fixed(L::Scalar(target)) } }

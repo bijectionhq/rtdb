@@ -20,7 +20,7 @@ fn list(expr: Expr) -> Arc<Relation> {
 }
 fn series(start: i64, end: i64, step: i64, inclusive: bool) -> Expr {
     let args = vec![Expr::Literal(Value::I64(start)), Expr::Literal(Value::I64(end)), Expr::Literal(Value::I64(step)), Expr::Literal(Value::Bool(inclusive))];
-    Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::function_type_with_args("generate_series", &args).unwrap(), args }
+    Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::BuiltinFunction::GenerateSeries.signature_with_args(&args).unwrap(), args }
 }
 async fn open(relation: Arc<Relation>, execution: &Execution) -> Result<BoxBatchCursor> {
     let runtime = EmittedRelation::derive(Arc::clone(&relation), execution.parameters.types(), &execution.context.memory)?;
@@ -496,7 +496,7 @@ async fn fast_forward_preserves_errors_in_lists_and_computed_projections() {
 async fn list_descriptor_errors_happen_while_the_cursor_opens() {
     let execution = execution(1);
     let args = vec![division_by_zero(), Expr::Literal(Value::I64(5)), Expr::Literal(Value::I64(1)), Expr::Literal(Value::Bool(false))];
-    let expression = Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::function_type_with_args("generate_series", &args).unwrap(), args };
+    let expression = Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::BuiltinFunction::GenerateSeries.signature_with_args(&args).unwrap(), args };
     assert_eq!(open(list(expression), &execution).await.err().unwrap().code, "xtdb.expression/division-by-zero");
 }
 

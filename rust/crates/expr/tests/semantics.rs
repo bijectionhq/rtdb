@@ -47,8 +47,8 @@ fn patch_replaces_nested_values_and_preserves_nullable_field_types() {
     let left = T::Struct(StructFields::from([("a".into(), T::Scalar(S::I64)), ("keep".into(), T::Scalar(S::Bool))]));
     let right = T::Struct(StructFields::from([("a".into(), T::Scalar(S::Utf8).maybe()), ("new".into(), T::Null)]));
     let expected = T::Struct(StructFields::from([("a".into(), T::Scalar(S::I64).join(&T::Scalar(S::Utf8))), ("keep".into(), T::Scalar(S::Bool)), ("new".into(), T::Null)]));
-    assert_eq!(function_type("_patch", &[left, right]).unwrap(), expected);
-    assert!(function_type("_patch", &[T::Null, T::Null]).is_err());
+    assert_eq!(rtdb_plan::BuiltinFunction::Patch.signature(&[left, right]).unwrap(), expected);
+    assert!(rtdb_plan::BuiltinFunction::Patch.signature(&[T::Null, T::Null]).is_err());
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use rtdb_types::numeric::integer;
 use std::num::NonZeroI64;
 use rtdb_types::StructFields;
@@ -26,22 +27,24 @@ pub(crate) enum TemporalFunction {
 
 impl TemporalFunction {
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::Extract => "extract",
-            Self::DateTrunc => "date_trunc",
-            Self::Age => "age",
-            Self::DateBin => "date_bin",
-            Self::RangeBins => "range_bins",
-            Self::CurrentTimestamp => "current_timestamp",
-            Self::CurrentDate => "current_date",
-            Self::CurrentTime => "current_time",
-            Self::CurrentTimezone => "current_timezone",
-            Self::LocalDate => "local_date",
-            Self::LocalTime => "local_time",
-            Self::LocalTimestamp => "local_timestamp",
+            Self::Extract => BuiltinFunction::Extract,
+            Self::DateTrunc => BuiltinFunction::DateTrunc,
+            Self::Age => BuiltinFunction::Age,
+            Self::DateBin => BuiltinFunction::DateBin,
+            Self::RangeBins => BuiltinFunction::RangeBins,
+            Self::CurrentTimestamp => BuiltinFunction::CurrentTimestamp,
+            Self::CurrentDate => BuiltinFunction::CurrentDate,
+            Self::CurrentTime => BuiltinFunction::CurrentTime,
+            Self::CurrentTimezone => BuiltinFunction::CurrentTimezone,
+            Self::LocalDate => BuiltinFunction::LocalDate,
+            Self::LocalTime => BuiltinFunction::LocalTime,
+            Self::LocalTimestamp => BuiltinFunction::LocalTimestamp,
         }
     }
+
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
 
     pub(crate) fn is_strict(self) -> bool {
         !matches!(self, Self::DateBin | Self::RangeBins)
@@ -55,7 +58,7 @@ impl TemporalFunction {
                 let Value::Utf8(field) = &args[0] else { return Err(inapplicable(name, &[])); };
                 let field = F::parse(field)?;
                 let L::Scalar(source) = args[1].logical_type() else { return Err(inapplicable(name, &[])); };
-                field.validate_for(name, &source)?;
+                field.validate_for(self.builtin(), &source)?;
                 if self == Self::Extract { extract(field, &args[1]) }
                 else {
                     let zone = args.get(2).map(|value| match value { Value::Utf8(zone) => rtdb_plan::truncation_zone(zone), _ => Err(inapplicable(name, &[])) }).transpose()?;
@@ -167,7 +170,7 @@ fn timestamp_field(field: F,value: i64,unit: U,zone: Option<ZoneId>) -> Result<i
 pub(crate) fn extract_timestamps(field: &str,values: &arrow_array::TimestampMicrosecondArray,timezone: Option<&str>,selection: crate::kernels::Selection<'_>) -> Result<Option<arrow_array::Int32Array>> {
     use arrow_array::Array;
     let Ok(field) = F::parse(field) else { return Ok(None) };
-    if field.validate_for("extract",&S::Timestamp { unit: U::Microsecond,timezone: timezone.map(str::to_owned) }).is_err() { return Ok(None); }
+    if field.validate_for(BuiltinFunction::Extract,&S::Timestamp { unit: U::Microsecond,timezone: timezone.map(str::to_owned) }).is_err() { return Ok(None); }
     let Ok(zone) = timezone.map(ZoneId::parse).transpose() else { return Ok(None) };
     let mut cells = Vec::with_capacity(values.len());
     for row in 0..values.len() {
@@ -396,7 +399,7 @@ pub struct RangeBins { stride: i64, from: i64, to: i64, base: i64, size: i64 }
 impl RangeBins {
     pub(crate) fn prepare(args: &[Value],context: &EvalContext<'_>) -> Result<Option<Self>> {
         context.reserve(args.iter().try_fold(4096usize,|bytes,value|bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow))?.checked_mul(8).ok_or_else(overflow)?)?;
-        rtdb_plan::function_type("range_bins",&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
+        rtdb_plan::BuiltinFunction::RangeBins.signature(&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
         if args.iter().any(crate::compare::nullish) { return Ok(None); }
         let stride = Self::stride_micros(&args[0], context.timezone)?;
         let convert = |value: &Value| -> Result<i64> { let Value::Timestamp { value,.. } = cast(value,&instant_type(),context.timezone)? else { return Err(inapplicable("range_bins",&[])); };Ok(value) };

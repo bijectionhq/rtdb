@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use crate::EvalContext;
 use rtdb_types::{Anomaly, Result, Value, runtime_revision, runtime_version};
 
@@ -14,15 +15,15 @@ pub(crate) enum SessionInfoFunction {
 
 impl SessionInfoFunction {
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::CurrentUser => "current_user",
-            Self::CurrentDatabase => "current_database",
-            Self::CurrentSchema => "current_schema",
-            Self::CurrentSchemas => "current_schemas",
-            Self::CurrentSetting => "current_setting",
-            Self::Version => "version",
-            Self::XtVersion => "xt.version",
+            Self::CurrentUser => BuiltinFunction::CurrentUser,
+            Self::CurrentDatabase => BuiltinFunction::CurrentDatabase,
+            Self::CurrentSchema => BuiltinFunction::CurrentSchema,
+            Self::CurrentSchemas => BuiltinFunction::CurrentSchemas,
+            Self::CurrentSetting => BuiltinFunction::CurrentSetting,
+            Self::Version => BuiltinFunction::Version,
+            Self::XtVersion => BuiltinFunction::XtVersion,
         }
     }
 

@@ -285,8 +285,7 @@ impl ExpressionBinder<'_, '_> {
             && input.relational_schema().ok().and_then(|schema| schema.get(*id)).is_some_and(|field| field.name == "_id")
         {
             let args = vec![needle, self.expr_bound(array, input, replacements)?];
-            let return_type = rtdb_plan::function_type_with_args("_id_eq_any", &args)?;
-            return Ok(Expr::Call { name: "_id_eq_any".into(), args, return_type });
+            return Expr::call(rtdb_plan::BuiltinFunction::IdEqAny.into(), args);
         }
         let needle = self.materialize(needle, input)?;
         let array = self.expr_bound(array, input, replacements)?;

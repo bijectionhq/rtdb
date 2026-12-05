@@ -1,11 +1,11 @@
 use rtdb_expr::{EvalContext,evaluate,evaluate_async,scalar_call};
-use rtdb_plan::{BinaryOp as B,Expr,Schema,function_type_with_args};
+use rtdb_plan::{BinaryOp as B,Expr,Schema};
 use rtdb_types::{Result,TimeUnit,Value as V};
 
 fn int(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn null() -> Expr { Expr::Literal(V::Null) }
 fn divide() -> Expr { Expr::binary(B::Divide,int(1),int(0)) }
-fn call(name: &str,args: Vec<Expr>) -> Expr { let return_type = function_type_with_args(name,&args).unwrap();Expr::Call { name: name.into(),args,return_type } }
+fn call(name: &str,args: Vec<Expr>) -> Expr { let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();Expr::Call { name: name.into(),args,return_type } }
 fn run(expr: &Expr) -> Result<V> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
 
 #[test]

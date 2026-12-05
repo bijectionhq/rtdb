@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use rtdb_types::numeric::integer;
 use rtdb_types::{Anomaly, Result, Value};
 use crate::{EvalContext, numeric::overflow};
@@ -31,14 +32,16 @@ pub(crate) enum CollectionFunction {
 
 impl CollectionFunction {
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::ArrayUpper => "array_upper",
-            Self::ArrayLower => "array_lower",
-            Self::ArrayLength => "array_length",
-            Self::TrimArray => "trim_array",
+            Self::ArrayUpper => BuiltinFunction::ArrayUpper,
+            Self::ArrayLower => BuiltinFunction::ArrayLower,
+            Self::ArrayLength => BuiltinFunction::ArrayLength,
+            Self::TrimArray => BuiltinFunction::TrimArray,
         }
     }
+
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
 
     pub(crate) fn eval(self, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
         if args.iter().any(crate::compare::nullish) { return Ok(Value::Null); }

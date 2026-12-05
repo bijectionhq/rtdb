@@ -1,13 +1,13 @@
 use std::time::Duration;
 use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, function_type};
+use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async};
 use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema, UnaryOp};
 use rtdb_types::{LogicalType as L, ScalarType as S, TimeUnit, Value as V};
 
 fn literal(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn nil() -> Expr { Expr::Literal(V::Null) }
 fn call(name: &str,args: Vec<Expr>) -> Expr {
-    let return_type = function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: name.into(),args,return_type }
 }
 fn trim(input: Expr,count: Expr) -> Expr { call("trim_array",vec![input,count]) }
@@ -104,7 +104,7 @@ fn unregistered_type_predicates_shortcut_null_before_count_control() {
     for name in ["boolean?","number?","integer?","float?","string?","keyword?","uuid?","list?","set?","map?"] {
         let condition = Expr::Coalesce(vec![call(name,vec![nil()]),yes()]);
         assert_eq!(run(&trim(Expr::List(vec![literal(7)]),choose(condition,literal(0),literal(1)))).unwrap(),V::list(vec![V::I64(7)]),"{name}");
-        assert_eq!(rtdb_plan::function_type_with_args(name,&[divide()]).unwrap_err().code,"xtdb.expression/function-type-mismatch","{name}");
+        assert_eq!(rtdb_plan::FunctionId::from(name).signature_with_args(&[divide()]).unwrap_err().code,"xtdb.expression/function-type-mismatch","{name}");
     }
 }
 

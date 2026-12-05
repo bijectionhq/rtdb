@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use rtdb_plan::BinaryOp;
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
 
@@ -13,19 +14,21 @@ pub(crate) enum BitwiseFunction {
 
 impl BitwiseFunction {
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::BitNot => "bit_not",
-            Self::BitAnd => "bit_and",
-            Self::BitOr => "bit_or",
-            Self::BitXor => "bit_xor",
-            Self::BitShiftLeft => "bit_shift_left",
-            Self::BitShiftRight => "bit_shift_right",
+            Self::BitNot => BuiltinFunction::BitNot,
+            Self::BitAnd => BuiltinFunction::BitAnd,
+            Self::BitOr => BuiltinFunction::BitOr,
+            Self::BitXor => BuiltinFunction::BitXor,
+            Self::BitShiftLeft => BuiltinFunction::BitShiftLeft,
+            Self::BitShiftRight => BuiltinFunction::BitShiftRight,
         }
     }
 
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
+
     pub(crate) fn eval(self, args: &[Value]) -> Result<Value> {
-        let result = rtdb_plan::function_type(self.canonical_name(), &args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
+        let result = self.builtin().signature(&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
         self.eval_typed(args, result)
     }
 

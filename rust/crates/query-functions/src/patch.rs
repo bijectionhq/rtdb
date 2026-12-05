@@ -91,7 +91,7 @@ pub fn patch_column(
     if matches!(left, Expr::Column { .. }) && matches!(right, Expr::Column { .. }) {
         return merge(args, schema, batch, memory);
     }
-    if batch.len == 0 || rtdb_plan::function_type_with_args("_patch", args).is_err() { return Ok(None); }
+    if batch.len == 0 || rtdb_plan::BuiltinFunction::Patch.signature_with_args(args).is_err() { return Ok(None); }
     let merged = (|| {
         let build = |expr: &Expr| {
             if matches!(expr, Expr::Field { .. })
@@ -265,7 +265,7 @@ fn merged_group<'a>(
             (Some(old_index), Some(patch_index)) => {
                 let old = from_field(&old.expect("The record's old fields were bound")[old_index])?;
                 let patch = from_field(&patch[patch_index])?;
-                rtdb_plan::function_type("_patch", &[
+                rtdb_plan::BuiltinFunction::Patch.signature(&[
                     LogicalType::Struct(rtdb_types::StructFields::from([(field.name().clone(), old)])),
                     LogicalType::Struct(rtdb_types::StructFields::from([(field.name().clone(), patch)])),
                 ]).map(|ty| rtdb_plan::field_type(&ty, field.name()))?

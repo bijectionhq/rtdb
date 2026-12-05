@@ -1,11 +1,11 @@
 use std::time::Duration;
 use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, function_type, scalar_call_async};
+use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call_async};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {
-    let return_type = function_type(name, &args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: name.into(), args, return_type }
 }
 fn sleep(millis: i64) -> Expr { call("sleep", vec![Expr::Literal(Value::Duration { value: millis, unit: TimeUnit::Millisecond })]) }
@@ -17,7 +17,7 @@ fn expression_random_has_no_arguments_and_returns_values_in_the_reference_range(
     assert_eq!(expression.data_type(), LogicalType::Scalar(ScalarType::F64));
     assert!(expression.is_volatile());
     assert!(!expression.requires_suspension());
-    assert!(function_type("random", &[LogicalType::Null]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::Random.signature(&[LogicalType::Null]).is_err());
     for _ in 0..128 {
         let Value::F64(value) = evaluate(&expression, &Schema::default(), &[], &EvalContext::default()).unwrap() else { panic!() };
         assert!((0.0..1.0).contains(&value));
@@ -31,7 +31,7 @@ async fn sleep_waits_on_the_callers_timer_and_preserves_null_result() {
     assert_eq!(evaluate_async(&sleep(125), &Schema::default(), &[], &EvalContext::default()).await.unwrap(), Value::Null);
     assert_eq!(tokio::time::Instant::now() - start, Duration::from_millis(125));
     assert_eq!(scalar_call_async("sleep", &[Value::Null], &EvalContext::default()).await.unwrap(), Value::Null);
-    assert!(function_type("sleep", &[LogicalType::Scalar(ScalarType::I64)]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::Sleep.signature(&[LogicalType::Scalar(ScalarType::I64)]).is_err());
 }
 
 #[tokio::test(start_paused = true)]

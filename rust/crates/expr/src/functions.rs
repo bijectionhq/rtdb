@@ -13,11 +13,8 @@ use crate::string::StringFunction;
 use crate::temporal_functions::TemporalFunction;
 use crate::{EvalContext, cast, compare_in_timezone};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Value};
-use std::borrow::Cow;
-use rtdb_plan::{BuiltinFunction, FunctionId, canonical_function_name};
+use rtdb_plan::{BuiltinFunction, FunctionId};
 use std::cmp::Ordering;
-
-pub use rtdb_plan::function_type;
 
 fn text(value: &Value) -> Result<&str> { match value { Value::Utf8(text) => Ok(text), _ => Err(inapplicable("text", &[value])) } }
 fn count(value: usize) -> Result<Value> { Ok(Value::I32(i32::try_from(value).map_err(|_| overflow())?)) }
@@ -99,7 +96,8 @@ pub(crate) enum ScalarFunction {
 }
 
 impl ScalarFunction {
-    pub(crate) fn resolve(name: &str) -> Option<Self> {
+    #[cfg(test)]
+    fn resolve(name: &str) -> Option<Self> {
         Self::for_builtin(BuiltinFunction::resolve(name)?)
     }
 
@@ -265,81 +263,83 @@ impl ScalarFunction {
         })
     }
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::CosineDistance => "cosine_distance",
-            Self::ApproximateNearest => "approximate_nearest",
-            Self::CosineDistanceF32 => "cosine_distance_f32",
-            Self::EntitySortKey => "entity_sort_key",
-            Self::RankAdmittedCount => "rank_admitted_count",
-            Self::Period { predicate, question } => predicate.canonical_name(question),
-            Self::Search(func) => func.canonical_name(),
-            Self::Spatial(func) => func.canonical_name(),
-            Self::String(func) => func.canonical_name(),
-            Self::SessionInfo(func) => func.canonical_name(),
-            Self::Collection(func) => func.canonical_name(),
-            Self::Bitwise(func) => func.canonical_name(),
-            Self::Temporal(func) => func.canonical_name(),
-            Self::Interval(func) => func.canonical_name(),
-            Self::GetField => "get_field",
-            Self::GenerateSeries => "generate_series",
-            Self::Compare => "compare",
-            Self::CompareNullsFirst => "compare_nulls_first",
-            Self::CompareNullsLast => "compare_nulls_last",
-            Self::UriScheme => "uri_scheme",
-            Self::UriUserInfo => "uri_user_info",
-            Self::UriHost => "uri_host",
-            Self::UriPort => "uri_port",
-            Self::UriPath => "uri_path",
-            Self::UriQuery => "uri_query",
-            Self::UriFragment => "uri_fragment",
-            Self::ColDescription => "col_description",
-            Self::PgIndexamHasProperty => "pg_indexam_has_property",
-            Self::Random => "random",
-            Self::Sleep => "sleep",
-            Self::FormatType => "format_type",
-            Self::Patch => "_patch",
-            Self::Coalesce => "coalesce",
-            Self::Nullif => "nullif",
-            Self::NilQ => "nil?",
-            Self::IsNull => "is_null",
-            Self::TrueQ => "true?",
-            Self::IsTrue => "is_true",
-            Self::FalseQ => "false?",
-            Self::IsFalse => "is_false",
-            Self::DistinctFrom => "distinct_from",
-            Self::MetaDouble => "_meta_double",
-            Self::Boolean => "boolean",
-            Self::NullEq => "null_eq",
-            Self::StrictEq => "===",
-            Self::PeriodConstructor => "period",
-            Self::Set => "set",
-            Self::SnapshotToken => "snapshot_token",
-            Self::Abs => "abs",
-            Self::Lower => "lower",
-            Self::Upper => "upper",
-            Self::LowerInf => "lower_inf",
-            Self::UpperInf => "upper_inf",
-            Self::Length => "length",
-            Self::EpochNanosBe => "epoch_nanos_be",
-            Self::Keyword => "keyword",
-            Self::Namespace => "namespace",
-            Self::LocalName => "local_name",
-            Self::Cardinality => "cardinality",
-            Self::Nth => "nth",
-            Self::Greatest => "greatest",
-            Self::Least => "least",
-            Self::LikeRegex => "like_regex",
-            Self::RegexpReplace => "regexp_replace",
-            Self::Floor => "floor",
-            Self::Ceil => "ceil",
-            Self::Ceiling => "ceiling",
-            Self::Round => "round",
-            Self::Mod => "mod",
-            Self::FloatMath(math) => math.canonical_name(),
-            Self::IdEqAny => "_id_eq_any",
+            Self::CosineDistance => BuiltinFunction::CosineDistance,
+            Self::ApproximateNearest => BuiltinFunction::ApproximateNearest,
+            Self::CosineDistanceF32 => BuiltinFunction::CosineDistanceF32,
+            Self::EntitySortKey => BuiltinFunction::EntitySortKey,
+            Self::RankAdmittedCount => BuiltinFunction::RankAdmittedCount,
+            Self::Period { predicate, question } => predicate.builtin(question),
+            Self::Search(func) => func.builtin(),
+            Self::Spatial(func) => func.builtin(),
+            Self::String(func) => func.builtin(),
+            Self::SessionInfo(func) => func.builtin(),
+            Self::Collection(func) => func.builtin(),
+            Self::Bitwise(func) => func.builtin(),
+            Self::Temporal(func) => func.builtin(),
+            Self::Interval(func) => func.builtin(),
+            Self::GetField => BuiltinFunction::GetField,
+            Self::GenerateSeries => BuiltinFunction::GenerateSeries,
+            Self::Compare => BuiltinFunction::Compare,
+            Self::CompareNullsFirst => BuiltinFunction::CompareNullsFirst,
+            Self::CompareNullsLast => BuiltinFunction::CompareNullsLast,
+            Self::UriScheme => BuiltinFunction::UriScheme,
+            Self::UriUserInfo => BuiltinFunction::UriUserInfo,
+            Self::UriHost => BuiltinFunction::UriHost,
+            Self::UriPort => BuiltinFunction::UriPort,
+            Self::UriPath => BuiltinFunction::UriPath,
+            Self::UriQuery => BuiltinFunction::UriQuery,
+            Self::UriFragment => BuiltinFunction::UriFragment,
+            Self::ColDescription => BuiltinFunction::ColDescription,
+            Self::PgIndexamHasProperty => BuiltinFunction::PgIndexamHasProperty,
+            Self::Random => BuiltinFunction::Random,
+            Self::Sleep => BuiltinFunction::Sleep,
+            Self::FormatType => BuiltinFunction::FormatType,
+            Self::Patch => BuiltinFunction::Patch,
+            Self::Coalesce => BuiltinFunction::Coalesce,
+            Self::Nullif => BuiltinFunction::Nullif,
+            Self::NilQ => BuiltinFunction::NilQuestion,
+            Self::IsNull => BuiltinFunction::IsNull,
+            Self::TrueQ => BuiltinFunction::TrueQuestion,
+            Self::IsTrue => BuiltinFunction::IsTrue,
+            Self::FalseQ => BuiltinFunction::FalseQuestion,
+            Self::IsFalse => BuiltinFunction::IsFalse,
+            Self::DistinctFrom => BuiltinFunction::DistinctFrom,
+            Self::MetaDouble => BuiltinFunction::MetaDouble,
+            Self::Boolean => BuiltinFunction::Boolean,
+            Self::NullEq => BuiltinFunction::NullEq,
+            Self::StrictEq => BuiltinFunction::StrictEq,
+            Self::PeriodConstructor => BuiltinFunction::Period,
+            Self::Set => BuiltinFunction::Set,
+            Self::SnapshotToken => BuiltinFunction::SnapshotToken,
+            Self::Abs => BuiltinFunction::Abs,
+            Self::Lower => BuiltinFunction::Lower,
+            Self::Upper => BuiltinFunction::Upper,
+            Self::LowerInf => BuiltinFunction::LowerInf,
+            Self::UpperInf => BuiltinFunction::UpperInf,
+            Self::Length => BuiltinFunction::Length,
+            Self::EpochNanosBe => BuiltinFunction::EpochNanosBe,
+            Self::Keyword => BuiltinFunction::Keyword,
+            Self::Namespace => BuiltinFunction::Namespace,
+            Self::LocalName => BuiltinFunction::LocalName,
+            Self::Cardinality => BuiltinFunction::Cardinality,
+            Self::Nth => BuiltinFunction::Nth,
+            Self::Greatest => BuiltinFunction::Greatest,
+            Self::Least => BuiltinFunction::Least,
+            Self::LikeRegex => BuiltinFunction::LikeRegex,
+            Self::RegexpReplace => BuiltinFunction::RegexpReplace,
+            Self::Floor => BuiltinFunction::Floor,
+            Self::Ceil => BuiltinFunction::Ceil,
+            Self::Ceiling => BuiltinFunction::Ceiling,
+            Self::Round => BuiltinFunction::Round,
+            Self::Mod => BuiltinFunction::Mod,
+            Self::FloatMath(math) => math.builtin(),
+            Self::IdEqAny => BuiltinFunction::IdEqAny,
         }
     }
+
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
 
     pub(crate) fn is_ordinary_call(self) -> bool {
         matches!(
@@ -423,29 +423,21 @@ impl ScalarFunction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResolvedFunction<'a> {
     Known(ScalarFunction),
-    Unknown(&'a str),
+    Unknown(&'a FunctionId),
 }
 
 impl<'a> ResolvedFunction<'a> {
-    pub(crate) fn from_option(function: Option<ScalarFunction>, name: &'a str) -> Self {
-        match function {
+    pub(crate) fn bound(name: &'a FunctionId) -> Self {
+        match name.builtin().and_then(ScalarFunction::for_builtin) {
             Some(function) => Self::Known(function),
             None => Self::Unknown(name),
         }
     }
 
-    pub(crate) fn resolve(name: &'a str) -> Self {
-        Self::from_option(ScalarFunction::resolve(name), name)
-    }
-
-    pub(crate) fn bound(name: &'a FunctionId) -> Self {
-        Self::from_option(name.builtin().and_then(ScalarFunction::for_builtin), name.spelling())
-    }
-
-    pub(crate) fn canonical_name(self) -> Cow<'a, str> {
+    pub(crate) fn signature(self, arguments: &[LogicalType]) -> Result<LogicalType> {
         match self {
-            Self::Known(function) => Cow::Borrowed(function.canonical_name()),
-            Self::Unknown(name) => canonical_function_name(name),
+            Self::Known(function) => function.builtin().signature(arguments),
+            Self::Unknown(name) => name.signature(arguments),
         }
     }
 
@@ -465,7 +457,8 @@ impl<'a> ResolvedFunction<'a> {
 /// Temporal GENERATE_SERIES and RANGE_BINS yield while constructing results; cancellation drops that construction.
 /// Remaining scalar calls use the synchronous implementation and return the same errors.
 pub async fn scalar_call_async(name: &str, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
-    call_resolved_async(ResolvedFunction::resolve(name), args, context).await
+    let name = FunctionId::from(name);
+    call_resolved_async(ResolvedFunction::bound(&name), args, context).await
 }
 
 pub(crate) async fn call_resolved_async(function: ResolvedFunction<'_>, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
@@ -482,7 +475,7 @@ pub(crate) async fn call_resolved_async(function: ResolvedFunction<'_>, args: &[
         ResolvedFunction::Known(ScalarFunction::Sleep) => {
             let bytes = args.iter().try_fold(4096usize, |bytes, value| bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow))?;
             context.reserve(bytes.checked_mul(4).ok_or_else(overflow)?)?;
-            function_type("sleep", &args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
+            rtdb_plan::BuiltinFunction::Sleep.signature(&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
             let mut remaining = crate::volatile::sleep_millis(&args[0])?;
             while remaining != 0 {
                 let millis = remaining.min(86_400_000);
@@ -496,7 +489,7 @@ pub(crate) async fn call_resolved_async(function: ResolvedFunction<'_>, args: &[
 }
 
 pub fn scalar_call(name: &str, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
-    call_resolved(ResolvedFunction::resolve(name), args, context)
+    call_resolved(ResolvedFunction::bound(&FunctionId::from(name)), args, context)
 }
 
 pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
@@ -517,11 +510,13 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
         }
         _ => {}
     }
-    let canonical = function.canonical_name();
-    let return_type = function_type(&canonical, &args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
-    let ResolvedFunction::Known(function) = function else {
-        if args.iter().any(nullish) { return Ok(Value::Null); }
-        return Err(Anomaly::unsupported("xtdb/unknown-function", format!("Unknown scalar function: {canonical}")));
+    let return_type = function.signature(&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
+    let function = match function {
+        ResolvedFunction::Known(function) => function,
+        ResolvedFunction::Unknown(name) => {
+            if args.iter().any(nullish) { return Ok(Value::Null); }
+            return Err(Anomaly::unsupported("xtdb/unknown-function", format!("Unknown scalar function: {}", name.canonical())));
+        }
     };
     match function {
         ScalarFunction::CosineDistance | ScalarFunction::ApproximateNearest => unreachable!(),
@@ -763,14 +758,16 @@ impl FloatMath {
         })
     }
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::Sqrt => "sqrt", Self::Exp => "exp", Self::Ln => "ln", Self::Log => "log", Self::Log10 => "log10",
-            Self::Power => "power", Self::Sin => "sin", Self::Cos => "cos", Self::Tan => "tan", Self::Sinh => "sinh",
-            Self::Cosh => "cosh", Self::Tanh => "tanh", Self::Double => "double", Self::Asin => "asin", Self::Acos => "acos",
-            Self::Atan => "atan",
+            Self::Sqrt => BuiltinFunction::Sqrt, Self::Exp => BuiltinFunction::Exp, Self::Ln => BuiltinFunction::Ln, Self::Log => BuiltinFunction::Log, Self::Log10 => BuiltinFunction::Log10,
+            Self::Power => BuiltinFunction::Power, Self::Sin => BuiltinFunction::Sin, Self::Cos => BuiltinFunction::Cos, Self::Tan => BuiltinFunction::Tan, Self::Sinh => BuiltinFunction::Sinh,
+            Self::Cosh => BuiltinFunction::Cosh, Self::Tanh => BuiltinFunction::Tanh, Self::Double => BuiltinFunction::Double, Self::Asin => BuiltinFunction::Asin, Self::Acos => BuiltinFunction::Acos,
+            Self::Atan => BuiltinFunction::Atan,
         }
     }
+
+    pub(crate) fn canonical_name(self) -> &'static str { self.builtin().name() }
 
     /// The function of one double, for every function but LOG and POWER, which read a second; any second is ignored.
     pub fn unary(self) -> Option<fn(f64) -> f64> {
@@ -944,7 +941,8 @@ mod tests {
         assert_eq!(ScalarFunction::resolve("localdate"), Some(ScalarFunction::Temporal(TemporalFunction::LocalDate)));
         assert_eq!(ScalarFunction::resolve("localtime"), Some(ScalarFunction::Temporal(TemporalFunction::LocalTime)));
         assert_eq!(ScalarFunction::resolve("localtimestamp"), Some(ScalarFunction::Temporal(TemporalFunction::LocalTimestamp)));
-        assert_eq!(ResolvedFunction::resolve("unregistered-fn"), ResolvedFunction::Unknown("unregistered-fn"));
+        let unregistered = FunctionId::from("unregistered-fn");
+        assert_eq!(ResolvedFunction::bound(&unregistered), ResolvedFunction::Unknown(&unregistered));
     }
 
     #[test]

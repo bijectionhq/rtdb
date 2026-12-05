@@ -28,53 +28,46 @@ pub fn call_analyzer(name: &FunctionId, args: &[Expr]) -> Result<Analyzer> {
     }
 }
 
-pub(crate) fn signature(name: &str, arguments: &[L]) -> Option<Result<L>> {
-    let result = match name {
-        "match" => L::Scalar(S::Bool),
-        "search_score" => L::Scalar(S::F64),
-        "search_length" | "search_token_count" => L::Scalar(S::I64).maybe(),
-        "search_corpus_fingerprint" => L::Scalar(S::Binary),
-        "search_terms" => L::list(L::Scalar(S::Utf8)),
-        "search_term_matches" => L::list(L::Scalar(S::Bool)).maybe(),
-        _ => return None,
+pub(crate) fn search_type(function: BuiltinFunction, arguments: &[L]) -> Result<L> {
+    use BuiltinFunction::*;
+    let result = match function {
+        Match => L::Scalar(S::Bool),
+        SearchScore => L::Scalar(S::F64),
+        SearchLength | SearchTokenCount => L::Scalar(S::I64).maybe(),
+        SearchCorpusFingerprint => L::Scalar(S::Binary),
+        SearchTerms => L::list(L::Scalar(S::Utf8)),
+        SearchTermMatches => L::list(L::Scalar(S::Bool)).maybe(),
+        _ => unreachable!("search signature"),
     };
-    Some((|| {
-        let arity = analyzer_position(BuiltinFunction::resolve(name).expect("known search function"), arguments.len()).unwrap_or(arguments.len());
-        if let Some(analyzer) = arguments.get(arity)
-            && *analyzer != L::Null && !analyzer.legs().contains(&L::Scalar(S::Utf8))
+    if let Some(analyzer) = analyzer_position(function, arguments.len()).map(|index| &arguments[index])
+        && *analyzer != L::Null && !analyzer.legs().contains(&L::Scalar(S::Utf8))
+    {
+        return Err(Anomaly::incorrect("xtdb.expression/type-error", format!("The analyzer argument to `{function}` must be a string")));
+    }
+    let query_index = match function {
+        SearchTerms => Some(0),
+        Match | SearchScore | SearchTermMatches => Some(1),
+        SearchLength | SearchTokenCount | SearchCorpusFingerprint => None,
+        _ => unreachable!("search signature"),
+    };
+    let query = query_index.map(|index| &arguments[index]);
+    if let Some(query) = query
+        && *query != L::Null
+        && !query.legs().contains(&L::Scalar(S::Utf8))
+    {
+        return Err(Anomaly::incorrect(
+            "xtdb.expression/type-error",
+            format!("The query argument to `{function}` must be a string"),
+        ));
+    }
+    Ok(
+        if arguments
+            .iter()
+            .any(|argument| argument.legs().contains(&L::Null))
         {
-            return Err(Anomaly::incorrect("xtdb.expression/type-error", format!("The analyzer argument to `{name}` must be a string")));
-        }
-        let query = match (name, &arguments[..arity]) {
-            ("search_length" | "search_token_count", [_]) | ("search_corpus_fingerprint", [_, _]) => None,
-            ("search_terms", [query]) => Some(query),
-            ("match" | "search_score" | "search_term_matches", [_, query]) => Some(query),
-            ("search_score", [_, query, _, _, _]) => Some(query),
-            _ => {
-                return Err(Anomaly::incorrect(
-                    "xtdb/invalid-function-arity",
-                    format!("Wrong argument count for {name}: {}", arguments.len()),
-                ));
-            }
-        };
-        if let Some(query) = query
-            && *query != L::Null
-            && !query.legs().contains(&L::Scalar(S::Utf8))
-        {
-            return Err(Anomaly::incorrect(
-                "xtdb.expression/type-error",
-                format!("The query argument to `{name}` must be a string"),
-            ));
-        }
-        Ok(
-            if arguments
-                .iter()
-                .any(|argument| argument.legs().contains(&L::Null))
-            {
-                result.maybe()
-            } else {
-                result
-            },
-        )
-    })())
+            result.maybe()
+        } else {
+            result
+        },
+    )
 }

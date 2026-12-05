@@ -210,6 +210,10 @@ builtins! {
     XtVersion => "xt.version",
 }
 
+impl fmt::Display for BuiltinFunction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.name()) }
+}
+
 pub fn canonical_function_name(name: &str) -> Cow<'_, str> {
     if name.bytes().all(|byte| byte.is_ascii() && !byte.is_ascii_uppercase() && byte != b'-') { return Cow::Borrowed(name); }
     Cow::Owned(name.to_lowercase().replace('-', "_"))
@@ -296,6 +300,34 @@ impl<'de> Deserialize<'de> for FunctionId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Expr;
+
+    #[test]
+    fn signatures_follow_the_bound_identity_and_literal_metadata() {
+        use rtdb_types::{LogicalType as L, ScalarType as S, TimeUnit, Value};
+
+        let clock = FunctionId::from("NOW");
+        let precision = Expr::Literal(Value::I32(9));
+        let timestamp = |unit| L::Scalar(S::Timestamp { unit, timezone: Some("UTC".into()) });
+        assert_eq!(clock.signature(&[L::Scalar(S::I32)]).unwrap(), timestamp(TimeUnit::Microsecond));
+        assert_eq!(clock.signature_with_args(&[precision]).unwrap(), timestamp(TimeUnit::Nanosecond));
+
+        let distance = FunctionId::from("SPATIAL-DISTANCE");
+        assert_eq!(distance.signature(&[L::Null, L::Null, L::Null, L::Null]).unwrap(), L::Scalar(S::F64).maybe());
+        assert_eq!(distance.signature(&[L::Null, L::Null, L::Null]).unwrap_err().code, "xtdb/invalid-function-arity");
+    }
+
+    #[test]
+    fn search_score_signature_rejects_the_gap_between_its_overloads() {
+        use rtdb_types::{LogicalType as L, ScalarType as S};
+
+        let score = FunctionId::from(BuiltinFunction::SearchScore);
+        for count in [2, 3, 5, 6] {
+            assert!(BuiltinFunction::SearchScore.validate_arity(count).is_ok());
+            assert_eq!(score.signature(&vec![L::Scalar(S::Utf8); count]).unwrap(), L::Scalar(S::F64));
+        }
+        assert_eq!(score.signature(&[L::Null, L::Null, L::Null, L::Null]).unwrap_err().code, "xtdb/invalid-function-arity");
+    }
 
     #[test]
     fn aliases_bind_to_the_same_function_and_keep_their_serialized_spelling() {

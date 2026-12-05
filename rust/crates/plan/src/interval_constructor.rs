@@ -1,4 +1,4 @@
-use crate::{Expr, IntervalField, IntervalQualifier};
+use crate::{BuiltinFunction as B, Expr, IntervalField, IntervalQualifier};
 use rtdb_types::{Anomaly, IntervalUnit, LogicalType as L, Result, ScalarType as S, Value};
 
 /// Validated literal metadata for a single- or multi-field interval constructor call.
@@ -36,25 +36,20 @@ fn leading_precision(value: i64) -> Result<()> {
 fn nonliteral() -> Anomaly { Anomaly::unsupported("xtdb.expression/non-literal-interval-metadata","Interval constructor metadata must be literal") }
 fn mismatch(name: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression/function-type-mismatch",format!("{name} not applicable to argument types")) }
 fn signed(ty: &L) -> bool { matches!(ty,L::Scalar(S::I8 | S::I16 | S::I32 | S::I64)) }
-pub(crate) fn is_name(name: &str) -> bool { matches!(name,"single_field_interval" | "multi_field_interval") }
 
-pub(crate) fn signature(name: &str,args: &[L]) -> Option<Result<L>> {
-    if !is_name(name) { return None; }
-    Some((|| {
-        let single = name == "single_field_interval";
-        if args.len() != if single { 4 } else { 5 } { return Err(Anomaly::incorrect("xtdb/invalid-function-arity",format!("Wrong argument count for {name}"))); }
-        let mut output = L::Nothing;
-        combinations(args,&mut Vec::with_capacity(args.len()),&mut |row| {
-            if row.contains(&L::Null) { output = output.join(&L::Null);return Ok(()); }
-            let metadata = row[1] == L::Scalar(S::Utf8) && signed(&row[2])
-                && if single { signed(&row[3]) } else { row[3] == L::Scalar(S::Utf8) && signed(&row[4]) };
-            if !(row[0] == L::Scalar(S::Utf8) || single && signed(&row[0])) || !metadata { return Err(mismatch(name)); }
-            let mut ty = L::Scalar(S::Interval(IntervalUnit::YearMonth)).join(&L::Scalar(S::IntervalMonthDayMicro));
-            if !single { ty = ty.join(&L::Scalar(S::Interval(IntervalUnit::MonthDayNano))); }
-            output = output.join(&ty);Ok(())
-        })?;
-        Ok(output)
-    })())
+pub(crate) fn interval_type(function: B, args: &[L]) -> Result<L> {
+    let single = function == B::SingleFieldInterval;
+    let mut output = L::Nothing;
+    combinations(args,&mut Vec::with_capacity(args.len()),&mut |row| {
+        if row.contains(&L::Null) { output = output.join(&L::Null);return Ok(()); }
+        let metadata = row[1] == L::Scalar(S::Utf8) && signed(&row[2])
+            && if single { signed(&row[3]) } else { row[3] == L::Scalar(S::Utf8) && signed(&row[4]) };
+        if !(row[0] == L::Scalar(S::Utf8) || single && signed(&row[0])) || !metadata { return Err(mismatch(function.name())); }
+        let mut ty = L::Scalar(S::Interval(IntervalUnit::YearMonth)).join(&L::Scalar(S::IntervalMonthDayMicro));
+        if !single { ty = ty.join(&L::Scalar(S::Interval(IntervalUnit::MonthDayNano))); }
+        output = output.join(&ty);Ok(())
+    })?;
+    Ok(output)
 }
 fn combinations(args: &[L],row: &mut Vec<L>,visit: &mut impl FnMut(&[L])->Result<()>) -> Result<()> {
     let Some((head,tail)) = args.split_first() else { return visit(row); };
@@ -68,28 +63,39 @@ fn number(expr: &Expr) -> Result<i64> {
     }
 }
 
-/// Validates an interval constructor's types and consumed literal metadata.
-/// Returns None for another function or a call with only null/unknown dispatches.
-/// A nonliteral ignored fractional argument is permitted outside single-field SECOND.
-pub fn interval_constructor(name: &str,args: &[Expr]) -> Result<Option<IntervalConstructor>> {
-    if !["single_field_interval","single-field-interval","multi_field_interval","multi-field-interval"].iter().any(|candidate|name.eq_ignore_ascii_case(candidate)) { return Ok(None); }
-    let name = name.to_lowercase().replace('-',"_");
-    let Some(base) = signature(&name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()) else { return Ok(None); };
-    let base = base?;
-    if matches!(base,L::Null | L::Nothing) { return Ok(None); }
-    Ok(Some(if name == "single_field_interval" {
+impl B {
+    pub fn interval_constructor(self, args: &[Expr]) -> Result<Option<IntervalConstructor>> {
+        match self {
+            B::SingleFieldInterval | B::MultiFieldInterval => {
+                let base = self.signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>())?;
+                recipe(self, args, &base)
+            }
+            _ => Ok(None),
+        }
+    }
+}
+
+fn recipe(function: B, args: &[Expr], base: &L) -> Result<Option<IntervalConstructor>> {
+    if matches!(base, L::Null | L::Nothing) { return Ok(None); }
+    Ok(Some(if function == B::SingleFieldInterval {
         let leading = number(&args[2])?;
         leading_precision(leading)?;
         let unit = text(&args[1])?;
-        IntervalConstructor::single(unit,leading,if unit == "SECOND" { Some(number(&args[3])?) } else { None })?
+        IntervalConstructor::single(unit, leading, if unit == "SECOND" { Some(number(&args[3])?) } else { None })?
     } else {
         let fractional = number(&args[4])?;
-        let start = text(&args[1])?;let end = text(&args[3])?;
-        let provisional = IntervalQualifier { start: IntervalField::parse(start)?,end: Some(IntervalField::parse(end)?),leading_precision: None,fractional_precision: None };
+        let start = text(&args[1])?;
+        let end = text(&args[3])?;
+        let provisional = IntervalQualifier { start: IntervalField::parse(start)?, end: Some(IntervalField::parse(end)?), leading_precision: None, fractional_precision: None };
         provisional.validate_units()?;
-        IntervalConstructor::multi(start,end,number(&args[2])?,fractional)?
+        IntervalConstructor::multi(start, end, number(&args[2])?, fractional)?
     }))
 }
-pub(crate) fn with_args(name: &str,args: &[Expr],base: L) -> Result<L> {
-    Ok(match interval_constructor(name,args)? { Some(recipe) => if base.nullable() { recipe.result_type().maybe() } else { recipe.result_type() },None => base })
+
+pub(crate) fn with_literals(function: B, args: &[Expr], _: &[L], base: L) -> Result<L> {
+    Ok(match recipe(function, args, &base)? {
+        Some(recipe) if base.nullable() => recipe.result_type().maybe(),
+        Some(recipe) => recipe.result_type(),
+        None => base,
+    })
 }

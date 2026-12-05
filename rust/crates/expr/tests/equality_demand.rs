@@ -1,4 +1,4 @@
-use rtdb_expr::{EvalContext, evaluate, evaluate_async, function_type};
+use rtdb_expr::{EvalContext, evaluate, evaluate_async};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{TimeUnit, Value as V};
 
@@ -7,7 +7,7 @@ fn eq(left: Expr, right: Expr) -> Expr { Expr::binary(BinaryOp::Eq, left, right)
 fn divide() -> Expr { Expr::binary(BinaryOp::Divide, value(V::I64(1)), value(V::I64(0))) }
 fn sleep() -> Expr {
     let args = vec![value(V::Duration { value: 7, unit: TimeUnit::Millisecond })];
-    let return_type = function_type("sleep", &args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::BuiltinFunction::Sleep.signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: "sleep".into(), args, return_type }
 }
 

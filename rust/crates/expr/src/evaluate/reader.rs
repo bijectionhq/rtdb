@@ -969,14 +969,14 @@ mod tests {
     #[test]
     fn dispatch_reads_every_spelling_of_a_call_name_alike() {
         let call = |name: &str| Expr::Call { name: name.into(), args: vec![], return_type: LogicalType::Scalar(rtdb_types::ScalarType::I64) };
-        let prepared_call = |name: &str| ResolvedFunction::resolve(name).is_prepared_call();
+        let prepared_call = |name: &str| ResolvedFunction::bound(&rtdb_plan::FunctionId::from(name)).is_prepared_call();
         for (hyphenated, underscored) in [("trim-array", "TRIM_ARRAY"), ("compare-nulls-first", "Compare_Nulls_First"), ("_meta-double", "_META_DOUBLE"), ("date-bin", "date_bin")] {
             assert!(required(&call(hyphenated)) && required(&call(underscored)), "{hyphenated} / {underscored}");
             assert_eq!(prepared_call(hyphenated), prepared_call(underscored), "{hyphenated} / {underscored}");
-            assert_eq!(null_typed(ResolvedFunction::resolve(hyphenated), &LogicalType::Null), null_typed(ResolvedFunction::resolve(underscored), &LogicalType::Null), "{hyphenated} / {underscored}");
+            assert_eq!(null_typed(ResolvedFunction::bound(&rtdb_plan::FunctionId::from(hyphenated)), &LogicalType::Null), null_typed(ResolvedFunction::bound(&rtdb_plan::FunctionId::from(underscored)), &LogicalType::Null), "{hyphenated} / {underscored}");
         }
-        assert!(!null_typed(ResolvedFunction::resolve("Regexp-Replace"), &LogicalType::Null));
-        assert!(null_typed(ResolvedFunction::resolve("upper"), &LogicalType::Nothing));
+        assert!(!null_typed(ResolvedFunction::bound(&rtdb_plan::FunctionId::from("Regexp-Replace")), &LogicalType::Null));
+        assert!(null_typed(ResolvedFunction::bound(&rtdb_plan::FunctionId::from("upper")), &LogicalType::Nothing));
         assert!(!prepared_call("_id_eq_any") && required(&call("_id-eq-any")));
     }
 }

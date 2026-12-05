@@ -92,7 +92,7 @@ impl<'a> IntervalInput<'a> {
         let mut input = Self::bind(source, schema, batch, params)?;
         if &input.scalar != result { return None; }
         let field = TemporalField::parse(field).ok()?;
-        if !field.supports("date_trunc", result) { return None; }
+        if !field.supports(rtdb_plan::BuiltinFunction::DateTrunc, result) { return None; }
         input.truncation = Some(field);
         Some(input)
     }
@@ -312,7 +312,7 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
             let Some(scalar) = plain_scalar(&operand_type) else { return Ok(None); };
             if CalendarType::of(scalar) != Some(source.ty) { return Ok(None); }
             let Ok(field) = TemporalField::parse(field) else { return Ok(None); };
-            if !field.supports("extract", scalar) { return Ok(None); }
+            if !field.supports(rtdb_plan::BuiltinFunction::Extract, scalar) { return Ok(None); }
             match source.ty {
                 CalendarType::DateDay | CalendarType::DateMilli => build::<Int32Type>(batch, context, result, |row| {
                     source.map_ticks(row, |ticks| extract_date(field, source.ty.epoch_day_or_ticks(ticks)))
@@ -345,7 +345,7 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
             let Some(source) = CalendarInput::bind(source, schema, batch, params.evaluator(), params.types()) else { return Ok(None); };
             if CalendarType::of(result) != Some(source.ty) { return Ok(None); }
             let Ok(field) = TemporalField::parse(field) else { return Ok(None); };
-            if !field.supports("date_trunc", result) { return Ok(None); }
+            if !field.supports(rtdb_plan::BuiltinFunction::DateTrunc, result) { return Ok(None); }
             let override_zone = match args.get(2) {
                 None => None,
                 Some(Expr::Literal(Value::Utf8(zone))) if matches!(source.ty, CalendarType::Timestamp(_, Some(_))) => {

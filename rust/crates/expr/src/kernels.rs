@@ -432,7 +432,7 @@ mod tests {
     }
 
     fn call(name: &str, args: Vec<Expr>) -> Expr {
-        let return_type = rtdb_plan::function_type_with_args(name, &args).unwrap();
+        let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
         Expr::Call { name: name.into(), args, return_type }
     }
 

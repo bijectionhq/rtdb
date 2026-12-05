@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap,sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
-use rtdb_plan::{ColumnId,Expr,Field,NamedExpr,Relation,RelationNode,Schema,function_type};
+use rtdb_plan::{ColumnId,Expr,Field,NamedExpr,Relation,RelationNode,Schema};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
@@ -18,7 +18,7 @@ async fn scalar_aliases_bind_null_parameters_without_losing_nonnull_result_types
     for (index,name) in ["is_true","is_false","distinct_from","_meta_double","compare_nulls_first","compare_nulls_last","compare"].into_iter().enumerate() {
         let mut args = vec![Expr::Parameter { index: 0,data_type: L::Scalar(S::I64) }];
         if name == "distinct_from" || name.starts_with("compare") { args.push(Expr::Literal(V::I64(1))); }
-        let data_type = function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+        let data_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
         expressions.push(NamedExpr {
             field: Field { id: ColumnId(index as u32),name: name.into(),qualifier: None,qualified_only: false,unnamed: false,data_type: data_type.clone() },
             expr: Expr::Call { name: name.into(),args,return_type: data_type },

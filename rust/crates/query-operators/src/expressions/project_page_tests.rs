@@ -436,7 +436,7 @@ async fn a_later_conjunct_is_reached_where_an_earlier_one_is_unknown_as_the_conj
 #[tokio::test]
 async fn a_folded_same_column_and_keeps_its_bindable_side_bound() {
     let [x, _, s] = conjunct_columns();
-    let length = Expr::Call { name: "length".into(), args: vec![s.clone()], return_type: rtdb_plan::function_type_with_args("length", &[s.clone()]).unwrap() };
+    let length = Expr::Call { name: "length".into(), args: vec![s.clone()], return_type: rtdb_plan::BuiltinFunction::Length.signature_with_args(&[s.clone()]).unwrap() };
     let reversed = Expr::Call { name: "reverse".into(), args: vec![s.clone()], return_type: LogicalType::Scalar(ScalarType::Utf8).maybe() };
     // `reverse(s) = 'zz' OR 10 / length(s) > 1`, which divides by zero at an empty `s` the bound side leaves open.
     let unbound = Expr::binary(BinaryOp::Or,

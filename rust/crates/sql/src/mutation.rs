@@ -200,7 +200,7 @@ pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: Te
     let schema = input.schema().concat(&old.schema().nullable()?)?;
     let joined = Arc::new(Relation::new(schema, RelationNode::Join { left: input, right: old, kind: JoinKind::Left, condition: Some(Expr::binary(BinaryOp::Eq, new_iid.clone(), old_iid.expression())) })?);
     let doc_args = vec![Expr::column(old_doc.id, old_doc.data_type.maybe()), new_doc];
-    let doc = Expr::Call { name: "_patch".into(), return_type: function_type("_patch", &doc_args.iter().map(Expr::data_type).collect::<Vec<_>>())?, args: doc_args };
+    let doc = Expr::call(rtdb_plan::BuiltinFunction::Patch.into(), doc_args)?;
     let expressions = [("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
     Ok(Mutation::Put { table, input: Arc::new(joined.project(expressions)?) })
 }

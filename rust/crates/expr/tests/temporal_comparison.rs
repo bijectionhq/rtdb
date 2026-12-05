@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use rtdb_expr::{compare, compare_in_timezone, evaluate, function_type, scalar_call, sql_eq, sql_eq_in_timezone, strict_eq, EvalContext};
+use rtdb_expr::{compare, compare_in_timezone, evaluate, scalar_call, sql_eq, sql_eq_in_timezone, strict_eq, EvalContext};
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_types::{LogicalType, TimeUnit as U, Value as V};
 
@@ -123,7 +123,7 @@ fn greatest_and_least_choose_right_ties_and_short_circuit_nulls() {
     let context = EvalContext { timezone: "+02:00", ..Default::default() };
     for name in ["greatest", "least"] {
         assert_eq!(scalar_call(name, &[], &context).unwrap(), V::Null);
-        assert_eq!(function_type(name, &[]).unwrap(), LogicalType::Null);
+        assert_eq!(rtdb_plan::FunctionId::from(name).signature(&[]).unwrap(), LogicalType::Null);
         assert_eq!(scalar_call(name, &[local.clone(), instant.clone()], &context).unwrap(), instant);
         assert_eq!(scalar_call(name, &[V::F64(f64::NAN), V::I64(7)], &context).unwrap(), V::I64(7));
         let failure = Expr::binary(B::Divide, Expr::Literal(V::I64(1)), Expr::Literal(V::I64(0)));

@@ -1,4 +1,5 @@
 mod function_id;
+mod function_signature;
 pub use function_id::{BuiltinFunction, FunctionId, canonical_function_name};
 mod allocation;
 mod catalog;
@@ -51,7 +52,7 @@ pub use control::*;
 pub use inspection::*;
 pub use temporal::temporal_arithmetic_type;
 pub use temporal_functions::{TemporalField, range_bin_element_type, bind_clock_timezone, truncation_zone};
-pub use interval_constructor::{IntervalConstructor, interval_constructor};
+pub use interval_constructor::IntervalConstructor;
 pub use patch::PatchEndpoint;
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 

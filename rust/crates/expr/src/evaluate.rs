@@ -106,7 +106,7 @@ impl CompiledExpr {
         let mut error = None;
         expr.visit(&mut |expr| {
             if let Expr::Call { name, args, .. } = expr {
-                if let Err(failure) = rtdb_plan::bound_function_type(name, args) { error = Some(failure); }
+                if let Err(failure) = name.signature_with_args(args) { error = Some(failure); }
             }
         });
         if let Some(error) = error { return Err(error); }

@@ -1917,3 +1917,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(query): use the unit-store buffer pool in scan opening` (eg-s8/w4c). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query --lib scan::`.
 - `feat(adapter): publish and enforce the submit envelope` (eg-s8/s7). Built: no. From `rust/`, run `cargo test --locked -p rtdb-adapter-server --lib append_envelope` and `cargo test --locked -p rtdb-adapter-server --lib adapter_grouped_fallback`.
+- `refactor(plan): resolve scalar signatures from bound function identities` (fn-signature). Built: no. From `rust/`, run `cargo test --locked -p rtdb-plan --lib function_id`, `cargo test --locked -p rtdb-plan --test like_regex`, `cargo test --locked -p rtdb-expr --test temporal_functions`, `cargo test --locked -p rtdb-query --test scalar_aliases`, and `cargo check --locked -p rtdb-query-functions -p rtdb-query-operators -p rtdb-sql -p rtdb-xtql --all-targets`.

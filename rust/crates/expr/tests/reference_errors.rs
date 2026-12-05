@@ -1,4 +1,4 @@
-use rtdb_expr::{arithmetic, cast, function_type};
+use rtdb_expr::{arithmetic, cast};
 use rtdb_plan::BinaryOp as B;
 use rtdb_types::{LogicalType as L, ScalarType as S, Value as V};
 
@@ -11,9 +11,9 @@ fn error(result: rtdb_types::Result<impl std::fmt::Debug>) -> (String, String) {
 fn a_type_mismatch_names_the_function_and_its_argument_type_heads() {
     assert_eq!(error(arithmetic(B::Add, &V::I64(1), &V::Utf8("2".into()))),
                ("xtdb.expression/function-type-mismatch".into(), "+ not applicable to types i64 and utf8".into()));
-    assert_eq!(error(function_type("upper", &[L::Scalar(S::I64)])),
+    assert_eq!(error(rtdb_plan::BuiltinFunction::Upper.signature(&[L::Scalar(S::I64)])),
                ("xtdb.expression/function-type-mismatch".into(), "upper not applicable to types i64".into()));
-    assert_eq!(error(function_type("mod", &[L::Scalar(S::Utf8), L::Scalar(S::F64)])).1, "mod not applicable to types utf8 and f64");
+    assert_eq!(error(rtdb_plan::BuiltinFunction::Mod.signature(&[L::Scalar(S::Utf8), L::Scalar(S::F64)])).1, "mod not applicable to types utf8 and f64");
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use geometry::GeometryWork;
 use rtdb_types::{Result, SpatialGeometryEncoding, Value};
 
@@ -13,10 +14,10 @@ pub(crate) enum SpatialFunction {
 
 impl SpatialFunction {
 
-    pub(crate) fn canonical_name(self) -> &'static str {
+    pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
-            Self::Match => "spatial_match",
-            Self::Distance => "spatial_distance",
+            Self::Match => BuiltinFunction::SpatialMatch,
+            Self::Distance => BuiltinFunction::SpatialDistance,
         }
     }
 

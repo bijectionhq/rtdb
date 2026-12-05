@@ -1,13 +1,13 @@
 use std::time::Duration;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate_async};
-use rtdb_plan::{BinaryOp as B,Expr,Schema,UnaryOp as U,function_type_with_args};
+use rtdb_plan::{BinaryOp as B,Expr,Schema,UnaryOp as U};
 use rtdb_types::{Result,TimeUnit,Value as V};
 
 fn int(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn null() -> Expr { Expr::Literal(V::Null) }
 fn divide() -> Expr { Expr::binary(B::Divide,int(1),int(0)) }
-fn call(name: &str,args: Vec<Expr>) -> Expr { let return_type = function_type_with_args(name,&args).unwrap();Expr::Call { name: name.into(),args,return_type } }
+fn call(name: &str,args: Vec<Expr>) -> Expr { let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();Expr::Call { name: name.into(),args,return_type } }
 fn sleep() -> Expr { call("sleep",vec![Expr::Literal(V::Duration { value: 5,unit: TimeUnit::Millisecond })]) }
 fn record(name: &str,value: Expr) -> Expr { Expr::Struct(vec![(name.into(),value)]) }
 fn field(expr: Expr,name: &str) -> Expr { let data_type = rtdb_plan::field_type(&expr.data_type(),name);Expr::Field { expr: Box::new(expr),name: name.into(),data_type } }

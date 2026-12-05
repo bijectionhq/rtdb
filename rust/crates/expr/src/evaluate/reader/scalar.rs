@@ -108,10 +108,10 @@ fn emitted_type_at(expr: &Expr,frame: &EvaluationFrame<'_>) -> Result<LogicalTyp
         }
         Expr::Cast { expr,target } => { let source = child(expr)?;target.validate_source(&source)?;target.result_type(&source) }
         Expr::Field { expr,name,.. } => rtdb_plan::field_type(&child(expr)?,name),
-        Expr::Subscript { expr,index,.. } => rtdb_plan::function_type("nth", &[child(expr)?,child(index)?])?,
+        Expr::Subscript { expr,index,.. } => rtdb_plan::BuiltinFunction::Nth.signature(&[child(expr)?,child(index)?])?,
         Expr::Unary { op,expr } => {
             let input = child(expr)?;
-            if *op == UnaryOp::BitNot { rtdb_plan::function_type("bit_not",&[input])? }
+            if *op == UnaryOp::BitNot { rtdb_plan::BuiltinFunction::BitNot.signature(&[input])? }
             else { Expr::Unary { op: *op,expr: typed(input) }.data_type() }
         }
         Expr::Binary { op,left,right } => {
@@ -133,10 +133,10 @@ fn emitted_type_at(expr: &Expr,frame: &EvaluationFrame<'_>) -> Result<LogicalTyp
                         Ok(arg.clone())
                     } else { Ok(Expr::Parameter { index: 0, data_type: ty }) }
                 }).collect::<Result<Vec<_>>>()?;
-                rtdb_plan::bound_function_type(name, &arguments)?
+                name.signature_with_args(&arguments)?
             }
         }
-        Expr::Like { expr,pattern,case_insensitive,.. } => rtdb_plan::function_type(if *case_insensitive { "ilike" } else { "like" }, &[child(expr)?,child(pattern)?])?,
+        Expr::Like { expr,pattern,case_insensitive,.. } => (if *case_insensitive { rtdb_plan::BuiltinFunction::Ilike } else { rtdb_plan::BuiltinFunction::Like }).signature(&[child(expr)?,child(pattern)?])?,
         Expr::List(items) => {
             let element = if let Some(list) = frame.prepared_list(expr) {
                 frame.context.reserve(list.element.retained_bytes()?)?;
@@ -334,7 +334,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                 if input.is_null() { return nil(frame); }
                 let index = prepare(index,frame)?.await?;
                 if index.is_null() { return nil(frame); }
-                rtdb_plan::function_type("nth", &[input.ty.clone(),index.ty.clone()])?;
+                rtdb_plan::BuiltinFunction::Nth.signature(&[input.ty.clone(),index.ty.clone()])?;
                 if !matches!(input.ty,LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_),.. }) { return nil(frame); }
                 ready(calls::subscript(input.demand().await?,index.demand().await?,frame)?.await?,frame)
             }
@@ -580,7 +580,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
         }
         if let ResolvedFunction::Known(ScalarFunction::Interval(interval_fn)) = function {
             let name = interval_fn.canonical_name();
-            let recipe = rtdb_plan::interval_constructor(name, args)?.ok_or_else(|| invalid(name))?;
+            let recipe = interval_fn.builtin().interval_constructor(args)?.ok_or_else(|| invalid(name))?;
             let input = arguments.into_iter().next().ok_or_else(|| invalid(name))?;
             return deferred(ty, async move {
                 let value = input.demand().await?;
@@ -592,7 +592,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
         }
         if let [argument] = arguments.as_slice() {
             if matches!(function, ResolvedFunction::Known(ScalarFunction::MetaDouble | ScalarFunction::GetField))
-                && rtdb_plan::function_type(&function.canonical_name(), std::slice::from_ref(&argument.ty))? == LogicalType::Null
+                && function.signature(std::slice::from_ref(&argument.ty))? == LogicalType::Null
             {
                 return nil(frame);
             }
@@ -771,7 +771,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
                     let bytes = numbers[..count].iter().flatten().copied().map(number_value_bytes).sum::<usize>();
                     frame.context.reserve((bytes + 256) * 16)?;
                     let types = types.map(|ty| ty.unwrap_or(LogicalType::Null));
-                    rtdb_plan::function_type(math.canonical_name(), &types[..count])?;
+                    math.builtin().signature(&types[..count])?;
                     let x = left.as_f64(frame)?.expect("numeric argument");
                     let y = match &right { Some(right) => right.as_f64(frame)?, None => None };
                     return math.apply(x, y).map(|value| Output::Number(NumericCell::F64(value)));
@@ -783,7 +783,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             }, frame);
         }
         let selects_element = function == ResolvedFunction::Known(ScalarFunction::Nth);
-        if selects_element { rtdb_plan::function_type("nth", &[arguments[0].ty.clone(), arguments[1].ty.clone()])?; }
+        if selects_element { rtdb_plan::BuiltinFunction::Nth.signature(&[arguments[0].ty.clone(), arguments[1].ty.clone()])?; }
         if selects_element && !matches!(arguments[0].ty, LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), .. }) { return nil(frame); }
         let demand_null = function == ResolvedFunction::Known(ScalarFunction::String(StringFunction::Format));
         let payload = async move {
@@ -813,7 +813,7 @@ mod tests {
     use arrow_array::StringArray;
     use arrow_schema::DataType;
     use rtdb_columnar::ArrowCell;
-    use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Field, RegexFormBuilder, RegexReplacement, Schema, function_type_with_args};
+    use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Field, RegexFormBuilder, RegexReplacement, Schema};
     use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
 
     use super::{EvalContext, EvaluationFrame, ExpressionRow, Output, evaluate, is_null, materialize, prepare};
@@ -848,7 +848,7 @@ mod tests {
         let coalesce = Expr::Coalesce(vec![column.clone(), failing_text.clone()]);
         let suffix = Expr::Literal(Value::Utf8("—ß".into()));
         let named_concat = |args: Vec<Expr>| Expr::Call {
-            name: "concat".into(), return_type: function_type_with_args("concat", &args).unwrap(), args,
+            name: "concat".into(), return_type: rtdb_plan::BuiltinFunction::Concat.signature_with_args(&args).unwrap(), args,
         };
 
         let input = TextRow(ArrowCell { field: &field, array: &array, row: 1 });
@@ -908,7 +908,7 @@ mod tests {
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Borrowed(&row), context: &context,
             asynchronous: true, replacements: None };
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let failure = Expr::Cast {
             expr: Box::new(Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0)))),
@@ -952,7 +952,7 @@ mod tests {
         let memory = rtdb_types::MemoryBudget::new(1 << 18);
         for (name, size) in [("length", 2 << 18), ("character_length", 2 << 18), ("octet_length", 6 << 18)] {
             let args = vec![Expr::Coalesce(vec![column.clone(), Expr::Literal(Value::Null)])];
-            let expr = Expr::Call { name: name.into(), return_type: function_type_with_args(name, &args).unwrap(), args };
+            let expr = Expr::call(name.into(), args).unwrap();
             for (row, expected) in [(0, Value::I32(size)), (1, Value::Null)] {
                 let allocation = crate::EvaluationScope::new(&memory).unwrap();
                 let context = EvalContext::default();

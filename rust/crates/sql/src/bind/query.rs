@@ -762,7 +762,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 for name in requested {
                     let period = matches!(name.as_str(), "_valid_time" | "_system_time");
                     let ty = match name.as_str() {
-                        "_valid_time" | "_system_time" if purpose == TablePurpose::Query => rtdb_plan::function_type("period", &[crate::mutation::instant_type(), crate::mutation::instant_type().maybe()])?,
+                        "_valid_time" | "_system_time" if purpose == TablePurpose::Query => rtdb_plan::BuiltinFunction::Period.signature(&[crate::mutation::instant_type(), crate::mutation::instant_type().maybe()])?,
                         _ => binding.scan_column_type(&name),
                     };
                     let mut field = self.expressions.ids.field(name.clone(), Some(qualifier.clone()), ty)?;
@@ -784,7 +784,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     let expr = if periods.iter().any(|period| period.id == field.id) {
                         let (from, to) = if field.name == "_valid_time" { ("_valid_from", "_valid_to") } else { ("_system_from", "_system_to") };
                         let endpoint = |name| relation.schema().fields().iter().find(|field| field.name == name).map(Field::expression).ok_or_else(|| error("Period endpoint is unavailable"));
-                        crate::period::call("period", vec![endpoint(from)?, endpoint(to)?])?
+                        Expr::call(rtdb_plan::BuiltinFunction::Period.into(), vec![endpoint(from)?, endpoint(to)?])?
                     } else { field.expression() };
                     Ok(NamedExpr { field, expr })
                 }).collect::<Result<_>>()?;

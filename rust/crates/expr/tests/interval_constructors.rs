@@ -1,12 +1,12 @@
 use rtdb_expr::{EvalContext,evaluate,scalar_call};
-use rtdb_plan::{BinaryOp,Expr,Schema,function_type_with_args};
+use rtdb_plan::{BinaryOp,Expr,Schema};
 use rtdb_types::{IntervalUnit,LogicalType as L,ScalarType as S,Value as V};
 
 fn lit(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { lit(V::Utf8(value.into())) }
 fn int(value: i64) -> Expr { lit(V::I64(value)) }
 fn division() -> Expr { Expr::binary(BinaryOp::Divide,int(1),int(0)) }
-fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: function_type_with_args(name,&args).unwrap(),name: name.into(),args } }
+fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),name: name.into(),args } }
 fn run(expression: &Expr) -> rtdb_types::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
 fn single(value: Expr,unit: &str,fraction: Expr) -> Expr { call("single_field_interval",vec![value,text(unit),int(2),fraction]) }
 
@@ -34,11 +34,11 @@ fn constructor_metadata_is_validated_even_for_integer_input_and_before_payload()
         (vec![int(1),text("SECOND"),int(2),int(10)],"xtdb.expression/invalid-interval-fractional-precision"),
         (vec![int(1),text("day"),int(2),int(6)],"xtdb.expression/invalid-interval-units"),
         (vec![int(1),text("DAY"),division(),int(6)],"xtdb.expression/non-literal-interval-metadata"),
-    ] { assert_eq!(function_type_with_args("single_field_interval",&args).unwrap_err().code,code); }
-    assert_eq!(function_type_with_args("multi_field_interval",&[text("1-2"),text("MONTH"),int(0),text("YEAR"),int(6)]).unwrap_err().code,"xtdb.expression/invalid-interval-units");
-    assert_eq!(function_type_with_args("multi_field_interval",&[text("1-2"),text("MONTH"),int(0),text("YEAR"),division()]).unwrap_err().code,"xtdb.expression/non-literal-interval-metadata");
-    assert!(function_type_with_args("single_field_interval",&[lit(V::F64(1.0)),text("DAY"),int(2),int(6)]).is_err());
-    assert!(function_type_with_args("multi_field_interval",&[int(1),text("DAY"),int(2),text("SECOND"),int(6)]).is_err());
+    ] { assert_eq!(rtdb_plan::BuiltinFunction::SingleFieldInterval.signature_with_args(&args).unwrap_err().code,code); }
+    assert_eq!(rtdb_plan::BuiltinFunction::MultiFieldInterval.signature_with_args(&[text("1-2"),text("MONTH"),int(0),text("YEAR"),int(6)]).unwrap_err().code,"xtdb.expression/invalid-interval-units");
+    assert_eq!(rtdb_plan::BuiltinFunction::MultiFieldInterval.signature_with_args(&[text("1-2"),text("MONTH"),int(0),text("YEAR"),division()]).unwrap_err().code,"xtdb.expression/non-literal-interval-metadata");
+    assert!(rtdb_plan::BuiltinFunction::SingleFieldInterval.signature_with_args(&[lit(V::F64(1.0)),text("DAY"),int(2),int(6)]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::MultiFieldInterval.signature_with_args(&[int(1),text("DAY"),int(2),text("SECOND"),int(6)]).is_err());
 }
 
 #[test]

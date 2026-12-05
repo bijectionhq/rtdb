@@ -1,10 +1,10 @@
-use rtdb_plan::{Expr,function_type_with_args};
+use rtdb_plan::{Expr};
 use rtdb_types::{ListKind,LogicalType as L,ScalarType as S,TimeUnit,Value as V};
 
 #[test]
 fn simple_case_traverses_the_operand_and_every_candidate_and_result() {
     let args = vec![Expr::Literal(V::Duration { value: 1,unit: TimeUnit::Millisecond })];
-    let sleep = Expr::Call { name: "sleep".into(),return_type: function_type_with_args("sleep",&args).unwrap(),args };
+    let sleep = Expr::Call { name: "sleep".into(),return_type: rtdb_plan::BuiltinFunction::Sleep.signature_with_args(&args).unwrap(),args };
     let expression = Expr::SimpleCase {
         operand: Box::new(Expr::Parameter { index: 0,data_type: L::Scalar(S::I64) }),
         branches: vec![(Expr::Parameter { index: 2,data_type: L::Scalar(S::I64) },sleep)],

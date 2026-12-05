@@ -1,5 +1,5 @@
 use rtdb_expr::{EvalContext,OuterRow,evaluate,expression_type};
-use rtdb_plan::{BinaryOp as B,ColumnId,Expr,Field,Schema,UnaryOp as U,function_type_with_args};
+use rtdb_plan::{BinaryOp as B,ColumnId,Expr,Field,Schema,UnaryOp as U};
 use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};
 
 fn int(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
@@ -8,7 +8,7 @@ fn divide() -> Expr { Expr::binary(B::Divide,int(1),int(0)) }
 fn branch(otherwise: Expr) -> Expr { Expr::Case { branches: vec![(Expr::Literal(V::Bool(true)),divide())],otherwise: Box::new(otherwise) } }
 fn discarded(expr: Expr) -> Expr { Expr::binary(B::Add,expr,Expr::Literal(V::Null)) }
 fn schema(ty: L) -> Schema { Schema::new(vec![Field { id: ColumnId(0),name: "v".into(),qualifier: None,qualified_only: false,unnamed: false,data_type: ty }]).unwrap() }
-fn call(name: &str,args: Vec<Expr>) -> Expr { let return_type = function_type_with_args(name,&args).unwrap();Expr::Call { name: name.into(),args,return_type } }
+fn call(name: &str,args: Vec<Expr>) -> Expr { let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();Expr::Call { name: name.into(),args,return_type } }
 
 #[test]
 fn parameter_alternatives_control_case_boxing_before_strict_null_discard() {

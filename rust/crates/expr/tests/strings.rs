@@ -1,5 +1,5 @@
 use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, evaluate, function_type, scalar_call};
+use rtdb_expr::{EvalContext, EvaluationScope, evaluate, scalar_call};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{LogicalType as L, ScalarType as S, Value as V};
 
@@ -37,7 +37,7 @@ fn test_str_retains_original_variadic_null_numeric_and_keyword_assertions() {
     assert_eq!(call("str", &[text("number: "), V::F64(42.0)]), text("number: 42.0"));
     assert_eq!(call("str", &[text("keyword: "), V::Keyword(rtdb_types::Keyword::from_name("foo/bar"))]), text("keyword: :foo/bar"));
     assert_eq!(call("str", &[V::Null]), text(""));
-    assert_eq!(function_type("str", &[L::Null]).unwrap(), L::Scalar(S::Utf8));
+    assert_eq!(rtdb_plan::BuiltinFunction::Str.signature(&[L::Null]).unwrap(), L::Scalar(S::Utf8));
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn concat_requires_two_homogeneous_values_and_stops_at_null() {
     }
     assert_eq!(call("concat", &[V::Binary(vec![0, 255]), V::Binary(vec![1])]), V::Binary(vec![0, 255, 1]));
     assert_eq!(call("concat", &[text("a"), V::Null]), V::Null);
-    assert_eq!(function_type("concat", &[L::Null, L::Null]).unwrap(), L::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Concat.signature(&[L::Null, L::Null]).unwrap(), L::Null);
     assert_eq!(scalar_call("concat", &[text("a"), V::Binary(vec![])], &EvalContext::default()).unwrap_err().message.as_deref(), Some("All arguments to `concat` must be of the same type."));
     let failure = Expr::Cast { expr: Box::new(Expr::binary(BinaryOp::Divide, Expr::Literal(V::I64(1)), Expr::Literal(V::I64(0)))), target: rtdb_plan::CastTarget::Fixed(L::Scalar(S::Utf8)) };
     let expression = Expr::Call { name: "concat".into(), args: vec![Expr::Literal(V::Null), failure], return_type: L::Scalar(S::Utf8).maybe() };

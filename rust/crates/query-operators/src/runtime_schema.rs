@@ -329,7 +329,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Unary { op, expr } => {
             let ty = child(expr)?;
-            if *op == UnaryOp::BitNot { return rtdb_plan::function_type("bit_not", &[rtdb_columnar::execution_type(&ty)]); }
+            if *op == UnaryOp::BitNot { return rtdb_plan::BuiltinFunction::BitNot.signature(&[rtdb_columnar::execution_type(&ty)]); }
             if ty == expr.data_type() { return Ok(Expr::unary(*op, typed(ty)).data_type()); }
             if ty == L::Null && matches!(op, UnaryOp::Negate | UnaryOp::BitNot | UnaryOp::Not) { L::Null }
             else { Expr::unary(*op, typed(ty)).data_type() }
@@ -365,7 +365,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             else if name.is(Nullif) { types[0].clone().maybe() }
             else {
                 let args = args.iter().zip(types).map(|(arg, ty)| if ty == arg.data_type() { arg.clone() } else { typed(ty) }).collect::<Vec<_>>();
-                rtdb_plan::bound_function_type(name, &args)?
+                name.signature_with_args(&args)?
             }
         }
         Expr::Between { operand,low,high,symmetric } => {
@@ -396,7 +396,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             if ty == expr.data_type() { return Ok(data_type.clone()); }
             rtdb_plan::field_type(&ty, name)
         }
-        Expr::Subscript { expr, index, .. } => rtdb_plan::function_type("nth", &[child(expr)?, child(index)?])?,
+        Expr::Subscript { expr, index, .. } => rtdb_plan::BuiltinFunction::Nth.signature(&[child(expr)?, child(index)?])?,
         Expr::In { expr, values, negated } => {
             let expression = Expr::In { expr: Box::new(typed(child(expr)?)), values: values.iter().map(|value| child(value).map(typed)).collect::<Result<_>>()?, negated: *negated };
             rtdb_plan::validate_equality_expression(&expression)?;
@@ -404,7 +404,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Like { expr: value, pattern, case_insensitive, .. } => {
             let (value_type, pattern_type) = (child(value)?, child(pattern)?);
-            rtdb_plan::function_type(if *case_insensitive { "ilike" } else { "like" }, &[value_type, pattern_type])?
+            (if *case_insensitive { rtdb_plan::BuiltinFunction::Ilike } else { rtdb_plan::BuiltinFunction::Like }).signature(&[value_type, pattern_type])?
         }
     })
 }

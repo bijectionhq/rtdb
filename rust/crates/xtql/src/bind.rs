@@ -678,9 +678,7 @@ fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
         if args.len() != 3 { return Err(error("xtql/malformed-call", "if requires condition, consequent, and alternative")); }
         return Ok(PExpr::Case { branches: vec![(args[0].clone(), args[1].clone())], otherwise: Box::new(args[2].clone()) });
     }
-    let name = rtdb_plan::FunctionId::from(normal(name));
-    let return_type = rtdb_plan::bound_function_type(&name, &args)?;
-    Ok(PExpr::Call { name, args, return_type })
+    PExpr::call(normal(name).into(), args)
 }
 fn required_expr(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<String>) {
     match expr {

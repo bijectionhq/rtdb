@@ -46,7 +46,7 @@ impl<'a> Replacements<'a> {
         let mut calls = self.validated_calls.lock()
             .map_err(|_| Anomaly::fault("rtdb.expr/type-cache", "Expression type cache was poisoned"))?;
         if !calls.contains(&address) {
-            rtdb_plan::bound_function_type(name, args)?;
+            name.signature_with_args(args)?;
             calls.insert(address);
         }
         Ok(())

@@ -981,7 +981,7 @@ mod tests {
         let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::F64), field(2, ScalarType::Utf8), field(3, instant.clone()), record]).unwrap();
         let [n, x, text, at, record] = [0, 1, 2, 3, 4].map(|index| schema.fields()[index].expression());
         let call = |name: &str, args: Vec<Expr>| {
-            let return_type = rtdb_plan::function_type_with_args(name, &args).unwrap();
+            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
             Expr::Call { name: name.into(), args, return_type }
         };
         let utf8 = |text: &str| Expr::Literal(Value::Utf8(text.into()));
@@ -1126,7 +1126,7 @@ mod tests {
         }).collect(), len, memory.reserve(0).unwrap()).unwrap();
         let expressions = ["nullif", "least", "greatest"].map(|name| {
             let args = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
-            let return_type = rtdb_plan::function_type_with_args(name, &args).unwrap();
+            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
             Expr::Call { name: name.into(), args, return_type }
         });
         assert!(expressions.iter().all(|expression| matches!(
@@ -1493,7 +1493,7 @@ mod tests {
             let expr = |count| {
                 let args = vec![input.expression(), count];
                 let name = "trim_array";
-                Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args }
+                Expr::call(name.into(), args).unwrap()
             };
             let mut cursor = record_projection_cursor(
                 batch(&source, vec![None; source.len()]), schema.clone(), vec![expr(Expr::Literal(Value::I32(1)))], &memory,
@@ -1568,7 +1568,7 @@ mod tests {
         let expr = |delimiter| {
             let args = vec![input.expression(), delimiter];
             let name = "string_to_array";
-            Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args }
+            Expr::call(name.into(), args).unwrap()
         };
         let texts = [Some("é🪢é\0🪢"), Some("A\0\n\u{7f}"), Some("😀\0"), None, Some(""), Some("🪢")];
         let mut cursor = record_projection_cursor(
@@ -1737,7 +1737,7 @@ mod tests {
         let name = "string_to_array";
         let expression = Expr::Call {
             name: name.into(),
-            return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(),
+            return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),
             args,
         };
         let list = |tokens: &[&str]| Value::list(tokens.iter().map(|text| Value::Utf8((*text).into())).collect());
@@ -1886,7 +1886,7 @@ mod tests {
         }], values.len(), memory.reserve(4096).unwrap()).unwrap();
         let substring = |index: Expr, length: Option<Expr>| {
             let args = [input.expression(), index].into_iter().chain(length).collect::<Vec<_>>();
-            let return_type = rtdb_plan::function_type_with_args("substring", &args).unwrap();
+            let return_type = rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap();
             Expr::Call { name: "substring".into(), args, return_type }
         };
         let int = |value| Expr::Literal(Value::I64(value));
@@ -1951,7 +1951,7 @@ mod tests {
         let args = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
         let call = |name: &str| Expr::Call {
             name: name.into(),
-            return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(),
+            return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),
             args: args.clone(),
         };
         let expressions = vec![call("trim"), call("trim_leading"), call("trim_trailing")];
@@ -2009,7 +2009,7 @@ mod tests {
         let args = vec![source.expression(), token.expression()];
         let expression = Expr::Call {
             name: "trim".into(),
-            return_type: rtdb_plan::function_type_with_args("trim", &args).unwrap(),
+            return_type: rtdb_plan::BuiltinFunction::Trim.signature_with_args(&args).unwrap(),
             args,
         };
         let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
@@ -2037,7 +2037,7 @@ mod tests {
             vec![Arc::new(Int16Array::from(vec![1, 2]))]).unwrap();
         let parameters = rtdb_columnar::OwnedBatch::new(parameters, &memory).unwrap();
         let args = vec![input.expression(), Expr::Literal(Value::I64(1)), Expr::Parameter { index: 0, data_type: length_type.clone() }];
-        let expr = Expr::Call { name: "substring".into(), return_type: rtdb_plan::function_type_with_args("substring", &args).unwrap(), args };
+        let expr = Expr::Call { name: "substring".into(), return_type: rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap(), args };
         let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
         cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(parameters, 1, vec![length_type], &memory).unwrap());
         cursor.scalar_fallbacks = Some(0);
@@ -2069,7 +2069,7 @@ mod tests {
             ColumnBatch::settled(columns, len, memory.reserve(4096).unwrap()).unwrap()
         };
         let args = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
-        let expression = Expr::Call { name: "substring".into(), return_type: rtdb_plan::function_type_with_args("substring", &args).unwrap(), args };
+        let expression = Expr::Call { name: "substring".into(), return_type: rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap(), args };
         let mut cursor = record_projection_cursor(batch(6), schema.clone(), vec![expression.clone()], &memory);
         cursor.scalar_fallbacks = Some(0);
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -2099,7 +2099,7 @@ mod tests {
         let field = Arc::new(rtdb_columnar::to_field(&input.name, &ty).unwrap());
         let args = vec![input.expression()];
         let name = "entity_sort_key";
-        let expression = Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args };
+        let expression = Expr::call(name.into(), args).unwrap();
         let null_row = ids.len() - 1;
         let binary = LogicalType::Scalar(ScalarType::Binary);
         let cases = [(0..ids.len(), binary.clone().maybe()), (0..null_row, binary), (null_row..ids.len(), LogicalType::Null)];
@@ -2139,7 +2139,7 @@ mod tests {
         let schema = Schema::new(vec![input.clone()]).unwrap();
         let args = vec![input.expression()];
         let name = "entity_sort_key";
-        let expression = Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args };
+        let expression = Expr::call(name.into(), args).unwrap();
         let ty = LogicalType::Scalar(ScalarType::Uri);
         let uri_field = Arc::new(rtdb_columnar::to_field("value", &ty).unwrap());
         let uri_array = Arc::new(StringArray::from(vec!["bad uri"]));
@@ -2175,7 +2175,7 @@ mod tests {
         let batch = ColumnBatch::settled(vec![column], names.len(), memory.reserve(4096).unwrap()).unwrap();
         let calls = ["namespace", "local_name"].map(|name| {
             let args = vec![input.expression()];
-            Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args }
+            Expr::call(name.into(), args).unwrap()
         });
         let mut cursor = record_projection_cursor(batch, schema, calls.to_vec(), &memory);
         cursor.scalar_fallbacks = Some(0);
@@ -2211,7 +2211,7 @@ mod tests {
         };
         let [scheme, host] = ["uri_scheme", "uri_host"].map(|name| {
             let args = vec![input.expression()];
-            Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args }
+            Expr::call(name.into(), args).unwrap()
         });
         let selected = batch(&[(0, 2), (0, 1), (0, 3), (0, 4), (1, 0), (0, 6)]);
         let mut cursor = record_projection_cursor(selected, schema.clone(), vec![scheme.clone(), host.clone()], &memory);
@@ -2268,7 +2268,7 @@ mod tests {
             ),
             Expr::Call {
                 name: "keyword".into(),
-                return_type: rtdb_plan::function_type_with_args("keyword", &args).unwrap(),
+                return_type: rtdb_plan::BuiltinFunction::Keyword.signature_with_args(&args).unwrap(),
                 args,
             },
             cast(&uris, CastTarget::fixed(uri)),
@@ -2455,7 +2455,7 @@ mod tests {
         let length = schema.fields()[2].expression();
         let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let start = Expr::Literal(Value::I64((1i64 << 32) + 2));
         let default_length = call("default_overlay_length", vec![token.clone()]);
@@ -2519,7 +2519,7 @@ mod tests {
         let batch = ColumnBatch::settled(columns, 4, memory.reserve(4096).unwrap()).unwrap();
         let [text, int, boolean, narrow] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), Expr::Literal(Value::Utf8(String::new()))]);
         let expressions = vec![
@@ -2629,7 +2629,7 @@ mod tests {
         let cast = |expr| Expr::Cast { expr: Box::new(expr), target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)) };
         let concat = |left, right| Expr::binary(BinaryOp::Concat, left, right);
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), literal("")]);
         let expressions = vec![
@@ -2692,7 +2692,7 @@ mod tests {
         let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
         let concat = |left, right| Expr::binary(BinaryOp::Concat, left, right);
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), literal("")]);
         let expressions = vec![
@@ -2749,7 +2749,7 @@ mod tests {
         let divide = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), schema.fields()[1].expression());
         let as_text = Expr::Cast { expr: Box::new(divide), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) };
         let upper = Expr::Call {
-            name: "upper".into(), return_type: rtdb_plan::function_type_with_args("upper", std::slice::from_ref(&as_text)).unwrap(), args: vec![as_text],
+            name: "upper".into(), return_type: rtdb_plan::BuiltinFunction::Upper.signature_with_args(std::slice::from_ref(&as_text)).unwrap(), args: vec![as_text],
         };
         let expression = Expr::binary(BinaryOp::Concat, schema.fields()[0].expression(), upper);
         let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
@@ -2867,7 +2867,7 @@ mod tests {
         let args = vec![input.expression()];
         let expr = Expr::Call {
             name: "quote_ident".into(),
-            return_type: rtdb_plan::function_type_with_args("quote_ident", &args).unwrap(),
+            return_type: rtdb_plan::BuiltinFunction::QuoteIdent.signature_with_args(&args).unwrap(),
             args,
         };
         let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
@@ -2902,7 +2902,7 @@ mod tests {
         let args = vec![input.expression()];
         let expression = Expr::Call {
             name: "parse_ident".into(),
-            return_type: rtdb_plan::function_type_with_args("parse_ident", &args).unwrap(),
+            return_type: rtdb_plan::BuiltinFunction::ParseIdent.signature_with_args(&args).unwrap(),
             args,
         };
         let mut cursor = record_projection_cursor(
@@ -2950,7 +2950,7 @@ mod tests {
         let args = vec![input.expression()];
         let expression = Expr::Call {
             name: "parse_ident".into(),
-            return_type: rtdb_plan::function_type_with_args("parse_ident", &args).unwrap(),
+            return_type: rtdb_plan::BuiltinFunction::ParseIdent.signature_with_args(&args).unwrap(),
             args,
         };
         let mut cursor = record_projection_cursor(
@@ -3005,7 +3005,7 @@ mod tests {
         let length = schema.fields()[2].expression();
         let substring = |args: Vec<Expr>| Expr::Call {
             name: "substring".into(),
-            return_type: rtdb_plan::function_type_with_args("substring", &args).unwrap(),
+            return_type: rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap(),
             args,
         };
         let to_end = substring(vec![source.clone(), position.clone()]);
@@ -3057,7 +3057,7 @@ mod tests {
         };
         let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let trim = call("trim", vec![input.expression(), literal("")]);
         let mut cursor = record_projection_cursor(batch(vec![None]), schema.clone(), vec![trim.clone()], &memory);
@@ -3136,7 +3136,7 @@ mod tests {
         let operand = schema.fields()[1].expression();
         let token = schema.fields()[2].expression();
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let start = Expr::Literal(Value::I64((1i64 << 32) + 2));
         let default_length = call("default_overlay_length", vec![operand.clone()]);
@@ -3191,7 +3191,7 @@ mod tests {
             ("overlay", vec![input.expression(), Expr::Literal(Value::Binary(vec![1])), Expr::Literal(Value::I64(1i64 << 32)), Expr::Literal(Value::I64(1))], "Negative substring length"),
             ("trim", vec![input.expression(), Expr::Literal(Value::Binary(vec![]))], "Cannot trim with an empty binary value"),
         ] {
-            let expression = Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args };
+            let expression = Expr::call(name.into(), args).unwrap();
             let mut cursor = record_projection_cursor(batch(1), schema.clone(), vec![expression.clone()], &memory);
             cursor.scalar_fallbacks = Some(0);
             assert_eq!(cursor.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
@@ -3209,7 +3209,7 @@ mod tests {
         let schema = Schema::new(vec![field(0, ScalarType::Binary), field(1, ScalarType::Binary)]).unwrap();
         let [left, right] = [schema.fields()[0].expression(), schema.fields()[1].expression()];
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let expressions = vec![
             Expr::binary(BinaryOp::Concat, left.clone(), right.clone()),
@@ -3254,7 +3254,7 @@ mod tests {
             vec![Arc::new(needles), Arc::new(haystacks)]).unwrap();
         let batch = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(record, &source_memory).unwrap()).unwrap();
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let [needle, haystack] = [schema.fields()[0].expression(), schema.fields()[1].expression()];
         let expressions = vec![call("octet_length", vec![haystack.clone()]), call("octet_position", vec![needle, haystack])];
@@ -3298,7 +3298,7 @@ mod tests {
             return_type: LogicalType::Scalar(ScalarType::I32),
         };
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
         };
         let expressions = vec![
             call("nullif", vec![length.clone(), Expr::Literal(Value::I64(2))]),
@@ -3411,7 +3411,7 @@ mod tests {
         let schema = Schema::new(vec![input.clone()]).unwrap();
         let expressions = ["upper", "lower"].map(|name| {
             let args = vec![input.expression()];
-            let return_type = rtdb_plan::function_type_with_args(name, &args).unwrap();
+            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
             Expr::Struct(vec![("label".into(), Expr::Call { name: name.into(), args, return_type })])
         });
         for cells in [[Some("AbC-é"), Some("C")], [None, None]] {
@@ -3446,7 +3446,7 @@ mod tests {
         let input = field(0, ScalarType::Utf8);
         let schema = Schema::new(vec![input.clone()]).unwrap();
         let args = vec![input.expression()];
-        let return_type = rtdb_plan::function_type_with_args("reverse", &args).unwrap();
+        let return_type = rtdb_plan::BuiltinFunction::Reverse.signature_with_args(&args).unwrap();
         let expression = Expr::Struct(vec![("label".into(), Expr::Call { name: "reverse".into(), args, return_type })]);
         for (cells, expected) in [
             ([Some("a🦀e\u{301}"), None, Some("")], [Some("\u{301}e🦀a"), None, Some("")]),
@@ -3488,7 +3488,7 @@ mod tests {
             expr: Box::new(Expr::binary(BinaryOp::Divide, int(1), input.expression())),
             target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)),
         }];
-        let return_type = rtdb_plan::function_type_with_args("reverse", &args).unwrap();
+        let return_type = rtdb_plan::BuiltinFunction::Reverse.signature_with_args(&args).unwrap();
         let first = Expr::Call { name: "reverse".into(), args, return_type };
         let second = Expr::Cast {
             expr: Box::new(Expr::Literal(Value::Utf8("first row fails here".into()))),
@@ -3509,7 +3509,7 @@ mod tests {
         let schema = Schema::new(vec![input.clone()]).unwrap();
         let args = vec![input.expression()];
         let name = "upper";
-        let child = Expr::Call { name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args };
+        let child = Expr::call(name.into(), args).unwrap();
         let expression = Expr::Struct(vec![("label".into(), child)]);
         let array = Arc::new(StringArray::from_iter([Some("AbC"), None]));
         let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
@@ -3537,7 +3537,7 @@ mod tests {
         let integer = |value| Expr::Literal(Value::I64(value));
         let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
         let call = |name: &str, args: Vec<Expr>| {
-            let return_type = rtdb_plan::function_type_with_args(name, &args).unwrap();
+            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
             Expr::Call { name: name.into(), args, return_type }
         };
         let divide = Expr::binary(BinaryOp::Divide, integer(1), number.expression());
@@ -3571,7 +3571,7 @@ mod tests {
         ]).unwrap();
         let [id, name, total, n] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
         let args = vec![name];
-        let return_type = rtdb_plan::function_type_with_args("upper", &args).unwrap();
+        let return_type = rtdb_plan::BuiltinFunction::Upper.signature_with_args(&args).unwrap();
         let expression = Expr::Struct(vec![
             ("id".into(), id),
             ("name".into(), Expr::Call { name: "upper".into(), args, return_type }),
@@ -3793,7 +3793,7 @@ mod tests {
         let int = |value| Expr::Literal(Value::I64(value));
         let arguments = vec![Expr::binary(BinaryOp::Add, int(i64::MAX), value), Expr::binary(BinaryOp::Divide, int(1), divisor)];
         let calls = ["nullif", "least", "greatest", "coalesce"].map(|name| {
-            let return_type = rtdb_plan::function_type_with_args(name, &arguments).unwrap();
+            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&arguments).unwrap();
             (Expr::Call { name: name.into(), args: arguments.clone(), return_type }, (name != "coalesce").then_some(0))
         });
         for (expression, first) in calls.into_iter().chain([(Expr::Coalesce(arguments), None)]) {
@@ -4073,7 +4073,7 @@ mod tests {
         ]);
         let args = vec![input.expression(), patch];
         let expression = Expr::Call {
-            name: "_patch".into(), return_type: rtdb_plan::function_type_with_args("_patch", &args).unwrap(), args: args.clone(),
+            name: "_patch".into(), return_type: rtdb_plan::BuiltinFunction::Patch.signature_with_args(&args).unwrap(), args: args.clone(),
         };
         let mut cursor = record_projection_cursor(batch.try_clone(&memory).unwrap(), schema.clone(), vec![expression], &memory);
         assert!(rtdb_query_functions::patch_column(&args, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &cursor.execution.projection_inputs())
@@ -4116,7 +4116,7 @@ mod tests {
         let args = vec![Expr::Literal(Value::Null),
             Expr::Struct(vec![("z".into(), text.expression()), ("a".into(), number.expression())])];
         let expr = Expr::Call {
-            name: "_patch".into(), return_type: rtdb_plan::function_type_with_args("_patch", &args).unwrap(), args,
+            name: "_patch".into(), return_type: rtdb_plan::BuiltinFunction::Patch.signature_with_args(&args).unwrap(), args,
         };
         let batch = ColumnBatch::settled(columns, 2, memory.reserve(0).unwrap()).unwrap();
         let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
@@ -4149,7 +4149,7 @@ mod tests {
         })]);
         let args = vec![old, patch];
         let expr = Expr::Call {
-            name: "_patch".into(), return_type: rtdb_plan::function_type_with_args("_patch", &args).unwrap(), args,
+            name: "_patch".into(), return_type: rtdb_plan::BuiltinFunction::Patch.signature_with_args(&args).unwrap(), args,
         };
         let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
         let error = cursor.next_batch().await.err().unwrap();

@@ -1,5 +1,5 @@
 use rtdb_expr::{EvalContext, arithmetic, scalar_call};
-use rtdb_plan::{BinaryOp, Expr, function_type};
+use rtdb_plan::{BinaryOp, Expr};
 use rtdb_types::{LogicalType as T, ScalarType as S, TimeUnit, Value as V};
 
 fn period(lower: i64, upper: i64) -> V { V::TimestampTzRange { lower, upper } }
@@ -37,9 +37,9 @@ fn temporal_period_predicates_and_question_mark_aliases_keep_reference_boundarie
         let args = [period(left.0, left.1), period(right.0, right.1)];
         for name in [name.to_owned(), format!("{name}?")] {
             assert_eq!(scalar_call(&name, &args, &context).unwrap(), V::Bool(expected), "{name}");
-            assert_eq!(function_type(&name, &args.iter().map(V::logical_type).collect::<Vec<_>>()).unwrap(), T::Scalar(S::Bool));
+            assert_eq!(rtdb_plan::FunctionId::from(name.as_str()).signature(&args.iter().map(V::logical_type).collect::<Vec<_>>()).unwrap(), T::Scalar(S::Bool));
             assert_eq!(scalar_call(&name, &[V::Null, args[1].clone()], &context).unwrap(), V::Null);
-            assert_eq!(function_type(&name, &[T::Null, args[1].logical_type()]).unwrap(), T::Null);
+            assert_eq!(rtdb_plan::FunctionId::from(name.as_str()).signature(&[T::Null, args[1].logical_type()]).unwrap(), T::Null);
         }
     }
 }

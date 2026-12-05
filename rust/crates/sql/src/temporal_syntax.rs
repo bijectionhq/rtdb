@@ -50,7 +50,7 @@ pub(crate) fn function(name: &str,function: &ast::Function) -> Result<()> {
 impl crate::literal_admission::LiteralAdmission<'_> {
     pub(crate) fn interval_literal(&mut self, interval: &ast::Interval) -> Result<rtdb_plan::Expr> {
         use sqlparser::ast::Spanned;
-        use rtdb_plan::{Expr, IntervalField};
+        use rtdb_plan::{BuiltinFunction, Expr, IntervalField};
         let (value, negative) = match interval.value.as_ref() {
             ast::Expr::UnaryOp { op: ast::UnaryOperator::Minus, expr } => (expr.as_ref(), true),
             ast::Expr::UnaryOp { op: ast::UnaryOperator::Plus, expr } => (expr.as_ref(), false),
@@ -69,12 +69,11 @@ impl crate::literal_admission::LiteralAdmission<'_> {
             let leading = Expr::Literal(Value::I64(2));
             let unit = |field: IntervalField| Expr::Literal(Value::Utf8(field.name().into()));
             let (name, args) = if let Some(end) = &interval.last_field {
-                ("multi_field_interval", vec![value, unit(start), leading, unit(IntervalField::parse(&end.to_string())?), fractional])
+                (BuiltinFunction::MultiFieldInterval, vec![value, unit(start), leading, unit(IntervalField::parse(&end.to_string())?), fractional])
             } else {
-                ("single_field_interval", vec![value, unit(start), leading, fractional])
+                (BuiltinFunction::SingleFieldInterval, vec![value, unit(start), leading, fractional])
             };
-            let return_type = rtdb_plan::function_type_with_args(name, &args)?;
-            Expr::Call { name: name.into(), args, return_type }
+            Expr::call(name.into(), args)?
         } else {
             Expr::Literal(self.temporal(interval.value.span(), crate::literal_admission::TemporalLiteralKind::Interval, &text))
         };

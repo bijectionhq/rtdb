@@ -19,7 +19,6 @@ pub fn validate_equality_types(left: &T, right: &T) -> Result<()> {
 }
 
 pub(crate) fn binary(op: BinaryOp) -> bool { matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom) }
-pub(crate) fn call(name: &str) -> bool { ["null_eq", "null-eq", "distinct_from", "distinct-from", "nullif"].iter().any(|candidate| name.eq_ignore_ascii_case(candidate)) }
 
 /// Validates equality calls in every expression branch, including branches that produce no values.
 /// The caller owns temporary type metadata allocation; this does not evaluate arguments.

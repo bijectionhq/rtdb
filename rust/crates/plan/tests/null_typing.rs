@@ -1,4 +1,4 @@
-use rtdb_plan::{BinaryOp as B, Expr, UnaryOp as U, function_type, function_type_with_args};
+use rtdb_plan::{BinaryOp as B, Expr, UnaryOp as U};
 use rtdb_types::{LogicalType as L, PgType, ScalarType as S, Value as V};
 
 #[test]
@@ -58,16 +58,16 @@ fn strict_scalar_functions_with_pure_null_report_null_type_and_text_oid() {
         ("namespace", vec![L::Null]),
         ("local_name", vec![L::Null]),
     ] {
-        let ty = function_type(name, &args).unwrap();
+        let ty = rtdb_plan::FunctionId::from(name).signature(&args).unwrap();
         assert_eq!(ty, L::Null, "{name}({args:?})");
         assert_eq!(PgType::from_logical(&ty).unwrap().descriptor().oid, 25, "{name}({args:?})");
     }
 
-    assert_eq!(function_type("least", &[int.clone(), maybe_int.clone(), int.clone()]).unwrap(), maybe_int);
-    assert_eq!(PgType::from_logical(&function_type("least", &[int.clone(), maybe_int, int.clone()]).unwrap()).unwrap().descriptor().oid, 20);
-    assert_eq!(function_type("nullif", &[int.clone(), L::Null]).unwrap(), int.clone().maybe());
-    assert_eq!(function_type("nullif", &[L::Null, int]).unwrap(), L::Null);
-    assert_eq!(function_type_with_args("round", &[Expr::Literal(V::I64(1)), Expr::Literal(V::Null)]).unwrap(), L::Null);
-    assert_eq!(function_type_with_args("round", &[Expr::Literal(V::F64(1.5)), Expr::Literal(V::Null)]).unwrap(), L::Null);
-    assert_eq!(function_type_with_args("round", &[Expr::Literal(V::Null), Expr::Literal(V::I64(2))]).unwrap(), L::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Least.signature(&[int.clone(), maybe_int.clone(), int.clone()]).unwrap(), maybe_int);
+    assert_eq!(PgType::from_logical(&rtdb_plan::BuiltinFunction::Least.signature(&[int.clone(), maybe_int, int.clone()]).unwrap()).unwrap().descriptor().oid, 20);
+    assert_eq!(rtdb_plan::BuiltinFunction::Nullif.signature(&[int.clone(), L::Null]).unwrap(), int.clone().maybe());
+    assert_eq!(rtdb_plan::BuiltinFunction::Nullif.signature(&[L::Null, int]).unwrap(), L::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[Expr::Literal(V::I64(1)), Expr::Literal(V::Null)]).unwrap(), L::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[Expr::Literal(V::F64(1.5)), Expr::Literal(V::Null)]).unwrap(), L::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[Expr::Literal(V::Null), Expr::Literal(V::I64(2))]).unwrap(), L::Null);
 }

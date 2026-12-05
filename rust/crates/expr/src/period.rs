@@ -1,3 +1,4 @@
+use rtdb_plan::BuiltinFunction;
 use crate::{EvalContext, cast};
 use crate::{compare::nullish, numeric::inapplicable};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Value};
@@ -38,44 +39,46 @@ pub(crate) enum PeriodPredicate {
 
 impl PeriodPredicate {
 
-    pub(crate) fn canonical_name(self, question: bool) -> &'static str {
+    pub(crate) fn builtin(self, question: bool) -> BuiltinFunction {
         match (self, question) {
-            (Self::Contains, false) => "contains",
-            (Self::Contains, true) => "contains?",
-            (Self::StrictlyContains, false) => "strictly_contains",
-            (Self::StrictlyContains, true) => "strictly_contains?",
-            (Self::Overlaps, false) => "overlaps",
-            (Self::Overlaps, true) => "overlaps?",
-            (Self::StrictlyOverlaps, false) => "strictly_overlaps",
-            (Self::StrictlyOverlaps, true) => "strictly_overlaps?",
-            (Self::Equals, false) => "equals",
-            (Self::Equals, true) => "equals?",
-            (Self::Precedes, false) => "precedes",
-            (Self::Precedes, true) => "precedes?",
-            (Self::StrictlyPrecedes, false) => "strictly_precedes",
-            (Self::StrictlyPrecedes, true) => "strictly_precedes?",
-            (Self::ImmediatelyPrecedes, false) => "immediately_precedes",
-            (Self::ImmediatelyPrecedes, true) => "immediately_precedes?",
-            (Self::Succeeds, false) => "succeeds",
-            (Self::Succeeds, true) => "succeeds?",
-            (Self::StrictlySucceeds, false) => "strictly_succeeds",
-            (Self::StrictlySucceeds, true) => "strictly_succeeds?",
-            (Self::ImmediatelySucceeds, false) => "immediately_succeeds",
-            (Self::ImmediatelySucceeds, true) => "immediately_succeeds?",
-            (Self::Leads, false) => "leads",
-            (Self::Leads, true) => "leads?",
-            (Self::StrictlyLeads, false) => "strictly_leads",
-            (Self::StrictlyLeads, true) => "strictly_leads?",
-            (Self::ImmediatelyLeads, false) => "immediately_leads",
-            (Self::ImmediatelyLeads, true) => "immediately_leads?",
-            (Self::Lags, false) => "lags",
-            (Self::Lags, true) => "lags?",
-            (Self::StrictlyLags, false) => "strictly_lags",
-            (Self::StrictlyLags, true) => "strictly_lags?",
-            (Self::ImmediatelyLags, false) => "immediately_lags",
-            (Self::ImmediatelyLags, true) => "immediately_lags?",
+            (Self::Contains, false) => BuiltinFunction::Contains,
+            (Self::Contains, true) => BuiltinFunction::ContainsQuestion,
+            (Self::StrictlyContains, false) => BuiltinFunction::StrictlyContains,
+            (Self::StrictlyContains, true) => BuiltinFunction::StrictlyContainsQuestion,
+            (Self::Overlaps, false) => BuiltinFunction::Overlaps,
+            (Self::Overlaps, true) => BuiltinFunction::OverlapsQuestion,
+            (Self::StrictlyOverlaps, false) => BuiltinFunction::StrictlyOverlaps,
+            (Self::StrictlyOverlaps, true) => BuiltinFunction::StrictlyOverlapsQuestion,
+            (Self::Equals, false) => BuiltinFunction::Equals,
+            (Self::Equals, true) => BuiltinFunction::EqualsQuestion,
+            (Self::Precedes, false) => BuiltinFunction::Precedes,
+            (Self::Precedes, true) => BuiltinFunction::PrecedesQuestion,
+            (Self::StrictlyPrecedes, false) => BuiltinFunction::StrictlyPrecedes,
+            (Self::StrictlyPrecedes, true) => BuiltinFunction::StrictlyPrecedesQuestion,
+            (Self::ImmediatelyPrecedes, false) => BuiltinFunction::ImmediatelyPrecedes,
+            (Self::ImmediatelyPrecedes, true) => BuiltinFunction::ImmediatelyPrecedesQuestion,
+            (Self::Succeeds, false) => BuiltinFunction::Succeeds,
+            (Self::Succeeds, true) => BuiltinFunction::SucceedsQuestion,
+            (Self::StrictlySucceeds, false) => BuiltinFunction::StrictlySucceeds,
+            (Self::StrictlySucceeds, true) => BuiltinFunction::StrictlySucceedsQuestion,
+            (Self::ImmediatelySucceeds, false) => BuiltinFunction::ImmediatelySucceeds,
+            (Self::ImmediatelySucceeds, true) => BuiltinFunction::ImmediatelySucceedsQuestion,
+            (Self::Leads, false) => BuiltinFunction::Leads,
+            (Self::Leads, true) => BuiltinFunction::LeadsQuestion,
+            (Self::StrictlyLeads, false) => BuiltinFunction::StrictlyLeads,
+            (Self::StrictlyLeads, true) => BuiltinFunction::StrictlyLeadsQuestion,
+            (Self::ImmediatelyLeads, false) => BuiltinFunction::ImmediatelyLeads,
+            (Self::ImmediatelyLeads, true) => BuiltinFunction::ImmediatelyLeadsQuestion,
+            (Self::Lags, false) => BuiltinFunction::Lags,
+            (Self::Lags, true) => BuiltinFunction::LagsQuestion,
+            (Self::StrictlyLags, false) => BuiltinFunction::StrictlyLags,
+            (Self::StrictlyLags, true) => BuiltinFunction::StrictlyLagsQuestion,
+            (Self::ImmediatelyLags, false) => BuiltinFunction::ImmediatelyLags,
+            (Self::ImmediatelyLags, true) => BuiltinFunction::ImmediatelyLagsQuestion,
         }
     }
+
+    pub(crate) fn canonical_name(self, question: bool) -> &'static str { self.builtin(question).name() }
 
     pub(crate) fn eval(self, question: bool, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
         let name = self.canonical_name(question);

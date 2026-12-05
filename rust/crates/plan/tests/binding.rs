@@ -190,27 +190,27 @@ fn strict_null_arguments_infer_null_type() {
     assert_eq!(Expr::binary(BinaryOp::Or, null.clone(), Expr::Literal(Value::Bool(false))).data_type(), bool_ty.clone().maybe());
     assert_eq!(Expr::binary(BinaryOp::IsDistinctFrom, null.clone(), one.clone()).data_type(), bool_ty);
 
-    assert_eq!(function_type("least", &[i64_ty.clone(), LogicalType::Null, i64_ty.clone()]).unwrap(), LogicalType::Null);
-    assert_eq!(function_type("greatest", &[i64_ty.clone(), LogicalType::Null]).unwrap(), LogicalType::Null);
-    assert_eq!(function_type("least", &[i64_ty.clone(), i64_ty.clone().maybe()]).unwrap(), i64_ty.clone().maybe());
+    assert_eq!(rtdb_plan::BuiltinFunction::Least.signature(&[i64_ty.clone(), LogicalType::Null, i64_ty.clone()]).unwrap(), LogicalType::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Greatest.signature(&[i64_ty.clone(), LogicalType::Null]).unwrap(), LogicalType::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Least.signature(&[i64_ty.clone(), i64_ty.clone().maybe()]).unwrap(), i64_ty.clone().maybe());
     for name in ["abs", "floor", "ceil", "ceiling", "sqrt", "exp", "ln", "length", "cardinality", "keyword", "namespace", "local_name", "lower_inf", "upper_inf"] {
-        assert_eq!(function_type(name, &[LogicalType::Null]).unwrap(), LogicalType::Null, "{name}");
+        assert_eq!(rtdb_plan::FunctionId::from(name).signature(&[LogicalType::Null]).unwrap(), LogicalType::Null, "{name}");
     }
-    assert_eq!(function_type("power", &[i64_ty.clone(), LogicalType::Null]).unwrap(), LogicalType::Null);
-    assert_eq!(function_type("floor", &[LogicalType::Nothing]).unwrap(), LogicalType::Scalar(ScalarType::F64));
-    assert_eq!(function_type("nullif", &[i64_ty.clone(), LogicalType::Null]).unwrap(), i64_ty.clone().maybe());
-    assert_eq!(function_type("nullif", &[LogicalType::Null, i64_ty]).unwrap(), LogicalType::Null);
-    assert_eq!(function_type_with_args("round", &[one, null.clone()]).unwrap(), LogicalType::Null);
-    assert_eq!(function_type_with_args("round", &[null, Expr::Literal(Value::I64(2))]).unwrap(), LogicalType::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Power.signature(&[i64_ty.clone(), LogicalType::Null]).unwrap(), LogicalType::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Floor.signature(&[LogicalType::Nothing]).unwrap(), LogicalType::Scalar(ScalarType::F64));
+    assert_eq!(rtdb_plan::BuiltinFunction::Nullif.signature(&[i64_ty.clone(), LogicalType::Null]).unwrap(), i64_ty.clone().maybe());
+    assert_eq!(rtdb_plan::BuiltinFunction::Nullif.signature(&[LogicalType::Null, i64_ty]).unwrap(), LogicalType::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[one, null.clone()]).unwrap(), LogicalType::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[null, Expr::Literal(Value::I64(2))]).unwrap(), LogicalType::Null);
 }
 
 #[test]
 fn log_requires_two_arguments_matching_xtdb() {
     let i64_ty = LogicalType::Scalar(ScalarType::I64);
-    assert_eq!(function_type("log", &[i64_ty.clone()]).unwrap_err().code, "xtdb/invalid-function-arity");
-    assert_eq!(function_type("log", &[LogicalType::Null]).unwrap_err().code, "xtdb/invalid-function-arity");
-    assert_eq!(function_type("log", &[i64_ty.clone(), i64_ty.clone()]).unwrap(), LogicalType::Scalar(ScalarType::F64));
-    assert_eq!(function_type("log", &[i64_ty, LogicalType::Null]).unwrap(), LogicalType::Null);
+    assert_eq!(rtdb_plan::BuiltinFunction::Log.signature(&[i64_ty.clone()]).unwrap_err().code, "xtdb/invalid-function-arity");
+    assert_eq!(rtdb_plan::BuiltinFunction::Log.signature(&[LogicalType::Null]).unwrap_err().code, "xtdb/invalid-function-arity");
+    assert_eq!(rtdb_plan::BuiltinFunction::Log.signature(&[i64_ty.clone(), i64_ty.clone()]).unwrap(), LogicalType::Scalar(ScalarType::F64));
+    assert_eq!(rtdb_plan::BuiltinFunction::Log.signature(&[i64_ty, LogicalType::Null]).unwrap(), LogicalType::Null);
 }
 
 

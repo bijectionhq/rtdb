@@ -45,7 +45,7 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_types::MemoryBudget;
-    use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
+    use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind};
 
     use rtdb_types::CivilDate;
     use rtdb_types::{LogicalType, Result, TimeUnit, Timestamp, Value};
@@ -83,7 +83,7 @@ mod tests {
     }
 
     fn call(name: &str, args: Vec<Expr>) -> Expr {
-        let return_type = function_type_with_args(name, &args).unwrap();
+        let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
         Expr::Call { name: name.into(), args, return_type }
     }
 

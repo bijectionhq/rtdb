@@ -1,5 +1,5 @@
 use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, function_type, scalar_call};
+use rtdb_expr::{EvalContext, EvaluationScope, scalar_call};
 use rtdb_types::{LogicalType as L, ScalarType as S, Value as V, runtime_version, runtime_revision};
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
@@ -24,9 +24,9 @@ fn session_information_uses_reference_constants_and_actual_artifact_version() {
 fn session_information_preserves_null_dispatch_and_setting_diagnostics() {
     for name in ["current_schemas", "current_setting"] {
         assert_eq!(scalar_call(name, &[V::Null], &EvalContext::default()).unwrap(), V::Null);
-        assert_eq!(function_type(name, &[L::Null]).unwrap(), L::Null);
-        assert!(function_type(name, &[L::Scalar(S::I64)]).is_err());
-        assert!(function_type(name, &[]).is_err());
+        assert_eq!(rtdb_plan::FunctionId::from(name).signature(&[L::Null]).unwrap(), L::Null);
+        assert!(rtdb_plan::FunctionId::from(name).signature(&[L::Scalar(S::I64)]).is_err());
+        assert!(rtdb_plan::FunctionId::from(name).signature(&[]).is_err());
     }
     let error = scalar_call("current_setting", &[text("SEARCH_PATH")], &EvalContext::default()).unwrap_err();
     assert_eq!(error.code, "xtdb.expression/unsupported-setting");

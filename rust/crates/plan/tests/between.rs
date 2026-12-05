@@ -1,4 +1,4 @@
-use rtdb_plan::{BinaryOp as B,Expr,function_type_with_args};
+use rtdb_plan::{BinaryOp as B,Expr};
 use rtdb_types::{LogicalType as L,ScalarType as S,TimeUnit,Value as V};
 fn int(n: i64) -> Expr { Expr::Literal(V::I64(n)) }
 
@@ -13,7 +13,7 @@ fn simple_subjects_remain_inline_for_predicate_pushdown() {
 #[test]
 fn complex_subject_and_both_bounds_participate_in_metadata_and_serialization() {
     let args = vec![Expr::Literal(V::Duration { value: 1,unit: TimeUnit::Millisecond })];
-    let sleep = Expr::Call { name: "sleep".into(),return_type: function_type_with_args("sleep",&args).unwrap(),args };
+    let sleep = Expr::Call { name: "sleep".into(),return_type: rtdb_plan::BuiltinFunction::Sleep.signature_with_args(&args).unwrap(),args };
     let expr = Expr::between(sleep,Expr::Parameter { index: 1,data_type: L::Scalar(S::I64) },Expr::Parameter { index: 4,data_type: L::Scalar(S::I64) },true);
     assert!(matches!(expr,Expr::Between { symmetric: true,.. }));
     assert_eq!(expr.parameter_count(),5);assert!(expr.is_volatile());assert!(expr.requires_suspension());

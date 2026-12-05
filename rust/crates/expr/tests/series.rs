@@ -1,5 +1,5 @@
 use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, function_type, scalar_call};
+use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{CivilDate, DateUnit};
 use rtdb_types::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U, Value as V};
@@ -7,7 +7,7 @@ use rtdb_types::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U,
 fn lit(value: V) -> Expr { Expr::Literal(value) }
 fn int(value: i64) -> Expr { lit(V::I64(value)) }
 fn call(name: &str,args: Vec<Expr>) -> Expr {
-    let return_type = function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
     Expr::Call { name: name.into(),args,return_type }
 }
 fn ints(start: i64,end: i64,step: i64,inclusive: bool) -> Expr { call("generate_series",vec![int(start),int(end),int(step),lit(V::Bool(inclusive))]) }
@@ -79,15 +79,15 @@ fn zoned_calendar_days_cross_daylight_changes_and_differing_zones_select_utc() {
 #[test]
 fn series_type_admission_matches_integer_date_and_timestamp_families() {
     for ty in [S::I8,S::I16,S::I32,S::I64] {
-        assert_eq!(function_type("generate_series",&[L::Scalar(ty.clone()),L::Scalar(ty.clone()),L::Scalar(ty)]).unwrap(),L::list(L::Scalar(S::I64)));
+        assert_eq!(rtdb_plan::BuiltinFunction::GenerateSeries.signature(&[L::Scalar(ty.clone()),L::Scalar(ty.clone()),L::Scalar(ty)]).unwrap(),L::list(L::Scalar(S::I64)));
     }
     for ty in [S::U8,S::U64,S::F64,S::Utf8] {
-        assert!(function_type("generate_series",&[L::Scalar(ty.clone()),L::Scalar(ty.clone()),L::Scalar(ty)]).is_err());
+        assert!(rtdb_plan::BuiltinFunction::GenerateSeries.signature(&[L::Scalar(ty.clone()),L::Scalar(ty.clone()),L::Scalar(ty)]).is_err());
     }
-    assert!(function_type("generate_series",&vec![L::Scalar(S::I64);2]).is_err());
-    assert!(function_type("generate_series",&[L::Scalar(S::DateMilli),L::Scalar(S::DateDay),L::Scalar(S::Interval(IntervalUnit::YearMonth))]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::GenerateSeries.signature(&vec![L::Scalar(S::I64);2]).is_err());
+    assert!(rtdb_plan::BuiltinFunction::GenerateSeries.signature(&[L::Scalar(S::DateMilli),L::Scalar(S::DateDay),L::Scalar(S::Interval(IntervalUnit::YearMonth))]).is_err());
     for (start,end,message) in [(S::DateMilli,S::DateMilli,"generate_series with date-from of type date-milli"),(S::DateDay,S::DateMilli,"generate_series with date-to of type date-milli")] {
-        assert_eq!(function_type("generate_series",&[L::Scalar(start),L::Scalar(end),L::Scalar(S::Interval(IntervalUnit::YearMonth))]).unwrap_err().message.as_deref(),Some(message));
+        assert_eq!(rtdb_plan::BuiltinFunction::GenerateSeries.signature(&[L::Scalar(start),L::Scalar(end),L::Scalar(S::Interval(IntervalUnit::YearMonth))]).unwrap_err().message.as_deref(),Some(message));
     }
     let division = Expr::binary(rtdb_plan::BinaryOp::Divide,int(1),int(0));
     assert_eq!(run(&call("generate_series",vec![lit(V::Null),division,int(1)])).unwrap(),V::Null);

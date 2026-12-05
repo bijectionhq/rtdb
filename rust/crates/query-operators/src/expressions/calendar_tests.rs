@@ -4,7 +4,7 @@ use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, Interva
     TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, types::{IntervalDayTime, IntervalMonthDayNano}};
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryBudget;
-use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
+use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind};
 use rtdb_types::{IntervalUnit, LogicalType, ScalarType, TimeUnit, Timestamp, Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::BatchExpressions, rtdb_query_columnar::single_batch};
@@ -29,7 +29,7 @@ fn field(id: u32, unit: TimeUnit, zone: Option<&str>) -> Field {
 }
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {
-    let return_type = function_type_with_args(name, &args).unwrap();
+    let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
     Expr::Call { name: name.into(), args, return_type }
 }
 

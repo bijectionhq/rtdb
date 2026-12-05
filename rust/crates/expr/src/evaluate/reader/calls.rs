@@ -74,15 +74,14 @@ fn type_predicate(function: ResolvedFunction<'_>, value: &EvalValue<'_>) -> Opti
 
 pub(super) fn validate(expr: &Expr, name: &rtdb_plan::FunctionId, args: &[Expr], frame: &EvaluationFrame<'_>) -> Result<()> {
     if name.is(rtdb_plan::BuiltinFunction::CosineDistance) {
-        if args.len() != 2 { rtdb_plan::function_type("cosine_distance", &[])?; }
-        return Ok(());
+        return rtdb_plan::BuiltinFunction::CosineDistance.validate_arity(args.len());
     }
     if let Some(invocation) = frame.replacements
         && args.iter().any(|arg| invocation.list(arg).is_some())
     {
         return invocation.validate_call(expr, name, args);
     }
-    rtdb_plan::bound_function_type(name, args)?;
+    name.signature_with_args(args)?;
     Ok(())
 }
 

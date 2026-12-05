@@ -1,24 +1,19 @@
+use crate::BuiltinFunction as B;
 use rtdb_types::{Anomaly, IntervalUnit, LogicalType as L, Result, ScalarType as S, TimeUnit};
 
-pub(crate) fn signature(name: &str, arguments: &[L]) -> Option<Result<L>> {
-    if name != "generate_series" { return None; }
-    Some((|| {
-        if !(3..=4).contains(&arguments.len()) {
-            return Err(Anomaly::incorrect("xtdb/invalid-function-arity", "generate_series requires three or four arguments"));
-        }
-        let flags = arguments.get(3).cloned().unwrap_or(L::Scalar(S::Bool));
-        let mut output = L::Nothing;
-        for start in arguments[0].legs() { for end in arguments[1].legs() { for step in arguments[2].legs() { for inclusive in flags.legs() {
-            let ty = if [&start,&end,&step,&inclusive].into_iter().any(|ty| *ty == L::Null) { L::Null }
-            else {
-                if inclusive != L::Scalar(S::Bool) { return Err(mismatch()); }
-                let (L::Scalar(start),L::Scalar(end),L::Scalar(step)) = (&start,&end,&step) else { return Err(mismatch()); };
-                L::list(L::Scalar(element(start,end,step)?))
-            };
-            output = output.join(&ty);
-        } } } }
-        Ok(output)
-    })())
+pub(crate) fn series_type(_: B, arguments: &[L]) -> Result<L> {
+    let flags = arguments.get(3).cloned().unwrap_or(L::Scalar(S::Bool));
+    let mut output = L::Nothing;
+    for start in arguments[0].legs() { for end in arguments[1].legs() { for step in arguments[2].legs() { for inclusive in flags.legs() {
+        let ty = if [&start,&end,&step,&inclusive].into_iter().any(|ty| *ty == L::Null) { L::Null }
+        else {
+            if inclusive != L::Scalar(S::Bool) { return Err(mismatch()); }
+            let (L::Scalar(start),L::Scalar(end),L::Scalar(step)) = (&start,&end,&step) else { return Err(mismatch()); };
+            L::list(L::Scalar(element(start,end,step)?))
+        };
+        output = output.join(&ty);
+    } } } }
+    Ok(output)
 }
 
 fn element(start: &S, end: &S, step: &S) -> Result<S> {

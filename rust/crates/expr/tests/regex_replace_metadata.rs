@@ -2,14 +2,14 @@ use std::{sync::Arc,time::Duration};
 use arrow_array::RecordBatch;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{CompiledExpr,EvalContext,EvaluationScope,ExpressionInvocation,evaluate,evaluate_async,evaluate_batch};
-use rtdb_plan::{BinaryOp as B,CastTarget,Expr,RegexForm as F,RegexReplacement,Schema,function_type_with_args};
+use rtdb_plan::{BinaryOp as B,CastTarget,Expr,RegexForm as F,RegexReplacement,Schema};
 use rtdb_types::{LogicalType as L,Result,ScalarType as S,TimeUnit,Value as V};
 
 fn literal(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { literal(V::Utf8(value.into())) }
 fn form(value: &str) -> F { raw_literal(V::Utf8(value.into())) }
 fn replace(source: Expr,pattern: &str) -> Expr { Expr::regex_replace(source,RegexReplacement { pattern: form(pattern),replacement: form("x"),..Default::default() }) }
-fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { name: name.into(),return_type: function_type_with_args(name,&args).unwrap(),args } }
+fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::call(name.into(), args).unwrap() }
 fn divide() -> Expr { Expr::binary(B::Divide,literal(V::I64(1)),literal(V::I64(0))) }
 fn as_text(expr: Expr) -> Expr { Expr::Cast { expr: Box::new(expr),target: CastTarget::fixed(L::Scalar(S::Utf8)) } }
 fn run(expr: &Expr) -> Result<V> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }

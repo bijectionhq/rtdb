@@ -1,5 +1,5 @@
 use rtdb_expr::{EvalContext, arithmetic, evaluate, evaluate_async, scalar_call};
-use rtdb_plan::{BinaryOp as B, Expr, Schema, function_type};
+use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_types::Value as V;
 
 #[test]
@@ -33,7 +33,7 @@ async fn bitwise_continuations_discard_null_payloads_and_keep_polymorphic_boxing
     let divide = Expr::binary(B::Divide,Expr::Literal(V::I64(1)),Expr::Literal(V::I64(0)));
     let call = |left: Expr| {
         let args = vec![left,Expr::Literal(V::Null)];
-        Expr::Call { name: "bit-and".into(),return_type: function_type("bit-and",&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }
+        Expr::Call { name: "bit-and".into(),return_type: rtdb_plan::FunctionId::from("bit-and").signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }
     };
     for expression in [call(divide.clone()),Expr::binary(B::BitAnd,divide.clone(),Expr::Literal(V::Null))] {
         assert_eq!(evaluate(&expression,&Schema::default(),&[],&EvalContext::default()).unwrap(),V::Null);

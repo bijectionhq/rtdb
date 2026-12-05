@@ -1,9 +1,9 @@
 use rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call};
-use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema, function_type};
+use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema};
 use rtdb_types::{LogicalType as L, ScalarType as S, TimeUnit as U, Value as V};
 
 fn call(name: &str,args: Vec<Expr>) -> Expr {
-    Expr::Call { name: name.into(),return_type: function_type(name,&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }
+    Expr::Call { name: name.into(),return_type: rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }
 }
 
 #[test]
@@ -23,11 +23,11 @@ fn scalar_aliases_keep_null_and_nested_distinctness_and_temporal_metadata_units(
         ("_meta_double",vec![V::Utf8("12".into())],V::Null),("_meta_double",vec![V::list(vec![V::I64(1)])],V::Null),
     ] { assert_eq!(scalar_call(name,&args,&context).unwrap(),expected,"{name}"); }
     let source = L::Scalar(S::I64).join(&L::Scalar(S::Utf8));
-    assert_eq!(function_type("_meta_double",&[source]).unwrap(),L::Scalar(S::F64).maybe());
-    assert!(function_type("_meta_double",&[L::Scalar(S::F16)]).is_err());
+    assert_eq!(rtdb_plan::BuiltinFunction::MetaDouble.signature(&[source]).unwrap(),L::Scalar(S::F64).maybe());
+    assert!(rtdb_plan::BuiltinFunction::MetaDouble.signature(&[L::Scalar(S::F16)]).is_err());
     assert!(scalar_call("_meta_double",&[V::F16(0)],&context).is_err());
     for (name,args) in [("is_true",vec![]),("is_false",vec![L::Null,L::Null]),("distinct_from",vec![L::Null]),("_meta_double",vec![])] {
-        assert!(function_type(name,&args).is_err());
+        assert!(rtdb_plan::FunctionId::from(name).signature(&args).is_err());
     }
 }
 

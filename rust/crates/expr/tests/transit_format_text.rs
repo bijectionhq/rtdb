@@ -1,7 +1,7 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
 use rtdb_format::transit::{TransitValue as T,encode_json,encode_msgpack};
-use rtdb_plan::{Expr,Schema,function_type_with_args};
+use rtdb_plan::{Expr,Schema};
 use rtdb_types::Value as V;
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
@@ -50,7 +50,7 @@ fn semantic_exception_info_arguments_keep_format_quoting_width_and_position() {
 #[tokio::test]
 async fn sync_and_async_expressions_reach_the_same_semantic_format_argument() {
     let args = vec![Expr::Literal(text("%s")),Expr::Literal(stored(&info(T::String("evaluated".into()),T::Null)))];
-    let return_type = function_type_with_args("format",&args).unwrap();
+    let return_type = rtdb_plan::BuiltinFunction::Format.signature_with_args(&args).unwrap();
     let expression = Expr::Call { name: "format".into(),args,return_type };
     let memory = MemoryBudget::new(8 << 20);
     {

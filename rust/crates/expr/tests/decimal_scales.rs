@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use rtdb_expr::{arithmetic, cast, compare, decimal_long_value, decimal_rescale, decimal_to_f64, scalar_call, sql_eq, CompiledExpr, EvalContext};
 use rtdb_types::decimal_text;
 use rtdb_types::parse_decimal;
-use rtdb_plan::{BinaryOp as B, Expr, Schema, function_type_with_args};
+use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_types::{DecimalValue, LogicalType as T, ScalarType as S, Value as V};
 
 fn decimal(coefficient: i128, scale: i32) -> DecimalValue { DecimalValue::new(coefficient.to_be_bytes().to_vec(), 32, scale, 128).unwrap() }
@@ -139,14 +139,14 @@ fn round_changes_decimal_metadata_and_rejects_dynamic_integer_scales() {
     let context = EvalContext::default();
     for (source, scale, expected) in [(value(125, 1001), 1000, value(13, 1000)), (value(-125, 1001), 1000, value(-13, 1000)), (value(1, i32::MAX), 0, value(0, 0))] {
         let args = vec![Expr::Literal(source.clone()), Expr::Literal(V::I64(scale))];
-        assert_eq!(function_type_with_args("round", &args).unwrap(), expected.logical_type());
+        assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&args).unwrap(), expected.logical_type());
         assert_eq!(scalar_call("round", &[source, V::I64(scale)], &context).unwrap(), expected);
     }
     assert_eq!(scalar_call("floor", &[value(-125, 2)], &context).unwrap(), V::F64(-2.0));
     assert_eq!(scalar_call("ceil", &[value(125, 2)], &context).unwrap(), V::F64(2.0));
     let scale = Expr::Parameter { index: 0, data_type: T::Scalar(S::I64) };
     for (argument, input) in [(value(125, 2), "DECIMAL"), (V::I64(125), "INTEGER")] {
-        let error = function_type_with_args("round", &[Expr::Literal(argument), scale.clone()]).unwrap_err();
+        let error = rtdb_plan::BuiltinFunction::Round.signature_with_args(&[Expr::Literal(argument), scale.clone()]).unwrap_err();
         assert_eq!(error.code, "xtdb.expression/non-literal-scale");
         assert_eq!(error.message.as_deref(), Some(format!("ROUND({input}, INTEGER) with non-constant scale is not supported. Use ROUND(val::DOUBLE, scale) for dynamic scales.").as_str()));
     }

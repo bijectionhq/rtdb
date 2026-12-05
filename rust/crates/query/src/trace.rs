@@ -217,7 +217,7 @@ mod tests {
         let context = context.with_tracer(Some(tracer.clone()), Some(query.context()));
         let int = |value| Expr::Literal(Value::I64(value));
         let args = vec![int(1), int(10), int(1), Expr::Literal(Value::Bool(false))];
-        let expr = Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::function_type_with_args("generate_series", &args).unwrap(), args };
+        let expr = Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::BuiltinFunction::GenerateSeries.signature_with_args(&args).unwrap(), args };
         let element = field(0, "n", ScalarType::I64);
         let list = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(), RelationNode::List { expr, element, page_rows: None }).unwrap());
         let limit = Arc::new(list.limit(Some(int(4)), Some(int(1))).unwrap());
