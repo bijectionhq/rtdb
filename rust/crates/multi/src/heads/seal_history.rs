@@ -1,4 +1,5 @@
-use rtdb_cell::seal_history::{HistoryError, SealHistory};
+use logkeeper_contract::{Lsn, SegmentId};
+use rtdb_cell::seal_history::{HistoryError, HistoryStart, SealHistory};
 use rtdb_keys::storage::ObjectStore;
 use rtdb_session::auth::{Clock, ServingGrantRoute, VerifiedWorkloadGrant};
 use rtdb_types::{feed_key, writer_seal::WriterSeal};
@@ -43,11 +44,21 @@ impl BoundHeads {
         let log = self.heads.logs.of(&pool).map_err(|error| refusal(&error))?.database(id);
 
         let through = request.through.filter(|cut| cut.database_id == request.database_id).ok_or_else(invalid)?;
-        let (genesis, seal) = rtdb_adapter_server::protocol::seal_evidence::decode(request.after.as_ref().ok_or_else(invalid)?, None)
-            .map_err(|_| invalid())?;
-        let seal = seal.filter(|seal| seal.last.0 <= through.position && genesis.db == log.db
-            && genesis.feed_key.as_bytes() == key.as_slice()).ok_or_else(invalid)?;
-        let result = history.page(&log, WriterSeal { genesis, seal: Some(seal) }, logkeeper_contract::Lsn(through.position), PAGE_SEALS).await;
+        use proto::seals_after_request::Start;
+        let start = match request.start.ok_or_else(invalid)? {
+            Start::After(after) => {
+                let (genesis, seal) = rtdb_adapter_server::protocol::seal_evidence::decode(&after, None).map_err(|_| invalid())?;
+                let seal = seal.filter(|seal| seal.last.0 <= through.position && genesis.db == log.db
+                    && genesis.feed_key.as_bytes() == key.as_slice()).ok_or_else(invalid)?;
+                HistoryStart::After(WriterSeal { genesis, seal: Some(seal) })
+            }
+            Start::Genesis(genesis) => HistoryStart::Genesis {
+                segment: SegmentId(u128::from_be_bytes(genesis.segment_id.as_ref().try_into().map_err(|_| invalid())?)),
+                chain: genesis.chain_base.as_ref().try_into().map_err(|_| invalid())?,
+                position: Lsn(genesis.position),
+            },
+        };
+        let result = history.page(&log, start, Lsn(through.position), PAGE_SEALS).await;
 
         if let Some((admission, clock)) = serving {
             admission.check(*id.as_bytes(), (&clock).now()).map_err(|error| refusal(&error))?;

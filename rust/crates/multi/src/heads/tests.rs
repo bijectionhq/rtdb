@@ -308,19 +308,19 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
 
 #[tokio::test]
 async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_retired_anchor() {
-    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_cell::seal_history::{HistoryStart, SealHistory};
     use rtdb_keys::storage::{root_registry, seal_archive::{Archive, SegmentRange}};
     use rtdb_testkit::memory_store::MemoryStore;
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
-    let address = address(db);
+    let db_address = address(db);
     let pool = Pool::new("pool");
     let store = Arc::new(MemoryStore::default());
     fixture.heads.attach_seal_history(store.clone(), "domain".into());
     let archive = Archive::new(store.as_ref(), "domain", db.0);
 
-    let (hot, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
         .await.unwrap().into_parts();
     let first = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -328,7 +328,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         writer.append(Lsn(at), vec![Record::plain(Bytes::copy_from_slice(&at.to_be_bytes()))]).await.unwrap();
     }
     let old = fixture.log.seals_after(&first, Lsn(0), 2).await.unwrap();
-    let (hot, writer) = fixture.log.seal(&address, hot.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(&db_address, hot.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let second = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 3_u64..=4 {
@@ -340,19 +340,20 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let log = fixture.heads.logs.of(&pool).unwrap().database(db.0);
     let history = SealHistory::new(store.clone(), "domain".into());
     let anchor = WriterSeal { genesis: first.genesis, seal: Some(old[0]) };
-    let page = history.page(&log, anchor.clone(), Lsn(4), 2).await.unwrap();
+    let page = history.page(&log, HistoryStart::After(anchor.clone()), Lsn(4), 2).await.unwrap();
     assert_eq!(page.iter().map(|entry| entry.seal.unwrap().last).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
     assert_eq!(page[1].genesis, second.genesis);
-    let end = history.page(&log, page[1].clone(), Lsn(4), 2).await.unwrap();
+    let end = history.page(&log, HistoryStart::After(page[1].clone()), Lsn(4), 2).await.unwrap();
     assert_eq!(end[0].seal.unwrap().last, Lsn(4));
 
     let mut bad = anchor.clone();
     bad.seal.as_mut().unwrap().chain[0] ^= 1;
-    assert!(matches!(history.page(&log, bad, Lsn(4), 2).await, Err(rtdb_cell::seal_history::HistoryError::Discontinuous)));
+    assert!(matches!(history.page(&log, HistoryStart::After(bad), Lsn(4), 2).await, Err(rtdb_cell::seal_history::HistoryError::Discontinuous)));
 
+    use proto::seals_after_request::Start;
     let id = query(db).database_id;
     let request = proto::SealsAfterRequest {
-        database_id: id.clone(), after: Some(seal_evidence(&anchor.genesis, anchor.seal.as_ref(), proto::SealKind::Exact)),
+        database_id: id.clone(), start: Some(Start::After(seal_evidence(&anchor.genesis, anchor.seal.as_ref(), proto::SealKind::Exact))),
         through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
     };
     let denied = HeadsRoute(fixture.heads.clone()).bind(reader(&["other"]).await, None);
@@ -361,7 +362,41 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let reply = reader.seals_after(request.clone()).await.unwrap();
     assert_eq!(reply.entries.len(), 3);
     assert!(reply.continuation.is_none());
+
+    let from_genesis = |genesis: &logkeeper_contract::SegmentGenesis| proto::SealsAfterRequest {
+        start: Some(Start::Genesis(proto::GenesisStart {
+            segment_id: Bytes::copy_from_slice(&genesis.id().0.to_be_bytes()),
+            chain_base: Bytes::copy_from_slice(&chain_base(genesis.id())),
+            position: genesis.predecessor_end().0,
+        })),
+        ..request.clone()
+    };
+    for (genesis, first, len) in [(&anchor.genesis, Lsn(1), 4), (&second.genesis, Lsn(3), 2)] {
+        let page = reader.seals_after(from_genesis(genesis)).await.unwrap();
+        assert_eq!(page.entries.len(), len);
+        let (held, seal) = decode(&page.entries[0], None).unwrap();
+        let seal = seal.unwrap();
+        assert_eq!(&held, genesis);
+        assert_eq!(seal.last, first);
+        assert_eq!(seal.previous_last, genesis.predecessor_end());
+        assert_eq!(seal.previous, chain_base(genesis.id()));
+    }
+
+    let foreign = fixture.create("foreign", 8).await;
+    let (other, _) = fixture.log.seal(&address(foreign), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    let foreign = other.value.segment().unwrap().genesis;
+    assert_eq!(reader.seals_after(from_genesis(&foreign)).await, Err(Reason::IncompleteHistory(Empty {})));
+    let mut wrong_base = from_genesis(&anchor.genesis);
+    if let Some(Start::Genesis(genesis)) = &mut wrong_base.start {
+        genesis.chain_base = Bytes::from_static(&[0; 32]);
+    }
+    assert_eq!(reader.seals_after(wrong_base).await, Err(Reason::IncompleteHistory(Empty {})));
+
     root_registry::register_roots(store.as_ref(), db.0, 1, [], None, Vec::new(), 2).await.unwrap();
+    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis)).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
+        cut: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: None }),
+    })));
     assert_eq!(reader.seals_after(request).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id, position: 2, time_micros: None }),
     })));

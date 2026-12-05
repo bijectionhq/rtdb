@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use logkeeper_contract::{BatchSeal, Lsn, Predecessor, Refusal, SegmentGenesis, chain_base};
+use logkeeper_contract::{BatchSeal, Digest32, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_keys::storage::{ObjectStore, seal_archive::Archive};
 use rtdb_log::{DatabaseLog, log_error};
 use rtdb_types::{Anomaly, writer_seal::WriterSeal};
@@ -8,6 +8,11 @@ use rtdb_types::{Anomaly, writer_seal::WriterSeal};
 pub struct SealHistory {
     store: Arc<dyn ObjectStore>,
     domain: String,
+}
+
+pub enum HistoryStart {
+    After(WriterSeal),
+    Genesis { segment: SegmentId, chain: Digest32, position: Lsn },
 }
 
 #[derive(Debug)]
@@ -28,23 +33,34 @@ impl SealHistory {
     }
 
     pub async fn page(
-        &self, log: &DatabaseLog, after: WriterSeal, through: Lsn, max: usize,
+        &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
     ) -> Result<Vec<WriterSeal>, HistoryError> {
         let database = rtdb_types::log_address::database(&log.db);
         let archive = Archive::new(self.store.as_ref(), &self.domain, database);
-        let end = batch(&after)?.last;
-        check_floor(&archive, end).await?;
-        let page = Self::read_page(&archive, log, after, through, max).await;
-        check_floor(&archive, end).await?;
+        let at = match &start {
+            HistoryStart::After(after) => batch(after)?.last,
+            HistoryStart::Genesis { position, .. } => *position,
+        };
+        check_floor(&archive, at).await?;
+        let page = Self::read_page(&archive, log, start, at, through, max).await;
+        check_floor(&archive, at).await?;
         page
     }
 
     async fn read_page(
-        archive: &Archive<'_>, log: &DatabaseLog, mut after: WriterSeal, through: Lsn, max: usize,
+        archive: &Archive<'_>, log: &DatabaseLog, start: HistoryStart, mut at: Lsn, through: Lsn, max: usize,
     ) -> Result<Vec<WriterSeal>, HistoryError> {
-        Self::check_anchor(archive, log, &after).await?;
+        if at > through { return Err(HistoryError::Discontinuous); }
+        let (mut after, genesis) = match start {
+            HistoryStart::After(after) => {
+                Self::check_anchor(archive, log, &after).await?;
+                (Some(after), None)
+            }
+            HistoryStart::Genesis { segment, chain, position } => {
+                (None, Some(Self::check_genesis(archive, log, segment, chain, position).await?))
+            }
+        };
         let mut result = Vec::new();
-        let mut at = batch(&after)?.last;
         while at < through && result.len() < max {
             let count = max - result.len();
             let kept = archive.seals_after(at.0, through.0, count).await?;
@@ -61,14 +77,40 @@ impl SealHistory {
             };
             if next.is_empty() { return Err(HistoryError::Unsealable); }
             for seal in next {
-                if !links(log, &after, &seal)? { return Err(HistoryError::Discontinuous); }
-                at = batch(&seal)?.last;
-                after = seal.clone();
+                let signed = batch(&seal)?;
+                let linked = match &after {
+                    Some(after) => links(log, after, &seal)?,
+                    None => genesis.as_ref() == Some(&seal.genesis)
+                        && signed.previous_last == at && signed.previous == chain_base(seal.genesis.id()),
+                };
+                if !linked { return Err(HistoryError::Discontinuous); }
+                at = signed.last;
+                after = Some(seal.clone());
                 result.push(seal);
                 if at >= through { return Ok(result); }
             }
         }
         Ok(result)
+    }
+
+    async fn check_genesis(
+        archive: &Archive<'_>, log: &DatabaseLog, segment: SegmentId, chain: Digest32, position: Lsn,
+    ) -> Result<SegmentGenesis, HistoryError> {
+        let first = Lsn(position.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
+        let matches = |genesis: &SegmentGenesis| genesis.db == log.db && genesis.well_formed()
+            && genesis.base == first && genesis.id() == segment && chain_base(genesis.id()) == chain;
+        let archived = || async {
+            Ok::<_, Anomaly>(archive.seals_after(position.0, first.0, 1).await?.pop().map(|entry| entry.genesis))
+        };
+        if let Some(genesis) = archived().await? {
+            return matches(&genesis).then_some(genesis).ok_or(HistoryError::Discontinuous);
+        }
+        if let Some(live) = log.segment_holding(first).await.map_err(log_error)?
+            && matches(&live.genesis)
+        {
+            return Ok(live.genesis);
+        }
+        archived().await?.filter(matches).ok_or(HistoryError::Discontinuous)
     }
 
     async fn check_anchor(archive: &Archive<'_>, log: &DatabaseLog, after: &WriterSeal) -> Result<(), HistoryError> {

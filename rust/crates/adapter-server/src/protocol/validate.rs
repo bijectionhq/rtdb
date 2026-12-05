@@ -591,9 +591,14 @@ pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Stat
     database(&request.database_id)?;
     let through = request.through.as_ref().ok_or_else(|| Status::invalid_argument("missing seal history cut"))?;
     require(through.database_id == request.database_id, "seal history cut names another database")?;
-    let after = request.after.as_ref().ok_or_else(|| Status::invalid_argument("missing seal history anchor"))?;
-    require(!after.genesis.is_empty() && after.segment_id.len() == 16 && after.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
-        "seal history requires a batch seal with inline genesis")
+    use proto::seals_after_request::Start;
+    match request.start.as_ref().ok_or_else(|| Status::invalid_argument("missing seal history anchor"))? {
+        Start::After(after) => require(
+            !after.genesis.is_empty() && after.segment_id.len() == 16 && after.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
+            "seal history requires a batch seal with inline genesis"),
+        Start::Genesis(genesis) => require(genesis.segment_id.len() == 16 && genesis.chain_base.len() == 32
+            && genesis.position <= through.position, "invalid seal history genesis anchor"),
+    }
 }
 
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {

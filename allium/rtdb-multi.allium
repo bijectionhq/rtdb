@@ -1238,7 +1238,8 @@ rule DisposeNativeApplication {
 -- A root's prior activation version is refused after the node observes the rotation.
 -- The watch verifies inline head evidence and writer seals, checks continuity against supplied database cursors, and delivers one entry per changed database.
 -- The source vector records exclusive head-range and keeper-interval positions, and each head range exposes its observed tail.
--- An authorized database reader or a client with a feed grant for its birth key can request signed batches above a retained seal up to a database cut.
+-- An authorized database reader or a client with a feed grant for its birth key can request signed batches up to a database cut, starting above a retained seal or an admitted segment genesis.
+-- A genesis anchor matches the database's own segment identity, chain base and preceding cut, and its first batch links directly to that genesis.
 -- The read links retained evidence packs and held batches without waking the database.
 -- A full page echoes its last batch seal as the exclusive continuation if the requested cut is still ahead.
 -- An anchor below the archive floor is retired.

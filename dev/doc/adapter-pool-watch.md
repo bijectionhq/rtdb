@@ -57,15 +57,17 @@ The request, reply and seal encodings are defined in [the adapter protobuf](../.
 
 ## Signed batch history
 
-`rtdb.adapter.v1.seals_after` takes a database ID, a signed batch seal with inline genesis, and an upper cut for the same database.
+`rtdb.adapter.v1.seals_after` takes a database ID, an exclusive starting anchor, and an upper cut for the same database.
+Use `after` for a signed batch seal with inline genesis.
+Use `genesis` with the admitted segment ID, its chain-base digest and the position immediately before its first record.
 The exchange accepts a database read or a feed grant covering that database's birth key.
 It reads evidence packs and keeper seals without opening the database.
 Each entry is a signed batch with inline genesis.
-The first entry links to the supplied seal and each subsequent entry extends the chain.
+The first entry links directly to the supplied seal or the database's admitted segment genesis, and each subsequent entry extends the chain.
 The upper cut bounds the position, and the last batch can hold that position in its span.
 When a page carries a continuation, send it as the next anchor with the original upper cut.
 If the anchor precedes the retained archive floor, the server returns `CutRetired` with that floor.
-A gap or a conflicting chain cannot establish continuity.
+A foreign genesis, a gap or a conflicting chain returns `IncompleteHistory`.
 
 ### What a batch seal authenticates
 

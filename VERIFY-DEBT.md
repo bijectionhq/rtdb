@@ -1729,3 +1729,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `feat(adapter): hold pool watches for changes and deadlines` (feed-verify): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib pool_watch`, `cargo test --locked -p rtdb-host --features hosted --lib a_held_pool_watch`, and `cargo test --locked -p rtdb-log --lib publishing_a_due_deadline`.
 
 - `test(adapter): characterize the signed frame boundary` (feed-verify): built: no. Run `cargo test --locked -p rtdb-tx --lib fork_birth_plaintext` and `cargo test --locked -p rtdb-tx --lib a_control_batch`.
+- `feat(adapter): start seal history at an admitted genesis` (wave9-auth). Built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib seals_after_pages_from_the_archive` and `cargo test --locked -p rtdb-adapter-server seals_after_uses_the_directory_exchange`.

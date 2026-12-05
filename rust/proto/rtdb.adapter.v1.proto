@@ -770,9 +770,22 @@ message HeadsReply {
 // rtdb.adapter.v1.seals_after. Unary, with no rows.
 message SealsAfterRequest {
   bytes database_id = 1;
-  // A signed batch end with inline genesis. The next batch must link to it.
-  SealEvidence after = 2;
+  oneof start {
+    // A signed batch end with inline genesis. The next batch must link to it.
+    SealEvidence after = 2;
+    // The first returned batch must link directly to this admitted genesis.
+    GenesisStart genesis = 4;
+  }
   Cut through = 3;
+}
+
+message GenesisStart {
+  // The admitted segment's 16-byte SegmentGenesis::id, in big-endian order.
+  bytes segment_id = 1;
+  // The 32-byte Logkeeper chain_base(segment_id).
+  bytes chain_base = 2;
+  // The cut immediately before the segment's first record (genesis.base - 1).
+  uint64 position = 3;
 }
 
 message SealsAfterPage {

@@ -1961,13 +1961,14 @@ impl HeadsBackend for ParkedHeads {
 
 #[tokio::test]
 async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database() {
+    use proto::seals_after_request::Start;
     let database_id = head_query(1).database_id;
     let request = proto::SealsAfterRequest {
         database_id: database_id.clone(),
-        after: Some(proto::SealEvidence {
+        start: Some(Start::After(proto::SealEvidence {
             segment_id: Bytes::from_static(&[0; 16]), genesis: Bytes::from_static(b"genesis"),
             seal: Bytes::from_static(&[0; logkeeper_contract::BATCH_SEAL_BYTES]), kind: 0,
-        }),
+        })),
         through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
     };
     let command = schema("rtdb.adapter.v1.seals_after");
@@ -1976,6 +1977,14 @@ async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database(
     let reply: proto::SealsAfterReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.outcome, Some(proto::seals_after_reply::Outcome::Page(proto::SealsAfterPage::default())));
     assert!(output.next().await.is_none());
+    let genesis = proto::SealsAfterRequest {
+        start: Some(Start::Genesis(proto::GenesisStart {
+            segment_id: Bytes::from_static(&[1; 16]), chain_base: Bytes::from_static(&[2; 32]), position: 0,
+        })),
+        ..request.clone()
+    };
+    assert!(validate::seals_after(&genesis).is_ok());
+    assert!(validate::seals_after(&proto::SealsAfterRequest { start: None, ..genesis }).is_err());
     let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, ..request };
     assert!(validate::seals_after(&other).is_err());
 }
