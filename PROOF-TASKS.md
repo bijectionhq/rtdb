@@ -1107,7 +1107,9 @@ No prover runs until the final pass: a written task names its checker command in
 - files: `rust/crates/cell/src/lifecycle/fork_discard.rs`, `rust/crates/store/src/directory/log_ended.rs`, and the Logkeeper head slot CAS.
 - obligation: Logkeeper's unborn retirement and birth for the same reservation cannot both succeed.
   Bind the unsigned retirement receipt in the fork disposition to the matching `RetireUnbornOutcome::RetiredUnborn` reply of `retire_unborn`.
-  Reclaim checks the stored receipt against the child, reservation and decision before constructing `LogEnded::retired_unborn`.
+  Bind `LogEnded::retired_unborn` to equality with the expected `RetireUnborn::receipt()`, derived from the child, reserved feed key and discard order.
+  Bind unborn disposal to publishing an empty resolution for every scoped predicate before the same retirement and tombstone steps as other ends.
+  Mutation controls: Construct an unborn end from only a decoded receipt, or skip its predicate resolution.
 
 ## Bound the placed reclaim certification register
 

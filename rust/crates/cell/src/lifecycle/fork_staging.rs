@@ -62,9 +62,9 @@ impl CellLifecycle {
                 }
             }
             Some(ForkDisposition::Discarded { order, fence }) => {
-                let source = records.named(self.cell(), child).await?.and_then(|record| record.value.fork_source)
-                    .ok_or_else(staging_pending)?;
-                if !self.reclaim_fork_discard(child, source, order, &fence).await? {
+                let named = records.named(self.cell(), child).await?.ok_or_else(staging_pending)?.value;
+                let source = named.fork_source.ok_or_else(staging_pending)?;
+                if !self.reclaim_fork_discard(child, source, &named.feed_key, order, &fence).await? {
                     return Err(staging_pending());
                 }
             }

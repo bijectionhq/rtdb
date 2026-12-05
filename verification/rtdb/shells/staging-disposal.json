@@ -30,9 +30,19 @@
         "rust/crates/cell/src/lifecycle/fork_discard.rs"
       ],
       "require": {
-        "the unborn fence is built from the matching Logkeeper CAS reply": "let\\s+result\\s*=\\s*log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(write_error\\)\\?;\\s*let\\s+fence\\s*=\\s*match\\s+result\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*ForkDiscardFence::Unborn\\(receipt\\.bytes\\(\\)\\),\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*return\\s+Err\\(fork_conflict\\(\\)\\),",
-        "reclaim checks the stored receipt against the reserved child and discard order": "ForkDiscardFence::Unborn\\(bytes\\)\\s*=>\\s*\\{\\s*let\\s+receipt\\s*=\\s*UnbornFenceReceipt::decode\\(bytes\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*if\\s+receipt\\.child\\s*!=\\s*log\\.db\\s*\\|\\|\\s*receipt\\.reservation\\s*!=\\s*order\\.reservation\\s*\\|\\|\\s*receipt\\.decision\\s*!=\\s*order\\.decision\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*LogEnded::retired_unborn\\(&receipt\\)\\s*\\}",
-        "the unsealed fork witness takes the inherited source cut": "DiscardedBirth::EndedBeforeSeal\\s*=>\\s*LogEnded::unsealed_fork\\(child\\.0,\\s*&head\\.value,\\s*logkeeper_contract::Lsn\\(source\\.cut\\.position\\)\\)\\?,"
+        "the unborn fence is built from the matching Logkeeper CAS reply": "let\\s+retirement\\s*=\\s*unborn_retirement\\(&log\\.db,\\s*&named\\.feed_key,\\s*order\\)\\?;\\s*let\\s+result\\s*=\\s*log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(write_error\\)\\?;\\s*let\\s+fence\\s*=\\s*match\\s+result\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*ForkDiscardFence::Unborn\\(receipt\\.bytes\\(\\)\\),\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*return\\s+Err\\(fork_conflict\\(\\)\\),",
+        "reclaim checks the stored receipt against the reserved child and discard order": "ForkDiscardFence::Unborn\\(bytes\\)\\s*=>\\s*\\{\\s*let\\s+receipt\\s*=\\s*UnbornFenceReceipt::decode\\(bytes\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+retirement\\s*=\\s*unborn_retirement\\(&log\\.db,\\s*feed_key,\\s*order\\)\\?;\\s*LogEnded::retired_unborn\\(&retirement,\\s*&receipt\\)\\.map_err\\(\\|_\\|\\s*fork_conflict\\(\\)\\)\\?\\s*\\}",
+        "the unsealed fork witness takes the inherited source cut": "DiscardedBirth::EndedBeforeSeal\\s*=>\\s*LogEnded::unsealed_fork\\(child\\.0,\\s*&head\\.value,\\s*logkeeper_contract::Lsn\\(source\\.cut\\.position\\)\\)\\?,",
+        "discard reclaims on the named reservation feed key": "let\\s+reclaimed\\s*=\\s*self\\.reclaim_fork_discard\\(child,\\s*source,\\s*&named\\.feed_key,\\s*order,\\s*&fence\\)\\.await\\?;",
+        "the retirement request binds the child feed key and discard order": "fn\\s+unborn_retirement\\(child:\\s*&DbRef,\\s*feed_key:\\s*&\\[u8\\],\\s*order:\\s*ForkDiscard\\)\\s*->\\s*Result<RetireUnborn>\\s*\\{\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(feed_key\\.to_vec\\(\\)\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*Ok\\(RetireUnborn\\s*\\{\\s*child:\\s*child\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/fork_staging.rs"
+      ],
+      "require": {
+        "staging retries take the feed key from the named reservation": "Some\\(ForkDisposition::Discarded\\s*\\{\\s*order,\\s*fence\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s+named\\s*=\\s*records\\.named\\(self\\.cell\\(\\),\\s*child\\)\\.await\\?\\.ok_or_else\\(staging_pending\\)\\?\\.value;\\s*let\\s+source\\s*=\\s*named\\.fork_source\\.ok_or_else\\(staging_pending\\)\\?;\\s*if\\s+!self\\.reclaim_fork_discard\\(child,\\s*source,\\s*&named\\.feed_key,\\s*order,\\s*&fence\\)\\.await\\?"
       }
     },
     {
@@ -40,8 +50,8 @@
         "rust/crates/store/src/directory/log_ended.rs"
       ],
       "require": {
-        "the unborn witness takes the receipt child and an empty log": "pub\\s+fn\\s+retired_unborn\\(fence:\\s*&logkeeper_contract::UnbornFenceReceipt\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*db:\\s*rtdb_log::log_address::database\\(&fence\\.child\\),\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn\\s*\\}\\s*\\}",
-        "the unsealed fork witness requires a checked drop at the inherited cut": "pub\\s+fn\\s+unsealed_fork\\(db:\\s*Uuid,\\s*head:\\s*&Head,\\s*inherited:\\s*Lsn\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+ended\\s*=\\s*Self::checked\\(db,\\s*EndWitness::Drop\\(head\\)\\)\\?;\\s*if\\s+ended\\.end\\s*!=\\s*inherited\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*kind:\\s*EndKind::UnsealedFork,\\s*\\.\\.ended\\s*\\}\\)\\s*\\}"
+        "the unsealed fork witness requires a checked drop at the inherited cut": "pub\\s+fn\\s+unsealed_fork\\(db:\\s*Uuid,\\s*head:\\s*&Head,\\s*inherited:\\s*Lsn\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+ended\\s*=\\s*Self::checked\\(db,\\s*EndWitness::Drop\\(head\\)\\)\\?;\\s*if\\s+ended\\.end\\s*!=\\s*inherited\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*kind:\\s*EndKind::UnsealedFork,\\s*\\.\\.ended\\s*\\}\\)\\s*\\}",
+        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s*=\\s*rtdb_log::log_address::database\\(&request\\.child\\);\\s*if\\s+\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn\\s*\\}\\)\\s*\\}"
       }
     },
     {
@@ -49,7 +59,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "an unsealed fork resolves predicates and only an unborn child skips them": "async\\s+fn\\s+resolve_predicates\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Dropped\\s*\\|\\s*EndKind::UnsealedFork\\s*=>\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await,\\s*EndKind::Unborn\\s*=>\\s*Ok\\(\\(\\)\\),\\s*\\}\\s*\\}"
+        "every end kind resolves predicates": "async\\s+fn\\s+resolve_predicates\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\s*\\}"
       }
     },
     {

@@ -1,4 +1,4 @@
-use logkeeper_contract::{FeedKey, Head, Predecessor, RetireUnborn, RetireUnbornOutcome, RootBasis, UnbornFenceReceipt};
+use logkeeper_contract::{DbRef, FeedKey, Head, Predecessor, RetireUnborn, RetireUnbornOutcome, RootBasis, UnbornFenceReceipt};
 use rtdb_log::{log_error, write_error};
 use rtdb_store::{PutOutcome, directory::{Cell, Db, log_ended::{EndWitness, LogEnded}, registers::{
     dropped::DropOrigin, named::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDisposition, NamedRecord},
@@ -48,8 +48,7 @@ impl CellLifecycle {
         let fence = match known_fence {
             Some(fence) => fence,
             None => {
-                let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
-                let retirement = RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
+                let retirement = unborn_retirement(&log.db, &named.feed_key, order)?;
                 let result = log.heads.retire_unborn(retirement.clone()).await.map_err(write_error)?;
                 let fence = match result {
                     RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() => ForkDiscardFence::Unborn(receipt.bytes()),
@@ -109,7 +108,7 @@ impl CellLifecycle {
             }
         };
 
-        let reclaimed = self.reclaim_fork_discard(child, source, order, &fence).await?;
+        let reclaimed = self.reclaim_fork_discard(child, source, &named.feed_key, order, &fence).await?;
         if !reclaimed {
             // An unborn fence excludes every serving head. A Writing attempt already has durable work that
             // will collect its inaccessible artifacts independently of the reservation's receipt.
@@ -130,16 +129,14 @@ impl CellLifecycle {
     }
 
     pub(super) async fn reclaim_fork_discard(
-        &self, child: Db, source: rtdb_store::directory::registers::named::ForkSource, order: ForkDiscard, fence: &ForkDiscardFence,
+        &self, child: Db, source: rtdb_store::directory::registers::named::ForkSource, feed_key: &[u8], order: ForkDiscard, fence: &ForkDiscardFence,
     ) -> Result<bool> {
         let log = self.db_log(child);
         let ended = match fence {
             ForkDiscardFence::Unborn(bytes) => {
                 let receipt = UnbornFenceReceipt::decode(bytes).ok_or_else(fork_conflict)?;
-                if receipt.child != log.db || receipt.reservation != order.reservation || receipt.decision != order.decision {
-                    return Err(fork_conflict());
-                }
-                LogEnded::retired_unborn(&receipt)
+                let retirement = unborn_retirement(&log.db, feed_key, order)?;
+                LogEnded::retired_unborn(&retirement, &receipt).map_err(|_| fork_conflict())?
             }
             ForkDiscardFence::Born { head_version, position, birth, .. } => {
                 let head = log.head().await.map_err(log_error)?;
@@ -153,6 +150,11 @@ impl CellLifecycle {
         self.storage.forks.close_fork_edge(source.parent, child).await?;
         self.storage.disposal.dispose_fork(ended).await
     }
+}
+
+fn unborn_retirement(child: &DbRef, feed_key: &[u8], order: ForkDiscard) -> Result<RetireUnborn> {
+    let feed_key = FeedKey::new(feed_key.to_vec()).ok_or_else(fork_conflict)?;
+    Ok(RetireUnborn { child: child.clone(), feed_key, reservation: order.reservation, decision: order.decision })
 }
 
 fn check_birth(db: &logkeeper_contract::DbRef, key: &FeedKey, source: rtdb_store::directory::registers::named::ForkSource, bytes: &[u8]) -> Result<()> {

@@ -276,10 +276,21 @@ class ShellTests(unittest.TestCase):
             shell, "the unsealed fork witness requires a checked drop at the inherited cut",
             "if ended.end != inherited { return Err(not_ended(db)); }", ("",),
         )
-        resolution = "EndKind::Dropped | EndKind::UnsealedFork => ErasePlan::over"
         self.check_rejected_replacements(
-            shell, "an unsealed fork resolves predicates and only an unborn child skips them",
-            resolution, ("EndKind::UnsealedFork => Ok(()),\n            EndKind::Dropped => ErasePlan::over",),
+            shell, "reclaim checks the stored receipt against the reserved child and discard order",
+            "LogEnded::retired_unborn(&retirement, &receipt).map_err(|_| fork_conflict())?",
+            ("LogEnded::retired_unborn(&receipt)",),
+        )
+        self.check_rejected_replacements(
+            shell, "the unborn end requires the receipt of the expected retirement request",
+            "if *receipt != request.receipt() { return Err(not_ended(db)); }", ("",),
+        )
+        resolution = "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await"
+        self.check_rejected_replacements(
+            shell, "every end kind resolves predicates",
+            resolution,
+            tuple(f"if ended.kind() == EndKind::{kind} {{ return Ok(()); }}\n        {resolution}"
+                  for kind in ("UnsealedFork", "Unborn")),
         )
         guard = "if old.is_some_and(|history| history.armed.values().any(|arm| arm.acknowledgement > cut)) {"
         self.check_rejected_replacements(

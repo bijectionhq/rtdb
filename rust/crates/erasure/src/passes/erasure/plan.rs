@@ -15,6 +15,7 @@ use rtdb_fold_persisted::pages::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_store::key::ObjectKey;
+use rtdb_store::directory::log_ended::{EndKind, Ended};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -318,11 +319,11 @@ impl<'a> ErasePlan<'a> {
 
     /// Records, before the database whose log `ended` is disposed or its roots released, its resolution of every predicate erase of its chain
     /// whose scope names it and that it has not completely resolved, so that the predicate key is never destroyed past a
-    /// database no resolution covers. Its log has ended, so the root its head is held at holds every version it will
-    /// ever hold, and a resolution from it is complete; with no root it holds nothing. Refuses
+    /// database no resolution covers. Its ended head holds every version it will ever hold. An unborn child can enter
+    /// the scope through its birth root alone, so it owes an empty resolution. Refuses
     /// [`DISPOSAL_AWAITS_RESOLUTION`] while one cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
     /// [`DEADLINE_MARGIN`](super::DEADLINE_MARGIN).
-    pub(crate) async fn resolve_before_disposal(&self, ended: rtdb_store::directory::log_ended::Ended) -> Result<()> {
+    pub(crate) async fn resolve_before_disposal(&self, ended: Ended) -> Result<()> {
         let database = ended.db();
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
@@ -337,7 +338,7 @@ impl<'a> ErasePlan<'a> {
                 {
                     continue;
                 }
-                if let Err(error) = self.resolve_ended(issuer, position, &entry, request, database).await {
+                if let Err(error) = self.resolve_ended(issuer, position, &entry, request, ended).await {
                     if within_margin(self.storage, entry.erase_by).await {
                         ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise();
                     }
@@ -350,17 +351,23 @@ impl<'a> ErasePlan<'a> {
     }
 
     /// Records the ended `database`'s resolution of `issuer`'s predicate erase at `position`, at its head.
-    async fn resolve_ended(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], database: Uuid) -> Result<()> {
+    async fn resolve_ended(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], ended: Ended) -> Result<()> {
+        let database = ended.db();
         let own = self.member(issuer).await?;
         let own_meta = own.as_ref().and_then(|own| own.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>().transpose())
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
         let sealing = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::upload_tags::UploadTag>);
-        let predicate = self.open_predicate(issuer, position, request).await?;
-        let iids = match self.member(database).await? {
-            Some(member) => self.predicate_iids(&member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,
-            None => BTreeSet::new(),
+        let iids = match ended {
+            Ended::Dropped(drop) if drop.kind() == EndKind::Unborn => BTreeSet::new(),
+            _ => {
+                let predicate = self.open_predicate(issuer, position, request).await?;
+                match self.member(database).await? {
+                    Some(member) => self.predicate_iids(&member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,
+                    None => BTreeSet::new(),
+                }
+            }
         };
         let domain = self.storage.domain_name();
         erase_ledger::record_resolution(sealing.as_ref(), domain, issuer, position, database, Resolver::Writer, &iids).await?;

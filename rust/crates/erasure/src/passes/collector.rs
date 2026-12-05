@@ -20,7 +20,7 @@ impl Collector {
 
     /// Records everything the roots of the database whose log `ended` reached as retired, marks it disposed, and runs its
     /// first disposal pass; repeatable. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
-    /// for a drop or unsealed fork until it has resolved every predicate erase whose scope names it.
+    /// until it has resolved every predicate erase whose scope names it, including for an unborn child.
     /// The record goes before the tombstone, so a tombstone means the record was written, and a repeat never recomputes
     /// it from roots whose pages a pass has deleted since. An id whose tombstone has already gone with the rest of its
     /// disposal is done.
@@ -59,10 +59,7 @@ impl Collector {
 
 impl DisposalEffects for Collector {
     async fn resolve_predicates(&self, ended: LogEnded) -> Result<()> {
-        match ended.kind() {
-            EndKind::Dropped | EndKind::UnsealedFork => ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await,
-            EndKind::Unborn => Ok(()),
-        }
+        ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await
     }
 
     async fn parent(&self, database: Uuid) -> Result<Option<Uuid>> {

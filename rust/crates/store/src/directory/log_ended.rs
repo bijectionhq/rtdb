@@ -1,7 +1,7 @@
 //! The witnesses collection takes that a database's log has ended: in a drop, for its disposal, or in a declared loss
 //! that names a successor, for the release of its roots.
 
-use logkeeper_contract::{EndCause, Head, Lsn};
+use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, UnbornFenceReceipt};
 use crate::directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_value::error::{Anomaly, Result};
@@ -68,8 +68,10 @@ impl LogEnded {
 
     pub fn db(self) -> Uuid { self.db }
 
-    pub fn retired_unborn(fence: &logkeeper_contract::UnbornFenceReceipt) -> Self {
-        Self { db: rtdb_log::log_address::database(&fence.child), end: Lsn(0), kind: EndKind::Unborn }
+    pub fn retired_unborn(request: &RetireUnborn, receipt: &UnbornFenceReceipt) -> Result<Self> {
+        let db = rtdb_log::log_address::database(&request.child);
+        if *receipt != request.receipt() { return Err(not_ended(db)); }
+        Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn })
     }
 
     pub fn unsealed_fork(db: Uuid, head: &Head, inherited: Lsn) -> Result<Self> {
@@ -140,6 +142,26 @@ mod tests {
     fn decided_head() -> Head {
         let memo = decision().memo().unwrap();
         end(terminal(memo.encode().bytes().clone()))
+    }
+
+    #[test]
+    fn an_unborn_end_requires_the_expected_retirement_receipt() {
+        use logkeeper_contract::{CellId, DbRef, FeedKey};
+
+        let db = Uuid::from_u128(1);
+        let request = RetireUnborn {
+            child: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(db.as_u128()) },
+            feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
+            reservation: [1; 32],
+            decision: [2; 32],
+        };
+        let receipt = request.receipt();
+        let ended = LogEnded::retired_unborn(&request, &receipt).unwrap();
+        assert_eq!((ended.db(), ended.end(), ended.kind()), (db, Lsn(0), EndKind::Unborn));
+
+        let other_feed = RetireUnborn { feed_key: FeedKey::new(b"other".to_vec()).unwrap(), ..request.clone() };
+        let decoded = UnbornFenceReceipt::decode(&other_feed.receipt().bytes()).unwrap();
+        assert_eq!(LogEnded::retired_unborn(&request, &decoded).unwrap_err().code, NOT_ENDED);
     }
 
     #[test]

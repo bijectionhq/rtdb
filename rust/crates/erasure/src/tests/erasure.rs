@@ -1861,7 +1861,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
 
     let collector = Collector::over(&cell.storage);
     let reclamation = Reclamation::over(&cell.storage);
-    collector.dispose(LogEnded::retired_unborn(&retirement.receipt())).await.unwrap();
+    collector.dispose(LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(upload_tags::of(store, CHILD).await.unwrap().contains_key(object.key()));
 
@@ -1873,6 +1873,60 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     staged.finish(writer).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(upload_tags::of(store, CHILD).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_unborn_fork_records_its_empty_resolution_before_disposal() {
+    use logkeeper_contract::{FeedKey, Lsn, RetireUnborn, RetireUnbornOutcome};
+    use rtdb_fold_persisted::{ledger::erase_ledger, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots};
+    use rtdb_store::directory::log_ended::LogEnded;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.apply_transaction(&erasable(1)).await.unwrap();
+    parent.apply_transaction(&put_ids(2, &[EntityId::String("sb".into()), EntityId::String("z".into())])).await.unwrap();
+    let origin = parent.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let birth = origin.cold(DEFAULT_HISTORY_WINDOW).unwrap();
+    placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+
+    cell.at(3_000);
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let position = erased.basis.position();
+    assert!(erased.scope.contains(&CHILD));
+    assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
+
+    let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), CHILD);
+    let retirement = RetireUnborn {
+        child: log.db.clone(), feed_key: FeedKey::for_database(log.db.db), reservation: [1; 32], decision: [2; 32],
+    };
+    let RetireUnbornOutcome::RetiredUnborn(receipt) = log.heads.retire_unborn(retirement.clone()).await.unwrap() else {
+        panic!("the child must still be unborn");
+    };
+    let ended = LogEnded::retired_unborn(&retirement, &receipt).unwrap();
+    rtdb_unit_store::crypt::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+
+    let root = placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let key = placed_roots::root_key(DATABASE, Lsn(root.root_publish.through.0)).unwrap();
+    let saved = cell.store.read_object(&key, ObjectRead::Whole).await.unwrap();
+    cell.store.put(&key, bytes::Bytes::from_static(b"bad root")).await.unwrap();
+    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+    let collector = Collector::over(&cell.storage);
+    let refused = collector.dispose(ended).await.unwrap_err();
+    assert_eq!(refused.code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
+    assert!(!cell.storage.disposed(CHILD).await.unwrap());
+
+    cell.store.put(&key, saved).await.unwrap();
+    collector.dispose(ended).await.unwrap();
+    let resolutions = erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    assert!(resolutions.complete(CHILD, erased.system_time));
+    assert!(resolutions.all().is_empty());
+
+    parent.forks().retained_root(None).await.unwrap();
+    let outcome = collector.run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
+    assert!(predicate_key_destroyed(&cell, 9).await);
 }
 
 #[tokio::test]

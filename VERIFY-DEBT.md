@@ -1995,3 +1995,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types): finish the ownership cut` (eg-s8/w5a-cut). Built: no. From `rust/`, run `cargo test --locked -p rtdb-budget --test proofs`, `cargo test --locked -p rtdb-log --lib applied_cut`, `cargo test --locked -p rtdb-store --lib source_watch`, `cargo test --locked -p rtdb-identity --lib capability`, `cargo test --locked -p rtdb-keys --lib claims`, `cargo test --locked -p rtdb-unit-store --lib record_payload`, and `cargo test --locked -p rtdb-tx --lib restore_proof`.
 
 - `fix(fork): resolve predicates before disposing unsealed forks` (eg-s8/staging-fix). Built: no. From `rust/`, run `cargo test --locked -p rtdb-erasure --lib an_unsealed_fork_waits_for_predicate_resolution_before_disposal`.
+
+- `fix(fork): resolve predicates before disposing unborn forks` (eg-s8/unborn-pred). Built: no. From `rust/`, run `cargo test --locked -p rtdb-erasure --lib an_unborn_fork_records_its_empty_resolution_before_disposal` and `cargo test --locked -p rtdb-store --lib an_unborn_end_requires_the_expected_retirement_receipt`.
