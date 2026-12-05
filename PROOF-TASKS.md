@@ -475,7 +475,7 @@ No prover runs until the final pass: a written task names its checker command in
   See SEALREC-v1 for the public post-drop replay blocker.
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
-- status (restorable floor and annex-bound reclamation): claimed: codex-rtdb 2026-12-05T02:40:16+01:00
+- status (restorable floor and annex-bound reclamation): written 33b11da15d
 - proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal`.
   Require both awake and parked floor-based deletions to consume the `Versioned<Head>` returned by the completed annex CAS, or a linearizable read confirming that the floor already committed.
   Bind the deletion's database and cutoff to that observation's annex and keep the restore basis and evidence at the inclusive floor.
