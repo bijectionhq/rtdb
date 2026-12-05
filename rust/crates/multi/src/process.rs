@@ -342,17 +342,11 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         clock: settings.runtime_clock,
         identity: settings.identity.clone(), registers: settings.registers.clone(),
         logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(server.node().clone()), addr, standing: settings.standing,
+        retries: Some(cell_lifecycle),
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     agent.bind_pool_acts(&lifecycle_acts);
-    let expiry = cell_lifecycle;
-    let expiry_member = rtdb_store::directory::NodeId::new(settings.identity.node().to_string());
-    let expiry_cancel = cancellation.clone();
-    tasks.spawn(async move {
-        expiry.run_retry_expiry(&membership, &expiry_member, expiry_cancel).await;
-        Ok(())
-    });
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });

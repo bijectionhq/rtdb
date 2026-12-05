@@ -181,6 +181,9 @@ pub trait Requests: Send + Sync {
     fn deadline<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
         Box::pin(async { Err(rtdb_types::Anomaly::fault("rtdb.cell/deadline", "No pool deadline runner is available")) })
     }
+    fn expire_retry<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
+        Box::pin(async { Err(rtdb_types::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")) })
+    }
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// `sweep`: a reclaim pass on this node's writer of `db` ([`super::seam::DisposalWriter::reclaim`]).
@@ -195,11 +198,15 @@ pub struct LocalRequests {
     lifecycle: Arc<CellLifecycle>,
     disposal: Arc<dyn DisposalStorage>,
     forks: Arc<dyn ForkStorage>,
+    retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
 }
 
 impl LocalRequests {
-    pub(crate) fn new(lifecycle: Arc<CellLifecycle>, disposal: Arc<dyn DisposalStorage>, forks: Arc<dyn ForkStorage>) -> Self {
-        Self { lifecycle, disposal, forks }
+    pub(crate) fn new(
+        lifecycle: Arc<CellLifecycle>, disposal: Arc<dyn DisposalStorage>, forks: Arc<dyn ForkStorage>,
+        retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
+    ) -> Self {
+        Self { lifecycle, disposal, forks, retries }
     }
 }
 
@@ -230,6 +237,14 @@ impl Requests for LocalRequests {
 
     fn source_due(&self, db: Db, epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(self.lifecycle.source_due(db, epoch)) }
     fn deadline<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> { Box::pin(self.lifecycle.deadline_timer(marker)) }
+    fn expire_retry<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> {
+        Box::pin(async move {
+            let service = self.retries.as_ref().ok_or_else(|| {
+                rtdb_types::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")
+            })?;
+            service.expire_retry(marker).await
+        })
+    }
 
     /// Storage closes the edge from the parent's lineage manifest alone, so a parked parent is never woken for it.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.forks.close_fork_edge(parent, child) }
@@ -468,6 +483,7 @@ impl Runner {
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
             DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry => self.requests.deadline(marker).await?,
+            DueKind::RetryExpiry => self.requests.expire_retry(marker).await?,
         }
         Ok(true)
     }

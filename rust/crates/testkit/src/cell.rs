@@ -1232,7 +1232,7 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 pub fn runner_of(registers: &Registers, pool: &Pool, node: &Node, me: &str) -> Runner {
     Runner {
         registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(node.lifecycle.timer_requests()),
+        requests: Arc::new(node.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     }
 }

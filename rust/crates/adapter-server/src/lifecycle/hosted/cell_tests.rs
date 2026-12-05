@@ -1111,6 +1111,23 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
     assert_eq!(backend.attach(attach).await, Ok(attached));
 }
 
+async fn expire_retry_timers(api: &LifecycleApi, local: &Local, registers: &Registers, now: i64) -> usize {
+    use rtdb_cell::registers::due::DueKind;
+    let pool = api.cell.retry_pool();
+    let mut runner = cell::runner_of(registers, pool, &local.node, "runner");
+    runner.requests = Arc::new(local.node.lifecycle.timer_requests(Some(api.cell.clone())));
+    let timers = registers.timers();
+    let mut settled = 0;
+    for (shard, _) in timers.shards(pool).await.unwrap() {
+        for work in timers.due(pool, &shard, now, 64).await.unwrap() {
+            if work.marker.kind == DueKind::RetryExpiry && runner.fire(&work.marker, now).await.is_ok() {
+                settled += 1;
+            }
+        }
+    }
+    settled
+}
+
 #[tokio::test]
 async fn a_fork_key_expires_by_store_time_and_cannot_be_readmitted() {
     let (registers, storage) = (registers(), Arc::new(FakeStorage::default()));
@@ -1121,39 +1138,43 @@ async fn a_fork_key_expires_by_store_time_and_cannot_be_readmitted() {
     let receipt = backend.fork(fork.clone()).await.unwrap();
     let id = RetryId::new("alice", &fork.retry_key);
     let until = registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().unwrap().value.expires_at;
-    api.cell.expire_retries(0..=u8::MAX, until).await.unwrap();
+    expire_retry_timers(&api, &local, &registers, until).await;
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt));
 
     shared.set_time(until.saturating_add(1000).saturating_mul(1000));
-    api.cell.expire_retries(0..=u8::MAX, until).await.unwrap();
+    expire_retry_timers(&api, &local, &registers, until).await;
     assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.fork(fork.clone()).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.attach(attach(&fork, "copy")).await, Err(Reason::ForkNeverAdmitted(Empty {})));
-    assert!(registers.retries().due_retries(api.cell.retry_pool(), id.prefix(), until, 10).await.unwrap().is_empty());
+    let marker = rtdb_cell::registers::retry::RetryTimer { pool: api.cell.retry_pool().clone(), at: until, id }.marker();
+    assert!(registers.timers().markers_of(api.cell.retry_pool(), &marker.id).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn replay_fork_with_no_record_settles_and_removes_its_due_marker() {
     let registers = registers();
-    let (api, _) = local(&registers);
+    let (api, local) = local(&registers);
     let id = RetryId::new("alice", &retry_key(2));
     let timer = rtdb_cell::registers::retry::RetryTimer { pool: api.cell.retry_pool().clone(), at: 50, id: id.clone() };
-    registers.retries().arm_retry(&timer, "control").await.unwrap();
-    assert_eq!(api.cell.expire_retries(0..=u8::MAX, 50).await.unwrap(), 1);
+    let marker = timer.marker();
+    registers.timers().arm(&marker, "control").await.unwrap();
+    let mut runner = cell::runner_of(&registers, api.cell.retry_pool(), &local.node, "runner");
+    runner.requests = Arc::new(local.node.lifecycle.timer_requests(Some(api.cell.clone())));
+    assert_eq!(runner.pass_prefix(marker.prefix(), 50).await.unwrap(), 1);
     assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
-    assert!(registers.retries().due_retries(api.cell.retry_pool(), id.prefix(), 50, 10).await.unwrap().is_empty());
+    assert!(registers.timers().markers_of(api.cell.retry_pool(), &marker.id).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn retry_records_expire_by_their_timer() {
     let registers = registers();
-    let (api, _) = local(&registers);
+    let (api, local) = local(&registers);
     api.bind("alice").create(create("orders", 1)).await.expect("create");
     let id = RetryId::new("alice", &retry_key(1));
     assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_some());
-    assert_eq!(api.cell.expire_retries(0..=u8::MAX, SystemClock.unix_millis()).await.unwrap(), 0, "not due yet");
+    assert_eq!(expire_retry_timers(&api, &local, &registers, SystemClock.unix_millis()).await, 0, "not due yet");
     let later = SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
-    assert_eq!(api.cell.expire_retries(0..=u8::MAX, later).await.unwrap(), 1);
+    assert_eq!(expire_retry_timers(&api, &local, &registers, later).await, 1);
     assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
     // The key is free again: another request under it acts.
     api.bind("alice").create(create("invoices", 1)).await.expect("a new request under an expired key");
@@ -1665,7 +1686,7 @@ async fn an_admin_create_then_delete_round_trips_the_deployment_under_its_reques
 #[tokio::test]
 async fn a_retried_admin_create_answers_the_same_database_and_its_id_binds_no_other_name() {
     let registers = registers();
-    let (api, _) = local(&registers);
+    let (api, local) = local(&registers);
     let request = create_deployment("ledger", Some(LEDGER));
     let first = api.create_deployment(&Caller::Control, &request).await;
     assert!(matches!(first, Ok(Done::Created(_))), "{first:?}");
@@ -1674,17 +1695,17 @@ async fn a_retried_admin_create_answers_the_same_database_and_its_id_binds_no_ot
     assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none());
 
     let later = SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
-    api.cell.expire_retries(0..=u8::MAX, later).await.unwrap();
+    expire_retry_timers(&api, &local, &registers, later).await;
     assert_eq!(api.create_deployment(&Caller::Control, &request).await, first, "past its record, the name that binds the id answers");
 }
 
 #[tokio::test]
 async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
     let registers = registers();
-    let (api, _) = local(&registers);
+    let (api, local) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await.expect("delete");
-    api.cell.expire_retries(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    expire_retry_timers(&api, &local, &registers, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     assert!(registers.names().name(&pool("p"), "ledger2").await.unwrap().is_none());
 }
@@ -1692,7 +1713,7 @@ async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
 #[tokio::test]
 async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry() {
     let registers = registers();
-    let (api, _) = local(&registers);
+    let (api, local) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
         panic!("expected the deployment dropped");
@@ -1705,7 +1726,7 @@ async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry()
     assert_eq!(proof.unreadable_by_micros, dropped.unreadable_by_micros);
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap(), dropped, "the proof is the recorded Dropped");
 
-    api.cell.expire_retries(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    expire_retry_timers(&api, &local, &registers, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
     assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(crate::protocol::gone(GoneCause::Dropped)));
 }
 
@@ -1721,10 +1742,10 @@ async fn an_admin_delete_of_another_pools_deployment_is_forbidden() {
 #[tokio::test]
 async fn an_admin_create_of_a_live_id_whose_named_hint_is_gone_is_refused() {
     let registers = registers();
-    let (api, _) = local(&registers);
+    let (api, local) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     registers.shared().named_records().forget_named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap();
-    api.cell.expire_retries(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    expire_retry_timers(&api, &local, &registers, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
     assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none(), "no second name binds the live database");
 }
@@ -1841,7 +1862,7 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
     registers.shared().drops().forget_drop(&pool, db).await.unwrap();
 
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Ok(original));
-    api.cell.expire_retries(0..=u8::MAX, record.expires_at).await.unwrap();
+    expire_retry_timers(&api, &local, &registers, record.expires_at).await;
     record.outcome = None;
     registers.retries().put_retry(api.cell.retry_pool(), &id, None, &record).await.unwrap();
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(crate::protocol::gone(GoneCause::Dropped)));

@@ -205,7 +205,7 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
     let later = SystemClock.unix_millis() + 3_600_000;
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("y"), log: y.log.clone(),
-        requests: Arc::new(y.lifecycle.timer_requests()),
+        requests: Arc::new(y.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     };
     let awake = markers(&registers, &p, db, DueKind::Awake).await;
@@ -410,7 +410,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     registers.timers().arm(&marker, "y").await.expect("arm");
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("y"), log: y.log.clone(),
-        requests: Arc::new(y.lifecycle.timer_requests()),
+        requests: Arc::new(y.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     };
     assert_eq!(runner.fire(&marker, SystemClock.unix_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
@@ -437,7 +437,7 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     forged.forge(forged_minority);
     let runner = |node: &Node, me: &str| Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(node.lifecycle.timer_requests()),
+        requests: Arc::new(node.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     };
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
@@ -468,7 +468,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     let y = node(&registers, &storage, vec![(p.clone(), forged.clone())], "y", key(2));
     let runner = |node: &Node, me: &str| Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
-        requests: Arc::new(node.lifecycle.timer_requests()),
+        requests: Arc::new(node.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     };
     let db = created(&x, "n").await;
@@ -512,7 +512,7 @@ async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
     let storage = Arc::new(FakeStorage::default());
     let runner = Runner {
         registers: registers.clone(), pool: a.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
-        requests: Arc::new(x.lifecycle.timer_requests()),
+        requests: Arc::new(x.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     };
     runner.fire(&marker, SystemClock.unix_millis()).await.expect("fire");
@@ -1034,7 +1034,7 @@ async fn a_collect_timer_collects_its_database_without_waking_it() {
 
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
-        requests: Arc::new(x.lifecycle.timer_requests()),
+        requests: Arc::new(x.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     };
     let armed = markers(&registers, &p, db, DueKind::Collect).await;
@@ -1068,7 +1068,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     storage.refuse_close.store(false, Ordering::SeqCst);
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
-        requests: Arc::new(x.lifecycle.timer_requests()),
+        requests: Arc::new(x.lifecycle.timer_requests(None)),
         awake: Duration::from_secs(300), batch: 100,
     };
     runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");

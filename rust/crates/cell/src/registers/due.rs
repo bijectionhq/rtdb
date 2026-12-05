@@ -75,12 +75,14 @@ pub enum DueKind {
     Deadline,
     DeadlineEdit,
     DeadlineReceiptExpiry,
+    RetryExpiry,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::Deadline, Self::DeadlineEdit, Self::DeadlineReceiptExpiry,
+        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::Deadline, Self::DeadlineEdit,
+        Self::DeadlineReceiptExpiry, Self::RetryExpiry,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -100,6 +102,7 @@ impl DueKind {
             Self::Deadline => "deadline",
             Self::DeadlineEdit => "deadline_edit",
             Self::DeadlineReceiptExpiry => "deadline_receipt_expiry",
+            Self::RetryExpiry => "retry_expiry",
         }
     }
 
@@ -540,7 +543,7 @@ impl DueRegisters<'_> {
         let delay = (1_000_i64 << (failures.min(CAPPED_ATTEMPT) - 1)).min(300_000);
         let at = now.saturating_add(delay).max(work.marker.at.saturating_add(1));
         let id = match work.marker.kind {
-            DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry => work.marker.id.clone(),
+            DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry | DueKind::RetryExpiry => work.marker.id.clone(),
             _ => format!("{}.{}", work.marker.subject(), work.generation.simple()),
         };
         let later = DueMarker { at, id, ..work.marker.clone() };

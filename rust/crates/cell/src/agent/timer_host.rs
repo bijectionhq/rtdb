@@ -28,7 +28,8 @@ pub struct TimerHost {
 impl TimerHost {
     pub(super) fn new(
         clock: &'static dyn HostClock, presence: Arc<MemberPresence>, residency: Arc<Residency>,
-        disposal: Arc<DisposalRunner>, sources: SourceFactories, options: &AgentOptions, exit: CancellationToken,
+        disposal: Arc<DisposalRunner>, sources: SourceFactories, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
+        options: &AgentOptions, exit: CancellationToken,
     ) -> Self {
         let cell = residency.cell();
         let runner = Runner {
@@ -36,7 +37,7 @@ impl TimerHost {
             pool: cell.pool().clone(),
             me: presence.key(),
             log: cell.log().clone(),
-            requests: Arc::new(cell.timer_requests()),
+            requests: Arc::new(cell.timer_requests(retries)),
             awake: options.timing.awake,
             batch: 64,
         };

@@ -137,6 +137,7 @@ contract DomainCollection {
         -- A tenant can resolve the child after Attach installs its grants and binds its name.
         -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.
         -- A Store compare-and-set settles expiry, and all later uses of the same key answer ForkNeverAdmitted.
+        -- Retry expiry uses the pool's timer shards and keeps its original deadline across retries.
         -- A due marker with no retry record settles and is removed.
 
     @invariant ForkCutInTheGenesis

@@ -1,21 +1,16 @@
 use std::{sync::Arc, time::Duration};
 
-use futures::{StreamExt, stream};
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::{Db, Millis, NodeId, Pool, Tagged};
-use crate::registers::Registers;
+use rtdb_store::directory::{Db, Pool, Tagged};
+use crate::registers::{Registers, due::DueMarker};
 use rtdb_store::PutOutcome;
 use crate::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
 use crate::registers::route::Tier;
 use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result};
-use tokio_util::sync::CancellationToken;
 
 use crate::control::{Acts, RETRY_KEY_REUSED};
 use crate::lifecycle::millis;
-use crate::membership::{Membership, PoolSnapshot};
 use crate::wire::Act;
-
-const EXPIRE_EVERY: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy)]
 pub(super) enum Attempt {
@@ -85,12 +80,12 @@ impl LifecycleRetries {
                     let expires_at = now.saturating_add(millis(self.retry_for));
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { pool: self.retry_pool.clone(), at: expires_at, id: id.clone() };
-                    self.registers().retries().arm_retry(&timer, &self.armed_by).await?;
+                    self.registers().timers().arm(&timer.marker(), &self.armed_by).await?;
                     let fork = fork_pool.clone().map(|(pool, tier)| ForkRetry { pool, tier, expired: false });
                     let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, fork };
                     match self.registers().retries().put_retry(&self.retry_pool, id, None, &value).await? {
                         PutOutcome::Applied(tag) => {
-                            self.registers().retries().arm_retry(&timer, &self.armed_by).await?;
+                            self.registers().timers().arm(&timer.marker(), &self.armed_by).await?;
                             return Ok(Begun::Drive { record: Tagged { value, tag }, attempt: Attempt::First });
                         }
                         // A concurrent first attempt stored it: read it as a retry does.
@@ -132,65 +127,26 @@ impl LifecycleRetries {
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The fork decision kept changing"))
     }
 
-    async fn replay_fork(&self, timer: &RetryTimer, observed: Option<Tagged<RetryRecord>>) -> Result<bool> {
+    pub async fn expire(&self, marker: &DueMarker) -> Result<()> {
+        if marker.pool != self.retry_pool {
+            return Err(Anomaly::fault("rtdb.multi/retry-pool", "A retry expiry reached the wrong pool"));
+        }
+        let at = self.registers().timers().marker_deadline(marker).await?;
+        let timer = RetryTimer::from_marker(marker, at)?;
+        let observed = self.recorded(&timer.id).await?;
         if let Some(record) = observed.as_ref()
-            && record.value.expires_at == timer.at
+            && record.value.expires_at == at
             && let Some(fork) = record.value.fork.as_ref()
             && !fork.expired
-            && self.fork_time(&fork.pool).await?.0.div_euclid(1_000) < timer.at
+            && self.fork_time(&fork.pool).await?.0.div_euclid(1_000) < at
         {
-            return Ok(false);
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-time-before-expiry",
+                "The witnessed time is before fork retry expiry"));
         }
-        self.registers().retries().expire_retry(timer, observed).await
-    }
-
-    async fn expire_prefix(&self, prefix: u8, now: Millis) -> Result<usize> {
-        let retries = self.registers().retries();
-        let mut expired = 0;
-        for timer in retries.due_retries(&self.retry_pool, prefix, now, 1_000).await? {
-            let observed = retries.retry(&self.retry_pool, &timer.id).await?;
-            expired += usize::from(self.replay_fork(&timer, observed).await?);
-        }
-        Ok(expired)
-    }
-
-    pub async fn expire_due(&self, prefixes: impl IntoIterator<Item = u8>, now: Millis) -> Result<usize> {
-        let pending = stream::iter(prefixes).map(|prefix| self.expire_prefix(prefix, now)).buffer_unordered(8);
-        tokio::pin!(pending);
-        let mut expired = 0;
-        let mut failure = None;
-        while let Some(result) = pending.next().await {
-            match result {
-                Ok(count) => expired += count,
-                Err(error) => { failure.get_or_insert(error); }
-            }
-        }
-        failure.map_or(Ok(expired), Err)
-    }
-
-    pub async fn run_expiry(
-        &self, membership: &Membership, node: &NodeId, cancellation: CancellationToken,
-    ) {
-        loop {
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(EXPIRE_EVERY) => {}
-            }
-            let now = self.clock.unix_millis();
-            let Some(snapshot) = membership.pool(&self.retry_pool) else { continue; };
-            let prefixes = retry_prefixes(&self.retry_pool, &snapshot, node, now);
-            let result = tokio::select! {
-                () = cancellation.cancelled() => return,
-                result = self.expire_due(prefixes, now) => result,
-            };
-            if let Err(error) = result {
-                tracing::warn!(target: "rtdb_multi::lifecycle", code = %error.code, "Retry expiry did not finish; the next pass tries again");
-            }
+        if self.registers().retries().expire_retry(&timer, observed).await? {
+            Ok(())
+        } else {
+            Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record changed during expiry"))
         }
     }
-
-}
-
-pub(super) fn retry_prefixes(pool: &Pool, snapshot: &PoolSnapshot, node: &NodeId, now: Millis) -> Vec<u8> {
-    (0..=u8::MAX).filter(|prefix| snapshot.ranks_first(node, &format!("due/{pool}/retry-v3/{prefix:02x}"), now)).collect()
 }

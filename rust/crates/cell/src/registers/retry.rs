@@ -4,18 +4,15 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::due::due_prefix;
+use super::due::{DueKind, DueMarker, due_prefix};
 use super::route::Tier;
 use super::{Db, Tagged, cas_at, component, read_at};
 use rtdb_store::directory::{Millis, Pool};
 use rtdb_store::directory::RegisterObjects;
-use rtdb_store::{Condition, PutOutcome, Tag};
+use rtdb_store::{PutOutcome, Tag};
 
 
 const RETRY_FORMAT: u32 = 3;
-
-/// The subdivision of the pool's timer keys used for retry expiry.
-pub const RETRY_KIND: &str = "retry-v3";
 
 /// The identity of one lifecycle retry record: the hex SHA-256 of the authenticated principal, and the request's retry
 /// key in hex. Retry keys are scoped per principal: two principals' equal keys are two records.
@@ -75,8 +72,7 @@ pub struct ForkRetry {
     pub expired: bool,
 }
 
-/// A retry record's expiry timer: `due/<pool>/retry-v3/<hh>/<at>/<principal>.<key>`. Only nodes of the pool arm, list and fire these.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetryTimer {
     pub pool: Pool,
     pub at: Millis,
@@ -84,24 +80,17 @@ pub struct RetryTimer {
 }
 
 impl RetryTimer {
-    pub fn key(&self) -> Result<String> {
-        component("pool", self.pool.as_str())?;
-        Ok(format!("due/{}/{RETRY_KIND}/{:02x}/{:016}/{}", self.pool, self.id.prefix(), self.at.max(0), self.id.id()))
+    pub fn marker(&self) -> DueMarker {
+        DueMarker { pool: self.pool.clone(), at: self.at, kind: DueKind::RetryExpiry,
+            id: format!("{}-{}", self.id.principal, self.id.key) }
     }
 
-    pub fn parse(key: &str) -> Result<Self> {
-        let invalid = || Anomaly::incorrect("rtdb.directory/due-key", format!("Not a retry timer key: {key}"));
-        let parts: Vec<&str> = key.split('/').collect();
-        let ["due", pool, kind, _, at, id] = parts.as_slice() else { return Err(invalid()) };
-        if *kind != RETRY_KIND { return Err(invalid()); }
-        let (principal, retry) = id.split_once('.').ok_or_else(invalid)?;
-        let timer = Self {
-            pool: Pool::new(*pool),
-            at: at.parse().map_err(|_| invalid())?,
-            id: RetryId { principal: principal.to_owned(), key: retry.to_owned() },
-        };
-        if timer.key()? != key { return Err(invalid()); }
-        Ok(timer)
+    pub(crate) fn from_marker(marker: &DueMarker, expires_at: Millis) -> Result<Self> {
+        let invalid = || Anomaly::incorrect("rtdb.directory/due-key", format!("Not a retry timer key: {}", marker.key()));
+        if marker.kind != DueKind::RetryExpiry { return Err(invalid()); }
+        let (principal, key) = marker.id.split_once('-').ok_or_else(invalid)?;
+        Ok(Self { pool: marker.pool.clone(), at: expires_at,
+            id: RetryId { principal: principal.to_owned(), key: key.to_owned() } })
     }
 }
 
@@ -120,29 +109,6 @@ impl RetryRegisters<'_> {
         cas_at(self.store, &id.record_key(pool)?, observed, record, RETRY_FORMAT).await
     }
 
-    /// Arms a retry record's expiry timer: create-only, so arming it again is success.
-    pub async fn arm_retry(&self, timer: &RetryTimer, armed_by: &str) -> Result<()> {
-        let body = serde_json::json!({ "format": RETRY_FORMAT, "kind": RETRY_KIND, "armed_by": armed_by });
-        let bytes = serde_json::to_vec(&body).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
-        match self.store.put_if(&timer.key()?, bytes, Condition::Absent).await? {
-            PutOutcome::Applied(_) | PutOutcome::Conflict => Ok(()),
-        }
-    }
-
-    /// `pool`'s retry timers under hashed prefix `prefix` due by `until`, earliest first, at most `limit`.
-    pub async fn due_retries(&self, pool: &Pool, prefix: u8, until: Millis, limit: usize) -> Result<Vec<RetryTimer>> {
-        component("pool", pool.as_str())?;
-        let listing = format!("due/{pool}/{RETRY_KIND}/{prefix:02x}/");
-        let mut due = Vec::new();
-        for key in self.store.list(&listing, None, limit).await? {
-            let timer = RetryTimer::parse(&key)?;
-            if timer.at > until { break; }
-            due.push(timer);
-        }
-        Ok(due)
-    }
-
-    /// Settles an expiry against the observed retry record before removing the timer.
     pub async fn expire_retry(&self, timer: &RetryTimer, observed: Option<Tagged<RetryRecord>>) -> Result<bool> {
         if let Some(mut observed) = observed
             && observed.value.expires_at == timer.at
@@ -163,7 +129,6 @@ impl RetryRegisters<'_> {
                 }
             }
         }
-        self.store.delete(&timer.key()?).await?;
         Ok(true)
     }
 
@@ -172,6 +137,7 @@ impl RetryRegisters<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_store::Condition;
     use super::super::tests::{db, registers};
 
     #[tokio::test]
@@ -182,11 +148,10 @@ mod tests {
         let bob = RetryId::new("bob", &[7; 16]);
         assert_ne!(alice.record_key(&pool).unwrap(), bob.record_key(&pool).unwrap(), "equal keys of two principals are two records");
         let timer = RetryTimer { pool: pool.clone(), at: 50, id: alice.clone() };
-        let key = timer.key().unwrap();
-        assert_eq!(RetryTimer::parse(&key).unwrap(), timer);
-        assert!(RetryTimer::parse(&key.replace("/retry-v3/", "/retry/")).is_err());
-        registers.retries().arm_retry(&timer, "node").await.unwrap();
-        registers.retries().arm_retry(&timer, "node").await.unwrap();
+        let marker = timer.marker();
+        assert_eq!(RetryTimer::from_marker(&marker, marker.at).unwrap(), timer);
+        registers.timers().arm(&marker, "node").await.unwrap();
+        registers.timers().arm(&marker, "node").await.unwrap();
         let record = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50, fork: None };
         registers.retries().put_retry(&pool, &alice, None, &record).await.unwrap().applied().unwrap();
         assert_eq!(registers.retries().put_retry(&pool, &alice, None, &record).await.unwrap(), PutOutcome::Conflict, "create-only");
@@ -194,14 +159,14 @@ mod tests {
         let finished = RetryRecord { outcome: Some("0a".into()), ..record };
         registers.retries().put_retry(&pool, &alice, Some(&observed.tag), &finished).await.unwrap().applied().unwrap();
         assert_eq!(registers.retries().retry(&pool, &alice).await.unwrap().unwrap().value, finished);
-        assert!(registers.retries().due_retries(&pool, alice.prefix(), 49, 10).await.unwrap().is_empty(), "not due yet");
-        let due = registers.retries().due_retries(&pool, alice.prefix(), 50, 10).await.unwrap();
-        assert_eq!(due, vec![timer.clone()]);
-        assert!(registers.timers().due(&pool, &super::super::due::DueShard::roots()[0], i64::MAX, 10).await.unwrap().is_empty(), "database timer queues exclude retry timers");
+        assert!(registers.timers().due(&pool, &marker.prefix(), 49, 10).await.unwrap().is_empty());
+        let work = registers.timers().due(&pool, &marker.prefix(), 50, 10).await.unwrap().pop().unwrap();
+        assert_eq!(work.marker, marker);
         let observed = registers.retries().retry(&pool, &timer.id).await.unwrap();
         assert!(registers.retries().expire_retry(&timer, observed).await.unwrap());
         assert!(registers.retries().retry(&pool, &alice).await.unwrap().is_none());
-        assert!(registers.retries().due_retries(&pool, alice.prefix(), i64::MAX, 10).await.unwrap().is_empty());
+        registers.timers().settle(&work).await.unwrap();
+        assert!(registers.timers().markers_of(&pool, &marker.id).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -229,7 +194,6 @@ mod tests {
         let pool = Pool::new("p");
         let id = RetryId::new("alice", &[8; 16]);
         let timer = RetryTimer { pool: pool.clone(), at: 50, id: id.clone() };
-        registers.retries().arm_retry(&timer, "node").await.unwrap();
         let record = RetryRecord {
             request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50,
             fork: Some(ForkRetry { pool: Pool::new("p"), tier: Tier::Standard, expired: false }),
@@ -240,6 +204,5 @@ mod tests {
         let reply = RetryRecord { outcome: Some("0a".into()), ..record };
         assert_eq!(registers.retries().put_retry(&pool, &id, Some(&tag), &reply).await.unwrap(), PutOutcome::Conflict);
         assert!(registers.retries().retry(&pool, &id).await.unwrap().unwrap().value.fork.unwrap().expired);
-        assert!(registers.retries().due_retries(&pool, id.prefix(), i64::MAX, 10).await.unwrap().is_empty());
     }
 }

@@ -4,7 +4,6 @@ use std::{sync::Arc, time::Duration};
 pub mod serve;
 
 pub use rtdb_store::directory::{Cell, Db, Pool};
-use rtdb_store::directory::{Millis, NodeId};
 pub use rtdb_store::directory::registers::deadline::DeadlineEdit;
 use rtdb_store::directory::registers::deadline::DeadlineCommand;
 use rtdb_store::directory::registers::dropped::DropOrigin;
@@ -25,9 +24,7 @@ use crate::control::{Acts, RETRY_FOR, name_database};
 use crate::decide::{CLAIMED_ID_TAKEN, Outcome};
 use crate::head_evidence::{NameGone, name_gone};
 use crate::lifecycle_retries::LifecycleRetries;
-use crate::membership::Membership;
 use crate::peer::NodeRef;
-use tokio_util::sync::CancellationToken;
 use crate::wire::{Act, Acted, SuspensionRefusal};
 
 #[derive(Clone, Debug)]
@@ -147,12 +144,8 @@ impl CellLifecycle {
 
     pub fn retry_pool(&self) -> &Pool { self.retries.pool() }
 
-    pub async fn run_retry_expiry(&self, membership: &Membership, node: &NodeId, cancellation: CancellationToken) {
-        self.retries.run_expiry(membership, node, cancellation).await;
-    }
-
-    pub async fn expire_retries(&self, prefixes: impl IntoIterator<Item = u8>, now: Millis) -> Result<usize> {
-        self.retries.expire_due(prefixes, now).await
+    pub(crate) async fn expire_retry(&self, marker: &crate::registers::due::DueMarker) -> Result<()> {
+        self.retries.expire(marker).await
     }
 
     fn placement(&self, caller: &Caller) -> Option<(Pool, Tier)> {

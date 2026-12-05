@@ -276,6 +276,7 @@ impl Cell {
             logs: LifecycleLogs { pools: Arc::clone(&logs), head_feed: None, parent_roots: Some(parent_roots) },
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             sources: SourceFactories::new(),
+            retries: None,
             attachments: Arc::new(server.node().clone()),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),

@@ -149,8 +149,8 @@ impl CellLifecycle {
         Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() })
     }
 
-    pub fn timer_requests(self: &Arc<Self>) -> super::timers::LocalRequests {
-        super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone())
+    pub fn timer_requests(self: &Arc<Self>, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>) -> super::timers::LocalRequests {
+        super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone(), retries)
     }
 
     pub fn pool(&self) -> &Pool { &self.options.pool }

@@ -676,41 +676,6 @@ mod tests {
         assert_eq!(window_secs(Some(1)).unwrap_err().code, "rtdb.multi/history-window");
         assert_eq!(window_secs(Some(0)).unwrap_err().code, "rtdb.multi/history-window");
     }
-    #[tokio::test]
-    async fn pool_members_partition_retry_prefixes_and_limited_passes_leave_other_keys() {
-        use crate::membership::Membership;
-        use rtdb_store::directory::NodeId;
-        use crate::registers::member::{MemberRecord, MemberRole};
 
-        let registers = registers();
-        let cell = lifecycle(registers.clone());
-        let pool = cell.retry_pool();
-        let clock = &rtdb_testkit::TestHostClock;
-        let now = clock.unix_millis();
-        let members = [NodeId::new("one"), NodeId::new("two")];
-        for node in &members {
-            registers.members().advertise_member(pool, node, &MemberRecord {
-                role: MemberRole::Node, zone: "a".into(), addr: "localhost:1".into(), key_digest: node.to_string(),
-                peer_cache: None, cache: None, reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now + 60_000,
-            }).await.unwrap();
-        }
-        let membership = Membership::default();
-        membership.publish(&registers, pool, &members[0], clock, std::time::Duration::from_secs(10)).await.unwrap();
-        let snapshot = membership.pool(pool).unwrap();
-        let mut prefixes = members.iter().map(|node| crate::lifecycle_retries::retry_prefixes(pool, &snapshot, node, now));
-        let (a, b) = (prefixes.next().unwrap(), prefixes.next().unwrap());
-        assert!(!a.is_empty() && !b.is_empty());
-        assert_eq!(a.len() + b.len(), 256);
-        assert!(a.iter().all(|prefix| !b.contains(prefix)));
-
-        let retries = registers.retries();
-        let second = (0..=u8::MAX).map(|key| RetryId::new("alice", &[key])).find(|id| b.contains(&id.prefix())).unwrap();
-        let timer = crate::registers::retry::RetryTimer { pool: pool.clone(), at: now, id: second.clone() };
-        retries.arm_retry(&timer, "two").await.unwrap();
-        assert_eq!(cell.expire_retries(a, now).await.unwrap(), 0);
-        assert_eq!(retries.due_retries(pool, second.prefix(), now, 10).await.unwrap(), vec![timer]);
-        assert_eq!(cell.expire_retries(b, now).await.unwrap(), 1);
-        assert!(retries.due_retries(pool, second.prefix(), now, 10).await.unwrap().is_empty());
-    }
 
 }

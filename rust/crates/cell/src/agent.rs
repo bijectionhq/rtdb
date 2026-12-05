@@ -107,6 +107,7 @@ pub struct AgentParts {
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
     pub sources: SourceFactories,
+    pub retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -115,7 +116,7 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { clock, identity, registers, logs, databases, sources, attachments, addr, standing, options } = parts;
+        let AgentParts { clock, identity, registers, logs, databases, sources, retries, attachments, addr, standing, options } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
@@ -154,7 +155,7 @@ impl Agent {
         });
         let exit = CancellationToken::new();
         let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
-        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, &options, exit.clone());
+        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, retries, &options, exit.clone());
         let agent = Arc::new(Self { presence, residency, mover, timers, exit });
         Ok(agent)
     }
