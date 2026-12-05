@@ -52,7 +52,7 @@
         "rust/crates/writer/src/domain.rs"
       ],
       "require": {
-        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<MultiDatabase> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_types::kernel::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let db_log = DbLog::new\\(db_id\\)\\.with_record_protection\\(Arc::new\\(crate::record_protection::LogRecordProtection \\{\\s*keys: self\\.log_record_keys\\(db_id, founder\\), registers: self\\.directory_registers\\.clone\\(\\),\\s*\\}\\)\\);\\s*MultiDatabase::open\\(options, db_log, Arc::clone\\(&self\\.options\\.clock\\)\\)"
+        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<MultiDatabase> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_types::kernel::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let db_log = SegmentLog::new\\(db_id\\)\\.with_record_protection\\(Arc::new\\(crate::record_protection::LogRecordProtection \\{\\s*keys: self\\.log_record_keys\\(db_id, founder\\), registers: self\\.directory_registers\\.clone\\(\\),\\s*\\}\\)\\);\\s*MultiDatabase::open\\(options, db_log, Arc::clone\\(&self\\.options\\.clock\\)\\)"
       }
     },
     {
@@ -60,7 +60,7 @@
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,\\s*db_log: DbLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_keys::storage::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
+        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,\\s*db_log: SegmentLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_keys::storage::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
       }
     },
     {

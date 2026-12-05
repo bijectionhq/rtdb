@@ -4,25 +4,25 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
 
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold::head::HeadState;
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold::meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn;
-use rtdb_log::DbLogError;
-use rtdb_log::db_log::Epoch;
+use rtdb_log::SegmentLogError;
+use rtdb_log::segment_log::Epoch;
 use crate::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_fold::catalog::roots::{Catalogs, ForkPin};
-use rtdb_log::db_log::{Entry, Retained};
+use rtdb_log::segment_log::{Entry, Retained};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use crate::store_delivery::store_delivery_expired;
-use rtdb_log::db_log::{DbLog, ScanError, db_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
+use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
 /// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.
@@ -77,10 +77,10 @@ impl ReplayError {
 
 fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayError {
     match error {
-        ScanError::Trimmed { floor } => ReplayError::failed(db_log_error(DbLogError::Trimmed { base: floor }), resume),
-        ScanError::Gap => ReplayError::failed(db_log_error(DbLogError::Unavailable), resume),
+        ScanError::Trimmed { floor } => ReplayError::failed(segment_log_error(SegmentLogError::Trimmed { base: floor }), resume),
+        ScanError::Gap => ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), resume),
         ScanError::Regressed => ReplayError::Regressed(log_regressed("the retained history moved backwards during replay")),
-        ScanError::Read(error) => ReplayError::failed(db_log_error(error), resume),
+        ScanError::Read(error) => ReplayError::failed(segment_log_error(error), resume),
     }
 }
 
@@ -159,11 +159,11 @@ impl Committed {
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
-    pub async fn verify_unchanged_head(&self, db_log: &DbLog) -> Result<bool> {
+    pub async fn verify_unchanged_head(&self, db_log: &SegmentLog) -> Result<bool> {
         if !self.retained_bytes_complete || self.tail.is_none() {
             return Ok(false);
         }
-        let head = db_log.head().await.map_err(db_log_error)?;
+        let head = db_log.head().await.map_err(segment_log_error)?;
         if head < self.head {
             return Err(log_head_regressed(head, self.head));
         }
@@ -268,7 +268,7 @@ impl Committed {
     }
 
     pub async fn read_through(
-        db_log: &DbLog,
+        db_log: &SegmentLog,
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
@@ -277,18 +277,18 @@ impl Committed {
     }
 
     pub async fn read_head(
-        db_log: &DbLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
+        db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
         let end = match db_log.head().await {
             Ok(end) => end,
-            Err(error) => return Err(ReplayError::failed(db_log_error(error), previous)),
+            Err(error) => return Err(ReplayError::failed(segment_log_error(error), previous)),
         };
         Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
     async fn read_prefix(
-        db_log: &DbLog,
+        db_log: &SegmentLog,
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         mut previous: Option<Self>,
@@ -363,7 +363,7 @@ impl Committed {
 
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
-    async fn open(db_log: &DbLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
+    async fn open(db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
         let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
             Ok((entry, charge, crate::log_entry::frame_evidence(bytes)?.0))
@@ -427,7 +427,7 @@ impl Committed {
             state.read_back(digest, exact);
         }
         if state.head < end {
-            return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
+            return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(state)));
         }
         Ok(state)
     }
@@ -477,7 +477,7 @@ impl Committed {
 
     /// Validate a materialized Store reply against the current log, without applying its suffix.
     pub async fn require_retained_store_delivery(
-        &self, db_log: &DbLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
+        &self, db_log: &SegmentLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
     ) -> Result<()> {
         let head = self.transactions.head();
         let floor = self.store_purge_floor.max(head.meta.store().history_floor());
@@ -510,7 +510,7 @@ impl Committed {
     }
 
     /// Whether `bytes` at `lsn`, the head, are the record this state applied there.
-    async fn replayed(&self, db_log: &DbLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
+    async fn replayed(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
         self.applied_log_head().matches(db_log, lsn, bytes)
     }
 
@@ -915,7 +915,7 @@ mod format_floor_tests {
     #[test]
     fn an_unrooted_log_whose_first_write_precedes_any_format_floor_is_refused_below_the_floor() {
         let floor = Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() };
-        let write = Record::FlushCut { tx_lsn: 2, seal: [0; rtdb_format::db_log::BATCH_SEAL_BYTES] };
+        let write = Record::FlushCut { tx_lsn: 2, seal: [0; rtdb_format::log_record::BATCH_SEAL_BYTES] };
         assert_eq!(require_floor_before_writes([&Record::Commissioned, &write]).unwrap_err().code,
             rtdb_format::FORMAT_BELOW_FLOOR);
         require_floor_before_writes([&Record::Commissioned, &floor, &write]).unwrap();
@@ -936,7 +936,7 @@ mod scan_tests {
         for (error, code) in [
             (ScanError::Gap, "rtdb/log-unavailable"),
             (ScanError::Trimmed { floor: Lsn(3) }, rtdb_types::HISTORY_WINDOW),
-            (ScanError::Read(DbLogError::Corrupted), "rtdb/log-corrupted"),
+            (ScanError::Read(SegmentLogError::Corrupted), "rtdb/log-corrupted"),
         ] {
             let ReplayError::Failed { error, resume: None } = replay_scan_failure(error, None) else {
                 panic!("the failed replay has no sealed prefix to resume");

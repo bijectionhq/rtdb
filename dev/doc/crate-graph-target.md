@@ -12,7 +12,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 **Crates.** `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-types`.
 
 **Owns.** Shared identities, values, time values, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
-`rtdb-format` owns the trie encoding and layout, including the immutable copy-on-write page codec.
+`rtdb-format` owns the trie encoding and layout, the immutable copy-on-write page codec, and the plaintext log record encoding in `log_record`.
 `rtdb-observe` defines observation traits and the values they carry.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
 
@@ -34,6 +34,8 @@ Azure uses the same HTTP headers for blob ETags.
 GCS uses `x-goog-if-generation-match` with zero for creation and the observed generation for replacement.
 The filesystem uses an atomic no-clobber publication, compares bytes after a conflict, and performs a tagged replacement under a cross-process lock.
 `rtdb-log` owns ordered database log operations, fencing and witnessed time.
+Its `database_scope` binds Logkeeper access to a pool and database.
+Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` owns lineage keys, sealing and admitted storage access.
 `rtdb-identity` and `rtdb-tls` supply certificate identity and TLS material respectively.
 Filesystem and cloud adapters carry bytes.

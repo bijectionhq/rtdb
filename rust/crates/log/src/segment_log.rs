@@ -9,7 +9,7 @@ use std::{fmt, future::Future};
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Fresh, Lsn, Record as DbLogRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
+    BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -18,7 +18,7 @@ use uuid::Uuid;
 /// It never holds the database, so the waiter reads afresh after each wake.
 pub struct AppliedWatch {
     applied: tokio::sync::watch::Receiver<u64>,
-    db_log: DbLog,
+    db_log: SegmentLog,
 }
 
 impl AppliedWatch {
@@ -61,7 +61,7 @@ impl AppliedWatch {
     }
 }
 
-pub type DbLogResult<T> = std::result::Result<T, DbLogError>;
+pub type SegmentLogResult<T> = std::result::Result<T, SegmentLogError>;
 
 /// A committed slice of a database's history.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +86,7 @@ impl Page {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DbLogError {
+pub enum SegmentLogError {
     /// A successor writes the history.
     Fenced,
     /// Definite: the segment reached its lifetime and nothing of the batch was appended. The writer rolls onto a fresh
@@ -114,17 +114,17 @@ pub enum DbLogError {
 
 /// The log drop or the publication that must precede it failed.
 pub enum DropCoveredError {
-    Log(DbLogError),
+    Log(SegmentLogError),
     Evidence(Anomaly),
 }
 
-impl fmt::Display for DbLogError {
+impl fmt::Display for SegmentLogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self, formatter)
     }
 }
 
-impl std::error::Error for DbLogError {}
+impl std::error::Error for SegmentLogError {}
 
 
 const PAGE_SIZE: usize = 128;
@@ -149,7 +149,7 @@ pub fn retained_charge(payload_len: usize) -> u64 {
 pub struct Epoch(pub u64);
 
 #[derive(Clone)]
-pub struct DbLog {
+pub struct SegmentLog {
     pub database: Uuid,
     tail: Arc<TailPoll>,
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
@@ -196,19 +196,19 @@ pub enum FreshHead {
 
 impl FreshHead {
     /// This answer, or `Unavailable` while the tail is moving: what a reader that needs a head makes of it.
-    pub fn committed(self) -> DbLogResult<Self> {
+    pub fn committed(self) -> SegmentLogResult<Self> {
         match self {
-            Self::Uncommitted => Err(DbLogError::Unavailable),
+            Self::Uncommitted => Err(SegmentLogError::Unavailable),
             held_or_fenced => Ok(held_or_fenced),
         }
     }
 
     /// The head, while this database writes the head's segment at `epoch`; `Unavailable` while the tail is moving.
-    pub fn held_at(self, epoch: Epoch) -> DbLogResult<Option<Lsn>> {
+    pub fn held_at(self, epoch: Epoch) -> SegmentLogResult<Option<Lsn>> {
         match self {
             Self::Held { head, epoch: held, .. } if held == epoch => Ok(Some(head)),
             Self::Held { .. } | Self::Fenced => Ok(None),
-            Self::Uncommitted => Err(DbLogError::Unavailable),
+            Self::Uncommitted => Err(SegmentLogError::Unavailable),
         }
     }
 }
@@ -252,7 +252,7 @@ pub struct Entry<R> {
 /// which the log carries as bytes the writer band encodes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedFrame {
-    pub record: DbLogRecord,
+    pub record: KeeperRecord,
     pub accepted: Bytes,
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
@@ -266,7 +266,7 @@ pub struct Framed {
     pub record: Vec<u8>,
 }
 
-impl DbLog {
+impl SegmentLog {
     pub fn new(database: Uuid) -> Self {
         Self { database, tail: Arc::default(), seat: None, protection: None, fork_birth: None }
     }
@@ -296,8 +296,8 @@ impl DbLog {
     pub fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
 
     /// The seat a page, an append or a drop goes through: a database with none reads only what storage holds.
-    fn seated_on(&self) -> DbLogResult<&Seat> {
-        self.seat.as_ref().ok_or(DbLogError::Unavailable)
+    fn seated_on(&self) -> SegmentLogResult<&Seat> {
+        self.seat.as_ref().ok_or(SegmentLogError::Unavailable)
     }
 
     /// The cell's limits the seat's log names: none without a seat, or on a log given none.
@@ -338,17 +338,17 @@ impl DbLog {
     }
 
     /// The head by the one reader rule, or `Fenced` once a successor holds the log.
-    pub async fn head(&self) -> DbLogResult<Lsn> {
+    pub async fn head(&self) -> SegmentLogResult<Lsn> {
         match self.fresh_head().await? {
             FreshHead::Held { head, .. } => Ok(head),
-            FreshHead::Fenced => Err(DbLogError::Fenced),
-            FreshHead::Uncommitted => Err(DbLogError::Unavailable),
+            FreshHead::Fenced => Err(SegmentLogError::Fenced),
+            FreshHead::Uncommitted => Err(SegmentLogError::Unavailable),
         }
     }
 
     /// The head by the one reader rule: a `Log::fresh` round sent after this call began, answered by an all-unfenced
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
-    pub async fn fresh_head(&self) -> DbLogResult<FreshHead> {
+    pub async fn fresh_head(&self) -> SegmentLogResult<FreshHead> {
         let seat = self.seated_on()?;
         let before = seat.stand();
         let fresh = seat.log.reads.fresh(&seat.log.db).await;
@@ -378,7 +378,7 @@ impl DbLog {
                     Ok(FreshHead::Fenced)
                 }
                 Ok(query) if !query.committed() => Ok(FreshHead::Uncommitted),
-                Ok(_) | Err(_) => Err(DbLogError::Unavailable),
+                Ok(_) | Err(_) => Err(SegmentLogError::Unavailable),
             },
             Err(error) => Err(log_error(error)),
         }
@@ -388,13 +388,13 @@ impl DbLog {
     pub async fn unchanged_tail(&self, at: Lsn, floor: Lsn) -> Result<Option<Bytes>> {
         let page = match self.page(at, PAGE_SIZE).await {
             Ok(page) => page,
-            Err(DbLogError::Trimmed { .. }) => return Ok(None),
-            Err(error) => return Err(db_log_error(error)),
+            Err(SegmentLogError::Trimmed { .. }) => return Ok(None),
+            Err(error) => return Err(segment_log_error(error)),
         };
         page.unchanged_tail(at, floor)
     }
 
-    async fn page(&self, from: Lsn, limit: usize) -> DbLogResult<Page> {
+    async fn page(&self, from: Lsn, limit: usize) -> SegmentLogResult<Page> {
         let seat = self.seated_on()?;
         let stand = seat.stand();
         let floor = stand.floor();
@@ -407,14 +407,14 @@ impl DbLog {
                 Ok(page) => page,
                 // Dropped under a checkpoint through its end.
                 Err(Refusal::NotFound) if newer > 0 => {
-                    return Err(DbLogError::Trimmed { base: segments[newer - 1].genesis.base });
+                    return Err(SegmentLogError::Trimmed { base: segments[newer - 1].genesis.base });
                 }
                 // Its segment key went with a drop, so it is below a checkpoint's root: a reader falls back to that root.
                 Err(Refusal::Punctured) => {
-                    return Err(DbLogError::Trimmed { base: Lsn(from.0.saturating_add(1)) });
+                    return Err(SegmentLogError::Trimmed { base: Lsn(from.0.saturating_add(1)) });
                 }
                 // Trimmed under a covering checkpoint: the keepers retain the segment from `base`.
-                Err(Refusal::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
+                Err(Refusal::Trimmed { base }) => return Err(SegmentLogError::Trimmed { base }),
                 Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, from, *sent).await),
                 Err(error) => return Err(log_error(error)),
             };
@@ -430,14 +430,14 @@ impl DbLog {
                 }
                 let batch = batch.as_ref().expect("batch holding the record was read");
                 let Some(bytes) = self.open_frame(at, &record, segment, batch).await? else {
-                    if records.is_empty() { return Err(DbLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }); }
+                    if records.is_empty() { return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }); }
                     break;
                 };
                 records.push((at, bytes));
             }
             return Ok(Page { floor, head: page.committed, records });
         }
-        Err(DbLogError::Trimmed { base: floor })
+        Err(SegmentLogError::Trimmed { base: floor })
     }
 
     pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<u64>) -> AppliedWatch {
@@ -479,8 +479,8 @@ impl DbLog {
     async fn holds_after(&self, applied: Lsn) -> Result<bool> {
         match self.page(next(applied)?, 1).await {
             Ok(page) => Ok(!page.records.is_empty()),
-            Err(DbLogError::Trimmed { .. }) => Ok(true),
-            Err(error) => Err(db_log_error(error)),
+            Err(SegmentLogError::Trimmed { .. }) => Ok(true),
+            Err(error) => Err(segment_log_error(error)),
         }
     }
 
@@ -541,36 +541,36 @@ impl DbLog {
         let digest = opening.header.digest;
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
         let accepted = commitment::StoredFrame { opening, ciphertext: &plain }.encode_opened(sealed.len())?;
-        let record = if masking { DbLogRecord::masking(sealed, commit) } else { DbLogRecord::plain(sealed, commit) };
+        let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
         Ok(PreparedFrame { record, accepted, digest, witnessed, fork_filter_digest })
     }
 
     pub async fn open_frame(
-        &self, at: Lsn, record: &DbLogRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
-    ) -> DbLogResult<Option<Bytes>> {
+        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+    ) -> SegmentLogResult<Option<Bytes>> {
         let fault = || self.commitment_fault(segment, at, batch.seal);
         let Ok(frame) = commitment::StoredFrame::decode(&record.bytes) else { return Err(fault().await); };
         if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }
-        let protection = self.protection.as_ref().ok_or(DbLogError::Corrupted)?;
+        let protection = self.protection.as_ref().ok_or(SegmentLogError::Corrupted)?;
         let plain = match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
             Ok(Some(plain)) => plain,
             Ok(None) => return Ok(None),
             Err(error) if error.code == "rtdb.log/plain-commitment" => return Err(fault().await),
-            Err(error) if error.category == AnomalyCategory::Unavailable => return Err(DbLogError::Unavailable),
-            Err(_) => return Err(DbLogError::Corrupted),
+            Err(error) if error.category == AnomalyCategory::Unavailable => return Err(SegmentLogError::Unavailable),
+            Err(_) => return Err(SegmentLogError::Corrupted),
         };
         commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(record.bytes.len())
-            .map(Some).map_err(|_| DbLogError::Corrupted)
+            .map(Some).map_err(|_| SegmentLogError::Corrupted)
     }
 
-    async fn commitment_fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) -> DbLogError {
+    async fn commitment_fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) -> SegmentLogError {
         if let Some(seat) = &self.seat { drop(seat.writer.withdraw().await); }
         if let Some(protection) = &self.protection { protection.fault(segment, at, seal).await; }
-        DbLogError::Equivocated { held: None, sent: seal }
+        SegmentLogError::Equivocated { held: None, sent: seal }
     }
 
-    pub async fn puncture_frame(&self, at: Lsn, record: &DbLogRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch) -> Result<()> {
-        if self.open_frame(at, record, segment, batch).await.map_err(db_log_error)?.is_none() {
+    pub async fn puncture_frame(&self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch) -> Result<()> {
+        if self.open_frame(at, record, segment, batch).await.map_err(segment_log_error)?.is_none() {
             return Ok(());
         }
         let frame = commitment::StoredFrame::decode(&record.bytes)?;
@@ -581,24 +581,24 @@ impl DbLog {
     /// The one append path: `append(records)`, each at its position, the first after the acknowledged head.
     /// A group is split only at the log's record and byte limits. An error may leave a committed prefix: the
     /// caller reads the head, then resends the identical remainder or withdraws.
-    pub async fn append(&self, records: Vec<(Lsn, DbLogRecord)>) -> DbLogResult<Lsn> {
+    pub async fn append(&self, records: Vec<(Lsn, KeeperRecord)>) -> SegmentLogResult<Lsn> {
         self.append_witnessed(records).await.map(|(head, _)| head)
     }
 
     /// As `append`, with the interval the keepers witnessed at it: across its groups, the least `lo` and the greatest
     /// `hi`, so `hi` bounds the instant the last of them was acknowledged.
     pub async fn append_witnessed(
-        &self, records: Vec<(Lsn, DbLogRecord)>,
-    ) -> DbLogResult<(Lsn, Option<TimeWitness>)> {
+        &self, records: Vec<(Lsn, KeeperRecord)>,
+    ) -> SegmentLogResult<(Lsn, Option<TimeWitness>)> {
         let mut witnessed: Option<TimeWitness> = None;
         let seat = self.seated_on()?;
-        let first = records.first().ok_or(DbLogError::Unavailable)?.0;
+        let first = records.first().ok_or(SegmentLogError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
             if first.0.checked_add(index as u64) != Some(lsn.0) {
-                return Err(DbLogError::Unavailable);
+                return Err(SegmentLogError::Unavailable);
             }
             if record.bytes.len() > APPEND_BYTES {
-                return Err(DbLogError::TooLarge { max: APPEND_BYTES });
+                return Err(SegmentLogError::TooLarge { max: APPEND_BYTES });
             }
         }
         let mut records = records.into_iter().peekable();
@@ -631,7 +631,7 @@ impl DbLog {
             });
             head = appended.end;
             if head != expected {
-                return Err(DbLogError::Unavailable);
+                return Err(SegmentLogError::Unavailable);
             }
         }
         Ok((head, witnessed))
@@ -639,25 +639,25 @@ impl DbLog {
 }
 
 /// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
-pub fn log_error(error: Refusal) -> DbLogError {
+pub fn log_error(error: Refusal) -> SegmentLogError {
     match error {
-        Refusal::Fenced => DbLogError::Fenced,
-        Refusal::Expired => DbLogError::Expired,
-        Refusal::Gap { accepted } => DbLogError::Conflict { head: accepted },
-        Refusal::NotWriter | Refusal::NotInScope => DbLogError::Unauthorized,
-        Refusal::Ended { current } => DbLogError::Ended {
+        Refusal::Fenced => SegmentLogError::Fenced,
+        Refusal::Expired => SegmentLogError::Expired,
+        Refusal::Gap { accepted } => SegmentLogError::Conflict { head: accepted },
+        Refusal::NotWriter | Refusal::NotInScope => SegmentLogError::Unauthorized,
+        Refusal::Ended { current } => SegmentLogError::Ended {
             size: current.value.recorded(),
             split: matches!(current.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }),
         },
-        Refusal::NotFound => DbLogError::NotFound,
+        Refusal::NotFound => SegmentLogError::NotFound,
         // A read maps them in `page`, which knows the position; no other call meets them.
-        Refusal::Punctured => DbLogError::Unavailable,
-        Refusal::Trimmed { base } => DbLogError::Trimmed { base },
-        Refusal::TooLarge { max } => DbLogError::TooLarge { max },
-        Refusal::MemoTooLarge { .. } => DbLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
-        Refusal::Full => DbLogError::Full,
-        Refusal::Corrupted => DbLogError::Corrupted,
-        Refusal::Equivocated { held, sent } => DbLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
+        Refusal::Punctured => SegmentLogError::Unavailable,
+        Refusal::Trimmed { base } => SegmentLogError::Trimmed { base },
+        Refusal::TooLarge { max } => SegmentLogError::TooLarge { max },
+        Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
+        Refusal::Full => SegmentLogError::Full,
+        Refusal::Corrupted => SegmentLogError::Corrupted,
+        Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         Refusal::NotSilent { .. }
         | Refusal::FormatUnsupported
         | Refusal::HeadMoved { .. }
@@ -679,7 +679,7 @@ pub fn log_error(error: Refusal) -> DbLogError {
         | Refusal::CursorExpired { .. }
         | Refusal::Exhausted
         | Refusal::Uncommitted { .. }
-        | Refusal::Unreachable => DbLogError::Unavailable,
+        | Refusal::Unreachable => SegmentLogError::Unavailable,
     }
 }
 
@@ -687,13 +687,13 @@ pub fn log_error(error: Refusal) -> DbLogError {
 /// successor's promise. An unknown outcome (Logkeeper's `Fenced` after the batch was sent, among others) is
 /// `Unavailable`, never `Fenced`: the batch may be in the recovered end, which the writer's reseal settles before anything
 /// is re-sent.
-pub fn write_error(error: WriteError) -> DbLogError {
+pub fn write_error(error: WriteError) -> SegmentLogError {
     match error {
         WriteError::Definite(refusal) => log_error(refusal),
         WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => {
-            DbLogError::Equivocated { held: held.map(|held| *held), sent: *sent }
+            SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent }
         }
-        WriteError::Unknown(_) => DbLogError::Unavailable,
+        WriteError::Unknown(_) => SegmentLogError::Unavailable,
     }
 }
 
@@ -752,7 +752,7 @@ fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])>
     Ok((u64::from_be_bytes(*epoch), witnessed, rest))
 }
 
-/// The entry `bytes` as [`DbLog::frame`] laid it out.
+/// The entry `bytes` as [`SegmentLog::frame`] laid it out.
 pub fn unframe(bytes: &[u8]) -> Result<Framed> {
     let (payload, _) = commitment::StoredFrame::opened(bytes)?;
     unframe_payload(payload.ciphertext)
@@ -770,7 +770,7 @@ fn pack_record(bytes: &[u8]) -> Result<Vec<u8>> {
         return Ok(bytes.to_vec());
     }
     if bytes.len() > MAX_DECODED_RECORD_BYTES {
-        return Err(db_log_error(DbLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
+        return Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
     }
     let compressed = zstd::bulk::compress(&bytes, 1)
         .map_err(|error| Anomaly::fault("rtdb/log-record-compression", error.to_string()))?;
@@ -849,27 +849,27 @@ pub const SEGMENT_EXPIRED: &str = "rtdb/segment-expired";
 /// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
 pub const WRITER_EQUIVOCATED: &str = "rtdb/writer-equivocated";
 
-pub fn db_log_error(error: DbLogError) -> Anomaly {
+pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
     let (category, code) = match error {
-        DbLogError::Fenced | DbLogError::Unauthorized => {
+        SegmentLogError::Fenced | SegmentLogError::Unauthorized => {
             (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
         }
-        DbLogError::Expired => (AnomalyCategory::Unavailable, SEGMENT_EXPIRED),
-        DbLogError::Ended { split: true, .. } => return Anomaly::ended(),
-        DbLogError::Ended { split: false, .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
-        DbLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
-        DbLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_types::HISTORY_WINDOW),
-        DbLogError::TooLarge { .. } => {
+        SegmentLogError::Expired => (AnomalyCategory::Unavailable, SEGMENT_EXPIRED),
+        SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
+        SegmentLogError::Ended { split: false, .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
+        SegmentLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
+        SegmentLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_types::HISTORY_WINDOW),
+        SegmentLogError::TooLarge { .. } => {
             (AnomalyCategory::Incorrect, "rtdb/log-record-too-large")
         }
-        DbLogError::Full => (AnomalyCategory::Busy, "rtdb/log-full"),
-        DbLogError::NotFound => (AnomalyCategory::NotFound, "rtdb/unknown-database"),
-        DbLogError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/log-unavailable"),
-        DbLogError::Corrupted => (AnomalyCategory::Fault, "rtdb/log-corrupted"),
-        DbLogError::Equivocated { .. } => (AnomalyCategory::Interrupted, WRITER_EQUIVOCATED),
+        SegmentLogError::Full => (AnomalyCategory::Busy, "rtdb/log-full"),
+        SegmentLogError::NotFound => (AnomalyCategory::NotFound, "rtdb/unknown-database"),
+        SegmentLogError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/log-unavailable"),
+        SegmentLogError::Corrupted => (AnomalyCategory::Fault, "rtdb/log-corrupted"),
+        SegmentLogError::Equivocated { .. } => (AnomalyCategory::Interrupted, WRITER_EQUIVOCATED),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
-    if matches!(error, DbLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
+    if matches!(error, SegmentLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
 }
 
 /// The log's linearizable head and the last masking record at or below it, from one probe.

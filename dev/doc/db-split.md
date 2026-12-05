@@ -9,10 +9,10 @@ The writer dissolution used existing crates throughout.
 
 | Kernel band | Former writer source or responsibility | Current owner |
 |---|---|---|
-| 1 · log | `log_entry.rs` envelope, witnessed time and retained byte charge | `rtdb-log::db_log` |
+| 1 · log | `log_entry.rs` envelope, witnessed time and retained byte charge | `rtdb-log::segment_log` |
 | 1 · log | `log_ended.rs` checked loss evidence | `rtdb-types::lost_end::LostEnd` |
 | 1 · log | `multi/fresh.rs` raw head verification and concurrent fresh probes | `rtdb-log::checked_head` and `rtdb-log::FreshProbe` |
-| 1 · log | `replay.rs` bounded retained-prefix reads and `multi/suspension.rs` segment scans | `rtdb-log::db_log::DbLog` |
+| 1 · log | `replay.rs` bounded retained-prefix reads and `multi/suspension.rs` segment scans | `rtdb-log::segment_log::SegmentLog` |
 | 1 · log | `multi/fork.rs` fork head adoption, recovered fence ends and local parked segment lookup | `rtdb-log::DatabaseLog` and `rtdb-log::fenced_end` |
 | 2 · store | `domain/{versioned,unrooted,retirements,tags,custody_due,receipt_seals}.rs` object keys, codecs and I/O | `rtdb-storage::{versioned,unrooted,retirements,upload_tags,custody_due,receipt_seals}` |
 | 3 · keys | `domain/lineage.rs` birth records, lineage manifests, fork edges and loss links | `rtdb-crypt::lineage` |

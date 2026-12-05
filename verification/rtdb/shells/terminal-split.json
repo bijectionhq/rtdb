@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/db_log/commitment.rs"
+        "rust/crates/log/src/segment_log/commitment.rs"
       ],
       "require": {
         "a split reads the signed birth from the scoped head or the singleton birth batch": "fn fork_birth_evidence\\([\\s\\S]*?return registers\\.fork_birth\\(&self\\.db\\)\\.await\\.map_err\\(crate::log_anomaly\\);[\\s\\S]*?Predecessor::Root \\{ basis: RootBasis::Fork \\{ \\.\\. \\}, \\.\\. \\}[\\s\\S]*?SealedBirth::from_batch\\(self\\.frame_batch\\(&current, current\\.genesis\\.base\\)\\.await\\?\\)\\.map\\(Some\\)"

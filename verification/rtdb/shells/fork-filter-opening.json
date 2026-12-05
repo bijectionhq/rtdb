@@ -15,7 +15,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "the cold birth root keeps only the digest and ciphertext": "let\\s+at\\s+=\\s+rtdb_log::db_log::next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+\\(filter_digest,\\s+sealed_filter\\)\\s+=\\s+self\\.database\\.options\\.domain_storage\\s+\\.stage_fork_filter\\(child,\\s+fork\\.parent,\\s+at,\\s+filter\\)\\.await\\?;\\s+fork\\.filtered\\s+=\\s+Some\\(FilteredFork\\s+\\{\\s+owner:\\s+child,\\s+digest:\\s+root\\.digest,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+time:\\s+cut\\.system_time,\\s+filter_digest,\\s+sealed_filter,\\s+parent_root:\\s+parent_root\\.root,\\s+\\}\\);"
+        "the cold birth root keeps only the digest and ciphertext": "let\\s+at\\s+=\\s+rtdb_log::segment_log::next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+\\(filter_digest,\\s+sealed_filter\\)\\s+=\\s+self\\.database\\.options\\.domain_storage\\s+\\.stage_fork_filter\\(child,\\s+fork\\.parent,\\s+at,\\s+filter\\)\\.await\\?;\\s+fork\\.filtered\\s+=\\s+Some\\(FilteredFork\\s+\\{\\s+owner:\\s+child,\\s+digest:\\s+root\\.digest,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+time:\\s+cut\\.system_time,\\s+filter_digest,\\s+sealed_filter,\\s+parent_root:\\s+parent_root\\.root,\\s+\\}\\);"
       }
     },
     {
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/db_log/commitment.rs"
+        "rust/crates/log/src/segment_log/commitment.rs"
       ],
       "require": {
         "filter opening selects the ciphertext of the original signed position": "let\\s+Some\\(registers\\)\\s+=\\s+\\&self\\.scoped_heads\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+Some\\(birth\\)\\s+=\\s+registers\\.fork_birth\\(\\&self\\.db\\)\\.await\\.map_err\\(crate::log_anomaly\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+if\\s+!birth\\.frame\\.opening\\.header\\.birth\\.as_ref\\(\\)\\.is_some_and\\(\\|birth\\|\\s+birth\\.filter_digest\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+segment\\s+=\\s+SegmentRef::new\\(birth\\.witness\\.genesis\\.clone\\(\\)\\);\\s+let\\s+at\\s+=\\s+segment\\.genesis\\.base;\\s+let\\s+page\\s+=\\s+match\\s+self\\.reads\\.read\\(\\&segment,\\s+at,\\s+1\\)\\.await\\s+\\{[\\s\\S]*?let\\s+\\(_,\\s+record\\)\\s+=\\s+page\\.records\\.first\\(\\)\\.filter\\(\\|\\(position,\\s+_\\)\\|\\s+\\*position\\s+==\\s+at\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let\\s+frame\\s+=\\s+StoredFrame::decode\\(\\&record\\.bytes\\)\\?;\\s+if\\s+frame\\.opening\\s+!=\\s+birth\\.frame\\.opening\\s+\\|\\|\\s+record\\.plain_commit\\s+!=\\s+birth\\.frame\\.opening\\.commitment\\(\\)\\?\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+Ok\\(Some\\(\\(birth,\\s+record\\.bytes\\.slice_ref\\(frame\\.ciphertext\\)\\)\\)\\)",
@@ -49,7 +49,7 @@
         "rust/crates/writer/src/domain.rs"
       ],
       "require": {
-        "filter opening decrypts the checked birth and binds its filter and salt": "let\\s+Some\\(\\(birth,\\s+ciphertext\\)\\)\\s+=\\s+log\\.fork_birth_ciphertext\\(\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+at\\s+=\\s+birth\\.witness\\.genesis\\.base;\\s+let\\s+frame\\s+=\\s+\\&birth\\.frame\\.opening;\\s+let\\s+Some\\(\\(payload,\\s+rtdb_format::db_log::Record::Forked\\s+\\{\\s+filter:\\s+Some\\(filter\\),\\s+\\.\\.\\s+\\}\\)\\)\\s+=\\s+protection\\.open_payload\\(at,\\s+frame,\\s+\\&frame\\.commitment\\(\\)\\?,\\s+\\&ciphertext\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+header\\s+=\\s+frame\\.header\\.birth\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_types::seal_pack::malformed\\)\\?;\\s+payload\\.fork_filter_opening\\(filter,\\s+header\\)\\.map\\(Some\\)"
+        "filter opening decrypts the checked birth and binds its filter and salt": "let\\s+Some\\(\\(birth,\\s+ciphertext\\)\\)\\s+=\\s+log\\.fork_birth_ciphertext\\(\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+at\\s+=\\s+birth\\.witness\\.genesis\\.base;\\s+let\\s+frame\\s+=\\s+\\&birth\\.frame\\.opening;\\s+let\\s+Some\\(\\(payload,\\s+rtdb_format::log_record::Record::Forked\\s+\\{\\s+filter:\\s+Some\\(filter\\),\\s+\\.\\.\\s+\\}\\)\\)\\s+=\\s+protection\\.open_payload\\(at,\\s+frame,\\s+\\&frame\\.commitment\\(\\)\\?,\\s+\\&ciphertext\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+header\\s+=\\s+frame\\.header\\.birth\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_types::seal_pack::malformed\\)\\?;\\s+payload\\.fork_filter_opening\\(filter,\\s+header\\)\\.map\\(Some\\)"
       }
     },
     {
@@ -151,7 +151,7 @@
         "rust/crates/writer/src/domain.rs"
       ],
       "require": {
-        "staging and readback resolve the birth leaf in the child lineage": "let\\s+founder\\s+=\\s+lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\),\\s+parent\\)\\.await\\?;\\s+self\\.log_record_keys\\(database,\\s+founder\\)\\.stage_fork_filter\\(at\\.0,\\s+filter\\)\\.await[\\s\\S]*?let\\s+founder\\s+=\\s+lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\),\\s+database\\)\\.await\\?;\\s+let\\s+at\\s+=\\s+rtdb_log::db_log::next\\(logkeeper_contract::Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+self\\.log_record_keys\\(database,\\s+founder\\)\\.open_staged_fork_filter\\(at\\.0,\\s+\\&image\\.sealed_filter\\)\\.await\\?;"
+        "staging and readback resolve the birth leaf in the child lineage": "let\\s+founder\\s+=\\s+lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\),\\s+parent\\)\\.await\\?;\\s+self\\.log_record_keys\\(database,\\s+founder\\)\\.stage_fork_filter\\(at\\.0,\\s+filter\\)\\.await[\\s\\S]*?let\\s+founder\\s+=\\s+lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\),\\s+database\\)\\.await\\?;\\s+let\\s+at\\s+=\\s+rtdb_log::segment_log::next\\(logkeeper_contract::Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+self\\.log_record_keys\\(database,\\s+founder\\)\\.open_staged_fork_filter\\(at\\.0,\\s+\\&image\\.sealed_filter\\)\\.await\\?;"
       }
     }
   ]

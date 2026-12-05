@@ -95,7 +95,7 @@ pub use log_headers::{
     PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX,
 };
 
-pub mod db_log;
+pub mod log_record;
 mod fork_filter;
 pub mod funded_control;
 

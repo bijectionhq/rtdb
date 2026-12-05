@@ -611,7 +611,7 @@ impl Storage for FakeStorage {
                 let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control,
                     digest: [3; 32], birth: Some(birth) }, record_leaf: [7; 32] };
                 let commit = opening.commitment()?;
-                let bytes = rtdb_log::db_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode()?;
+                let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode()?;
                 let at = writer.segment().genesis.base;
                 writer.append(at, vec![Record::plain(bytes, commit)]).await.map_err(write_error)?;
             }
@@ -704,7 +704,7 @@ impl Storage for FakeStorage {
             } else { RestoreCutProof::Genesis });
             let cap = scope_change.cut_time_micros.map_or(rtdb_types::Timestamp::MIN, rtdb_types::Timestamp);
             let root = root_digest(&root_at(through));
-            let bytes = rtdb_format::db_log::Record::Restored {
+            let bytes = rtdb_format::log_record::Record::Restored {
                 position: to.position, cap: cap.0, at: through.0, root, kept: None, scope_change: Some(scope_change.clone()),
             }.encode()?;
             let frame_digest = rtdb_fold::digest::stored_frame_digest(&bytes);

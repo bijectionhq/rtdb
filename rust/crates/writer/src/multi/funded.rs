@@ -8,7 +8,7 @@
 use rtdb_log::no_writer;
 use std::sync::Arc;
 
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_fold::persisted::{ReadSet, prefetch};
 use rtdb_tx::{DecisionClock, funding_unsupported};
 use rtdb_tx::{

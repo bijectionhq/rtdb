@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use crate::pages::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use crate::live::LiveIndex;

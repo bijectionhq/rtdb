@@ -6,7 +6,7 @@ use std::sync::MutexGuard;
 
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadVersion, KeyDigest, Member, Next, NodeId,
-    Page, PoolId, Predecessor, Query, ReadResult, Reads, Record as DbLogRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
+    Page, PoolId, Predecessor, Query, ReadResult, Reads, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld};
@@ -55,7 +55,7 @@ impl Mem {
     fn set_time(&self, micros: i64) { self.world().set_time(micros) }
     fn skew(&self, keeper: logkeeper_contract::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
     fn limit_appends(&self, writer: KeyDigest, appends: usize) { self.world().limit_appends(writer, appends) }
-    fn accept_on_minority(&self, segment: SegmentId, record: DbLogRecord) { self.world().accept_on_minority(segment, record) }
+    fn accept_on_minority(&self, segment: SegmentId, record: KeeperRecord) { self.world().accept_on_minority(segment, record) }
     fn short_fence(&self, segment: SegmentId, replies: usize) { self.world().short_fence(segment, replies) }
     fn expire(&self, segment: SegmentId) { self.world().expire(segment) }
     fn silence(&self, writer: KeyDigest) { self.world().silence(writer) }
@@ -151,7 +151,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &MultiDatabase, m
     let segment = segment(handle).await;
     let at = Lsn(handle.reads.query(&segment).await.unwrap().target.0 + 1);
     use rtdb_tx::log_entry::RecordLog;
-    let mut entry = rtdb_log::db_log::Entry {
+    let mut entry = rtdb_log::segment_log::Entry {
         epoch: Epoch(writer.seat_status().head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(), fork_filter_digest: None,
     };
     log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None, 100).await.unwrap().record);
@@ -539,7 +539,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert!(frame.masking);
     assert_eq!(recorded.marker.frame_digest, rtdb_fold::digest::stored_frame_digest(&frame.bytes));
     let entry = restorer.db_log.decode(at, &frame.bytes).unwrap();
-    let rtdb_format::db_log::Record::Restored { scope_change: Some(bound), position, .. } = entry.record else {
+    let rtdb_format::log_record::Record::Restored { scope_change: Some(bound), position, .. } = entry.record else {
         panic!("a scoped restore record")
     };
     assert_eq!(position, cap);
@@ -1907,7 +1907,7 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
 
     for attempt in ["expired", "retried"] {
         let refused = database.writes().transact(&put(1, 1, attempt)).await.err().map(|error| (error.category, error.code));
-        assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, rtdb_log::db_log::SEGMENT_EXPIRED.into())), "{attempt}");
+        assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, rtdb_log::segment_log::SEGMENT_EXPIRED.into())), "{attempt}");
     }
     assert!(database.seat_status().needs_reseal());
 

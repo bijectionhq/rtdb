@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/db_log.rs"
+        "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
         "fresh read waits before deciding that a different hot segment fenced the seat": "(?s)let fresh = seat\\.log\\.reads\\.fresh\\(&seat\\.log\\.db\\)\\.await;.*?let own = match &fresh \\{\\s*Ok\\(Fresh::Hot \\{ segment, \\.\\. \\}\\) if segment\\.id != seat\\.writer\\.stand\\(\\)\\.segment\\.id => seat\\.writer\\.settled\\(\\)\\.await,\\s*_ => seat\\.writer\\.stand\\(\\),\\s*\\};\\s*match fresh \\{\\s*Ok\\(Fresh::Hot \\{ segment, query, \\.\\. \\}\\) if segment\\.id == own\\.segment\\.id",
@@ -53,12 +53,12 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = WriterEpoch \\{ epoch: rtdb_log::db_log::Epoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.seal_parked\\(version, parked\\.root\\.park\\(parked\\.chain\\)\\?, parked\\.recorded\\)\\.await"
+        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = WriterEpoch \\{ epoch: rtdb_log::segment_log::Epoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.seal_parked\\(version, parked\\.root\\.park\\(parked\\.chain\\)\\?, parked\\.recorded\\)\\.await"
       }
     },
     {
       "paths": [
-        "rust/crates/log/src/database_log.rs"
+        "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
         "the park seals the same database and version with its recorded cut": "let expected = observed\\.head\\.version;\\s*let seal = self\\.heads\\.seal\\(&self\\.db, expected, next\\.clone\\(\\)\\);\\s*let result = match \\(&next, cut\\) \\{\\s*\\(Next::Park \\{ through, \\.\\. \\}, Some\\(cut\\)\\) => PARK_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\), expected, \\*through, cut\\), seal\\)\\.await"

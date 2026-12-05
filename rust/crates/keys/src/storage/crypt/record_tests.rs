@@ -16,7 +16,7 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
     };
     kms.create(generation).await.unwrap();
     let contexts = [
-        Context::DbLog { lsn: 1 },
+        Context::LogRecord { lsn: 1 },
         Context::Manifest { epoch: 0, seq: 1 },
         Context::KeyTable { epoch: 0, seq: 1 },
         Context::KeyTable { epoch: 1, seq: 1 },

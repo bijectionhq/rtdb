@@ -14,7 +14,7 @@
 use std::time::Duration;
 use std::sync::Arc;
 
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_fold::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
@@ -123,7 +123,7 @@ impl Forks<'_> {
         let (keys, output) = self.database.options.units.publication(tag);
         let (root, _) = write_root(&catalog, &empty, through, &output).await?;
         keys.publish().await?;
-        let at = rtdb_log::db_log::next(Lsn(fork.at))?;
+        let at = rtdb_log::segment_log::next(Lsn(fork.at))?;
         let (filter_digest, sealed_filter) = self.database.options.domain_storage
             .stage_fork_filter(child, fork.parent, at, filter).await?;
         fork.filtered = Some(FilteredFork {

@@ -99,7 +99,7 @@ impl WriteView<'_> {
             return Ok(Some(WriterSeal { genesis, seal: None }));
         }
         let seal = seat.writer.committed_seal(head).await
-            .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?;
+            .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
         Ok(Some(WriterSeal { genesis, seal: Some(seal) }))
     }
 
@@ -113,7 +113,7 @@ impl WriteView<'_> {
         let stand = seat.stand();
         let Some(holding) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)); };
         let sealed = |seal| Ok(Some(WriterSeal { genesis: holding.genesis.clone(), seal: Some(seal) }));
-        let failed = |error| Err(rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)));
+        let failed = |error| Err(rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)));
         match seat.writer.committed_seal_holding(at).await {
             Ok(seal) => return sealed(seal),
             Err(Refusal::NotFound | Refusal::Needed { .. } | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => {}

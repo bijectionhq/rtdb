@@ -35,7 +35,7 @@ impl SeatLifecycle<'_> {
     /// answers `rtdb/log-unavailable`; to a park, before its fence, that is the tail moving, and it refuses as such.
     async fn tail_moving_or(&self, error: Anomaly) -> Anomaly {
         match self.database.db_log.fresh_head().await {
-            Ok(rtdb_log::db_log::FreshHead::Uncommitted) if error.code == "rtdb/log-unavailable" => tail_moving(),
+            Ok(rtdb_log::segment_log::FreshHead::Uncommitted) if error.code == "rtdb/log-unavailable" => tail_moving(),
             _ => error,
         }
     }
@@ -117,7 +117,7 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         self.database.seat_state.seating.held().ok_or_else(no_writer)?;
         let version = super::seat::seat_version(&seat).await?;
-        let writer_epoch = WriterEpoch { epoch: rtdb_log::db_log::Epoch(version.0) };
+        let writer_epoch = WriterEpoch { epoch: rtdb_log::segment_log::Epoch(version.0) };
         match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
             Ok(head) => {
                 self.database.seat_state.seating = Seating::Unseated;

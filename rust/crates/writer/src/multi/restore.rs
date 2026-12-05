@@ -6,7 +6,7 @@
 
 use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
-use rtdb_format::db_log::{KeptFork, Record};
+use rtdb_format::log_record::{KeptFork, Record};
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, Restore};
 use rtdb_keys::storage::receipt_seals;
 use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
@@ -24,7 +24,7 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 
 use super::{WriterEpoch, fork::{ForkHistory, Forks}};
-use rtdb_log::db_log::{Entry, Epoch, next};
+use rtdb_log::segment_log::{Entry, Epoch, next};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, restoring};
 use super::cut_evidence::archive_range;
 use rtdb_tx::log_entry::RecordLog;
@@ -225,7 +225,7 @@ impl Forks<'_> {
             Some((segment, _, frame)) => {
                 let batch = log.reads.plain_batch(segment, at).await.map_err(log_anomaly)?;
                 let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
-                    .map_err(rtdb_log::db_log::db_log_error)?.ok_or_else(invalid_restore)?;
+                    .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
                 (frame.clone(), accepted)
             },
             None => {
@@ -310,7 +310,7 @@ impl Forks<'_> {
         let archive = rtdb_keys::storage::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let range = archive_range(&segment, at);
         if !archive.contains(range).await? {
-            let opening = rtdb_log::db_log::commitment::StoredFrame::opening(&accepted)?;
+            let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
             let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &[opening])?;
             archive.keep(publication.store.as_ref(), range, pack).await?;
         }

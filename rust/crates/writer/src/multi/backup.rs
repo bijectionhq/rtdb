@@ -5,7 +5,7 @@
 //! What it keeps stays in the database's own files, so erasure reaches it as it reaches any other history.
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_fold::meta::{FoldMetaEffect, HeldPin};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};

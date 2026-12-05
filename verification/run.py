@@ -1373,7 +1373,7 @@ def main():
         "rust/crates/s3/src/versions.rs",
         "rust/crates/types/src/position.rs",
         "rust/crates/log/src/lib.rs",
-        "rust/crates/log/src/db_log.rs",
+        "rust/crates/log/src/segment_log.rs",
         "rust/crates/kafka/src/lib.rs",
         "rust/crates/keys/src/storage/cache.rs",
         "rust/crates/pg-source/src/driver.rs",

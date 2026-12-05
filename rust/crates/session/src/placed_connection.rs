@@ -136,7 +136,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         let placement = Arc::downgrade(&local);
         let capture = if linearizable {
             self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-            Some(QueryCapture::DbLog(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?)))
+            Some(QueryCapture::Log(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?)))
         } else { None };
         let basis = QueryBasis {
             snapshot: TimeBasis::default(), capture, resume_token: None,
@@ -273,7 +273,7 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
         let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
         let capture = open_log_sql(&attachment, At::Linearizable, clock.as_micros()?, cancellation).await?;
         self.node.attached_database(&self.database, Some(&capture.attachment))?;
-        Ok((TimeBasis::default(), Some(QueryCapture::DbLog(Arc::new(capture)))))
+        Ok((TimeBasis::default(), Some(QueryCapture::Log(Arc::new(capture)))))
     }
 }
 

@@ -4,7 +4,7 @@ use rtdb_fold::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
 use rtdb_keys::storage::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_types::store::read::KeyRange;
@@ -18,11 +18,11 @@ use rtdb_tx::transact::{
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::Basis};
 use uuid::Uuid;
 
-use rtdb_log::db_log::{DbLog, Epoch, db_log_error, next};
+use rtdb_log::segment_log::{SegmentLog, Epoch, segment_log_error, next};
 
 use rtdb_fold::catalog::roots::Catalogs;
 
-use rtdb_log::db_log::Entry;
+use rtdb_log::segment_log::Entry;
 use rtdb_tx::replay::{Committed, LogCoordinates};
 
 pub(crate) mod flush;
@@ -232,7 +232,7 @@ impl Writer {
 /// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
 pub struct MultiDatabase {
     options: MultiOptions,
-    db_log: DbLog,
+    db_log: SegmentLog,
     /// `options.units`, as an object store.
     store: Arc<dyn ObjectStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
@@ -269,7 +269,7 @@ impl MultiDatabase {
     /// A database over `db_log`, through `DomainStorage`. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
-        db_log: DbLog,
+        db_log: SegmentLog,
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     ) -> Result<Self> {
         if options.drift_micros < 0 {

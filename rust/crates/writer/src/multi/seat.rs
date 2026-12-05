@@ -7,13 +7,13 @@ use std::sync::Arc;
 use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, Versioned, WriteError, root_digest,
 };
-use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, db_log::Epoch};
+use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, segment_log::Epoch};
 use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::Pos};
 use uuid::Uuid;
 
 use super::{MultiDatabase, WriterEpoch};
-use rtdb_log::db_log::Seat;
+use rtdb_log::segment_log::Seat;
 
 use rtdb_tx::replay::Committed;
 
@@ -269,13 +269,13 @@ impl SeatLifecycle<'_> {
                 if filter.is_none() && fork.filtered_child(fork.parent, child).is_some() {
                     return Err(rtdb_types::seal_pack::malformed());
                 }
-                Some(rtdb_format::db_log::Record::Forked {
+                Some(rtdb_format::log_record::Record::Forked {
                     parent: fork.parent, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,
                 })
             }
             _ => None,
         };
-        let birth_at = is_fork.then(|| rtdb_log::db_log::next(opened)).transpose()?;
+        let birth_at = is_fork.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
         let state = self.database.state();
         Ok(Pos(state.coordinates.position(state.head)?))

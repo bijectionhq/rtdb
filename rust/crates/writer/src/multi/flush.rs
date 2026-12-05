@@ -8,7 +8,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::{PublishRecord, db_log::Record};
+use rtdb_format::{PublishRecord, log_record::Record};
 use rtdb_types::object_keys::published_object_key;
 use rtdb_fold::digest::{Digest, chain_link, chain_seed};
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
@@ -37,7 +37,7 @@ use super::{WriterEpoch, MultiDatabase};
 use rtdb_keys::storage::root_registry::RegisteredPin;
 use rtdb_keys::storage::retirements::{self, Retirement};
 use rtdb_fold::placed_roots::RootRef;
-use rtdb_log::db_log::next;
+use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
 const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
@@ -234,7 +234,7 @@ impl MultiDatabase {
     }
 }
 
-const _: () = assert!(rtdb_format::db_log::BATCH_SEAL_BYTES == logkeeper_contract::BATCH_SEAL_BYTES);
+const _: () = assert!(rtdb_format::log_record::BATCH_SEAL_BYTES == logkeeper_contract::BATCH_SEAL_BYTES);
 
 impl FlushWriter<'_> {
     /// Decides a worker's reply to `request` and appends it through the write pipeline when the catalog applies it.
@@ -392,15 +392,15 @@ impl FlushWriter<'_> {
 
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
     /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
-    async fn seal_tip(&mut self, writer_epoch: WriterEpoch) -> Result<[u8; rtdb_format::db_log::BATCH_SEAL_BYTES]> {
+    async fn seal_tip(&mut self, writer_epoch: WriterEpoch) -> Result<[u8; rtdb_format::log_record::BATCH_SEAL_BYTES]> {
         let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
         if self.database.state().head < base {
             self.database.writes().append_group(writer_epoch, vec![Record::Beacon]).await?;
         }
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let seal = seat.writer.committed_seal(self.database.state().head).await
-            .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?;
-        let mut bytes = Vec::with_capacity(rtdb_format::db_log::BATCH_SEAL_BYTES);
+            .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
+        let mut bytes = Vec::with_capacity(rtdb_format::log_record::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
         bytes.try_into().map_err(|_| Anomaly::fault("rtdb/flush", "A batch seal is not a flush cut seal's size"))
     }
@@ -673,7 +673,7 @@ impl FlushWriter<'_> {
         };
         self.database.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        use rtdb_log::db_log::DropCoveredError;
+        use rtdb_log::segment_log::DropCoveredError;
 
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
@@ -687,8 +687,8 @@ impl FlushWriter<'_> {
         match result {
             Ok(()) => {}
             Err(DropCoveredError::Evidence(error)) => return Err(error),
-            Err(DropCoveredError::Log(rtdb_log::DbLogError::Unavailable)) => {
-                return Err(rtdb_log::db_log::db_log_error(rtdb_log::DbLogError::Unavailable));
+            Err(DropCoveredError::Log(rtdb_log::SegmentLogError::Unavailable)) => {
+                return Err(rtdb_log::segment_log::segment_log_error(rtdb_log::SegmentLogError::Unavailable));
             }
             Err(DropCoveredError::Log(error)) => return Err(self.database.writes().mutation_failed(error)),
         }
@@ -774,9 +774,9 @@ impl FlushRead<'_> {
 
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
-        match self.database.db_log.fresh_head().await.and_then(rtdb_log::db_log::FreshHead::committed).map_err(rtdb_log::db_log::db_log_error)? {
-            rtdb_log::db_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
-            rtdb_log::db_log::FreshHead::Fenced | rtdb_log::db_log::FreshHead::Uncommitted => Err(rtdb_log::no_writer()),
+        match self.database.db_log.fresh_head().await.and_then(rtdb_log::segment_log::FreshHead::committed).map_err(rtdb_log::segment_log::segment_log_error)? {
+            rtdb_log::segment_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
+            rtdb_log::segment_log::FreshHead::Fenced | rtdb_log::segment_log::FreshHead::Uncommitted => Err(rtdb_log::no_writer()),
         }
     }
 
@@ -896,7 +896,7 @@ impl FlushRead<'_> {
             (Some(seal), Some(predecessor)) if through < stand.segment.genesis.base => logkeeper_contract::Checkpoint::committed_from(
                 predecessor.genesis.header(), through, seal.chain, digest, last_masking, seal),
             _ => seat.writer.checkpoint(through, digest, last_masking).await
-                .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?,
+                .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
         };
         rtdb_fold::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
@@ -974,14 +974,14 @@ impl FlushRead<'_> {
     }
 }
 
-fn flush_chain_scan_error(error: rtdb_log::db_log::ScanError) -> Anomaly {
-    use rtdb_log::{DbLogError, db_log::{ScanError, db_log_error}};
+fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) -> Anomaly {
+    use rtdb_log::{SegmentLogError, segment_log::{ScanError, segment_log_error}};
 
     match error {
-        ScanError::Trimmed { floor } => db_log_error(DbLogError::Trimmed { base: floor }),
+        ScanError::Trimmed { floor } => segment_log_error(SegmentLogError::Trimmed { base: floor }),
         ScanError::Gap => Anomaly::fault("rtdb/flush-chain", "The log page skips a record of the chain"),
         ScanError::Regressed => Anomaly::fault("rtdb/flush-chain", "The log moved backwards while reading the chain"),
-        ScanError::Read(error) => db_log_error(error),
+        ScanError::Read(error) => segment_log_error(error),
     }
 }
 
@@ -1050,7 +1050,7 @@ pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
 
 #[cfg(test)]
 mod scan_tests {
-    use rtdb_log::{DbLogError, db_log::ScanError};
+    use rtdb_log::{SegmentLogError, segment_log::ScanError};
 
     use super::*;
 
@@ -1062,6 +1062,6 @@ mod scan_tests {
             assert_eq!(fault.code, "rtdb/flush-chain");
         }
         assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_types::HISTORY_WINDOW);
-        assert_eq!(flush_chain_scan_error(ScanError::Read(DbLogError::Unavailable)).code, "rtdb/log-unavailable");
+        assert_eq!(flush_chain_scan_error(ScanError::Read(SegmentLogError::Unavailable)).code, "rtdb/log-unavailable");
     }
 }

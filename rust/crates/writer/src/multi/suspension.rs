@@ -4,8 +4,8 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
-use rtdb_format::db_log::Record;
-use rtdb_log::{DbLogError, db_log::{FindTxError, ScanError, db_log_error}};
+use rtdb_format::log_record::Record;
+use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, segment_log_error}};
 use rtdb_types::{Anomaly, Result};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
@@ -218,9 +218,9 @@ impl WriteView<'_> {
 
 fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
     match error {
-        FindTxError::Scan(ScanError::Trimmed { floor }) => Err(db_log_error(DbLogError::Trimmed { base: floor })),
+        FindTxError::Scan(ScanError::Trimmed { floor }) => Err(segment_log_error(SegmentLogError::Trimmed { base: floor })),
         FindTxError::Scan(ScanError::Gap | ScanError::Regressed) => Ok(None),
-        FindTxError::Scan(ScanError::Read(error)) => Err(db_log_error(error)),
+        FindTxError::Scan(ScanError::Read(error)) => Err(segment_log_error(error)),
         FindTxError::Predicate(error) => Err(error),
     }
 }
@@ -258,7 +258,7 @@ mod scan_tests {
         }
         let trimmed = suspended_scan_error(FindTxError::Scan(ScanError::Trimmed { floor: Lsn(3) }));
         assert_eq!(trimmed.unwrap_err().code, rtdb_types::HISTORY_WINDOW);
-        let read = suspended_scan_error(FindTxError::Scan(ScanError::Read(DbLogError::Unavailable)));
+        let read = suspended_scan_error(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable)));
         assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
         let predicate = Anomaly::fault("test/predicate", "A malformed transaction");
         assert_eq!(suspended_scan_error(FindTxError::Predicate(predicate)).unwrap_err().code, "test/predicate");

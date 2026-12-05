@@ -18,7 +18,7 @@ mod select;
 mod laws;
 mod projections;
 
-#[path = "../../../rust/crates/log/src/db_log/replay_order.rs"]
+#[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
 mod replay_order;
 
 mod journal_checkpoint;

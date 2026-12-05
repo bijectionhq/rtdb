@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use rtdb_store::directory::registers::masking_mark::MaskingMark;
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_reclaim::erase::{receipt::armed_deadline, rotation::retirement_deadline};
 use rtdb_tx::transact::{Op, Receipt, ScopedTransact, Transact, Window};
 use rtdb_types::transaction_api::settlement::Erasure;

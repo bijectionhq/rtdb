@@ -8,7 +8,7 @@
         "a trimmed prefix needs a published root or a fork basis at its floor": "(?s)let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map.*?Record::RootPublish\\(root_publish\\).*?let forked = match decoded\\.first\\(\\).*?Record::Forked \\{.*?if first == floor(?: && [^\\n]*?)? =>.*?if root\\.is_none\\(\\) && forked\\.is_none\\(\\) && floor != Lsn\\(1\\) \\{\\s*return Err",
         "replay refuses until the applied position reaches the selected end": "(?s)for Retained \\{ at, entry: \\(entry, charge, exact\\), digest \\} in decoded \\{.*?state\\.apply\\(at, entry, charge\\).*?if state\\.head < end \\{\\s*return Err",
         "resuming rechecks the applied record before extending the prefix": "match\\s+state\\.replayed\\(db_log,\\s+lsn,\\s+\\&bytes\\)\\.await\\s+\\{\\s+Ok\\(true\\)\\s+=>\\s+state\\.tail\\s+=\\s+Some\\(Sha256::digest\\(\\&bytes\\)\\.into\\(\\)\\),\\s+Ok\\(false\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(ReplayError::failed\\(error,\\s+Some\\(state\\)\\)\\),\\s+\\}",
-        "replay uses the applied-record comparison": "async fn replayed\\(&self, db_log: &DbLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<bool> \\{\\s*self\\.applied_log_head\\(\\)\\.matches\\(db_log, lsn, bytes\\)\\s*\\}",
+        "replay uses the applied-record comparison": "async fn replayed\\(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<bool> \\{\\s*self\\.applied_log_head\\(\\)\\.matches\\(db_log, lsn, bytes\\)\\s*\\}",
         "continued replay checks its next position before decoding": "(?s)let mut records = db_log\\.records\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{\\s*let \\(lsn, bytes\\) = match record \\{\\s*Ok\\(record\\) => record,.*?Err\\(error\\) => return Err\\(replay_scan_failure\\(error, Some\\(state\\)\\)\\),.*?let \\(entry, charge\\) = match db_log\\.decode_charged\\(lsn, &bytes\\)",
         "open chooses a root only after reading the bounded retained frames": "let \\(floor, decoded\\) = db_log\\.read_retained\\(end, \\|lsn, bytes\\| \\{\\s*let \\(entry, charge\\) = db_log\\.decode_charged\\(lsn, bytes\\)\\?;\\s*Ok\\(\\(entry, charge, crate::log_entry::frame_evidence\\(bytes\\)\\?\\.0\\)\\)\\s*\\}\\)\\.await\\s*\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s*let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map"
       },
@@ -26,10 +26,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/db_log/retained.rs"
+        "rust/crates/log/src/segment_log/retained.rs"
       ],
       "require": {
-        "open bounds each retained frame by the selected end before decoding it": "(?s)async fn read_retained<T>\\(&self, end: Lsn, decode:.*?let mut records = self\\.records\\(from\\.\\.=end\\);.*?while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{\\s*let \\(lsn, bytes\\) = match record \\{\\s*Ok\\(record\\) => record,.*?Err\\(ScanError::Gap\\) => return Err\\(db_log_error\\(DbLogError::Unavailable\\)\\),.*?let entry = decode\\(lsn, &bytes\\)\\?;"
+        "open bounds each retained frame by the selected end before decoding it": "(?s)async fn read_retained<T>\\(&self, end: Lsn, decode:.*?let mut records = self\\.records\\(from\\.\\.=end\\);.*?while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{\\s*let \\(lsn, bytes\\) = match record \\{\\s*Ok\\(record\\) => record,.*?Err\\(ScanError::Gap\\) => return Err\\(segment_log_error\\(SegmentLogError::Unavailable\\)\\),.*?let entry = decode\\(lsn, &bytes\\)\\?;"
       }
     },
     {
@@ -86,10 +86,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/db_log/scan.rs"
+        "rust/crates/log/src/segment_log/scan.rs"
       ],
       "require": {
-        "the shared scan validates each position against its page and selected end": "\\s*if !replay_order::admits_page_position\\(current\\.floor\\.0, current\\.head\\.0, end\\.0, expected\\.0, at\\.0\\) \\{\\s*return Err\\(match at\\.cmp\\(&expected\\) \\{\\s*Ordering::Less => ScanError::Regressed,\\s*Ordering::Greater => ScanError::Gap,\\s*Ordering::Equal => ScanError::Read\\(DbLogError::Corrupted\\),\\s*\\}\\);\\s*\\}\\s*let floor = current\\.floor;\\s*let cursor = match replay_order::after_page\\(expected\\.0, at\\.0, end\\.0\\) \\{\\s*replay_order::PageProgress::Complete => None,\\s*replay_order::PageProgress::Fetch\\(from\\) => Some\\(Lsn\\(from\\)\\),\\s*replay_order::PageProgress::Unavailable => return Err\\(ScanError::Gap\\),\\s*\\};\\s*Ok\\(Some\\(\\(\\(\\(at, bytes\\), floor\\), \\(read, cursor, page\\)\\)\\)\\)"
+        "the shared scan validates each position against its page and selected end": "\\s*if !replay_order::admits_page_position\\(current\\.floor\\.0, current\\.head\\.0, end\\.0, expected\\.0, at\\.0\\) \\{\\s*return Err\\(match at\\.cmp\\(&expected\\) \\{\\s*Ordering::Less => ScanError::Regressed,\\s*Ordering::Greater => ScanError::Gap,\\s*Ordering::Equal => ScanError::Read\\(SegmentLogError::Corrupted\\),\\s*\\}\\);\\s*\\}\\s*let floor = current\\.floor;\\s*let cursor = match replay_order::after_page\\(expected\\.0, at\\.0, end\\.0\\) \\{\\s*replay_order::PageProgress::Complete => None,\\s*replay_order::PageProgress::Fetch\\(from\\) => Some\\(Lsn\\(from\\)\\),\\s*replay_order::PageProgress::Unavailable => return Err\\(ScanError::Gap\\),\\s*\\};\\s*Ok\\(Some\\(\\(\\(\\(at, bytes\\), floor\\), \\(read, cursor, page\\)\\)\\)\\)"
       }
     }
   ]

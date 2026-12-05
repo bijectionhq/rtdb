@@ -116,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_log.rs"
+        "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
         "park installs its cut under the same database version and through": "pub async fn seal_parked\\([\\s\\S]*?if !matches!\\(next, Next::Park \\{ \\.\\. \\}\\) \\{ return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\); \\}\\s*self\\.seal_with_cut\\(version, next, Some\\(cut\\)\\)\\.await\\.map\\(Sealed::into_head\\)[\\s\\S]*?let expected = observed\\.head\\.version;\\s*let seal = self\\.heads\\.seal\\(&self\\.db, expected, next\\.clone\\(\\)\\);\\s*let result = match \\(&next, cut\\) \\{\\s*\\(Next::Park \\{ through, \\.\\. \\}, Some\\(cut\\)\\) => PARK_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\), expected, \\*through, cut\\), seal\\)\\.await"
@@ -150,7 +150,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_log.rs"
+        "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
         "moved adoption scopes its evidence to the destination and exact position": "ADOPT_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\),\\s+through,\\s+cut\\),\\s+self\\.adopt\\(root,\\s+through,\\s+chain,\\s+basis,\\s+last_masking,\\s+after\\)\\)\\.await"

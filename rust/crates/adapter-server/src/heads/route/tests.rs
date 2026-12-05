@@ -97,7 +97,7 @@ fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_types::frame_head
     let header = FrameHeader { recorded_micros, kind, digest: hiding_digest(&salt, bytes), birth };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
-    let bytes = rtdb_log::db_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode().unwrap();
+    let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode().unwrap();
     Record::plain(bytes, commit)
 }
 
@@ -557,7 +557,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 
     let openings = (1_u64..=2).map(|at| {
         let record = evidence_record(&at.to_be_bytes());
-        rtdb_log::db_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening
+        rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening
     }).collect::<Vec<_>>();
     let packed = rtdb_types::seal_pack::encode(&first.genesis, &old, &openings).unwrap();
     assert!(!packed.windows(32).any(|window| window == [6; 32]));
@@ -972,7 +972,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let store = Arc::new(MemoryStore::default());
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let record = evidence_record(&bytes);
-    let opening = rtdb_log::db_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
+    let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
     let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &[opening]).unwrap();
     Archive::new(store.as_ref(), "domain", db.0)
         .keep(store.as_ref(), SegmentRange { first: 1, last: 1, segment: segment.id.0 }, pack).await.unwrap();

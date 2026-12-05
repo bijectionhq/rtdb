@@ -121,7 +121,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/db_log/wire.rs"
+        "rust/crates/format/src/log_record/wire.rs"
       ],
       "require": {
         "both log encoding and decoding refuse unmarked derivations": "Publish\\(record\\)\\s+=>\\s+\\{\\s+record\\.check_planned\\(\\)\\?;\\s+Kind::Publish\\(record\\.into\\(\\)\\)\\s+\\}[\\s\\S]*?Kind::Publish\\(publication\\)\\s+=>\\s+\\{\\s+let\\s+record:\\s+crate::PublishRecord\\s+=\\s+publication\\.try_into\\(\\)\\?;\\s+record\\.check_planned\\(\\)\\?;\\s+Self::Publish\\(record\\)\\s+\\}"

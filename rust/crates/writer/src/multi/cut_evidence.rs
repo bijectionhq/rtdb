@@ -124,7 +124,7 @@ impl WriteView<'_> {
         let mut seals = Vec::new();
         let mut openings = Vec::new();
         while after < through {
-            let at = rtdb_log::db_log::next(after)?;
+            let at = rtdb_log::segment_log::next(after)?;
             let batch = log.frame_batch(segment, at).await?;
             let seal = batch.witness.seal.ok_or_else(invalid_evidence)?;
             if seal.previous_last != after || seal.last > through { return Err(invalid_evidence()); }
@@ -162,7 +162,7 @@ impl WriteView<'_> {
                     batch = Some(log.reads.plain_batch(segment, at).await.map_err(log_error)?);
                 }
                 self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
-                next = rtdb_log::db_log::next(at)?;
+                next = rtdb_log::segment_log::next(at)?;
             }
         }
         Ok(())
@@ -194,7 +194,7 @@ impl super::MultiDatabase {
                     if at != next { return Err(invalid_evidence()); }
                     let digest = rtdb_tx::log_entry::frame_evidence(&record.bytes)?.0;
                     self.committed.as_mut().ok_or_else(rtdb_log::no_writer)?.index_frame(at, digest);
-                    next = rtdb_log::db_log::next(at)?;
+                    next = rtdb_log::segment_log::next(at)?;
                 }
                 if next == start { return Err(invalid_evidence()); }
             }

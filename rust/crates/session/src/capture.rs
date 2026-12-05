@@ -69,18 +69,18 @@ impl<A> std::fmt::Debug for TransactionCapture<A> {
 }
 
 pub enum QueryCapture<A, R> {
-    DbLog(Arc<LogQueryCapture<A, R>>),
+    Log(Arc<LogQueryCapture<A, R>>),
     Transaction(Arc<TransactionCapture<A>>),
 }
 
 impl<A, R> QueryCapture<A, R> {
-    pub fn is_log(&self) -> bool { matches!(self, Self::DbLog(_)) }
+    pub fn is_log(&self) -> bool { matches!(self, Self::Log(_)) }
 }
 
 impl<A, R> Clone for QueryCapture<A, R> {
     fn clone(&self) -> Self {
         match self {
-            Self::DbLog(read) => Self::DbLog(Arc::clone(read)),
+            Self::Log(read) => Self::Log(Arc::clone(read)),
             Self::Transaction(read) => Self::Transaction(Arc::clone(read)),
         }
     }
@@ -89,7 +89,7 @@ impl<A, R> Clone for QueryCapture<A, R> {
 impl<A, R: HeldQueryRead> std::fmt::Debug for QueryCapture<A, R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::DbLog(read) => f.debug_tuple("DbLog").field(read).finish(),
+            Self::Log(read) => f.debug_tuple("Log").field(read).finish(),
             Self::Transaction(read) => f.debug_tuple("Transaction").field(read).finish(),
         }
     }
@@ -98,7 +98,7 @@ impl<A, R: HeldQueryRead> std::fmt::Debug for QueryCapture<A, R> {
 impl<A, R> PartialEq for QueryCapture<A, R> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::DbLog(left), Self::DbLog(right)) => Arc::ptr_eq(left, right),
+            (Self::Log(left), Self::Log(right)) => Arc::ptr_eq(left, right),
             (Self::Transaction(left), Self::Transaction(right)) => Arc::ptr_eq(left, right),
             _ => false,
         }
@@ -110,7 +110,7 @@ impl<A, R> Eq for QueryCapture<A, R> {}
 impl<A: Send + Sync + 'static, R: HeldQueryRead> SessionCapture for QueryCapture<A, R> {
     fn clock_floor(&self) -> Option<rtdb_types::Instant> {
         match self {
-            Self::DbLog(db_log) => Some(db_log.read.cut().system_time.into()),
+            Self::Log(db_log) => Some(db_log.read.cut().system_time.into()),
             Self::Transaction(_) => None,
         }
     }

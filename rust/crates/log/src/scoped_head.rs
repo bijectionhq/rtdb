@@ -463,7 +463,7 @@ async fn recovered_cut(log: &Log, codec: &CutCodec, segment: &SegmentRef, at: Ls
         let first = records.first().ok_or_else(malformed)?.0;
         for (lsn, record) in records.into_iter().rev() {
             let batch = log.plain_batch(segment, lsn).await.map_err(unreadable)?;
-            crate::db_log::commitment::verify_opening(segment, lsn, &record, &batch)
+            crate::segment_log::commitment::verify_opening(segment, lsn, &record, &batch)
                 .map_err(|error| RegisterError::Failed(error.to_string()))?;
             let (digest, time) = frame(&record.bytes)?;
             if lsn == at { cut.frame_digest = Some(digest); }
@@ -481,7 +481,7 @@ async fn recovered_cut(log: &Log, codec: &CutCodec, segment: &SegmentRef, at: Ls
                         let page = log.read(segment, original, 1).await.map_err(unreadable)?;
                         let (_, record) = page.records.first().filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?;
                         let batch = log.plain_batch(segment, original).await.map_err(unreadable)?;
-                        crate::db_log::commitment::verify_opening(segment, original, record, &batch)
+                        crate::segment_log::commitment::verify_opening(segment, original, record, &batch)
                             .map_err(|error| RegisterError::Failed(error.to_string()))?;
                         let (_, FrameTime::Pending(time)) = frame(&record.bytes)? else { return Err(malformed()); };
                         time

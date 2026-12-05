@@ -44,9 +44,9 @@ impl TryFrom<WireForkFilter> for ForkFilter {
         let filter = match wire.selection {
             Some(Selection::Prefix(key)) => Self::Prefix(key),
             Some(Selection::Range(range)) => Self::Range { start: range.start, end: range.end },
-            None => return Err(crate::db_log::invalid("A fork filter requires a key prefix or range")),
+            None => return Err(crate::log_record::invalid("A fork filter requires a key prefix or range")),
         };
-        filter.check().map_err(|_| crate::db_log::invalid("A fork range's end must lie above its start"))?;
+        filter.check().map_err(|_| crate::log_record::invalid("A fork range's end must lie above its start"))?;
         Ok(filter)
     }
 }

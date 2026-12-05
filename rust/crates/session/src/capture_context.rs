@@ -35,7 +35,7 @@ where
     Open: Future<Output = Result<LogQueryCapture<A, QueryHead>>>,
 {
     let log_capture = match capture {
-        Some(QueryCapture::DbLog(capture)) => {
+        Some(QueryCapture::Log(capture)) => {
             if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
             Arc::clone(capture)
         }

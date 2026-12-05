@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_log::db_log::DbLog;
+use rtdb_log::segment_log::SegmentLog;
 
 use crate::{MultiDatabase, MultiOptions};
 use rtdb_fold::catalog::roots::FollowedSuccessors;
@@ -380,7 +380,7 @@ impl DomainStorage {
             adapter_receipt_retention: self.options.adapter_receipt_retention,
             erase_inflight: self.options.erase_inflight,
         };
-        let db_log = DbLog::new(db_id).with_record_protection(Arc::new(crate::record_protection::LogRecordProtection {
+        let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(crate::record_protection::LogRecordProtection {
             keys: self.log_record_keys(db_id, founder), registers: self.directory_registers.clone(),
         }));
         MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))
@@ -418,7 +418,7 @@ impl DomainStorage {
 
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
-        let at = rtdb_log::db_log::next(logkeeper_contract::Lsn(fork.at))?;
+        let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
         let opening = self.log_record_keys(database, founder).open_staged_fork_filter(at.0, &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
         if fork_filter_digest(&opening.salt, &opening.filter)? != image.filter_digest {
@@ -436,7 +436,7 @@ impl DomainStorage {
         };
         let at = birth.witness.genesis.base;
         let frame = &birth.frame.opening;
-        let Some((payload, rtdb_format::db_log::Record::Forked { filter: Some(filter), .. })) =
+        let Some((payload, rtdb_format::log_record::Record::Forked { filter: Some(filter), .. })) =
             protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
         else { return Ok(None); };
         let header = frame.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;

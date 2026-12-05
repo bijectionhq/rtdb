@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/db_log.rs"
+        "rust/crates/log/src/segment_log.rs"
       ],
       "forbid": {
         "uncommitted trim on the generic log port": "\\bfn trim_before\\s*\\("

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rtdb_log::db_log::{FindTxError, ScanError, db_log_error};
+use rtdb_log::segment_log::{FindTxError, ScanError, segment_log_error};
 use rtdb_fold::meta::erase_inflight::EraseInflight;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_keys::storage::ObjectStore;
@@ -59,7 +59,7 @@ impl ErasureView<'_> {
         if start >= head { return Ok(Some(false)); }
         let first = logkeeper_contract::Lsn(start.0 + 1);
         let found = self.database.db_log.find_tx(first..=head, |at, bytes| {
-            if let rtdb_format::db_log::Record::Tx { payload, .. } = self.database.db_log.decode(at, bytes)?.record
+            if let rtdb_format::log_record::Record::Tx { payload, .. } = self.database.db_log.decode(at, bytes)?.record
                 && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
             {
                 return Ok(tx.receipt().key == key);
@@ -74,7 +74,7 @@ fn committed_attempt(found: std::result::Result<Option<logkeeper_contract::Lsn>,
     match found {
         Ok(at) => Ok(Some(at.is_some())),
         Err(FindTxError::Scan(ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed)) => Ok(None),
-        Err(FindTxError::Scan(ScanError::Read(error))) => Err(db_log_error(error)),
+        Err(FindTxError::Scan(ScanError::Read(error))) => Err(segment_log_error(error)),
         Err(FindTxError::Predicate(error)) => Err(error),
     }
 }
@@ -82,7 +82,7 @@ fn committed_attempt(found: std::result::Result<Option<logkeeper_contract::Lsn>,
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::Lsn;
-    use rtdb_log::DbLogError;
+    use rtdb_log::SegmentLogError;
 
     use super::*;
 
@@ -93,7 +93,7 @@ mod tests {
         for error in [ScanError::Trimmed { floor: Lsn(3) }, ScanError::Gap, ScanError::Regressed] {
             assert_eq!(committed_attempt(Err(FindTxError::Scan(error))).unwrap(), None);
         }
-        let read = committed_attempt(Err(FindTxError::Scan(ScanError::Read(DbLogError::Unavailable))));
+        let read = committed_attempt(Err(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable))));
         assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
         let predicate = rtdb_types::Anomaly::fault("test/predicate", "A malformed transaction");
         assert_eq!(committed_attempt(Err(FindTxError::Predicate(predicate))).unwrap_err().code, "test/predicate");

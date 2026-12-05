@@ -1,8 +1,8 @@
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_keys::record_payload::{RecordKeys, RecordPayload};
-use rtdb_log::db_log::commitment::RecordProtection;
+use rtdb_log::segment_log::commitment::RecordProtection;
 use rtdb_types::{Anomaly, Result, frame_header::{ForkBirthRecord, FrameKind, FrameOpening}};
 
 pub(crate) struct LogRecordProtection {

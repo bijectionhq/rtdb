@@ -316,7 +316,7 @@ An exclusive before-cutoff decision needs evidence bound to its own append or or
 An earlier append's upper endpoint bounds that earlier append.
 The recovery gate needs a replacement quorum with an upper endpoint below the previous lower endpoint, a refused carrying append and a crash between the original and its terminal.
 The current format floor declares the earlier witness and receipt layouts unreadable.
-The cutover gate still needs a prior-format root with a nonempty witness and a committed retry receipt, and a typed format refusal before a new effect can be ordered. [Decision and replay obligation](../rust/crates/log/src/signed_time.rs) · [Log envelope](../rust/crates/log/src/db_log.rs) · [Format floor](../rust/crates/format/src/format_floor.rs)
+The cutover gate still needs a prior-format root with a nonempty witness and a committed retry receipt, and a typed format refusal before a new effect can be ordered. [Decision and replay obligation](../rust/crates/log/src/signed_time.rs) · [Log envelope](../rust/crates/log/src/segment_log.rs) · [Format floor](../rust/crates/format/src/format_floor.rs)
 
 **Start from:** `replication/src/{admission,admission_step,driver,appender}.rs`, `tx/src/{resolver,system_time}.rs`; Verus areas `replica_admission`, `system_time`.
 

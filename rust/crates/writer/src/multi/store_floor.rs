@@ -1,5 +1,5 @@
 use rtdb_log::no_writer;
-use rtdb_format::db_log::{Record, StorePurgeClock};
+use rtdb_format::log_record::{Record, StorePurgeClock};
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold::store::{StoreView};
 use rtdb_fold::meta::store_rows::store_table;
@@ -9,7 +9,7 @@ use rtdb_fold::persisted::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 use super::store_hold::StoreRetention;
-use super::{WriterEpoch, Lsn, db_log_error, next};
+use super::{WriterEpoch, Lsn, segment_log_error, next};
 
 impl StoreRetention<'_> {
     /// Advisory preflight at the settled Multi writer prefix. Durable
@@ -101,7 +101,7 @@ impl StoreRetention<'_> {
 
     pub(super) async fn require_store_writer_prefix(&mut self, writer_epoch: WriterEpoch, head: Lsn) -> Result<()> {
         // A successor can fence the writer without adding any log record.
-        let Some(confirmed) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(db_log_error)? else {
+        let Some(confirmed) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(segment_log_error)? else {
             self.database.seat_state.epoch = None;
             self.database.writes().withdraw_writer();
             return Err(no_writer());

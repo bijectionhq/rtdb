@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/db_log/wire.rs"
+        "rust/crates/format/src/log_record/wire.rs"
       ],
       "require": {
         "format 141 carries the two inherited proofs as distinct arms": "RestoreCutProof::ForkBirth\\(birth\\)\\s+=>\\s+RestoreProof::ForkBirth\\(birth\\.clone\\(\\)\\),\\s+RestoreCutProof::DeclaredLoss\\(loss\\)\\s+=>\\s+RestoreProof::DeclaredLoss\\(RestoreLoss\\s+\\{\\s+predecessor:\\s+loss\\.predecessor\\.to_vec\\(\\),\\s+basis:\\s+loss\\.basis\\.clone\\(\\),\\s+\\}\\),[\\s\\S]*?RestoreProof::ForkBirth\\(birth\\)\\s+=>\\s+RestoreCutProof::ForkBirth\\(birth\\),\\s+RestoreProof::DeclaredLoss\\(loss\\)\\s+=>\\s+RestoreCutProof::DeclaredLoss\\(DeclaredLossBasis\\s+\\{\\s+predecessor:\\s+loss\\.predecessor\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?,\\s+basis:\\s+loss\\.basis,\\s+\\}\\),"

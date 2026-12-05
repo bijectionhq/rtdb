@@ -10,11 +10,11 @@ use std::{
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
-use rtdb_log::DbLogError;
+use rtdb_log::SegmentLogError;
 use rtdb_store::directory::{Cell, Db, Registers};
-use rtdb_log::db_log::Epoch;
+use rtdb_log::segment_log::Epoch;
 use rtdb_keys::storage::crypt::tokens::{TokenAuthority, VerifiedClaims};
-use rtdb_format::{PublishRecord, db_log::Record};
+use rtdb_format::{PublishRecord, log_record::Record};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
 };
@@ -41,7 +41,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_tx::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
-use rtdb_log::db_log::retained_charge;
+use rtdb_log::segment_log::retained_charge;
 
 use rtdb_tx::log_entry::RecordLog;
 
@@ -49,7 +49,7 @@ use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn,
-    DbLog, Uuid, Writer, missing_receipt, next,
+    SegmentLog, Uuid, Writer, missing_receipt, next,
     store_hold::StoreReadPoint,
     envelope, erasure_pending, obligation_sink, terminal_outcome,
 };
@@ -556,7 +556,7 @@ pub(super) struct Append {
 }
 
 pub(super) struct Authority {
-    db_log: DbLog,
+    db_log: SegmentLog,
     quarantine_registers: Option<Registers>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub(super) writer_epoch: WriterEpoch,
@@ -662,7 +662,7 @@ impl Authority {
             registers.quarantines().require_clear(&Cell::new(seat.log.db.cell.as_str()), Db(self.db_log.database))
                 .await.map_err(AttemptError::BeforeAppend)?;
         }
-        let (head, witnessed) = self.db_log.append_witnessed(records).await.map_err(AttemptError::DbLog)?;
+        let (head, witnessed) = self.db_log.append_witnessed(records).await.map_err(AttemptError::SegmentLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
@@ -700,7 +700,7 @@ fn trace_digest(bytes: &[u8]) -> String {
 pub(super) enum AttemptError {
     BeforeAppend(Anomaly),
     Local(Anomaly),
-    DbLog(DbLogError),
+    SegmentLog(SegmentLogError),
 }
 
 async fn run(
@@ -1796,7 +1796,7 @@ impl Writes<'_> {
     }
 
     async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
-        if let AttemptError::DbLog(DbLogError::Equivocated { held, sent }) = error {
+        if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
             let incident = WriterEquivocation { database: self.database.options.database, held, sent };
             let error = incident.raise();
             self.database.quarantine_writer(held, sent).await;
@@ -1808,12 +1808,12 @@ impl Writes<'_> {
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired | DbLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
+        let definite = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
         let anomaly = match error {
-            AttemptError::DbLog(
-                error @ (DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }),
+            AttemptError::SegmentLog(
+                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }),
             ) => self.mutation_failed(error),
-            AttemptError::DbLog(error) => super::db_log_error(error),
+            AttemptError::SegmentLog(error) => super::segment_log_error(error),
             AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
         };
         if definite && anomaly.code == WRITER_QUARANTINED {
@@ -1851,7 +1851,7 @@ impl Writes<'_> {
         let acknowledged = writer.acknowledged;
         self.database.require_authority(writer_epoch)?;
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
-        let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::db_log_error)? else {
+        let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::segment_log_error)? else {
             self.database.seat_state.epoch = None;
             self.withdraw_writer();
             return Err(no_writer());
@@ -1862,7 +1862,7 @@ impl Writes<'_> {
         if head < acknowledged {
             // The writer acknowledged commits the log no longer holds.
             self.withdraw_writer();
-            return Err(rtdb_log::db_log::log_head_regressed(head, acknowledged));
+            return Err(rtdb_log::segment_log::log_head_regressed(head, acknowledged));
         }
         if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();
@@ -2298,7 +2298,7 @@ impl Writes<'_> {
                     "The append acknowledged a different position",
                 ));
             }
-            Err(error @ DbLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::DbLog(error)).await),
+            Err(error @ SegmentLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::SegmentLog(error)).await),
             Err(error) => return Err(self.mutation_failed(error)),
         };
         if diagnostic_trace::enabled()
@@ -2371,16 +2371,16 @@ impl Writes<'_> {
         })
     }
 
-    pub(super) fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
-        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
+    pub(super) fn mutation_failed(&mut self, error: SegmentLogError) -> Anomaly {
+        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }) {
             self.database.seat_state.epoch = None;
         }
-        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }
-            | DbLogError::Conflict { .. } | DbLogError::Unavailable)
+        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }
+            | SegmentLogError::Conflict { .. } | SegmentLogError::Unavailable)
         {
             self.withdraw_writer();
         }
-        super::db_log_error(error)
+        super::segment_log_error(error)
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.

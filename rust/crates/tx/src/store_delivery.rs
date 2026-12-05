@@ -5,21 +5,21 @@ use std::sync::Arc;
 use futures::StreamExt;
 
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::persisted::{ReadKey, prefetch};
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_fold::meta::store_rows::store_table;
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold::store::{StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};
-use rtdb_log::{DbLogError, db_log::{DbLog, ScanError, db_log_error, log_head_regressed, log_record_regressed, next}};
+use rtdb_log::{SegmentLogError, segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, next}};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 
 use crate::{log_entry::{AppliedLogHead, RecordLog}, transact::{Effect, TransactionRecord}};
 
 /// Validate a materialized Store reply against the current log, without applying its suffix.
 pub async fn require_retained_store_delivery(
-    db_log: &DbLog, head: &HeadState, buffers: &Arc<BufferPool>, applied: AppliedLogHead<'_>,
+    db_log: &SegmentLog, head: &HeadState, buffers: &Arc<BufferPool>, applied: AppliedLogHead<'_>,
     floor: u64, oldest: Basis, served: Basis, ranges: &[KeyRange],
 ) -> Result<()> {
     if oldest.position() < floor {
@@ -27,7 +27,7 @@ pub async fn require_retained_store_delivery(
     }
     require_store_closure_ready(head, buffers, ranges, served).await?;
     let check_closures = ranges.iter().any(needs_closure_check);
-    let end = db_log.head().await.map_err(db_log_error)?;
+    let end = db_log.head().await.map_err(segment_log_error)?;
     if end < applied.at {
         return Err(log_head_regressed(end, applied.at));
     }
@@ -63,9 +63,9 @@ pub async fn require_retained_store_delivery(
 
 fn store_scan_error(error: ScanError) -> Anomaly {
     match error {
-        ScanError::Trimmed { floor } => db_log_error(DbLogError::Trimmed { base: floor }),
-        ScanError::Gap | ScanError::Regressed => db_log_error(DbLogError::Unavailable),
-        ScanError::Read(error) => db_log_error(error),
+        ScanError::Trimmed { floor } => segment_log_error(SegmentLogError::Trimmed { base: floor }),
+        ScanError::Gap | ScanError::Regressed => segment_log_error(SegmentLogError::Unavailable),
+        ScanError::Read(error) => segment_log_error(error),
     }
 }
 
@@ -104,6 +104,6 @@ mod tests {
             assert_eq!(unavailable.code, "rtdb/log-unavailable");
         }
         assert_eq!(store_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_types::HISTORY_WINDOW);
-        assert_eq!(store_scan_error(ScanError::Read(DbLogError::Corrupted)).code, "rtdb/log-corrupted");
+        assert_eq!(store_scan_error(ScanError::Read(SegmentLogError::Corrupted)).code, "rtdb/log-corrupted");
     }
 }

@@ -238,7 +238,7 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     let mut second = cell.writer(DATABASE, 2).await;
     let after = second.writes().transact(&put(3, 3, "after")).await.unwrap();
 
-    assert!(matches!(first.db_log.fresh_head().await.unwrap(), rtdb_log::db_log::FreshHead::Fenced));
+    assert!(matches!(first.db_log.fresh_head().await.unwrap(), rtdb_log::segment_log::FreshHead::Fenced));
     assert!(first.db_log.head().await.is_err());
     assert!(first.flush_read().last_masking().await.is_err());
     let log = first.db_log.seat().unwrap().log.clone();
@@ -4155,7 +4155,7 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
 
     let book = FundingCommand::Book { predecessor, booking: [7; 16] };
     let refused = writer.writes().transact_funded_serial(&funded(2), None, [3; 32], book, None).await.unwrap_err();
-    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, rtdb_log::db_log::CELL_LIMITS_UNSET));
+    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, rtdb_log::segment_log::CELL_LIMITS_UNSET));
     assert_eq!(writer.state().head, head, "nothing was appended without caps");
 }
 

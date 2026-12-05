@@ -6,7 +6,7 @@
 use rtdb_log::no_writer;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_fold::persisted::{ReadSet, prefetch};
 use logkeeper_contract::BoxFuture;
 use rtdb_log::LogId;

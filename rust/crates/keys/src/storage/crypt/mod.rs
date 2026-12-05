@@ -54,7 +54,7 @@ pub enum Context {
         epoch: u64,
         seq: u64,
     },
-    DbLog {
+    LogRecord {
         lsn: u64,
     },
     CustodyValue {
@@ -123,7 +123,7 @@ impl Context {
                 bytes.extend_from_slice(&epoch.to_be_bytes());
                 bytes.extend_from_slice(&seq.to_be_bytes());
             }
-            Self::DbLog { lsn } => {
+            Self::LogRecord { lsn } => {
                 aad::bind_log(&mut bytes, lsn);
             }
             Self::CustodyValue { binding } => {

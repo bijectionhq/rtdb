@@ -5,7 +5,7 @@ use futures::{Stream, StreamExt, stream::{self, BoxStream}};
 use logkeeper_contract::Lsn;
 use rtdb_types::Anomaly;
 
-use super::{DbLog, DbLogError, DbLogResult, PAGE_SIZE, Page, replay_order};
+use super::{SegmentLog, SegmentLogError, SegmentLogResult, PAGE_SIZE, Page, replay_order};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScanError {
@@ -16,7 +16,7 @@ pub enum ScanError {
     /// The page repeats a position or reports a lower committed head than the preceding page.
     Regressed,
     /// The underlying read failed or supplied invalid page bounds.
-    Read(DbLogError),
+    Read(SegmentLogError),
 }
 
 #[derive(Debug)]
@@ -53,7 +53,7 @@ impl Stream for Records<'_> {
     }
 }
 
-impl DbLog {
+impl SegmentLog {
     /// Reads the entire inclusive range in order, or stops at the first unreadable position.
     pub fn records(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
         records_from(range, |from, limit| self.page(from, limit))
@@ -88,7 +88,7 @@ struct ScanPage {
 fn records_from<'a, Read, Reading>(range: RangeInclusive<Lsn>, read: Read) -> Records<'a>
 where
     Read: FnMut(Lsn, usize) -> Reading + Send + 'a,
-    Reading: Future<Output = DbLogResult<Page>> + Send + 'a,
+    Reading: Future<Output = SegmentLogResult<Page>> + Send + 'a,
 {
     let (start, end) = range.into_inner();
     let cursor = (start <= end).then_some(start);
@@ -98,11 +98,11 @@ where
             let limit = (end.0 - expected.0).min(PAGE_SIZE as u64 - 1) as usize + 1;
             let next = match read(expected, limit).await {
                 Ok(next) => next,
-                Err(DbLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
+                Err(SegmentLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
                 Err(error) => return Err(ScanError::Read(error)),
             };
             if next.floor == Lsn(0) || next.head.0 < next.floor.0 - 1 {
-                return Err(ScanError::Read(DbLogError::Corrupted));
+                return Err(ScanError::Read(SegmentLogError::Corrupted));
             }
             if expected < next.floor {
                 return Err(ScanError::Trimmed { floor: next.floor });
@@ -118,7 +118,7 @@ where
             return Err(match at.cmp(&expected) {
                 Ordering::Less => ScanError::Regressed,
                 Ordering::Greater => ScanError::Gap,
-                Ordering::Equal => ScanError::Read(DbLogError::Corrupted),
+                Ordering::Equal => ScanError::Read(SegmentLogError::Corrupted),
             });
         }
         let floor = current.floor;
@@ -138,7 +138,7 @@ mod tests {
 
     use super::*;
 
-    fn page(floor: u64, head: u64, positions: &[u64]) -> DbLogResult<Page> {
+    fn page(floor: u64, head: u64, positions: &[u64]) -> SegmentLogResult<Page> {
         Ok(Page {
             floor: Lsn(floor),
             head: Lsn(head),
@@ -146,7 +146,7 @@ mod tests {
         })
     }
 
-    fn scan(start: u64, end: u64, pages: impl IntoIterator<Item = (u64, DbLogResult<Page>)>) -> Records<'static> {
+    fn scan(start: u64, end: u64, pages: impl IntoIterator<Item = (u64, SegmentLogResult<Page>)>) -> Records<'static> {
         let mut pages: VecDeque<_> = pages.into_iter().collect();
         records_from(Lsn(start)..=Lsn(end), move |at, limit| {
             let (expected, answer) = pages.pop_front().expect("only the requested pages are read");
@@ -178,7 +178,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_scan_reports_the_floor_that_overtook_it() {
-        let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, Err(DbLogError::Trimmed { base: Lsn(3) }))]);
+        let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, Err(SegmentLogError::Trimmed { base: Lsn(3) }))]);
         assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));
         assert_eq!(records.next().await, Some(Err(ScanError::Trimmed { floor: Lsn(3) })));
         assert!(records.next().await.is_none());
@@ -208,10 +208,10 @@ mod tests {
 
     #[tokio::test]
     async fn record_scan_preserves_read_failures_and_refuses_uncommitted_records() {
-        let mut records = scan(1, 1, [(1, Err(DbLogError::Unavailable))]);
-        assert_eq!(records.next().await, Some(Err(ScanError::Read(DbLogError::Unavailable))));
+        let mut records = scan(1, 1, [(1, Err(SegmentLogError::Unavailable))]);
+        assert_eq!(records.next().await, Some(Err(ScanError::Read(SegmentLogError::Unavailable))));
         let mut records = scan(1, 1, [(1, page(1, 0, &[1]))]);
-        assert_eq!(records.next().await, Some(Err(ScanError::Read(DbLogError::Corrupted))));
+        assert_eq!(records.next().await, Some(Err(ScanError::Read(SegmentLogError::Corrupted))));
     }
 
     #[tokio::test]

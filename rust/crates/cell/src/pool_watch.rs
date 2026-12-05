@@ -162,7 +162,7 @@ impl PoolWatchLog {
             through = Lsn(records[0].0.0 - 1);
             for (at, record) in records.iter().rev() {
                 let batch = log.reads.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?;
-                rtdb_log::db_log::commitment::verify_opening(&segment, *at, record, &batch)?;
+                rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch)?;
                 let (_, time) = rtdb_tx::log_entry::frame_evidence(&record.bytes)?;
                 if let FrameTime::Batch(time) = time { return Ok(WatchTime::Batch(time)); }
             }

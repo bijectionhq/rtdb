@@ -143,7 +143,7 @@ mod tests {
     use logkeeper_contract::{BatchSeal, Lsn, Signature, UnknownCause};
 
     use super::*;
-    use crate::db_log::DbLogError;
+    use crate::segment_log::SegmentLogError;
 
     #[test]
     fn an_oversized_terminal_memo_is_a_definite_size_error() {
@@ -154,8 +154,8 @@ mod tests {
             AnomalyCategory::Incorrect,
         );
         assert_eq!(
-            crate::db_log::write_error(WriteError::Definite(refusal)),
-            crate::db_log::DbLogError::TooLarge { max },
+            crate::segment_log::write_error(WriteError::Definite(refusal)),
+            crate::segment_log::SegmentLogError::TooLarge { max },
         );
     }
 
@@ -183,10 +183,10 @@ mod tests {
         let (held, sent) = (seal(3, 2), seal(3, 1));
         let definite = WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) });
         let unknown = WriteError::unknown(UnknownCause::Equivocated { held: None, sent: Box::new(sent) });
-        assert_eq!(crate::db_log::write_error(definite), DbLogError::Equivocated { held: Some(held), sent });
-        let equivocated = crate::db_log::write_error(unknown);
-        assert_eq!(equivocated, DbLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
-        let anomaly = crate::db_log::db_log_error(equivocated);
+        assert_eq!(crate::segment_log::write_error(definite), SegmentLogError::Equivocated { held: Some(held), sent });
+        let equivocated = crate::segment_log::write_error(unknown);
+        assert_eq!(equivocated, SegmentLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
+        let anomaly = crate::segment_log::segment_log_error(equivocated);
         assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::Interrupted, crate::WRITER_EQUIVOCATED));
     }
 
@@ -197,7 +197,7 @@ mod tests {
             assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::Unavailable, LOG_UNKNOWN));
         }
         assert_eq!(write_error(WriteError::Definite(Refusal::Fenced)).category, AnomalyCategory::Forbidden);
-        assert_eq!(crate::db_log::write_error(WriteError::Definite(Refusal::Corrupted)), crate::db_log::DbLogError::Corrupted);
+        assert_eq!(crate::segment_log::write_error(WriteError::Definite(Refusal::Corrupted)), crate::segment_log::SegmentLogError::Corrupted);
         assert_eq!(log_error(Refusal::Unreachable).category, AnomalyCategory::Unavailable);
         assert_eq!(log_error(Refusal::InvalidFence).code, FENCE_CERTIFICATE);
     }

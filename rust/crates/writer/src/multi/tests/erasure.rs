@@ -55,7 +55,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
 
 #[tokio::test]
 async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
-    use rtdb_format::db_log::Record;
+    use rtdb_format::log_record::Record;
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let outcome = Collector::over(cell.passes.storage()).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");

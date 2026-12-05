@@ -1,9 +1,9 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
-//! The log band frames the bytes (`DbLog::frame`); what a record means is the writer's.
+//! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::db_log::Record;
+use rtdb_format::log_record::Record;
 use rtdb_fold::meta::FoldMetaEffect;
-use rtdb_log::db_log::{DbLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
+use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
 use rtdb_types::{frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, lineage::ForkFilter};
 use crate::transact::{Effect, TransactionRecord};
@@ -27,7 +27,7 @@ pub trait RecordLog {
 }
 
 #[async_trait::async_trait]
-impl RecordLog for DbLog {
+impl RecordLog for SegmentLog {
     async fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64) -> Result<PreparedFrame> {
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
@@ -83,7 +83,7 @@ fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
 }
 
 pub fn payload_record(plain: &[u8]) -> Result<Record> {
-    let framed = rtdb_log::db_log::unframe_payload(plain)?;
+    let framed = rtdb_log::segment_log::unframe_payload(plain)?;
     Record::decode(&framed.record)
 }
 
@@ -112,7 +112,7 @@ pub struct AppliedLogHead<'a> {
 }
 
 impl AppliedLogHead<'_> {
-    pub fn matches(&self, db_log: &DbLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
+    pub fn matches(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
         if let Some(tail) = self.digest {
             return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
         }
@@ -206,7 +206,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::db_log::BATCH_SEAL_BYTES;
+    use rtdb_format::log_record::BATCH_SEAL_BYTES;
     use rtdb_log::QuorumHead;
 
     use super::*;
