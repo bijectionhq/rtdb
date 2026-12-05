@@ -7,12 +7,14 @@ use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord
 use crate::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
 use uuid::Uuid;
 
-use crate::head_feed::{ChangeKind, HeadFeed};
+use crate::head_feed::{ChangeKind, HeadFeed, PublicationId};
 use crate::restorable_floor::RestorableFloor;
 
-const TAG: &[u8] = b"rtdb/head-scope/v8\0";
+const TAG: &[u8] = b"rtdb/head-scope/v9\0";
 
-const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v5\0";
+const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v6\0";
+
+const HEADER_SIZE: usize = 16 + PublicationId::SIZE;
 
 #[derive(Clone)]
 struct RestoreTurn {
@@ -45,7 +47,7 @@ struct PendingRestore<'a> {
 
 impl<'a> PendingRestore<'a> {
     fn decode(bytes: &'a [u8]) -> Option<Self> {
-        let (_, bytes) = bytes.strip_prefix(RESTORE_TAG)?.split_first_chunk::<32>()?;
+        let (_, bytes) = bytes.strip_prefix(RESTORE_TAG)?.split_first_chunk::<HEADER_SIZE>()?;
         let (retry, bytes) = bytes.split_first_chunk::<32>()?;
         let (epoch, bytes) = bytes.split_first_chunk::<8>()?;
         let (length, bytes) = bytes.split_first_chunk::<4>()?;
@@ -55,10 +57,10 @@ impl<'a> PendingRestore<'a> {
 
     fn encode(&self) -> Result<Bytes, RegisterError> {
         let length = u32::try_from(self.base.len()).map_err(|_| malformed())?;
-        let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + 76 + self.base.len() + self.working.len());
+        let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + HEADER_SIZE + 44 + self.base.len() + self.working.len());
         bytes.extend_from_slice(RESTORE_TAG);
         bytes.extend_from_slice(Uuid::new_v4().as_bytes());
-        bytes.extend_from_slice(Uuid::nil().as_bytes());
+        bytes.extend_from_slice(&PublicationId::ABSENT);
         bytes.extend_from_slice(&self.retry);
         bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
         bytes.extend_from_slice(&length.to_be_bytes());
@@ -500,27 +502,26 @@ fn take_evidence(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 fn publication_offset(bytes: &[u8]) -> Result<usize, RegisterError> {
     [TAG, RESTORE_TAG].into_iter().find(|tag| bytes.starts_with(tag))
         .map(|tag| tag.len() + 16)
-        .filter(|offset| bytes.len() >= offset + 16)
+        .filter(|offset| bytes.len() >= offset + PublicationId::SIZE)
         .ok_or_else(malformed)
 }
 
-pub(crate) fn publication_id(bytes: &[u8]) -> Result<Option<Uuid>, RegisterError> {
+pub(crate) fn publication_id(bytes: &[u8]) -> Result<Option<PublicationId>, RegisterError> {
     if UnbornFenceReceipt::decode(bytes).is_some() { return Ok(None); }
     let offset = publication_offset(bytes)?;
-    let id = Uuid::from_bytes(bytes[offset..offset + 16].try_into().unwrap());
-    Ok((!id.is_nil()).then_some(id))
+    PublicationId::decode_optional(bytes[offset..offset + PublicationId::SIZE].try_into().unwrap()).ok_or_else(malformed)
 }
 
-pub(crate) fn with_publication(bytes: Bytes, id: Option<Uuid>) -> Result<Bytes, RegisterError> {
+pub(crate) fn with_publication(bytes: Bytes, id: Option<PublicationId>) -> Result<Bytes, RegisterError> {
     let Some(id) = id else { return Ok(bytes); };
     let offset = publication_offset(&bytes)?;
     let mut bytes = bytes::BytesMut::from(bytes);
-    bytes[offset..offset + 16].copy_from_slice(id.as_bytes());
+    bytes[offset..offset + PublicationId::SIZE].copy_from_slice(&id.bytes());
     Ok(bytes.freeze())
 }
 
 fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
-    let (_, bytes) = bytes.strip_prefix(TAG)?.split_first_chunk::<32>()?;
+    let (_, bytes) = bytes.strip_prefix(TAG)?.split_first_chunk::<HEADER_SIZE>()?;
     let (fork, bytes) = take_evidence(bytes)?;
     let (loss, bytes) = take_evidence(bytes)?;
     Some((BirthEvidence { fork, loss }, bytes))
@@ -557,7 +558,7 @@ fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEv
     let mut bytes = Vec::new();
     bytes.extend_from_slice(TAG);
     bytes.extend_from_slice(Uuid::new_v4().as_bytes());
-    bytes.extend_from_slice(Uuid::nil().as_bytes());
+    bytes.extend_from_slice(&PublicationId::ABSENT);
     for evidence in [birth.fork, birth.loss] {
         bytes.extend_from_slice(&(evidence.len() as u32).to_be_bytes());
         bytes.extend_from_slice(evidence);
@@ -853,6 +854,30 @@ mod tests {
     }
 
     #[test]
+    fn scoped_heads_and_private_restores_refuse_uuid_only_publication_pointers() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let record = HeadRecord {
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let current = encode(1, RecordedCut::default(), &record.bytes());
+        let mut legacy = b"rtdb/head-scope/v8\0".to_vec();
+        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + 16]);
+        legacy.extend_from_slice(Uuid::new_v4().as_bytes());
+        legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE..]);
+        assert!(decode_head_record(&legacy).is_none());
+        assert!(publication_id(&legacy).is_err());
+
+        let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        let mut legacy = b"rtdb/head-restore/v5\0".to_vec();
+        legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + 16]);
+        legacy.extend_from_slice(Uuid::new_v4().as_bytes());
+        legacy.extend_from_slice(&pending[RESTORE_TAG.len() + HEADER_SIZE..]);
+        assert!(PendingRestore::decode(&legacy).is_none());
+        assert!(publication_id(&legacy).is_err());
+    }
+
+    #[test]
     fn scoped_heads_and_private_restores_refuse_the_format_before_pending_publication() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
@@ -862,13 +887,13 @@ mod tests {
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v7\0".to_vec();
         legacy.extend_from_slice(&current[TAG.len()..TAG.len() + 16]);
-        legacy.extend_from_slice(&current[TAG.len() + 32..]);
+        legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE..]);
         assert_eq!(decode_head_record(&legacy), None);
 
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
         let mut legacy = b"rtdb/head-restore/v4\0".to_vec();
         legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + 16]);
-        legacy.extend_from_slice(&pending[RESTORE_TAG.len() + 32..]);
+        legacy.extend_from_slice(&pending[RESTORE_TAG.len() + HEADER_SIZE..]);
         assert!(PendingRestore::decode(&legacy).is_none());
     }
 

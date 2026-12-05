@@ -1360,6 +1360,8 @@ rule DisposeNativeApplication {
 -- A unary pool watch reads a single page and returns at the available tail or page limit.
 -- A node shares one notification stream for each notifier shard it watches.
 -- A successful public head CAS publishes its head feed entry before acknowledging, in order with preceding transitions of that database.
+-- An interrupted publication stays discoverable at the ring position of the head feed shard selected when the intent was created.
+-- The first live node clockwise from that position repairs the intent and routes its entry through the current shard tree.
 -- Head publication wakes the changed database's subscriptions after its entry is visible.
 -- A published range summary wakes range watches on the affected shards.
 -- An acknowledged log append wakes the database's subscriptions and matching range watches.

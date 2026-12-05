@@ -1,23 +1,65 @@
 use futures::{StreamExt, stream};
 use logkeeper_contract::DbRef;
+use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::scoped_head::{publication_id, with_publication};
 
-const PUBLICATION_TAG: &[u8] = b"rtdb/headfeed-pending/v1\0";
-pub const REPAIR_LANES: u8 = 16;
+const PUBLICATION_TAG: &[u8] = b"rtdb/headfeed-pending/v2\0";
 pub(super) const BATCH_SIZE: usize = 64;
 
-pub fn repair_prefix(pool: &PoolId, lane: u8) -> String {
-    format!("headfeed-pending/{pool}/{lane:x}/")
+pub fn repair_prefix(pool: &PoolId) -> String {
+    format!("headfeed-pending/{pool}/v2/")
 }
 
-fn publication_key(pool: &PoolId, id: Uuid) -> String {
-    format!("{}{id}", repair_prefix(pool, id.as_bytes()[0] >> 4))
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) struct PublicationId {
+    point: u64,
+    nonce: Uuid,
+}
+
+impl PublicationId {
+    pub(crate) const SIZE: usize = 24;
+    pub(crate) const ABSENT: [u8; Self::SIZE] = [0; Self::SIZE];
+
+    fn new(pool: &PoolId, shard: &str) -> Self {
+        let address = format!("{}{shard}", repair_prefix(pool));
+        let digest = Sha256::digest(address.as_bytes());
+        let point = u64::from_be_bytes(digest[..8].try_into().unwrap());
+        Self { point, nonce: Uuid::new_v4() }
+    }
+
+    fn key(self, pool: &PoolId) -> String {
+        format!("{}{:016x}/{}", repair_prefix(pool), self.point, self.nonce)
+    }
+
+    fn from_key(pool: &PoolId, key: &str) -> Option<Self> {
+        let (point, nonce) = key.strip_prefix(&repair_prefix(pool))?.split_once('/')?;
+        let id = Self { point: u64::from_str_radix(point, 16).ok()?, nonce: Uuid::parse_str(nonce).ok()? };
+        (!id.nonce.is_nil() && id.key(pool) == key).then_some(id)
+    }
+
+    pub(crate) fn bytes(self) -> [u8; Self::SIZE] {
+        let mut bytes = Self::ABSENT;
+        bytes[..8].copy_from_slice(&self.point.to_be_bytes());
+        bytes[8..].copy_from_slice(self.nonce.as_bytes());
+        bytes
+    }
+
+    pub(crate) fn decode(bytes: [u8; Self::SIZE]) -> Option<Self> {
+        let point = u64::from_be_bytes(bytes[..8].try_into().unwrap());
+        let nonce = Uuid::from_bytes(bytes[8..].try_into().unwrap());
+        (!nonce.is_nil()).then_some(Self { point, nonce })
+    }
+
+    pub(crate) fn decode_optional(bytes: [u8; Self::SIZE]) -> Option<Option<Self>> {
+        if bytes == Self::ABSENT { return Some(None); }
+        Self::decode(bytes).map(Some)
+    }
 }
 
 struct Publication {
-    previous: Option<Uuid>,
+    previous: Option<PublicationId>,
     expected: Option<Condition>,
     entry: Bytes,
 }
@@ -25,7 +67,7 @@ struct Publication {
 impl Publication {
     fn bytes(&self) -> Result<Bytes, RegisterError> {
         let mut bytes = PUBLICATION_TAG.to_vec();
-        bytes.extend_from_slice(self.previous.unwrap_or_default().as_bytes());
+        bytes.extend_from_slice(&self.previous.map_or(PublicationId::ABSENT, PublicationId::bytes));
         match &self.expected {
             None => bytes.push(0),
             Some(Condition::Absent) => bytes.push(1),
@@ -40,7 +82,7 @@ impl Publication {
 
     fn decode(bytes: Bytes) -> Option<Self> {
         let mut input = bytes.strip_prefix(PUBLICATION_TAG)?;
-        let previous = Uuid::from_bytes(take_num(&mut input)?);
+        let previous = PublicationId::decode_optional(take_num(&mut input)?)?;
         let [status] = take_num(&mut input)?;
         let expected = match status {
             0 => None,
@@ -48,28 +90,34 @@ impl Publication {
             2 => Some(Condition::Matches(Tag(std::str::from_utf8(take_field(&mut input)?).ok()?.to_owned()))),
             _ => return None,
         };
-        Some(Self { previous: (!previous.is_nil()).then_some(previous), expected, entry: bytes.slice_ref(input) })
+        Some(Self { previous, expected, entry: bytes.slice_ref(input) })
     }
 }
 
 #[derive(Clone)]
 pub(super) struct Batch {
-    pub ids: Vec<Uuid>,
+    pub ids: Vec<PublicationId>,
     pub visible: bool,
     pub second: u64,
 }
 
 impl HeadFeed {
     pub(crate) async fn put_head(
-        &self, db: &DbRef, feed_key: &[u8], bytes: Bytes, condition: Condition, previous: Option<Uuid>,
+        &self, db: &DbRef, feed_key: &[u8], bytes: Bytes, condition: Condition, previous: Option<PublicationId>,
         (kind, detail): (ChangeKind, &[u8]), second: u64,
     ) -> Result<Tag, RegisterError> {
         if feed_key.is_empty() || feed_key.len() > MAX_FEED_KEY { return Err(corrupted()); }
         if let Some(previous) = previous {
-            self.certify(&publication_key(&db.pool, previous)).await?;
+            self.certify(&previous.key(&db.pool)).await?;
         }
-        let id = Uuid::new_v4();
-        let key = publication_key(&db.pool, id);
+        let path = key_path(feed_key);
+        let mut shard = path[..2].to_owned();
+        while self.state(&state_key(&db.pool, &shard)).await?.0.split {
+            if shard.len() == MAX_SHARD_LEN { return Err(corrupted()); }
+            shard.push(side(&path, shard.len()));
+        }
+        let id = PublicationId::new(&db.pool, &shard);
+        let key = id.key(&db.pool);
         let mut entry = db.db.0.to_be_bytes().to_vec();
         field(&mut entry, feed_key)?;
         entry.push(kind as u8);
@@ -87,10 +135,16 @@ impl HeadFeed {
                 match observed {
                     Some((head, tag)) if head == value => tag,
                     Some((head, _)) if publication_id(&head)? == Some(id) => return Err(RegisterError::Ambiguous),
-                    _ => return match self.publication(&key).await.map_err(|_| RegisterError::Ambiguous)? {
-                        Some((intent, _)) if intent.expected.is_some() => Err(RegisterError::Lost),
-                        _ => Err(RegisterError::Ambiguous),
-                    },
+                    other => {
+                        let current = other.map_or(Condition::Absent, |(_, tag)| Condition::Matches(tag));
+                        return match self.publication(&key).await.map_err(|_| RegisterError::Ambiguous)? {
+                            Some((Publication { expected: Some(expected), .. }, _)) => {
+                                if current != expected { let _ = self.0.delete(&key).await; }
+                                Err(RegisterError::Lost)
+                            }
+                            _ => Err(RegisterError::Ambiguous),
+                        };
+                    }
                 }
             }
             Err(_) => return Err(RegisterError::Ambiguous),
@@ -100,14 +154,14 @@ impl HeadFeed {
     }
 
     async fn publish_committed(
-        &self, pool: &PoolId, feed_key: &[u8], id: Uuid, mut previous: Option<Uuid>, second: u64,
+        &self, pool: &PoolId, feed_key: &[u8], id: PublicationId, mut previous: Option<PublicationId>, second: u64,
     ) -> Result<(), RegisterError> {
-        if !self.certify(&publication_key(pool, id)).await? { return Ok(()); }
+        if !self.certify(&id.key(pool)).await? { return Ok(()); }
         let path = key_path(feed_key);
         let mut intents = vec![(id, path.clone())];
         // A crash can leave a predecessor unpublished even though its successor has won the head.
         while let Some(id) = previous {
-            let Some((intent, _)) = self.publication(&publication_key(pool, id)).await? else { break; };
+            let Some((intent, _)) = self.publication(&id.key(pool)).await? else { break; };
             if intent.expected.is_some() { return Err(corrupted()); }
             intents.push((id, path.clone()));
             previous = intent.previous;
@@ -135,10 +189,9 @@ impl HeadFeed {
         Ok(false)
     }
 
-    async fn ready(&self, scope: &Scope, key: &str) -> Result<Option<(Uuid, String)>, RegisterError> {
+    async fn ready(&self, scope: &Scope, key: &str) -> Result<Option<(PublicationId, String)>, RegisterError> {
         let Some((intent, _)) = self.publication(key).await? else { return Ok(None); };
-        let id = key.rsplit_once('/').and_then(|(_, id)| Uuid::parse_str(id).ok()).ok_or_else(corrupted)?;
-        if key != publication_key(&scope.pool, id) { return Err(corrupted()); }
+        let id = PublicationId::from_key(&scope.pool, key).ok_or_else(corrupted)?;
         let (db, feed_key, _, head, _) = decode_entry(&intent.entry).ok_or_else(corrupted)?;
         let (record, _, _, _, _) = decode(head).ok_or_else(corrupted)?;
         if record.db.db != db || record.db.cell != scope.cell || record.db.pool != scope.pool
@@ -169,7 +222,7 @@ impl HeadFeed {
             }
         }
         if let Some(previous) = intent.previous
-            && self.0.get(&publication_key(&scope.pool, previous)).await?.is_some()
+            && self.0.get(&previous.key(&scope.pool)).await?.is_some()
         {
             return Ok(None);
         }
@@ -179,7 +232,7 @@ impl HeadFeed {
     pub async fn repair(&self, scope: &Scope, keys: &[String], second: u64) -> Result<(), RegisterError> {
         let ready = stream::iter(keys.iter().map(|key| self.ready(scope, key)))
             .buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
-        let mut by_shard = BTreeMap::<String, Vec<(Uuid, String)>>::new();
+        let mut by_shard = BTreeMap::<String, Vec<(PublicationId, String)>>::new();
         let mut failure = None;
         for result in ready {
             match result {
@@ -195,7 +248,7 @@ impl HeadFeed {
     }
 
     async fn append_batches(
-        &self, pool: &PoolId, shard: String, intents: Vec<(Uuid, String)>, second: u64,
+        &self, pool: &PoolId, shard: String, intents: Vec<(PublicationId, String)>, second: u64,
     ) -> Result<(), RegisterError> {
         let mut work = vec![(shard, intents, None)];
         while let Some((shard, intents, parent_route)) = work.pop() {
@@ -216,7 +269,7 @@ impl HeadFeed {
                 // Recheck after reading the shard generation. Any publisher deleting an intent must advance that generation first.
                 let mut ids = Vec::new();
                 for (id, _) in intents.iter().take(BATCH_SIZE) {
-                    if self.0.get(&publication_key(pool, *id)).await?.is_some() { ids.push(*id); }
+                    if self.0.get(&id.key(pool)).await?.is_some() { ids.push(*id); }
                 }
                 if !ids.is_empty() {
                     state.batch = Some(Batch { ids, visible: false, second });
@@ -242,7 +295,7 @@ impl HeadFeed {
         let mut batch = state.batch.take().ok_or_else(corrupted)?;
         if !batch.visible {
             let items = futures::future::try_join_all(batch.ids.iter().map(|id| async move {
-                self.publication(&publication_key(pool, *id)).await
+                self.publication(&id.key(pool)).await
             })).await?;
             if items.iter().any(Option::is_none) {
                 // A competing helper can acknowledge and remove intents while this helper is reading them.
@@ -280,11 +333,24 @@ impl HeadFeed {
             self.0.delete(&entry_key(pool, shard, sequence)).await
         })).await?;
         futures::future::try_join_all(batch.ids.into_iter().map(|id| async move {
-            self.0.delete(&publication_key(pool, id)).await
+            self.0.delete(&id.key(pool)).await
         })).await?;
         match self.0.put(key, state.bytes()?, condition).await {
             Ok(_) | Err(RegisterError::Lost) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_publication_refuses_an_intent_without_a_ring_position() {
+        let mut legacy = b"rtdb/headfeed-pending/v1\0".to_vec();
+        legacy.extend_from_slice(Uuid::nil().as_bytes());
+        legacy.push(1);
+        assert!(Publication::decode(legacy.into()).is_none());
     }
 }

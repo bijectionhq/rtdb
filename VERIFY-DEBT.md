@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(cell): route head feed repair by shard on the node ring` (audit-4 B3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib head_feed`, `cargo test --locked -p rtdb-log --lib scoped_heads_and_private_restores_refuse_uuid_only`, `cargo test --locked -p rtdb-cell --lib head_repair`, and `cargo test --locked -p rtdb-format format_166_predates_shard_routed_head_feed_repair`.
+
 - `fix(log): publish public head changes before acknowledging` (audit-4 B3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib head_feed::tests` and `cargo test --locked -p rtdb-multi --lib logkeeper_logs`.
 
 - `fix(reclaim): fold retired placed certification history` (cert-compact). Built: no. From `rust/`, run `cargo test --locked -p rtdb-reclaim collection::placed`, `cargo test --locked -p rtdb-writer recovered_erase_acknowledgement_carries_the_advanced_masking_mark`, `cargo test --locked -p rtdb-writer an_ingested_batch_commits_its_rows_and_its_cursor_in_one_record`, `cargo test --locked -p rtdb-writer park_archives_only_the_tail`, and `cargo test --locked -p rtdb-format format_163_predates_folded_placed_reclaim_history`.

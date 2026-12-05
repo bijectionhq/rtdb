@@ -5,7 +5,7 @@
 #   headfeed/<pool>/<range>/<seq>     evidence of a head transition      that pool's nodes; create-only, then delete
 #   grant-roots/<pool>/current      grant trust roots                   control; CAS through the head feed
 #   headfeed-state/<pool>/<range>     tail and in-flight feed batch       that pool's nodes; create-only or if-match
-#   headfeed-pending/<pool>/<lane>/   pending head publications           that pool's nodes; CAS until published, then delete
+#   headfeed-pending/<pool>/v2/<point>/<id> pending head publications     that pool's nodes; CAS until published, then delete
 #   headfeed-summary/<pool>/          subtree tails, updates and merge samples   that pool's nodes; CAS summary, delete updates
 #   name/<pool>/v2/<hh>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   membership/<pool>/snapshot     versioned pool membership          that pool's nodes; create-only or if-match

@@ -14,7 +14,8 @@ mod merge;
 mod publication;
 mod summary;
 
-pub use publication::{REPAIR_LANES, repair_prefix};
+pub use publication::repair_prefix;
+pub(crate) use publication::PublicationId;
 use merge::{Folded, Join, read_pair};
 pub use merge::merge_repair_prefix;
 use publication::{BATCH_SIZE, Batch};
@@ -24,7 +25,7 @@ use summary::valid_summary_cursor;
 pub mod notifier;
 use notifier::FeedNotifier;
 
-const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v4\0";
+const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v5\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
 const DUE_TAG: &[u8] = b"rtdb/due/v3\0";
@@ -262,7 +263,7 @@ impl State {
         } else if let Some(batch) = &self.batch {
             bytes.push(if batch.visible { 3 } else { 2 });
             bytes.extend_from_slice(&batch.second.to_be_bytes());
-            for id in &batch.ids { bytes.extend_from_slice(id.as_bytes()); }
+            for id in &batch.ids { bytes.extend_from_slice(&id.bytes()); }
         }
         Ok(bytes.into())
     }
@@ -307,11 +308,14 @@ impl State {
                 }
                 2 | 3 => {
                     let second = u64::from_be_bytes(take_num(&mut input)?);
-                    let (ids, rest) = input.as_chunks::<16>();
+                    let (ids, rest) = input.as_chunks::<{ PublicationId::SIZE }>();
                     if ids.is_empty() || ids.len() > BATCH_SIZE || !rest.is_empty() || (turn == 3 && tail < ids.len() as u64) {
                         return None;
                     }
-                    state.batch = Some(Batch { ids: ids.iter().copied().map(Uuid::from_bytes).collect(), visible: turn == 3, second });
+                    state.batch = Some(Batch {
+                        ids: ids.iter().copied().map(PublicationId::decode).collect::<Option<_>>()?,
+                        visible: turn == 3, second,
+                    });
                 }
                 _ => return None,
             }
@@ -672,6 +676,7 @@ mod tests {
         reads: Mutex<Vec<String>>,
         fail_append: AtomicBool,
         fail_head: AtomicBool,
+        lose_head_reply: AtomicBool,
     }
 
     impl RegisterStore for Registers {
@@ -695,6 +700,9 @@ mod tests {
                 if actual != condition { return Err(RegisterError::Lost); }
                 let tag = Tag(Uuid::new_v4().to_string());
                 objects.insert(key.to_owned(), (value, tag.clone()));
+                if key.starts_with("head/") && self.lose_head_reply.swap(false, Ordering::SeqCst) {
+                    return Err(RegisterError::Lost);
+                }
                 Ok(tag)
             })
         }
@@ -711,7 +719,7 @@ mod tests {
     }
 
     async fn repair(feed: &HeadFeed, raw: &Registers, scope: &Scope) -> Result<(), RegisterError> {
-        let prefix = format!("headfeed-pending/{}/", scope.pool);
+        let prefix = repair_prefix(&scope.pool);
         let keys = raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
         feed.repair(scope, &keys, 1000).await
     }
@@ -805,6 +813,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_matching_head_readback_publishes_and_a_losing_intent_needs_no_repair() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((feed.clone(), Arc::new(|| 1000)));
+        let scope = scope();
+        let initial = head(&scope, 1, b"a", 1);
+        let key = head_key(&initial.db);
+        raw.lose_head_reply.store(true, Ordering::SeqCst);
+        registers.put(&key, initial.bytes().into(), Condition::Absent).await.unwrap();
+
+        assert_eq!(registers.put(&key, initial.bytes().into(), Condition::Absent).await, Err(RegisterError::Lost));
+        let pages = feed.key_pages(&scope, &span(b"a", b"b"), &BTreeMap::new(), 4).await.unwrap();
+        assert_eq!(pages[0].entries.len(), 1);
+        let prefix = repair_prefix(&scope.pool);
+        assert!(!raw.objects.lock().unwrap().keys().any(|key| key.starts_with(&prefix)));
+    }
+
+    #[tokio::test]
     async fn a_successor_publishes_its_interrupted_predecessor_before_acknowledging() {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
@@ -849,6 +876,59 @@ mod tests {
         let pages = feed.pages(&scope, &[span(b"a", b"b")], &BTreeMap::new(), 4).await.unwrap();
         let versions = pages[0].entries.iter().map(|event| event.head.as_ref().unwrap().head.version.0).collect::<Vec<_>>();
         assert_eq!(versions, [1, 2, 3]);
+    }
+
+    #[test]
+    fn head_feed_state_refuses_batches_without_ring_positions() {
+        let mut legacy = State::default().bytes().unwrap().to_vec();
+        legacy[..STATE_TAG.len()].copy_from_slice(b"rtdb/headfeed-state/v4\0");
+        legacy.push(2);
+        legacy.extend_from_slice(&1000u64.to_be_bytes());
+        legacy.extend_from_slice(Uuid::new_v4().as_bytes());
+        assert!(State::decode(&legacy).is_none());
+    }
+
+    #[tokio::test]
+    async fn repairs_follow_split_shards_and_recover_an_intent_indexed_before_the_split() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((feed.clone(), Arc::new(|| 1000)));
+        let scope = scope();
+        let interrupted = |id, name| {
+            let record = head(&scope, id, name, 1);
+            let raw = raw.clone();
+            let registers = &registers;
+            async move {
+                let before = raw.objects.lock().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+                raw.fail_head.store(true, Ordering::SeqCst);
+                assert_eq!(registers.put(&head_key(&record.db), record.bytes().into(), Condition::Absent).await,
+                    Err(RegisterError::Ambiguous));
+                let prefix = repair_prefix(&record.db.pool);
+                let pending = raw.objects.lock().unwrap();
+                pending.keys().find(|key| key.starts_with(&prefix) && !before.contains(*key)).unwrap().clone()
+            }
+        };
+        let parent = interrupted(11, b"a").await;
+        let split = State { split: true, ..State::default() };
+        raw.put(&state_key(&scope.pool, "61"), split.bytes().unwrap(), Condition::Absent).await.unwrap();
+        let left = interrupted(21, b"a").await;
+        let another_left = interrupted(31, b"a").await;
+        let right = interrupted(41, b"aa").await;
+        let directory = |key: &str| key.rsplit_once('/').unwrap().0.to_owned();
+        assert_ne!(directory(&parent), directory(&left));
+        assert_ne!(directory(&left), directory(&right));
+        assert_eq!(directory(&left), directory(&another_left));
+
+        feed.repair(&scope, &[parent, left, another_left], 1000).await.unwrap();
+        assert!(raw.get(&right).await.unwrap().is_some());
+        let pages = feed.key_pages(&scope, &span(b"a", b"b"), &BTreeMap::new(), 4).await.unwrap();
+        let mut databases = pages.iter().flat_map(|page| &page.entries).map(|event| event.db.db.0).collect::<Vec<_>>();
+        databases.sort_unstable();
+        assert_eq!(databases, [11, 21, 31]);
+        feed.repair(&scope, &[right], 1000).await.unwrap();
+        let pages = feed.key_pages(&scope, &span(b"a", b"b"), &BTreeMap::new(), 4).await.unwrap();
+        assert!(pages.iter().flat_map(|page| &page.entries).any(|event| event.shard == "611" && event.db.db == DbId(41)));
     }
 
     #[test]

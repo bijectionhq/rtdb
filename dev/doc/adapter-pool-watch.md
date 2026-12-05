@@ -8,6 +8,8 @@ It can run with every database detached. An idle database requires no name, head
 
 A successful public head update publishes its feed entry before acknowledging.
 A later update publishes any interrupted predecessor first to preserve the database's transition order.
+The repair pass discovers unfinished intents at the ring positions of their feed shards.
+Each live node pages its own clockwise range and publishes recovered changes through the current shard tree.
 
 Create and Fork fix an immutable byte key of at most 64 bytes.
 An omitted key uses the database's 16-byte ID.

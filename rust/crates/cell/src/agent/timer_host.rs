@@ -25,6 +25,18 @@ pub fn timer_failure_totals() -> impl Iterator<Item = (&'static str, &'static st
         .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
 }
 
+fn head_repair_ranges(prefix: &str, previous: &str, current: &str) -> Vec<(Option<String>, Option<String>)> {
+    use std::cmp::Ordering;
+
+    // The '/' before an intent's UUID sorts before '0', so these bounds include the point at the clockwise end.
+    let bound = |point| Some(format!("{prefix}{point}0"));
+    match previous.cmp(current) {
+        Ordering::Less => vec![(bound(previous), bound(current))],
+        Ordering::Greater => vec![(bound(previous), None), (None, bound(current))],
+        Ordering::Equal => vec![(None, None)],
+    }
+}
+
 #[derive(Clone, Copy)]
 enum HeadMaintenance { Summary, Merge }
 
@@ -62,7 +74,7 @@ impl TimerHost {
             self.runner.run(self.every, self.clock, self.presence.membership(), cancellation.clone()),
             self.restore_drop_timers(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
-            self.run_head_publication(cancellation.clone()),
+            self.run_head_repair(cancellation.clone()),
             self.run_head_maintenance(cancellation.clone(), HeadMaintenance::Summary),
             self.run_head_maintenance(cancellation.clone(), HeadMaintenance::Merge),
             self.run_audit(cancellation.clone()),
@@ -95,14 +107,13 @@ impl TimerHost {
         }
     }
 
-    async fn run_head_publication(&self, cancellation: CancellationToken) {
-        use futures::{StreamExt, stream};
-        use rtdb_log::head_feed::{REPAIR_LANES, repair_prefix};
+    async fn run_head_repair(&self, cancellation: CancellationToken) {
+        use rtdb_log::head_feed::repair_prefix;
 
         let Some(feed) = self.residency.cell().head_feed() else { return; };
         let objects = self.runner.registers.shared().objects();
         let scope = &self.runner.log.scope;
-        let node = self.presence.node();
+        let prefix = repair_prefix(&scope.pool);
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -113,36 +124,39 @@ impl TimerHost {
             }
             let Some(members) = self.presence.membership().pool(&self.runner.pool) else { continue; };
             let now = self.clock.unix_millis();
-            let mut visit = (0..REPAIR_LANES).map(|lane| repair_prefix(&scope.pool, lane))
-                .filter(|prefix| members.ranks_first(node, prefix, now))
-                .map(|prefix| (prefix, None::<String>)).collect::<Vec<_>>();
-            while !visit.is_empty() {
-                let listings = stream::iter(visit.drain(..).map(|(prefix, after)| async move {
-                    let page = objects.list(&prefix, after.as_deref(), 64).await;
-                    (prefix, page)
-                })).buffer_unordered(8).collect::<Vec<_>>();
-                let pages = tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = self.exit.cancelled() => return,
-                    pages = listings => pages,
-                };
-                let mut keys = Vec::new();
-                for (prefix, page) in pages {
-                    match page {
-                        Ok(page) => {
-                            if page.len() == 64 { visit.push((prefix, page.last().cloned())); }
-                            keys.extend(page);
+            let Some((previous, current)) = members.head_repair_interval(self.presence.node(), now) else { continue; };
+            let ranges = head_repair_ranges(&prefix, previous, current);
+            let repair = futures::future::join_all(ranges.into_iter().map(|(mut after, end)| {
+                let prefix = &prefix;
+                let objects = &objects;
+                let feed = &feed;
+                async move {
+                    const PAGE: usize = 64;
+                    loop {
+                        let mut keys = match objects.list(prefix, after.as_deref(), PAGE).await {
+                            Ok(keys) => keys,
+                            Err(error) => {
+                                tracing::warn!(code = %error.code, "Could not list pending head publications");
+                                return;
+                            }
+                        };
+                        if let Some(end) = &end {
+                            keys.truncate(keys.partition_point(|key| key < end));
                         }
-                        Err(error) => tracing::warn!(code = %error.code, "Could not list pending head publications"),
+                        if keys.is_empty() { return; }
+                        let second = u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default();
+                        if let Err(error) = feed.repair(scope, &keys, second).await {
+                            tracing::warn!(?error, "Could not repair pending head publications");
+                        }
+                        if keys.len() < PAGE { return; }
+                        after = keys.pop();
                     }
                 }
-                tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = self.exit.cancelled() => return,
-                    result = feed.repair(scope, &keys, u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default()) => if let Err(error) = result {
-                        tracing::warn!(?error, "Could not repair pending head publications");
-                    },
-                }
+            }));
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = repair => {}
             }
         }
     }
@@ -362,6 +376,26 @@ mod tests {
     use rtdb_identity::{Clock as _, SystemClock};
     use rtdb_log::PoolLog;
     use rtdb_value::timestamp::Timestamp;
+
+    #[test]
+    fn head_repair_ranges_assign_each_shard_point_to_its_clockwise_node() {
+        let prefix = "headfeed-pending/pool/v2/";
+        let watches = [
+            head_repair_ranges(prefix, "edffffffffffffff", "1fffffffffffffff"),
+            head_repair_ranges(prefix, "1fffffffffffffff", "edffffffffffffff"),
+        ];
+        for (point, owner) in [
+            ("0000000000000000", 0), ("1fffffffffffffff", 0),
+            ("2000000000000000", 1), ("edffffffffffffff", 1),
+            ("ee00000000000000", 0), ("ffffffffffffffff", 0),
+        ] {
+            let key = format!("{prefix}{point}/intent");
+            let owners = watches.iter().enumerate().filter(|(_, intervals)| intervals.iter().any(|(start, end)| {
+                start.as_ref().is_none_or(|start| start < &key) && end.as_ref().is_none_or(|end| &key < end)
+            })).map(|(index, _)| index).collect::<Vec<_>>();
+            assert_eq!(owners, [owner]);
+        }
+    }
 
     /// The pool's acts as a fired timer asks them: only an erase job is expected, and any act that would reach the
     /// database fails the test.

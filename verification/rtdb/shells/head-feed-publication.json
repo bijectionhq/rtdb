@@ -5,7 +5,8 @@
         "rust/crates/log/src/head_feed/publication.rs"
       ],
       "require": {
-        "the head CAS and exact readback both publish before acknowledging": "(?s)async fn put_head\\b(?:(?!\\n    \\}).)*?let tag = match self\\.0\\.put\\(&authority, value\\.clone\\(\\), condition\\)\\.await \\{\\s*Ok\\(tag\\) => tag,(?:(?!\\n    \\}).)*?Some\\(\\(head, tag\\)\\) if head == value => tag,(?:(?!\\n    \\}).)*?\\};\\s*self\\.publish_committed\\(&db\\.pool, feed_key, id, previous, second\\)\\.await\\.map_err\\(\\|_\\| RegisterError::Ambiguous\\)\\?;\\s*Ok\\(tag\\)\\s*\\}"
+        "the head CAS and exact readback both publish before acknowledging": "(?s)async fn put_head\\b(?:(?!\\n    \\}).)*?let tag = match self\\.0\\.put\\(&authority, value\\.clone\\(\\), condition\\)\\.await \\{\\s*Ok\\(tag\\) => tag,(?:(?!\\n    \\}).)*?Some\\(\\(head, tag\\)\\) if head == value => tag,(?:(?!\\n    \\}).)*?\\};\\s*self\\.publish_committed\\(&db\\.pool, feed_key, id, previous, second\\)\\.await\\.map_err\\(\\|_\\| RegisterError::Ambiguous\\)\\?;\\s*Ok\\(tag\\)\\s*\\}",
+        "inline publication awaits the ordered shard append": "(?s)async fn publish_committed\\b(?:(?!\\n    \\}).)*?intents\\.reverse\\(\\);\\s*self\\.append_batches\\(pool, path\\[\\.\\.2\\]\\.to_owned\\(\\), intents, second\\)\\.await\\s*\\}"
       }
     }
   ]

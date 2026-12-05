@@ -39,12 +39,45 @@ pub struct PoolSnapshot {
     encoded: Bytes,
     nodes: Vec<Candidate>,
     node_positions: BTreeMap<NodeId, usize>,
+    repair_expiry: RingExpiry,
     worker_floor: Option<FormatVersion>,
     pub(crate) workers: Vec<(MemberKey, MemberRecord)>,
     cache_zones: BTreeMap<String, CachePeers>,
 }
 
 type CachePeers = BTreeMap<CacheId, (SocketAddr, Millis)>;
+
+// The maximum expiry in each subtree lets a node find its predecessor through expired runs.
+struct RingExpiry {
+    leaves: usize,
+    latest: Vec<Millis>,
+}
+
+impl RingExpiry {
+    fn new(nodes: &[Candidate]) -> Self {
+        let leaves = nodes.len().next_power_of_two();
+        let mut latest = vec![Millis::MIN; 2 * leaves];
+        for (index, node) in nodes.iter().enumerate() {
+            if !node.record.draining { latest[leaves + index] = node.record.expires_at; }
+        }
+        for index in (1..leaves).rev() {
+            latest[index] = latest[2 * index].max(latest[2 * index + 1]);
+        }
+        Self { leaves, latest }
+    }
+
+    fn last_live_before(&self, before: usize, now: Millis) -> Option<usize> {
+        self.last_live(1, 0, self.leaves, before, now)
+    }
+
+    fn last_live(&self, index: usize, start: usize, len: usize, before: usize, now: Millis) -> Option<usize> {
+        if start >= before || self.latest[index] <= now { return None; }
+        if len == 1 { return Some(start); }
+        let half = len / 2;
+        self.last_live(2 * index + 1, start + half, half, before, now)
+            .or_else(|| self.last_live(2 * index, start, half, before, now))
+    }
+}
 
 impl PoolSnapshot {
     fn decode(version: Tag, encoded: Bytes) -> Result<Self> {
@@ -69,8 +102,9 @@ impl PoolSnapshot {
         let mut nodes: Vec<_> = nodes.into_iter().map(|(key, record)| Candidate { key, record }).collect();
         nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
+        let repair_expiry = RingExpiry::new(&nodes);
         let worker_floor = workers.iter().map(|(_, record)| record.reads_up_to).min();
-        Self { version, refresh_by: snapshot.refresh_by, encoded, nodes, node_positions, worker_floor, workers, cache_zones }
+        Self { version, refresh_by: snapshot.refresh_by, encoded, nodes, node_positions, repair_expiry, worker_floor, workers, cache_zones }
     }
 
     pub fn live_nodes(&self, now: Millis) -> impl Iterator<Item = &Candidate> {
@@ -137,6 +171,19 @@ impl PoolSnapshot {
         let ranked = order(key, clockwise.by_ref().take(K).cloned().collect(), now, None);
         ranked.first().or_else(|| clockwise.find(|candidate| candidate.record.is_candidate(now, None)))
             .is_some_and(|candidate| candidate.key.node == *node)
+    }
+
+    pub(crate) fn head_repair_interval(&self, node: &NodeId, now: Millis) -> Option<(&str, &str)> {
+        let &mine = self.node_positions.get(node)?;
+        let current = &self.nodes[mine];
+        if !current.record.is_candidate(now, None) { return None; }
+        let ring = current.key.ring.as_str();
+        if let Some(previous) = self.repair_expiry.last_live_before(mine, now) {
+            let previous = self.nodes[previous].key.ring.as_str();
+            return (previous != ring).then_some((previous, ring));
+        }
+        let previous = self.repair_expiry.last_live_before(self.nodes.len(), now)?;
+        Some((self.nodes[previous].key.ring.as_str(), ring))
     }
 }
 
@@ -322,6 +369,28 @@ mod tests {
             role: MemberRole::Node, zone: "a".into(), addr: "127.0.0.1:0".into(), key_digest: "aa".into(),
             peer_cache: None, cache: None, reads_up_to: 2, draining: false, utilization: 0.0, expires_at,
         }
+    }
+
+    #[test]
+    fn head_repair_intervals_transfer_at_expiry_and_omit_draining_nodes() {
+        let member = |node: &str, position: u64, expires_at, draining| {
+            (MemberKey { ring: format!("{position:016x}"), node: NodeId::new(node) },
+                MemberRecord { draining, ..node_record(expires_at) })
+        };
+        let members = vec![
+            member("first", 1, 100, false),
+            member("draining", 2, 100, true),
+            member("expiring", 3, 10, false),
+            member("last", 4, 20, false),
+        ];
+        let pool = view("ring", MembershipSnapshot { refresh_by: 50, members });
+        let interval = |node, now| pool.head_repair_interval(&NodeId::new(node), now);
+        assert_eq!(interval("first", 9), Some(("0000000000000004", "0000000000000001")));
+        assert_eq!(interval("draining", 9), None);
+        assert_eq!(interval("expiring", 9), Some(("0000000000000001", "0000000000000003")));
+        assert_eq!(interval("expiring", 10), None);
+        assert_eq!(interval("last", 10), Some(("0000000000000001", "0000000000000004")));
+        assert_eq!(interval("first", 20), Some(("0000000000000001", "0000000000000001")));
     }
 
     #[test]
