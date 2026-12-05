@@ -5,7 +5,10 @@ use rtdb_types::object_keys::PhysicalObjectName;
 use crate::{
     Digest, Edges, Epoch, Grant, DatabaseId, Name, Owner, Position, Reason, RecoveryEdges,
     Refusal, RootId, SourcePosition, Src, State, Target,
-    erase::{EraseClip, ErasureIdentity, ForkRetarget, clip_for_commit},
+    erase::{
+        clip::{EraseClip, ForkRetarget, clip_for_commit},
+        state::ErasureIdentity,
+    },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
 use uuid::Uuid;
@@ -2126,8 +2129,9 @@ mod tests {
     #[tokio::test]
     async fn ledger_terminal_arm_emits_only_the_prepared_ledger_record() {
         use crate::erase::{
-            Arm, ArmPolicy, ArmSample, DisposalRecord, ErasureState,
-            TerminalReadback, arm_disposal, disposal_inventory,
+            arm::{Arm, ArmPolicy, ArmSample},
+            disposal::{DisposalRecord, TerminalReadback, arm_disposal, disposal_inventory},
+            state::ErasureState,
         };
 
         let database = DatabaseId([19; 32]);
@@ -2308,9 +2312,10 @@ mod tests {
     #[tokio::test]
     async fn ledger_erasure_clip_commits_the_cut_and_erasure_state_together() {
         use crate::erase::{
-            Arm, ArmPolicy, ArmSample, CommittedErase, Erase, ErasureState,
-            RotationReadback, Scope, arm, clipped_key_candidates, confirm_arm, plan_rotation,
-            record_applied_rotation,
+            arm::{Arm, ArmPolicy, ArmSample, CommittedErase, arm, confirm_arm},
+            state::{Erase, ErasureState, Scope},
+            rotation::{RotationReadback, plan_rotation, record_applied_rotation},
+            clip::clipped_key_candidates,
         };
         use rtdb_types::{Iid, TableRef};
 

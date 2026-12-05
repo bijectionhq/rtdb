@@ -3,7 +3,8 @@ use crate::{
     AllocationRecord, Edges, Epoch, Explanation, Grant, DatabaseId, Name, Owner, Position,
     ReadOutcome, Reason, Refusal, RestoreError, Root, RootId, State, StateImage,
     erase::{
-        DisposalAuthorization, EraseRestoreError, ErasureState, ErasureStateImage, TerminalReadback,
+        disposal::{DisposalAuthorization, TerminalReadback},
+        state::{EraseRestoreError, ErasureState, ErasureStateImage},
     },
 };
 

@@ -153,6 +153,7 @@ rust/crates/query-scan/src/heap_key.rs	r-w5-compaction
 rust/crates/keys/**	r-w3-storage
 rust/crates/reclaim/**	r-w3-reclaim
 rust/crates/reclaim/src/erase.rs	r-w7-erase
+rust/crates/reclaim/src/erase/**	r-w7-erase
 rust/crates/s3/**	r-w3-storage
 rust/crates/search/**	r-w4-query
 rust/crates/multi/src/config/**	r-w5-compaction

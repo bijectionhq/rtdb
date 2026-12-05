@@ -2545,7 +2545,7 @@ fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_keys::stora
     rtdb_keys::storage::crypt::ServiceGeneration { domain: rtdb_types::object_keys::legacy_database_id(database), generation }
 }
 
-fn condemn(generation: rtdb_keys::storage::crypt::ServiceGeneration) -> rtdb_reclaim::erase::CondemnedKey {
+fn condemn(generation: rtdb_keys::storage::crypt::ServiceGeneration) -> rtdb_reclaim::erase::clip::CondemnedKey {
     use rtdb_reclaim::{
         EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
     };
@@ -2566,7 +2566,7 @@ fn condemn(generation: rtdb_keys::storage::crypt::ServiceGeneration) -> rtdb_rec
         .unwrap();
     let released = release_allocation(&allocated, producer, &name).unwrap();
     let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
-    rtdb_reclaim::erase::CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+    rtdb_reclaim::erase::clip::CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
 }
 
 #[async_trait]

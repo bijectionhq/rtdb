@@ -2,7 +2,7 @@ use crate::{
     Cuts, Epoch, Grant, DatabaseId, LocalId, Name, Position, SourcePosition, Src,
 };
 #[cfg(test)]
-use crate::{DisposalImage, erase::TerminalReadback};
+use crate::{DisposalImage, erase::disposal::TerminalReadback};
 use rtdb_observe::diagnostic_trace;
 use rtdb_types::hex_bytes;
 use rtdb_types::{
@@ -494,7 +494,7 @@ mod tests {
             head: 12,
             change: CasChange::TerminalDisposal {
                 marker: DisposalImage {
-                    terminal: crate::erase::TerminalReadback {
+                    terminal: crate::erase::disposal::TerminalReadback {
                         database_id: database,
                         final_database_position: 12,
                         last_record_digest: [5; 32],

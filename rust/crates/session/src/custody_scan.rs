@@ -141,7 +141,7 @@ mod tests {
 
     use super::*;
     use rtdb_keys::storage::crypt::{KeyRetirement, ServiceGeneration};
-    use rtdb_reclaim::erase::CondemnedKey;
+    use rtdb_reclaim::erase::clip::CondemnedKey;
     use rtdb_testkit::local_key_service::LocalKeyService;
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window, prepare_custody as prepare};

@@ -485,7 +485,7 @@ impl TryFrom<RootRecord> for Root {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DisposalImage, TerminalState, TerminalStateImage, erase::TerminalReadback};
+    use crate::{DisposalImage, TerminalState, TerminalStateImage, erase::disposal::TerminalReadback};
 
     #[derive(Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]

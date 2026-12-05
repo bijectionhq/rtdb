@@ -3,8 +3,9 @@ use std::ops::RangeInclusive;
 
 use rtdb_types::kernel::{Edge, ErasureProfile, Settled};
 use rtdb_reclaim::erase::{
-    Arm, ArmPolicy, ArmSample, DisposalRecord, EraseRestoreError, ErasureState,
-    TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory,
+    arm::{Arm, ArmPolicy, ArmSample},
+    disposal::{DisposalRecord, TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory},
+    state::{EraseRestoreError, ErasureState},
 };
 use rtdb_reclaim::*;
 use rtdb_types::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName, Pos};

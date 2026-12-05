@@ -5,9 +5,11 @@ use rtdb_types::kernel::ErasureProfile;
 use crate::{
     State,
     erase::{
-        CommittedErase, CommittedReceipt, DeadlineImage, DisposalArmImage, DisposalPlan, Erase,
-        ErasureArmImage, ErasureIdentity, ErasureState, ErasureStateImage,
-        InheritedErase, InheritedOp, Scope, TerminalReadback,
+        arm::{CommittedErase, DeadlineImage},
+        receipt::CommittedReceipt,
+        disposal::{DisposalArmImage, DisposalPlan, TerminalReadback},
+        state::{Erase, ErasureArmImage, ErasureIdentity, ErasureState, ErasureStateImage, Scope},
+        inherit::{InheritedErase, InheritedOp},
     },
 };
 use rtdb_types::{
@@ -340,7 +342,10 @@ impl Disposal {
 
 #[cfg(test)]
 mod tests {
-    use crate::erase::{Arm, ArmPolicy, ArmSample, arm, confirm_arm, pull_inherited};
+    use crate::erase::{
+        arm::{Arm, ArmPolicy, ArmSample, arm, confirm_arm},
+        inherit::pull_inherited,
+    };
 
     use super::*;
 
