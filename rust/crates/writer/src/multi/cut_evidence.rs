@@ -42,23 +42,14 @@ impl WriteView<'_> {
             (holding, _) => holding,
         };
         if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db == log.db) {
-            let batch = Self::original_batch_seal(log, &segment, at).await?;
-            if batch.is_some() || !committed {
-                match log.reads.read(&segment, at, 1).await {
-                    Ok(page) => match page.records.into_iter().next().filter(|(found, _)| *found == at) {
-                        Some((_, frame)) => match batch {
-                            Some(batch) => {
-                                let digest = self.frame_digest(at, &frame.bytes)?;
-                                return Ok(Some((digest, WriterSeal { genesis: segment.genesis, seal: Some(batch) })));
-                            }
-                            None => return Ok(None),
-                        },
-                        None if batch.is_some() => return Err(invalid_evidence()),
-                        None => {}
-                    },
-                    Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {}
-                    Err(error) => return Err(log_error(error)),
+            match log.frame_batch(&segment, at).await {
+                Ok(batch) => {
+                    let seal = batch.witness.seal.as_ref().ok_or_else(invalid_evidence)?;
+                    let frame = batch.frames.get((at.0 - seal.previous_last.0 - 1) as usize).ok_or_else(invalid_evidence)?;
+                    return Ok(Some((frame.opening.header.digest, batch.witness)));
                 }
+                Err(error) if matches!(error.category, AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
+                Err(error) => return Err(error),
             }
         }
         // A drop can publish the pack while a read of its segment is in flight.
@@ -126,38 +117,54 @@ impl WriteView<'_> {
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let birth = self.birth_segment(segment);
         if (!birth && through.0 < archive.floor().await?) || archive.contains(range).await? { return Ok(()); }
-        let digests = self.database.state().frame_digests(segment.genesis.base, through).ok_or_else(invalid_evidence)?;
         let mut after = segment.genesis.predecessor_end();
         let mut seals = Vec::new();
+        let mut openings = Vec::new();
         while after < through {
-            let page = match log.reads.seals_after(segment, after, ARCHIVE_PAGE).await {
-                Ok(page) => page,
-                // The pack may have landed between the first lookup and this read.
-                Err(Refusal::Punctured) if archive.contains(range).await? => return Ok(()),
-                Err(error) => return Err(log_error(error)),
-            };
-            after = page.last().map(|seal| seal.last).filter(|last| *last > after && *last <= through)
-                .ok_or_else(invalid_evidence)?;
-            seals.extend(page);
+            let at = rtdb_log::db_log::next(after)?;
+            let batch = log.frame_batch(segment, at).await?;
+            let seal = batch.witness.seal.ok_or_else(invalid_evidence)?;
+            if seal.previous_last != after || seal.last > through { return Err(invalid_evidence()); }
+            after = seal.last;
+            seals.push(seal);
+            openings.extend(batch.frames.into_iter().map(|frame| frame.opening));
         }
-        let frame = if birth {
-            let at = segment.genesis.base;
-            let (_, frame) = log.reads.read(segment, at, 1).await.map_err(log_error)?.records.into_iter().next()
-                .filter(|(found, _)| *found == at).ok_or_else(invalid_evidence)?;
-            use rtdb_tx::log_entry::RecordLog as _;
-            if !matches!(self.database.db_log.decode(at, &frame.bytes)?.record, rtdb_format::db_log::Record::Forked { .. }) {
-                return Err(invalid_evidence());
-            }
-            Some(frame.bytes)
-        } else {
-            None
-        };
-        let bytes = seal_pack::encode_with_birth(&segment.genesis, &seals, digests, frame.as_deref())?;
+        if birth != openings.first().is_some_and(|frame| frame.header.birth.is_some()) { return Err(invalid_evidence()); }
+        let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         archive.keep(publication.store.as_ref(), range, bytes).await?;
         publication.keys.publish().await?;
         Ok(())
     }
+    pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
+        let roots = self.database.options.domain_storage.parent_roots();
+        logkeeper_contract::admit_drop(log.reads.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
+            .await.map_err(log_error)?;
+        self.puncture_segment_records(log, segment, coverage.through).await
+    }
+
+    pub(super) async fn puncture_segment_records(&self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn) -> Result<()> {
+        let mut next = segment.genesis.base;
+        let mut batch = None::<logkeeper_contract::PlainBatch>;
+        while next <= through {
+            let page = match log.reads.read(segment, next, ARCHIVE_PAGE).await {
+                Ok(page) => page,
+                Err(Refusal::Punctured | Refusal::NotFound) => return Ok(()),
+                Err(error) => return Err(log_error(error)),
+            };
+            if page.records.is_empty() { return Err(invalid_evidence()); }
+            for (at, record) in page.records {
+                if at != next || at > through { return Err(invalid_evidence()); }
+                if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
+                    batch = Some(log.reads.plain_batch(segment, at).await.map_err(log_error)?);
+                }
+                self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
+                next = rtdb_log::db_log::next(at)?;
+            }
+        }
+        Ok(())
+    }
+
 }
 
 pub(super) fn archive_range(segment: &SegmentRef, through: Lsn) -> SegmentRange {

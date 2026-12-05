@@ -401,7 +401,7 @@ mod tests {
         let (hot, writer) = x.log.heads.seal(&x.log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
         let writer = writer.unwrap();
         let segment = writer.segment().clone();
-        let at = writer.append(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"record"))]).await.unwrap().end;
+        let at = writer.append(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).await.unwrap().end;
         let root = Bytes::from_static(b"checkpoint");
         let flushed = writer.checkpoint(at, root_digest(&root), Lsn(0)).unwrap();
         let CheckpointEvidence::Committed { batch_seal, .. } = flushed.evidence else { panic!("a writer's checkpoint") };
@@ -463,7 +463,7 @@ mod tests {
         let (hot, writer) = x.log.heads.seal(&x.log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
         let writer = writer.unwrap();
         let segment = writer.segment().clone();
-        let at = writer.append(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"record"))]).await.unwrap().end;
+        let at = writer.append(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).await.unwrap().end;
         let root = Bytes::from_static(b"first checkpoint");
         let checkpoint = writer.checkpoint(at, root_digest(&root), Lsn(0)).unwrap();
         let parked = x.log.heads.seal(&x.log.db, hot.version, Next::Park { root, through: at, chain: checkpoint.chain, last_masking: Lsn(0) })

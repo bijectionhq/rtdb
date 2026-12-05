@@ -2781,7 +2781,8 @@ rule ForkReincarnatesCatalog {
     -- That projected catalog is materialized at birth and opens at depth zero with a closed active parent edge.
     -- Its birth root authenticates that catalog and carries the immutable parent checkpoint root bytes used by RootFetch.
     -- A filtered child's first wake and log recovery use the catalog its birth root names.
-    -- The child's first batch records the selection from its birth root in `Forked`, under the batch's Exact seal.
+    -- The child's first batch binds the child id, parent cut and selection in its birth header under the batch's Exact seal.
+    -- The fork receipt and its feed event follow the seal and expose the authenticated header with the original batch and genesis.
     -- Replay checks the first record against the immutable birth edge and the birth root's selection.
     -- An erase the parent admits after c reaches the child through the parent's erase job, which reads the root the child reads and records successors the child follows.
     -- Until the job has run, the child's reads, flushes and compactions apply the parent's erase ledger by reference, its entries after c included: a read within `L_KEY` of the parent's writer advancing its masking mark, a flush or compaction at once (rtdb-multi.allium EraseCoversTheIssuerAndItsDescendants).

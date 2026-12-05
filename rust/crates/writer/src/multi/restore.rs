@@ -187,8 +187,13 @@ impl Forks<'_> {
         let parked = self.open_restore_base(log, &base).await?;
         let at = next(parked.through)?;
         let recovered = Self::recover_restore_frame(log, &working, at).await?;
-        let frame = match &recovered {
-            Some((_, _, frame)) => frame.clone(),
+        let (frame, accepted) = match &recovered {
+            Some((segment, _, frame)) => {
+                let batch = log.reads.plain_batch(segment, at).await.map_err(log_anomaly)?;
+                let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
+                    .map_err(rtdb_log::db_log::db_log_error)?.ok_or_else(invalid_restore)?;
+                (frame.clone(), accepted)
+            },
             None => {
                 let history = self.database.fork_history();
                 let exact = history.exact_restore_cut(log, to).await;
@@ -211,10 +216,11 @@ impl Forks<'_> {
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
                     },
                 };
-                self.database.db_log.encode(at, &mut entry, None)?
+                let frame = self.database.db_log.encode(at, &mut entry, None, (self.database.clock)().0).await?;
+                (frame.record, frame.accepted)
             }
         };
-        let (entry, charge) = self.database.db_log.decode_charged(at, &frame.bytes)?;
+        let (entry, charge) = self.database.db_log.decode_charged(at, &accepted)?;
         let Record::Restored { position, at: through, root, scope_change: Some(bound), kept: None, .. } = &entry.record else {
             return Err(invalid_restore());
         };
@@ -226,14 +232,19 @@ impl Forks<'_> {
         {
             return Err(invalid_restore());
         }
-        let digest = rtdb_fold::digest::stored_frame_digest(&frame.bytes);
+        let stored = rtdb_fold::digest::stored_frame_digest(&accepted);
+        let digest = rtdb_tx::log_entry::frame_evidence(&accepted)?.0;
         let state = self.database.committed.as_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply(at, entry, charge)?;
-        state.read_back(digest, digest);
+        state.read_back(stored, digest);
 
         if let Some(checkpoint) = base.value.checkpoint()
             && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
         {
+            let roots = self.database.options.domain_storage.parent_roots();
+            logkeeper_contract::admit_drop(log.reads.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
+                .await.map_err(log_anomaly)?;
+            self.database.write_view().puncture_segment_records(log, &segment, checkpoint.through).await?;
             log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
         }
         let (hot, segment, keeper_chain) = match recovered {
@@ -260,7 +271,8 @@ impl Forks<'_> {
         let archive = rtdb_keys::storage::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let range = archive_range(&segment, at);
         if !archive.contains(range).await? {
-            let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &digest)?;
+            let opening = rtdb_log::db_log::commitment::StoredFrame::opening(&accepted)?;
+            let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &[opening])?;
             archive.keep(publication.store.as_ref(), range, pack).await?;
         }
         receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?).await?;

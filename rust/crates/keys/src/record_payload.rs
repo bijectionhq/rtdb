@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use rtdb_types::frame_header::{ForkBirth, FrameHeader, hiding_digest, record_leaf};
+use rtdb_types::frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening, hiding_digest, record_leaf};
 use rtdb_types::kernel::UnitSeal;
 use rtdb_types::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_types::store::{Error, ObjectKey};
@@ -27,8 +27,9 @@ impl RecordPayload {
         &self.0[32..]
     }
 
-    pub fn header(&self, recorded_micros: i64, birth: Option<ForkBirth>) -> FrameHeader {
-        FrameHeader { recorded_micros, digest: self.digest(), birth }
+    pub fn opening(&self, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirth>) -> FrameOpening {
+        let header = FrameHeader { recorded_micros, kind, digest: self.digest(), birth };
+        FrameOpening { header, record_leaf: self.leaf() }
     }
 
     pub fn leaf(&self) -> [u8; 32] {
@@ -77,6 +78,8 @@ fn invalid_payload() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch,
+        PoolId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
     use rtdb_types::kernel::LineageId;
 
     fn coordinate(ordinal: u16) -> (UnitSeal, ObjectKey) {
@@ -91,7 +94,7 @@ mod tests {
         let mut batch = Vec::new();
         for (ordinal, bytes) in [b"first".as_slice(), b"erased", b"last"].into_iter().enumerate() {
             let payload = RecordPayload::new(bytes).unwrap();
-            let header = payload.header(10 + ordinal as i64, None);
+            let header = payload.opening(10 + ordinal as i64, FrameKind::Batch, None).header;
             let leaf = payload.leaf();
             let commit = header.commitment(&leaf).unwrap();
             let (seal, name) = coordinate(ordinal as u16);
@@ -100,6 +103,18 @@ mod tests {
             batch.push((seal, name, stored, header, commit, leaf));
         }
 
+        let signer = Signer::generate();
+        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
+        let genesis = SegmentGenesis {
+            format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32], writer_node: NodeId(1),
+            segment_key: signer.public_key(), base: Lsn(1), predecessor: Predecessor::Empty,
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: format!("zone-{id}") }).collect(),
+            masking_base: Lsn(0), nonce: 1,
+        };
+        let commits = batch.iter().map(|(_, _, _, _, commit, _)| *commit).collect::<Vec<_>>();
+        let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(3));
+        let signed = PlainBatch { seal, commits };
         keys.puncture_page(keyhome::Leaf { object: 1, page: 0 }).unwrap();
         for (seal, name, bytes, header, commit, leaf) in batch {
             let payload = RecordPayload::open(&keys, &name, &bytes, &header, &commit).unwrap();
@@ -111,7 +126,10 @@ mod tests {
                 let moved = RecordPayload::open(&successor, &name, &stored, &header, &commit).unwrap().unwrap();
                 assert_eq!(moved.salt(), payload.salt());
                 assert_eq!(moved.leaf(), leaf);
-                assert_eq!(header.commitment(&moved.leaf()).unwrap(), commit);
+                let at = Lsn(u64::from(seal.object) + 1);
+                let recomputed = header.commitment(&moved.leaf()).unwrap();
+                assert_eq!(recomputed, commit);
+                assert!(signed.seal.verifies_plain_commitment(&genesis.header(), at, &recomputed, &signed.path(at).unwrap()));
             }
         }
     }
@@ -120,10 +138,54 @@ mod tests {
     fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
         let keys = Keyring::new().unwrap();
         let payload = RecordPayload::new(b"actual").unwrap();
-        let header = payload.header(11, None);
+        let header = payload.opening(11, FrameKind::Batch, None).header;
         let (seal, name) = coordinate(0);
         let bytes = payload.seal(&keys, seal, &name).unwrap();
         let wrong = header.commitment(&record_leaf(payload.salt(), b"claimed")).unwrap();
         assert_eq!(RecordPayload::open(&keys, &name, &bytes, &header, &wrong).err().unwrap().code, "rtdb.log/plain-commitment");
+    }
+}
+
+pub struct RecordKeys {
+    keys: std::sync::Arc<crate::keyrings::UnitKeyrings>,
+    lineage: rtdb_types::kernel::LineageId,
+    database: uuid::Uuid,
+}
+
+impl RecordKeys {
+    pub fn new(keys: std::sync::Arc<crate::keyrings::UnitKeyrings>, lineage: rtdb_types::kernel::LineageId, database: uuid::Uuid) -> Self {
+        Self { keys, lineage, database }
+    }
+
+    pub fn database(&self) -> uuid::Uuid { self.database }
+
+    fn name(&self, position: u64) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(format!("log-records/{}/{position:016x}", self.database.simple()))?)
+    }
+
+    pub async fn seal(&self, position: u64, payload: &RecordPayload) -> Result<Bytes> {
+        let name = self.name(position)?;
+        let keys = crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage);
+        let assigned = keys.assign(&name).await?;
+        payload.seal(&assigned, assigned.seal, &name)
+    }
+
+    pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
+        let name = self.name(position)?;
+        let seal = self.unit_seal(&name, bytes)?;
+        let keys = self.keys.fresh(&name, seal).await?;
+        RecordPayload::open(&keys, &name, bytes, header, commit)
+    }
+
+    pub async fn puncture(&self, position: u64, bytes: &[u8]) -> Result<()> {
+        let name = self.name(position)?;
+        let seal = self.unit_seal(&name, bytes)?;
+        Ok(self.keys.puncture_object(&name, seal).await?)
+    }
+
+    fn unit_seal(&self, name: &ObjectKey, bytes: &[u8]) -> Result<UnitSeal> {
+        let header = unit::UnitHeader::parse(name, bytes)?;
+        if header.seal.lineage != self.lineage || header.page_count() != 1 { return Err(invalid_payload()); }
+        Ok(header.seal)
     }
 }

@@ -365,8 +365,8 @@ impl Committed {
                 // A failed entry may have applied part of itself, so the state
                 // is no longer a prefix of the log.
                 let stored = Sha256::digest(&bytes).into();
-                let exact = crate::log_entry::exact_frame_digest(&entry.record, stored)
-                    .map_err(|error| ReplayError::failed(error, None))?;
+                let exact = crate::log_entry::frame_evidence(&bytes)
+                    .map_err(|error| ReplayError::failed(error, None))?.0;
                 state.apply(lsn, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
                 state.read_back(stored, exact);
             }
@@ -385,7 +385,10 @@ impl Committed {
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
     async fn open(db_log: &DbLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
-        let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| db_log.decode_charged(lsn, bytes)).await
+        let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| {
+            let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
+            Ok((entry, charge, crate::log_entry::frame_evidence(bytes)?.0))
+        }).await
             .map_err(|error| ReplayError::failed(error, None))?;
         let root = decoded.iter().rev().find_map(|decoded| match &decoded.entry.0.record {
             Record::RootPublish(root_publish) => Some(RootPublished {
@@ -439,10 +442,8 @@ impl Committed {
             // The child's first cut writes its pages as a delta over the inherited catalog.
             state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
         }
-        for Retained { at, entry: (entry, charge), digest } in decoded {
+        for Retained { at, entry: (entry, charge, exact), digest } in decoded {
             state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
-            let exact = crate::log_entry::exact_frame_digest(&entry.record, digest)
-                .map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
             state.read_back(digest, exact);
         }

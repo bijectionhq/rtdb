@@ -3139,7 +3139,8 @@ mod tests {
         let range = byte_range(b"k", Some(b"k\0"), None, false, 1);
         let (live, _) = driver.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
         assert_eq!(first.system_time, live.cut.system_time);
-        assert_eq!(live.frame_digest, Some(*batch_digest));
+        let live_digest = live.frame_digest.expect("the committed frame has a digest");
+        assert_ne!(live_digest, *batch_digest);
         assert_eq!(driver.adapter_exact_seal(position, &cancel).await.unwrap(), original);
         assert_eq!(live.exact_seal, original);
         {
@@ -3170,7 +3171,7 @@ mod tests {
         assert_eq!(seal, original);
 
         let (read, _) = reopened.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
-        assert_eq!(read.frame_digest, Some(*batch_digest));
+        assert_eq!(read.frame_digest, Some(live_digest));
         assert_eq!(read.exact_seal, original);
         assert_eq!(read.ranges[0].rows[0].1, AdapterValue::Bytes(Bytes::from_static(b"one")));
 

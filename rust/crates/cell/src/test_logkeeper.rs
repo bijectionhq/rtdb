@@ -126,7 +126,7 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
     let born = log.heads.create(&log.db, Bytes::from_static(b"empty")).await.unwrap();
     let (won, writer) = wake_as(&log, born.version).await;
     assert!(matches!(won.value, Head::Hot { writer, .. } if writer == writer_key));
-    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).await.unwrap();
 }
 
 #[tokio::test]
@@ -140,7 +140,7 @@ async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
     let born = parent.heads.create(&parent.db, Bytes::from_static(b"empty")).await.unwrap();
     let (woken, writer) = wake_as(&parent, born.version).await;
     let segment = woken.value.segment().unwrap();
-    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).await.unwrap();
     let (end, chain, _) = parent.maintenance.fence(&segment).await.unwrap().check(&segment, parent.verifier.as_ref()).unwrap();
     let root = Bytes::from_static(b"parent root");
     let parked = parent.heads.seal(&parent.db, woken.version, Next::Park { root, through: end, chain, last_masking: Lsn(0) })

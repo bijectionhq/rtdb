@@ -84,10 +84,13 @@ Control records have no recorded-time field, and a pending transaction can deriv
 The archive keeps per-position digests and batch seals, so it cannot supply an independently checkable time and plaintext-digest header for each batch.
 Public verification of such headers requires a commitment available to the verifier, a Logkeeper contract change and a storage format cutover.
 
-Format 135 retains a fork's original plaintext `Forked` frame and the corresponding singleton batch seal.
-The pack verifies the frame against its stored plaintext digest, and the writer seal independently verifies against the encrypted chain.
-A fork initially publishes a cold birth root, and the first child writer appends the `Forked` frame.
-A fork receipt and its feed event can carry independently recomputable Exact birth evidence once there is a public commitment to the birth frame and the first append is part of birth completion.
+Format 138 retains each signed frame's public header and opaque record leaf, with its position in the batch.
+The header names the recorded time and a hiding frame digest.
+The batch's `plain_root` authenticates each opening without access to the record's decryption key or salt.
+`seals_after` returns the header, record leaf and Merkle path for every frame in each signed batch.
+A fork's birth header includes the child database id, parent cut and selection.
+The adapter's `Forked` reply and the pool feed's `FORKED` event carry the child's signed singleton birth batch with genesis inline.
+Both follow the successful seal of that batch.
 
 ## Per-database subscriptions
 

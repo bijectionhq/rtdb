@@ -3,34 +3,43 @@
 
 use rtdb_format::db_log::Record;
 use rtdb_fold::meta::FoldMetaEffect;
-use rtdb_log::db_log::{DbLog, Entry, Epoch, retained_charge, unframe};
-use logkeeper_contract::{Lsn, Record as DbLogRecord};
+use rtdb_log::db_log::{DbLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
+use logkeeper_contract::Lsn;
+use rtdb_types::frame_header::{FrameHeader, FrameKind};
 use crate::transact::{Effect, TransactionRecord};
 use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 /// A database log read and written in the writer's records.
+#[async_trait::async_trait]
 pub trait RecordLog {
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
     /// The entry takes the witnesses the log folds into it.
     /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
     /// after folding the entry's witness, so the next entry carries the witness instead.
-    fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>) -> Result<DbLogRecord>;
+    async fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64) -> Result<PreparedFrame>;
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
 
     fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)> {
-        Ok((self.decode(lsn, bytes)?, retained_charge(bytes.len())))
+        Ok((self.decode(lsn, bytes)?, opened_charge(bytes)?))
     }
 }
 
+#[async_trait::async_trait]
 impl RecordLog for DbLog {
-    fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
+    async fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64) -> Result<PreparedFrame> {
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
-        let (record, witnessed) = self.frame(lsn, entry.epoch, &entry.record.encode()?, folds_witness, masks)?;
-        entry.witnessed = witnessed;
-        Ok(record)
+        let (kind, time) = frame_kind(&entry.record, now)?;
+        let birth = if let Record::Forked { .. } = &entry.record {
+            Some(self.fork_birth().cloned().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?)
+        } else {
+            None
+        };
+        let frame = self.frame(lsn, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth).await?;
+        entry.witnessed = frame.witnessed.clone();
+        Ok(frame)
     }
 
     fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
@@ -43,36 +52,42 @@ impl RecordLog for DbLog {
 pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], rtdb_log::scoped_head::FrameTime)> {
     use rtdb_log::scoped_head::FrameTime;
 
-    let stored = || rtdb_fold::digest::stored_frame_digest(bytes);
-    let record = Record::decode(&unframe(bytes)?.record)?;
+    let header = StoredFrame::opening(bytes)?.header;
+    let time = match header.kind {
+        FrameKind::Control => FrameTime::Control,
+        FrameKind::Batch => FrameTime::Batch(header.recorded_micros),
+        FrameKind::Pending => FrameTime::Pending(header.recorded_micros),
+        FrameKind::Terminal(original) => FrameTime::Terminal(Lsn(original)),
+    };
+    Ok((header.digest, time))
+}
+
+fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
     match record {
-        Record::Tx { payload, .. } => match TransactionRecord::decode(&payload)? {
+        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
             TransactionRecord::Tx(tx) => {
-                let receipt = tx.receipt();
-                let digest = match receipt.adapter {
-                    Some(rtdb_types::adapter::Evidence::Applied { batch_digest, .. }) => batch_digest,
-                    _ => stored(),
-                };
-                let time = receipt.system_time.0;
-                Ok((digest, if tx.needs_terminal() { FrameTime::Pending(time) } else { FrameTime::Batch(time) }))
+                let kind = if tx.needs_terminal() { FrameKind::Pending } else { FrameKind::Batch };
+                Ok((kind, tx.receipt().system_time.0))
             }
-            // Legacy transaction control variants are carried as standalone records by the placed writer.
-            _ => Ok((stored(), FrameTime::Control)),
+            _ => Ok((FrameKind::Control, now)),
         },
-        Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => Ok((stored(), FrameTime::Terminal(Lsn(tx_lsn)))),
-        _ => Ok((stored(), FrameTime::Control)),
+        Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => Ok((FrameKind::Terminal(*tx_lsn), now)),
+        _ => Ok((FrameKind::Control, now)),
     }
 }
 
-/// The digest an Exact read gives an already decoded frame.
-pub fn exact_frame_digest(record: &Record, stored: [u8; 32]) -> Result<[u8; 32]> {
-    if let Record::Tx { payload, .. } = record
-        && let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?
-        && let Some(rtdb_types::adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
-    {
-        return Ok(batch_digest);
+pub fn agrees_with_header(database: uuid::Uuid, plain: &[u8], header: &FrameHeader) -> Result<bool> {
+    let framed = rtdb_log::db_log::unframe_payload(plain)?;
+    let record = Record::decode(&framed.record)?;
+    let (kind, time) = frame_kind(&record, header.recorded_micros)?;
+    if (header.kind, header.recorded_micros) != (kind, time) { return Ok(false); }
+    match (record, &header.birth) {
+        (Record::Forked { parent, at, cap, filter, .. }, Some(birth)) => Ok(birth.child == database
+            && birth.parent == parent && birth.position <= at && birth.filter == filter
+            && cap.is_none_or(|cap| Some(cap) == birth.time_micros)),
+        (Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
+        (_, None) => Ok(true),
     }
-    Ok(stored)
 }
 
 /// The applied record and its byte digest, when the caller read the log bytes at the head.
@@ -179,59 +194,23 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use rtdb_format::db_log::BATCH_SEAL_BYTES;
-    use rtdb_log::{Epoch, QuorumHead};
-    use uuid::Uuid;
+    use rtdb_log::QuorumHead;
 
     use super::*;
 
     #[test]
-    fn a_record_decodes_from_the_entry_it_encoded_into_and_carries_its_masking_bit() {
-        let log = DbLog::new(Uuid::from_u128(1));
-        let mut entry = Entry { epoch: Epoch(7), record: Record::Punctured { issuer: Uuid::from_u128(2), erase: 3 }, witnessed: Vec::new() };
-        let encoded = log.encode(Lsn(1), &mut entry, None).unwrap();
-        assert!(encoded.masking, "a puncture is masking");
-        let decoded = log.decode(Lsn(1), &encoded.bytes).unwrap();
-        assert_eq!((decoded.epoch, decoded.record, decoded.witnessed), (entry.epoch, entry.record, Vec::new()));
-        let mut window = Entry { epoch: Epoch(7), record: Record::HistoryWindow { micros: 5 }, witnessed: Vec::new() };
-        assert!(!log.encode(Lsn(2), &mut window, None).unwrap().masking);
-    }
-
-    #[test]
-    fn fork_birth_plaintext_does_not_recompute_the_keeper_batch_chain() {
-        use logkeeper_contract::{Key32, SegmentId, chain_base, chain_step, seal_record_payload_with_nonce};
-        use rtdb_types::lineage::ForkFilter;
-
-        let log = DbLog::new(Uuid::from_u128(2));
-        let at = Lsn(8);
-        let mut birth = Entry {
-            epoch: Epoch(1),
-            record: Record::Forked {
-                parent: Uuid::from_u128(1), at: 7, root: [4; 32], cap: Some(11),
-                filter: Some(ForkFilter::Prefix(b"orders/".to_vec())),
-            },
-            witnessed: Vec::new(),
-        };
-        let plain = log.encode(at, &mut birth, None).unwrap();
-        let segment = SegmentId(3);
-        let key = Key32::new([2; 32]);
-        let sealed = |nonce| DbLogRecord::sealed(
-            seal_record_payload_with_nonce(&key, segment, at, plain.masking, nonce, &plain.bytes).unwrap(),
-        ).unwrap();
-        let base = chain_base(segment);
-        let signed_chain = chain_step(&base, &sealed([5; 12]));
-        assert_ne!(signed_chain, chain_step(&base, &plain));
-        assert_ne!(signed_chain, chain_step(&base, &sealed([6; 12])));
-    }
-
-    #[test]
-    fn a_control_batch_has_a_derived_frame_digest_and_no_recorded_time_field() {
+    fn every_control_frame_carries_its_recorded_time() {
+        use rtdb_types::frame_header::{FrameHeader, FrameOpening};
         use rtdb_log::scoped_head::FrameTime;
 
-        let log = DbLog::new(Uuid::from_u128(2));
-        let mut beacon = Entry { epoch: Epoch(1), record: Record::Beacon, witnessed: Vec::new() };
-        let frame = log.encode(Lsn(1), &mut beacon, None).unwrap();
-        let (digest, time) = frame_evidence(&frame.bytes).unwrap();
-        assert_eq!(digest, rtdb_fold::digest::stored_frame_digest(&frame.bytes));
+        let beacon = Record::Beacon;
+        let (kind, recorded_micros) = frame_kind(&beacon, 29).unwrap();
+        let header = FrameHeader { recorded_micros, kind, digest: [3; 32], birth: None };
+        let opening = FrameOpening { header, record_leaf: [7; 32] };
+        let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
+        assert_eq!(StoredFrame::decode(&frame).unwrap().opening.header.recorded_micros, 29);
+        let (digest, time) = frame_evidence(&frame).unwrap();
+        assert_eq!(digest, [3; 32]);
         assert!(matches!(time, FrameTime::Control));
     }
 

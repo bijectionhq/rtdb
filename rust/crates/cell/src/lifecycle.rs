@@ -622,6 +622,8 @@ impl CellLifecycle {
         let coverage = parked.value.checkpoint()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
         // Idempotent: an unknown outcome is the park's refusal, and the next writer drops the segment again.
+        let log = self.own.database(rtdb_types::log_address::database(segment.db()));
+        self.storage.puncture_parked_records(&log, segment, coverage).await?;
         self.own.maintenance.drop_segment(segment, coverage).await.map_err(write_error)
     }
 

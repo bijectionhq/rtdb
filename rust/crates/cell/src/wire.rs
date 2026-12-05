@@ -299,7 +299,7 @@ pub struct Acted {
     /// For a terminal seal that reached its decision, the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalAnswer>,
-    /// For a fork at a position, the exact seal of the batch holding its cut with its segment genesis, where kept.
+    /// A named fork's parent cut seal or a prepared fork's sealed child birth, including its genesis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<Vec<u8>>,
     /// For a suspend or a resume that reached its register, the answer.
@@ -398,11 +398,23 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         }
         Act::PrepareFork { parent, child, cut, evidence, tier, expires_at } => {
             let window = ChildWindow { asked: None, cap: tier.max_history_window() };
-            plain(lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, None).await?)
+            let outcome = lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, None).await?;
+            let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
+                Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
+                    rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
+                ))?)
+            } else { None };
+            Acted { sealed, ..plain(outcome) }
         }
         Act::PrepareFilteredFork { parent, child, cut, evidence, tier, expires_at, filter } => {
             let window = ChildWindow { asked: None, cap: tier.max_history_window() };
-            plain(lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await?)
+            let outcome = lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await?;
+            let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
+                Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
+                    rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
+                ))?)
+            } else { None };
+            Acted { sealed, ..plain(outcome) }
         }
         Act::AttachFork { name, db, tier } => plain(lifecycle.attach_fork(&name, db, tier).await?),
         Act::ReadForkTime => {

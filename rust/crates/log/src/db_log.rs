@@ -120,6 +120,7 @@ const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
+pub mod commitment;
 mod record_frame;
 pub mod replay_order;
 mod retained;
@@ -142,6 +143,8 @@ pub struct DbLog {
     tail: Arc<TailPoll>,
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
+    protection: Option<Arc<dyn commitment::RecordProtection>>,
+    fork_birth: Option<rtdb_types::frame_header::ForkBirth>,
 }
 
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
@@ -236,6 +239,14 @@ pub struct Entry<R> {
 /// An entry as the log holds it: the writer epoch, the witnesses folded into its signed header, and the writer's record,
 /// which the log carries as bytes the writer band encodes.
 #[derive(Debug, PartialEq, Eq)]
+pub struct PreparedFrame {
+    pub record: DbLogRecord,
+    pub accepted: Bytes,
+    pub digest: [u8; 32],
+    pub witnessed: Vec<crate::FoldedWitness>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct Framed {
     pub epoch: Epoch,
     pub witnessed: Vec<crate::FoldedWitness>,
@@ -244,7 +255,19 @@ pub struct Framed {
 
 impl DbLog {
     pub fn new(database: Uuid) -> Self {
-        Self { database, tail: Arc::default(), seat: None }
+        Self { database, tail: Arc::default(), seat: None, protection: None, fork_birth: None }
+    }
+
+    pub fn with_record_protection(self, protection: Arc<dyn commitment::RecordProtection>) -> Self {
+        Self { protection: Some(protection), ..self }
+    }
+
+    pub fn set_fork_birth(&mut self, birth: rtdb_types::frame_header::ForkBirth) {
+        self.fork_birth = Some(birth);
+    }
+
+    pub fn fork_birth(&self) -> Option<&rtdb_types::frame_header::ForkBirth> {
+        self.fork_birth.as_ref()
     }
 
     /// The number this log is traced and acknowledged under: its database id.
@@ -373,9 +396,26 @@ impl DbLog {
                 }
                 // Trimmed under a covering checkpoint: the keepers retain the segment from `base`.
                 Err(Refusal::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
+                Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, from, *sent).await),
                 Err(error) => return Err(log_error(error)),
             };
-            let records = page.records.into_iter().map(|(at, record)| (at, record.bytes)).collect();
+            let mut records = Vec::with_capacity(page.records.len());
+            let mut batch = None::<logkeeper_contract::PlainBatch>;
+            for (at, record) in page.records {
+                if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
+                    batch = Some(match seat.log.reads.plain_batch(segment, at).await {
+                        Ok(batch) => batch,
+                        Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, at, *sent).await),
+                        Err(error) => return Err(log_error(error)),
+                    });
+                }
+                let batch = batch.as_ref().expect("batch holding the record was read");
+                let Some(bytes) = self.open_frame(at, &record, segment, batch).await? else {
+                    if records.is_empty() { return Err(DbLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }); }
+                    break;
+                };
+                records.push((at, bytes));
+            }
             return Ok(Page { floor, head: page.committed, ended: false, records });
         }
         Err(DbLogError::Trimmed { base: floor })
@@ -429,7 +469,7 @@ impl DbLog {
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
     /// Drops no segment that ends above `through` either: a suspended writer's segment whose records it has not read.
     pub async fn drop_covered<Keep>(
-        &self, coverage: &logkeeper_contract::Checkpoint, through: Lsn,
+        &self, coverage: &logkeeper_contract::Checkpoint, roots: &dyn logkeeper_contract::RootFetch, through: Lsn,
         keep_evidence: impl Fn(SegmentRef, Lsn) -> Keep + Send,
     ) -> std::result::Result<(), DropCoveredError>
     where
@@ -443,6 +483,11 @@ impl DbLog {
             let end = Lsn(next.0.saturating_sub(1));
             if end > coverage.through.min(through) {
                 break;
+            }
+            match logkeeper_contract::admit_drop(seat.log.reads.as_ref(), segment, coverage, seat.log.verifier.as_ref(), roots).await {
+                Ok(()) => {}
+                Err(Refusal::Needed { .. }) => break,
+                Err(error) => return Err(DropCoveredError::Log(log_error(error))),
             }
             keep_evidence(segment.clone(), end).await.map_err(DropCoveredError::Evidence)?;
             match seat.log.maintenance.drop_segment(segment, coverage).await {
@@ -459,16 +504,57 @@ impl DbLog {
     /// A seated writer's entry folds its seat's unfolded witness, which the writer applies too, so it applies the same
     /// witness replay will; one that does not `fold_witness` carries none.
     /// `masking` is the writer's classification of the record (CONTRACT §5a), which the log marks on the entry.
-    pub fn frame(
+    pub async fn frame(
         &self, lsn: Lsn, epoch: Epoch, record: &[u8], fold_witness: bool, masking: bool,
-    ) -> Result<(DbLogRecord, Vec<crate::FoldedWitness>)> {
+        time: i64, kind: rtdb_types::frame_header::FrameKind, birth: Option<rtdb_types::frame_header::ForkBirth>,
+    ) -> Result<PreparedFrame> {
         let record = pack_record(record)?;
         let witnessed = match &self.seat {
             Some(seat) if fold_witness => seat.witnessed.unfolded(lsn),
             _ => Vec::new(),
         };
-        let bytes = encode_entry(epoch.0, &witnessed, &record);
-        Ok((if masking { DbLogRecord::masking(bytes) } else { DbLogRecord::plain(bytes) }, witnessed))
+        let plain = encode_entry(epoch.0, &witnessed, &record);
+        let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
+        let (opening, ciphertext) = protection.seal(lsn, time, kind, birth, &plain).await?;
+        let commit = opening.commitment()?;
+        let digest = opening.header.digest;
+        let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
+        let accepted = commitment::StoredFrame { opening, ciphertext: &plain }.encode_opened(sealed.len())?;
+        let record = if masking { DbLogRecord::masking(sealed, commit) } else { DbLogRecord::plain(sealed, commit) };
+        Ok(PreparedFrame { record, accepted, digest, witnessed })
+    }
+
+    pub async fn open_frame(
+        &self, at: Lsn, record: &DbLogRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+    ) -> DbLogResult<Option<Bytes>> {
+        let fault = || self.commitment_fault(segment, at, batch.seal);
+        let Ok(frame) = commitment::StoredFrame::decode(&record.bytes) else { return Err(fault().await); };
+        if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }
+        let protection = self.protection.as_ref().ok_or(DbLogError::Corrupted)?;
+        let plain = match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
+            Ok(Some(plain)) => plain,
+            Ok(None) => return Ok(None),
+            Err(error) if error.code == "rtdb.log/plain-commitment" => return Err(fault().await),
+            Err(error) if error.category == AnomalyCategory::Unavailable => return Err(DbLogError::Unavailable),
+            Err(_) => return Err(DbLogError::Corrupted),
+        };
+        commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(record.bytes.len())
+            .map(Some).map_err(|_| DbLogError::Corrupted)
+    }
+
+    async fn commitment_fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) -> DbLogError {
+        if let Some(seat) = &self.seat { drop(seat.writer.withdraw().await); }
+        if let Some(protection) = &self.protection { protection.fault(segment, at, seal).await; }
+        DbLogError::Equivocated { held: None, sent: seal }
+    }
+
+    pub async fn puncture_frame(&self, at: Lsn, record: &DbLogRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch) -> Result<()> {
+        if self.open_frame(at, record, segment, batch).await.map_err(db_log_error)?.is_none() {
+            return Ok(());
+        }
+        let frame = commitment::StoredFrame::decode(&record.bytes)?;
+        let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
+        protection.puncture(at, frame.ciphertext).await
     }
 
     /// The one append path: `append(records)`, each at its position, the first after the acknowledged head.
@@ -647,9 +733,16 @@ fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])>
 
 /// The entry `bytes` as [`DbLog::frame`] laid it out.
 pub fn unframe(bytes: &[u8]) -> Result<Framed> {
+    let (payload, _) = commitment::StoredFrame::opened(bytes)?;
+    unframe_payload(payload.ciphertext)
+}
+
+pub fn unframe_payload(bytes: &[u8]) -> Result<Framed> {
     let (epoch, witnessed, record) = decode_entry(bytes)?;
     Ok(Framed { epoch: Epoch(epoch), witnessed, record: unpack_record(record)? })
 }
+
+pub fn opened_charge(bytes: &[u8]) -> Result<u64> { commitment::StoredFrame::opened_charge(bytes) }
 
 fn pack_record(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() < APPEND_BYTES / 2 {
@@ -802,13 +895,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unframed_entry_is_the_one_framed() {
-        let log = DbLog::new(Uuid::from_u128(1));
-        let (record, witnessed) = log.frame(Lsn(1), Epoch(7), b"record", true, true).unwrap();
-        assert!(witnessed.is_empty(), "an unseated log folds no witness");
-        assert!(record.masking);
-        assert_eq!(unframe(&record.bytes).unwrap(), Framed { epoch: Epoch(7), witnessed: Vec::new(), record: b"record".to_vec() });
-        assert!(!log.frame(Lsn(1), Epoch(7), b"record", true, false).unwrap().0.masking);
+    fn the_new_frame_refuses_the_previous_plaintext_entry() {
+        let bytes = encode_entry(7, &[], b"record");
+        assert_eq!(unframe(&bytes).unwrap_err().code, "rtdb.log/record-opening");
     }
 
     #[test]

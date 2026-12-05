@@ -418,12 +418,23 @@ impl MultiDatabase {
     /// as its first record, then raises the format floor, finishes a pending erasure and destroys revoked custody keys.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, writer_epoch: WriterEpoch, first: Option<Record>) -> Result<()> {
+    async fn start_writer(&mut self, writer_epoch: WriterEpoch, first: Option<Record>, birth_at: Option<Lsn>) -> Result<()> {
         self.writes().refuse_pending(writer_epoch).await?;
         self.writes().install_writer(writer_epoch)?;
         let started = async {
             if let Some(first) = first {
                 self.writes().append_control(writer_epoch, first).await?;
+            }
+            if let Some(at) = birth_at {
+                let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+                if let Some(registers) = &seat.log.scoped_heads
+                    && registers.fork_birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_none()
+                {
+                    let segment = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
+                        .ok_or_else(rtdb_types::seal_pack::malformed)?;
+                    let birth = rtdb_types::sealed_frame::SealedBirth::from_batch(seat.log.frame_batch(&segment, at).await?)?;
+                    registers.publish_fork_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
+                }
             }
             self.flush_read().register_roots(writer_epoch, None).await?;
             if rtdb_keys::storage::upload_tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {

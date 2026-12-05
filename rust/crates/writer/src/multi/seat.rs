@@ -248,6 +248,19 @@ impl SeatLifecycle<'_> {
             self.database.reader_leases.recover(floor);
             self.database.observe_reader_leases().await;
         }
+        if let ColdRoot::Fork(fork) = &cold {
+            let (position, time_micros) = match fork.cut {
+                rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } => (position, Some(time.0)),
+                _ => (fork.at, fork.as_of().map(|time| time.0)),
+            };
+            self.database.db_log.set_fork_birth(rtdb_types::frame_header::ForkBirth {
+                child: self.database.options.database, parent: fork.parent,
+                position: fork.filtered.as_ref().map_or(position, |selection| selection.position),
+                time_micros: fork.filtered.as_ref().map(|selection| selection.time.0).or(time_micros),
+                filter: fork.filtered.as_ref().map(|selection| selection.filter.clone()),
+            });
+        }
+        let is_fork = matches!(cold, ColdRoot::Fork(_));
         let first = match cold {
             ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {
                 parent: fork.parent, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0),
@@ -255,7 +268,8 @@ impl SeatLifecycle<'_> {
             }),
             _ => None,
         };
-        self.database.start_writer(writer_epoch, first).await?;
+        let birth_at = is_fork.then(|| rtdb_log::db_log::next(opened)).transpose()?;
+        self.database.start_writer(writer_epoch, first, birth_at).await?;
         let state = self.database.state();
         Ok(Pos(state.coordinates.position(state.head)?))
     }

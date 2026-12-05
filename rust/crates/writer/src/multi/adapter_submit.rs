@@ -81,22 +81,12 @@ impl Writes<'_> {
 }
 
 impl WriteView<'_> {
-    /// The digest named by the applied adapter receipt at `position`, or the stored frame for other cuts.
-    /// Reads the archived digest when the segment has been dropped.
+    /// The authenticated hiding digest of the frame at this cut.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
         let state = self.database.state();
-        let lsn = state.coordinates.lsn(position)?;
-        if lsn > state.head { return Err(frame_unavailable()); }
-        if lsn < state.log_floor || self.database.db_log.seat().is_none() {
-            return self.kept_cut(position).await?.map(|(digest, _)| digest).ok_or_else(frame_unavailable);
-        }
-        let page = self.database.db_log.read(lsn).await.map_err(rtdb_log::db_log::db_log_error)?;
-        let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
-        self.frame_digest(lsn, &bytes)
-    }
-
-    pub(super) fn frame_digest(&self, _at: Lsn, bytes: &[u8]) -> Result<[u8; 32]> {
-        rtdb_tx::log_entry::frame_evidence(bytes).map(|(digest, _)| digest)
+        let at = state.coordinates.lsn(position)?;
+        if at > state.head { return Err(frame_unavailable()); }
+        self.adapter_cut_evidence(at.0).await?.map(|(digest, _)| digest).ok_or_else(frame_unavailable)
     }
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a

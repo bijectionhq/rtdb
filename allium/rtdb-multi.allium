@@ -155,9 +155,9 @@ contract DomainCollection {
         -- The child starts with depth zero and a closed active parent edge.
         -- The request digest binds the selection to the caller's retry key.
         -- The birth root records the selection, holds the parent checkpoint root bytes as evidence and names the filtered catalog for replay and collection.
-        -- The child's writer commits the birth root's selection in the first batch, whose Exact seal authenticates the `Forked` record.
+        -- The child's writer commits the child id, parent cut and selection in the first batch's birth header.
         -- Replay validates that first record against the fold's immutable birth edge.
-        -- The adapter's `Forked` receipt and each replay of it report the same selection.
+        -- The adapter's `Forked` receipt and the `FORKED` feed event follow the signed birth batch and carry its header opening with inline genesis.
         -- A node that cannot retrieve that root refuses the transition.
 
     @invariant ForkAnywhereInTheWindow
@@ -1309,6 +1309,12 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- An applied submit, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal, and a submit exchange carries each segment's genesis once.
     -- A covering seal is the writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above that cut: it shows the cut committed, and reaches the cut only through a seal path.
     -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed; a custody consequence that requires batch coverage anchors to it.
+    -- A batch's plaintext root binds every frame's header and record leaf to its position.
+    -- Every frame's header carries recorded time and a hiding frame digest.
+    -- Recorded time can survive erasure as write metadata because headers carry no subject or user identifier and their digests are hiding.
+    -- A retained opening consists of the header, the opaque record leaf and the path under an Exact seal.
+    -- A record's random salt lives in its ciphertext under the erasable record key, and a successor copies the salt verbatim for each survivor.
+    -- A reader refuses a decrypted payload whose commitment disagrees with the signed root and raises the writer fault incident.
     -- A named adapter read position carries Exact evidence, and a head lookup can request either seal kind.
     -- A custody receipt keeps its evidence before it is sent and returns it for every retry.
     -- An erase, revocation or fork receipt can anchor on Exact writer evidence.

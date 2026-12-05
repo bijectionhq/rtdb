@@ -267,7 +267,7 @@ async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::Fork
     node.lifecycle.wake(parent, false).await.unwrap();
     let segment = head(&node.log, parent).await.value.segment().unwrap();
     if node.db(parent).reads.query(&segment).await.unwrap().commit.0 == 0 {
-        node.writer_of(parent).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"fork point"))]).await.unwrap();
+        node.writer_of(parent).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"fork point"), [0; 32])]).await.unwrap();
     }
     let checkpoint = parked_checkpoint(node, parent).await;
     let position = checkpoint.through.0;
@@ -445,7 +445,7 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     local.node.lifecycle.wake(db, false).await.unwrap();
     let before = head(&local.node.log, db).await;
     let segment = before.value.segment().unwrap();
-    local.node.writer_of(db).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"undone"))]).await.unwrap();
+    local.node.writer_of(db).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"undone"), [0; 32])]).await.unwrap();
     let rewind = scoped_restore(db, before.version.0, 0, 2);
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.restore(rewind.clone()).await, Err(Reason::Unavailable(Empty {})));
@@ -959,6 +959,15 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     assert_eq!(receipt.at, fork.parent_cut);
     assert_eq!(receipt.sealed, fork.parent_seal);
     assert_eq!(receipt.filter, Some(proto::forked::Filter::KeyPrefix(Bytes::from_static(b"left/"))));
+    let evidence = receipt.birth.as_ref().unwrap();
+    let birth = crate::protocol::seal_evidence::verify_fork_birth(evidence).unwrap();
+    assert_eq!(birth.child, db_of(&fork.child_database_id).0);
+    assert_eq!(birth.filter, Some(rtdb_types::lineage::ForkFilter::Prefix(b"left/".to_vec())));
+    let (genesis, batch) = crate::protocol::seal_evidence::decode(evidence.sealed.as_ref().unwrap(), None).unwrap();
+    let batch = batch.unwrap();
+    let child = local.node.db(db_of(&fork.child_database_id));
+    let original = child.reads.plain_batch(&logkeeper_contract::SegmentRef::new(genesis), batch.last).await.unwrap();
+    assert!(batch.reseals(&original.seal));
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt.clone()));
     assert_eq!(backend.fork(fork.clone()).await, Ok(receipt));
     fork.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"right/")));
@@ -1471,7 +1480,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     local.node.lifecycle.wake(parent, false).await.unwrap();
     let writer = local.node.writer_of(parent);
     let advanced = writer.append(writer.segment().genesis.base,
-        vec![Record::plain(Bytes::from_static(b"closing batch"))]).await.unwrap().end;
+        vec![Record::plain(Bytes::from_static(b"closing batch"), [0; 32])]).await.unwrap().end;
     let mut first = exact_fork(&local.node, "orders", parent, 3).await;
     first.filter = Some(fork_request::Filter::KeyPrefix(left.clone()));
     backend.fork(first.clone()).await.unwrap();
@@ -1514,7 +1523,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let ended = log.head().await.unwrap();
     let Head::End { end, cause: EndCause::Split { successors }, .. } = &ended.value else { panic!("parent has a split end"); };
     assert_eq!((*end, successors.len()), (advanced, 2));
-    assert!(matches!(writer.append(logkeeper_contract::Lsn(advanced.0 + 1), vec![Record::plain(Bytes::from_static(b"too late"))]).await,
+    assert!(matches!(writer.append(logkeeper_contract::Lsn(advanced.0 + 1), vec![Record::plain(Bytes::from_static(b"too late"), [0; 32])]).await,
         Err(WriteError::Definite(Refusal::Ended { .. }))));
     let closing_again = Next::End(Ending::Split { expected_end: *end, successors: successors.iter().rev().cloned().collect() });
     assert!(matches!(log.heads.seal(&log.db, ended.version, closing_again).await,

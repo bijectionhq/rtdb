@@ -87,11 +87,11 @@ async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_cha
         let writer = x.writer_of(db);
         let segment = writer.segment().clone();
         let at = segment.genesis.base;
-        writer.append(at, vec![Record::plain(Bytes::from_static(b"held"))]).await.unwrap();
+        writer.append(at, vec![Record::plain(Bytes::from_static(b"held"), [0; 32])]).await.unwrap();
         let mut seal = Vec::new();
         writer.committed_seal(at).unwrap().put(&mut seal);
         if suffix {
-            writer.append(Lsn(at.0 + 1), vec![Record::plain(Bytes::from_static(b"past bound"))]).await.unwrap();
+            writer.append(Lsn(at.0 + 1), vec![Record::plain(Bytes::from_static(b"past bound"), [0; 32])]).await.unwrap();
         }
         let record = QuarantineRecord {
             genesis: segment.genesis.bytes(), held: Some(seal.clone()), sent: Vec::new(),
@@ -1282,7 +1282,7 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
 
     shared.silence(key(1));
     shared.handle(key(2), &p).fence(&old).await.expect("a failed fencer's fence");
-    let record = || vec![Record::plain(Bytes::from_static(b"r"))];
+    let record = || vec![Record::plain(Bytes::from_static(b"r"), [0; 32])];
     assert_eq!(x.writer_of(db).append(old.genesis.base, record()).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)));
     assert!(x.lifecycle.writer(db).expect("writer").needs_reseal());
 
@@ -1331,7 +1331,7 @@ async fn a_writer_whose_segment_nears_d_seg_rolls_onto_a_fresh_segment() {
     assert_eq!(new.genesis.base, old.genesis.base, "nothing was appended, so the fresh segment starts where the old one did");
     assert_eq!(after.version, HeadVersion(before.version.0 + 1));
     assert!(shared.holds_key(old.id), "a roll drops nothing: the old segment's key stays until a covered drop");
-    let record = || vec![Record::plain(Bytes::from_static(b"r"))];
+    let record = || vec![Record::plain(Bytes::from_static(b"r"), [0; 32])];
     assert_eq!(x.writer_of(db).append(new.genesis.base, record()).await.map(|appended| appended.end), Ok(new.genesis.base), "x keeps serving");
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment is young");
 }
@@ -1373,7 +1373,7 @@ async fn a_rolled_segment_is_dropped_only_under_a_checkpoint_that_covers_its_end
     let older = parked_checkpoint(&x, db).await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let segment = head(&x.log, db).await.value.segment().expect("awake");
-    x.writer_of(db).append(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"r"))]).await.expect("append");
+    x.writer_of(db).append(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"r"), [0; 32])]).await.expect("append");
     // The roll fences the segment and leaves it behind, dropping nothing.
     shared.set_time(i64::try_from(logkeeper_contract::D_SEG.as_micros()).unwrap());
     assert!(x.lifecycle.reseal(db).await.expect("roll"));
@@ -1403,7 +1403,7 @@ async fn a_park_drops_the_segment_it_leaves_behind_and_a_wake_continues_its_chai
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let segment = head(&x.log, db).await.value.segment().expect("awake");
-    let record = |bytes: &'static [u8]| vec![Record::plain(Bytes::from_static(bytes))];
+    let record = |bytes: &'static [u8]| vec![Record::plain(Bytes::from_static(bytes), [0; 32])];
     x.writer_of(db).append(segment.genesis.base, record(b"a")).await.expect("append");
     x.writer_of(db).append(Lsn(segment.genesis.base.0 + 1), record(b"b")).await.expect("append");
 
@@ -1642,7 +1642,7 @@ async fn fresh_read_reports_the_probed_cut_when_local_apply_is_ahead() {
     );
 
     let (_, writer) = wake_as(&log, cold.version).await;
-    writer.append(Lsn(1), vec![Record::plain(Bytes::new())])
+    writer.append(Lsn(1), vec![Record::plain(Bytes::new(), [0; 32])])
         .await
         .unwrap();
 
@@ -1762,7 +1762,7 @@ async fn forks() -> Forks {
     let early = forked(&x, "n", "early").await;
     assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
     let segment = head(&x.log, parent).await.value.segment().expect("awake");
-    let record = |bytes: &'static [u8]| vec![Record::plain(Bytes::from_static(bytes))];
+    let record = |bytes: &'static [u8]| vec![Record::plain(Bytes::from_static(bytes), [0; 32])];
     x.writer_of(parent).append(segment.genesis.base, record(b"a")).await.expect("append");
     x.writer_of(parent).append(Lsn(segment.genesis.base.0 + 1), record(b"b")).await.expect("append");
     assert_eq!(x.lifecycle.park(parent).await.expect("park"), Outcome::Done);
@@ -2068,7 +2068,7 @@ mod suspension {
     async fn append_one(x: &Node, db: Db) -> u64 {
         let segment = head(&x.log, db).await.value.segment().expect("awake");
         let at = x.db(db).reads.query(&segment).await.expect("query").commit.0.saturating_add(1).max(segment.genesis.base.0);
-        x.writer_of(db).append(Lsn(at), vec![Record::plain(Bytes::from_static(b"erase"))]).await.expect("append").end.0
+        x.writer_of(db).append(Lsn(at), vec![Record::plain(Bytes::from_static(b"erase"), [0; 32])]).await.expect("append").end.0
     }
 
     /// Rolls `db`'s segment on `x` in place, the `n`th roll since the clock started: it reads the segment it rolled past.

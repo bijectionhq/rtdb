@@ -814,7 +814,23 @@ pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
     {
         return Err(Status::internal("adapter fork answered another decision or omitted its seal"));
     }
-    custody_seal(forked.sealed.as_ref(), request.parent_cut.as_ref().map_or(0, |cut| cut.position))
+    let cut = request.parent_cut.as_ref().ok_or_else(|| Status::internal("adapter fork omitted the parent cut"))?;
+    custody_seal(forked.sealed.as_ref(), cut.position)?;
+    let evidence = forked.birth.as_ref().ok_or_else(|| Status::internal("adapter fork omitted the sealed child birth"))?;
+    let birth = seal_evidence::verify_fork_birth(evidence).map_err(|_| Status::internal("adapter fork has invalid birth evidence"))?;
+    let filter = request.filter.as_ref().map(|filter| match filter {
+        proto::fork_request::Filter::KeyPrefix(prefix) => rtdb_types::lineage::ForkFilter::Prefix(prefix.to_vec()),
+        proto::fork_request::Filter::KeyRange(range) => rtdb_types::lineage::ForkFilter::Range {
+            start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()),
+        },
+    });
+    if birth.child.as_bytes().as_slice() != request.child_database_id.as_ref()
+        || birth.parent.as_bytes().as_slice() != cut.database_id.as_ref() || birth.position != cut.position
+        || birth.time_micros != cut.time_micros || birth.filter != filter
+    {
+        return Err(Status::internal("adapter fork birth evidence names another decision"));
+    }
+    Ok(())
 }
 
 pub(super) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
@@ -1155,6 +1171,11 @@ mod seal_terminal_tests {
             sealed: Some(sealed),
             scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: fork.child_database_id.clone(), writer_epoch: 1 }, "p", "c")),
             filter: fork.filter.as_ref().map(proto::forked::Filter::from),
+            birth: Some(seal_evidence::tests::birth_evidence(
+                [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
+                fork.parent_cut.as_ref().unwrap().position, None,
+                Some(rtdb_types::lineage::ForkFilter::Range { start: vec![0, 255], end: None }),
+            )),
         };
         let requested = fork(3);
         let receipt = reply(&requested, exact.clone());

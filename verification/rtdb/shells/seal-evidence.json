@@ -169,7 +169,7 @@
       ],
       "require": {
         "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = self\\.cut_segment\\(at\\)\\.await\\?\\s*&& let Some\\(seal\\) = Self::original_batch_seal\\(log, &segment, at\\)\\.await\\?\\s*\\{\\s*return Ok\\(Some\\(WriterSeal \\{ genesis: segment\\.genesis, seal: Some\\(seal\\) \\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(position\\)\\.await\\?\\.map\\(\\|\\(_, seal\\)\\| seal\\)\\)",
-        "the pack lands before the segment key is released": "let bytes = seal_pack::encode_with_birth\\(&segment\\.genesis, &seals, digests, frame\\.as_deref\\(\\)\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await"
+        "the pack lands before the segment key is released": "let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await"
       }
     },
     {

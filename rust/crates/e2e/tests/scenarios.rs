@@ -1646,7 +1646,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         let state = cell.keepers().state(member.keeper, segment).expect("a member holds the segment");
         let tip = state.tip.expect("the member holds the write");
         let at = Lsn(state.accepted.0 + 1);
-        let record = Record::plain(&b"foreign"[..]);
+        let record = Record::plain(&b"foreign"[..], [0; 32]);
         let requests = [
             SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip },
             SegRequest::Repair { segment, at, records: vec![record], seals: vec![tip] },

@@ -558,6 +558,7 @@ pub(super) struct Append {
 pub(super) struct Authority {
     db_log: DbLog,
     quarantine_registers: Option<Registers>,
+    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub(super) writer_epoch: WriterEpoch,
     next: Lsn,
     budget: LogBudget,
@@ -587,6 +588,8 @@ impl Authority {
     ) -> std::result::Result<Appended, AttemptError> {
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         let mut records = Vec::with_capacity(writes.len());
+        let mut frame_digests = Vec::with_capacity(writes.len());
+        let mut tail = [0; 32];
         let mut writes = writes;
         for (offset, write) in writes.iter_mut().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
@@ -594,11 +597,11 @@ impl Authority {
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
             }
-            let record = self
-                .db_log
-                .encode(write.at, &mut write.entry, write.settled.as_deref())
-                .map_err(AttemptError::Local)?;
-            records.push((write.at, record));
+            let frame = self.db_log.encode(write.at, &mut write.entry, write.settled.as_deref(), (self.clock)().0)
+                .await.map_err(AttemptError::Local)?;
+            frame_digests.push(frame.digest);
+            tail = Sha256::digest(&frame.accepted).into();
+            records.push((write.at, frame.record));
         }
         let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
@@ -620,11 +623,6 @@ impl Authority {
         };
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
         self.budget.admit(bytes, append).map_err(AttemptError::Local)?;
-        let frame_digests = writes.iter().zip(&records).map(|(write, (_, record))| {
-            let stored = Sha256::digest(&record.bytes).into();
-            rtdb_tx::log_entry::exact_frame_digest(&write.entry.record, stored)
-        }).collect::<Result<Vec<_>>>().map_err(AttemptError::Local)?;
-        let tail = Sha256::digest(&records.last().expect("nonempty append group").1.bytes).into();
         let trace = diagnostic_trace::enabled().then(|| {
             writes.iter().zip(&records).filter_map(|(write, (at, record))| {
                 let fields = match &write.entry.record {
@@ -2069,6 +2067,7 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
+            clock: Arc::clone(&self.database.clock),
             quarantine_registers: self.database.options.domain_storage.directory_registers().cloned(),
             writer_epoch,
             next: next(writer.acknowledged)?,
@@ -2277,9 +2276,10 @@ impl Writes<'_> {
             record,
             witnessed: Vec::new(),
         };
-        let encoded = self.database.db_log.encode(at, &mut entry, None)?;
-        let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
-        let exact = rtdb_tx::log_entry::exact_frame_digest(&entry.record, tail)?;
+        let frame = self.database.db_log.encode(at, &mut entry, None, (self.database.clock)().0).await?;
+        let tail: [u8; 32] = Sha256::digest(&frame.accepted).into();
+        let exact = frame.digest;
+        let encoded = frame.record;
         let charge = retained_charge(encoded.bytes.len());
         self.database.write_view().log_budget().admit(charge, LogAppend::Settlement)?;
         match self.database.db_log.append(vec![(at, encoded)]).await {

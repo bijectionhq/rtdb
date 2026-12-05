@@ -28,9 +28,9 @@ fn cell_copies_match_the_segment_and_record_at_each_acknowledged_position() {
     use rtdb_simulation::keepers::{KeeperCopy, KeeperMedia, RecordCopies, acknowledged_copies};
 
     let segment = SegmentId(71);
-    let first = Record::masking(Bytes::from_static(b"first"));
-    let second = Record::plain(Bytes::from_static(b"second"));
-    let tail = Record::plain(Bytes::from_static(b"unacknowledged"));
+    let first = Record::masking(Bytes::from_static(b"first"), [0; 32]);
+    let second = Record::plain(Bytes::from_static(b"second"), [0; 32]);
+    let tail = Record::plain(Bytes::from_static(b"unacknowledged"), [0; 32]);
     let submitted = [first.clone(), second.clone(), tail.clone()];
 
     let stopped = KeeperMedia::new(KeeperId(1), "a");
@@ -44,7 +44,7 @@ fn cell_copies_match_the_segment_and_record_at_each_acknowledged_position() {
     let replacement = KeeperMedia::new(KeeperId(3), "c");
     replacement.synced_records(
         segment,
-        vec![(Lsn(12), Record::plain(first.bytes)), (Lsn(13), second)],
+        vec![(Lsn(12), Record::plain(first.bytes, [0; 32])), (Lsn(13), second)],
     );
 
     let read = || {

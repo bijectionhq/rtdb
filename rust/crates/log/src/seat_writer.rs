@@ -364,7 +364,7 @@ mod tests {
         }
     }
 
-    fn record() -> Vec<Record> { vec![Record::plain(bytes::Bytes::from_static(b"x"))] }
+    fn record() -> Vec<Record> { vec![Record::plain(bytes::Bytes::from_static(b"x"), [0; 32])] }
 
     struct DelayedAck(Box<dyn Writer>);
 
@@ -501,7 +501,7 @@ mod tests {
         let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
         let segment = writer.segment();
         world.lock().unwrap().forge_resign(segment.id);
-        let records = vec![Record::plain(bytes::Bytes::from_static(b"a")), Record::plain(bytes::Bytes::from_static(b"b"))];
+        let records = vec![Record::plain(bytes::Bytes::from_static(b"a"), [0; 32]), Record::plain(bytes::Bytes::from_static(b"b"), [0; 32])];
         let refused = writer.append(segment.genesis.base, records).await;
         assert!(matches!(&refused, Err(WriteError::Definite(Refusal::Equivocated { held: Some(_), .. }))), "{refused:?}");
         assert!(writer.needs_reseal(), "the capability is compromised");

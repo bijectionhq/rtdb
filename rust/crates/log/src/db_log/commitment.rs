@@ -1,0 +1,126 @@
+//! The public opening and the separate erasable ciphertext in a placed log record.
+
+use bytes::Bytes;
+use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
+use rtdb_types::{Anomaly, Result, frame_header::{ForkBirth, FrameKind, FrameOpening}, sealed_frame::FrameProof};
+use uuid::Uuid;
+
+const MAGIC: &[u8] = b"RTDB-RECORD\x01";
+const OPENED: &[u8] = b"RTDB-OPENED\x01";
+
+#[async_trait::async_trait]
+pub trait RecordProtection: Send + Sync {
+    async fn seal(
+        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirth>, plain: &[u8],
+    ) -> Result<(FrameOpening, Bytes)>;
+
+    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;
+
+    async fn puncture(&self, at: Lsn, sealed: &[u8]) -> Result<()>;
+
+    async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal);
+}
+
+pub struct StoredFrame<'a> {
+    pub opening: FrameOpening,
+    pub ciphertext: &'a [u8],
+}
+
+impl<'a> StoredFrame<'a> {
+    pub fn decode(bytes: &'a [u8]) -> Result<Self> {
+        Self::decode_as(bytes, MAGIC)
+    }
+
+    pub(super) fn opened(bytes: &'a [u8]) -> Result<(Self, usize)> {
+        let bytes = bytes.strip_prefix(OPENED).ok_or_else(invalid)?;
+        let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
+        let stored_length = u32::from_be_bytes(*length) as usize;
+        Ok((Self::decode_as(rest, &[])?, stored_length))
+    }
+
+    pub(super) fn opened_charge(bytes: &[u8]) -> Result<u64> {
+        let (_, length) = StoredFrame::opened(bytes)?;
+        Ok(super::retained_charge(length))
+    }
+
+    pub fn opening(bytes: &'a [u8]) -> Result<FrameOpening> {
+        let frame = if bytes.starts_with(OPENED) { Self::opened(bytes)?.0 } else { Self::decode(bytes)? };
+        Ok(frame.opening)
+    }
+
+    fn decode_as(bytes: &'a [u8], magic: &[u8]) -> Result<Self> {
+        let bytes = bytes.strip_prefix(magic).ok_or_else(invalid)?;
+        let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
+        let (opening, ciphertext) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid)?;
+        Ok(Self { opening: FrameOpening::decode(opening)?, ciphertext })
+    }
+
+    pub fn encode(&self) -> Result<Bytes> {
+        self.encode_as(MAGIC)
+    }
+
+    pub(super) fn encode_opened(&self, stored_length: usize) -> Result<Bytes> {
+        let length = u32::try_from(stored_length).map_err(|_| invalid())?;
+        let mut prefix = OPENED.to_vec();
+        prefix.extend(length.to_be_bytes());
+        self.encode_as(&prefix)
+    }
+
+    fn encode_as(&self, magic: &[u8]) -> Result<Bytes> {
+        let opening = self.opening.encode()?;
+        let length = u32::try_from(opening.len()).map_err(|_| invalid())?;
+        let mut bytes = Vec::with_capacity(magic.len() + 4 + opening.len() + self.ciphertext.len());
+        bytes.extend(magic);
+        bytes.extend(length.to_be_bytes());
+        bytes.extend(opening);
+        bytes.extend_from_slice(self.ciphertext);
+        Ok(bytes.into())
+    }
+}
+
+pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch) -> Result<FrameProof> {
+    let opening = StoredFrame::decode(&record.bytes)?.opening;
+    let path = batch.path(at).ok_or_else(invalid)?;
+    let commit = opening.commitment()?;
+    if commit != record.plain_commit
+        || !batch.seal.verifies_plain_commitment(&segment.genesis.header(), at, &commit, &path)
+        || opening.header.birth.as_ref().is_some_and(|birth| {
+            birth.child != Uuid::from_u128(segment.genesis.db.db.0) || path.index != 0
+                || batch.seal.last != at || segment.genesis.base != at
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(FrameProof { opening, path })
+}
+
+fn invalid() -> Anomaly {
+    Anomaly::fault("rtdb.log/record-opening", "Invalid committed log frame opening")
+}
+
+impl crate::DatabaseLog {
+    pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<rtdb_types::sealed_frame::SealedFrames> {
+        use rtdb_types::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
+
+        let batch = self.reads.plain_batch(segment, at).await.map_err(crate::log_anomaly)?;
+        let mut next = Lsn(batch.seal.previous_last.0.checked_add(1).ok_or_else(invalid)?);
+        let mut openings = Vec::new();
+        while next <= batch.seal.last {
+            let page = self.reads.read(segment, next, (batch.seal.last.0 - next.0 + 1) as usize)
+                .await.map_err(crate::log_anomaly)?;
+            if page.records.is_empty() { return Err(invalid()); }
+            for (position, record) in page.records {
+                if position != next { return Err(invalid()); }
+                let opening = StoredFrame::decode(&record.bytes)?.opening;
+                if opening.commitment()? != record.plain_commit { return Err(invalid()); }
+                openings.push(opening);
+                if next == batch.seal.last { break; }
+                next.0 += 1;
+            }
+            let expected = next.0 - batch.seal.previous_last.0;
+            if next == batch.seal.last && openings.len() as u64 == expected { break; }
+        }
+        let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal) };
+        SealedFrames::open(witness, openings)
+    }
+}

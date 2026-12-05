@@ -48,7 +48,7 @@ impl MultiDatabase {
             match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.db_log)).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
-                Err(error) if error.code == "rtdb/log-regressed" => return Err(self.fail_regressed(error)),
+                Err(error) if error.code == "rtdb/log-regressed" || error.code == rtdb_log::WRITER_EQUIVOCATED => return Err(self.fail_regressed(error)),
                 Err(error) => return Err(error),
             }
         }
@@ -83,9 +83,8 @@ impl MultiDatabase {
             ReplayError::Failed { error, resume } => {
                 self.committed = resume.map(|resume| *resume);
                 self.publish_exact_mirror();
-                if self.committed.is_none() {
-                    self.writes().withdraw_writer();
-                }
+                if error.code == rtdb_log::WRITER_EQUIVOCATED { return self.fail_regressed(error); }
+                if self.committed.is_none() { self.writes().withdraw_writer(); }
                 error
             }
             ReplayError::Regressed(error) => self.fail_regressed(error),
@@ -97,6 +96,7 @@ impl MultiDatabase {
     fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
         tracing::error!(database = %self.options.database, code = %error.code,
             "{}", error.message.as_deref().unwrap_or(""));
+        self.seat_state.epoch = None;
         self.writes().withdraw_writer();
         self.regressed = Some(error.clone());
         error

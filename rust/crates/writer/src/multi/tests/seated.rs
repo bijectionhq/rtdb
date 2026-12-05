@@ -154,7 +154,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &MultiDatabase, m
     let mut entry = rtdb_log::db_log::Entry {
         epoch: Epoch(writer.seat_status().head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
     };
-    log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None).unwrap());
+    log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None, 100).await.unwrap().record);
 }
 
 #[tokio::test]
@@ -541,10 +541,16 @@ async fn a_fork_birth_batch_outlives_the_history_floor_and_a_dropped_child_until
     let at = Lsn(fork.through.0 + 1);
     let (_, original) = writer.write_view().adapter_cut_evidence(at.0).await.unwrap().unwrap();
     let segment = writer.db_log.seat().unwrap().segment();
-    let frame = child.reads.read(&segment, at, 1).await.unwrap().records.pop().unwrap().1.bytes;
+    let frame = child.frame_batch(&segment, at).await.unwrap().frames.pop().unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let through = parked.root.through.0;
-    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let available = child.reads.read(&segment, at, 1).await.unwrap().records.pop().unwrap().1;
+    let batch = child.reads.plain_batch(&segment, at).await.unwrap();
+    assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_some());
+    writer.write_view().puncture_parked_records(&child, &segment, cold.value.checkpoint().unwrap()).await.unwrap();
+    assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_none());
+    assert_eq!(child.frame_batch(&segment, at).await.unwrap().frames, vec![frame.clone()]);
 
     let store = cell.store.as_ref();
     let archive = Archive::new(store, "test", CHILD);
@@ -1308,6 +1314,10 @@ impl Reads for Forged {
     fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
         self.inner.latest_seal(segment)
     }
+    fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
+        Reads::plain_batch(&*self.inner, segment, at)
+    }
+
     fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
         self.inner.seals_after(segment, after, max)
     }

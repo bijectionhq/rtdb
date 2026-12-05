@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_keys::storage::{ObjectStore, seal_archive::Archive};
 use rtdb_log::{DatabaseLog, log_error};
-use rtdb_types::{Anomaly, writer_seal::WriterSeal};
+use rtdb_types::{Anomaly, sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
 pub struct SealHistory {
     store: Arc<dyn ObjectStore>,
@@ -34,7 +34,7 @@ impl SealHistory {
 
     pub async fn page(
         &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
-    ) -> Result<Vec<WriterSeal>, HistoryError> {
+    ) -> Result<Vec<SealedFrames>, HistoryError> {
         let database = rtdb_types::log_address::database(&log.db);
         let archive = Archive::new(self.store.as_ref(), &self.domain, database);
         let at = match &start {
@@ -49,7 +49,7 @@ impl SealHistory {
 
     async fn read_page(
         archive: &Archive<'_>, log: &DatabaseLog, start: HistoryStart, mut at: Lsn, through: Lsn, max: usize,
-    ) -> Result<Vec<WriterSeal>, HistoryError> {
+    ) -> Result<Vec<SealedFrames>, HistoryError> {
         if at > through { return Err(HistoryError::Discontinuous); }
         let (mut after, genesis) = match start {
             HistoryStart::After(after) => {
@@ -77,15 +77,15 @@ impl SealHistory {
             };
             if next.is_empty() { return Err(HistoryError::Unsealable); }
             for seal in next {
-                let signed = batch(&seal)?;
+                let signed = batch(&seal.witness)?;
                 let linked = match &after {
-                    Some(after) => links(log, after, &seal)?,
-                    None => genesis.as_ref() == Some(&seal.genesis)
-                        && signed.previous_last == at && signed.previous == chain_base(seal.genesis.id()),
+                    Some(after) => links(log, after, &seal.witness)?,
+                    None => genesis.as_ref() == Some(&seal.witness.genesis)
+                        && signed.previous_last == at && signed.previous == chain_base(seal.witness.genesis.id()),
                 };
                 if !linked { return Err(HistoryError::Discontinuous); }
                 at = signed.last;
-                after = Some(seal.clone());
+                after = Some(seal.witness.clone());
                 result.push(seal);
                 if at >= through { return Ok(result); }
             }
@@ -100,7 +100,7 @@ impl SealHistory {
         let matches = |genesis: &SegmentGenesis| genesis.db == log.db && genesis.well_formed()
             && genesis.base == first && genesis.id() == segment && chain_base(genesis.id()) == chain;
         let archived = || async {
-            Ok::<_, Anomaly>(archive.seals_after(position.0, first.0, 1).await?.pop().map(|entry| entry.genesis))
+            Ok::<_, Anomaly>(archive.seals_after(position.0, first.0, 1).await?.pop().map(|entry| entry.witness.genesis))
         };
         if let Some(genesis) = archived().await? {
             return matches(&genesis).then_some(genesis).ok_or(HistoryError::Discontinuous);
@@ -133,14 +133,26 @@ impl SealHistory {
         Ok(())
     }
 
-    async fn live_seals(log: &DatabaseLog, after: Lsn, max: usize) -> Result<Vec<WriterSeal>, HistoryError> {
+    async fn live_seals(log: &DatabaseLog, after: Lsn, max: usize) -> Result<Vec<SealedFrames>, HistoryError> {
         let next = Lsn(after.0.checked_add(1).ok_or(HistoryError::Unsealable)?);
         let Some(segment) = log.segment_holding(next).await.map_err(log_error)? else { return Ok(Vec::new()); };
-        match log.reads.seals_after(&segment, after, max).await {
-            Ok(seals) => Ok(seals.into_iter().map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect()),
-            Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => Ok(Vec::new()),
-            Err(error) => Err(log_error(error).into()),
+        let seals = match log.reads.seals_after(&segment, after, max).await {
+            Ok(seals) => seals,
+            Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => return Ok(Vec::new()),
+            Err(error) => return Err(log_error(error).into()),
+        };
+        let mut result = Vec::with_capacity(seals.len());
+        for seal in seals {
+            let at = Lsn(seal.previous_last.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
+            let frames = match log.frame_batch(&segment, at).await {
+                Ok(frames) => frames,
+                Err(error) if error.category == rtdb_types::AnomalyCategory::NotFound => break,
+                Err(error) => return Err(error.into()),
+            };
+            if !frames.witness.seal.is_some_and(|held| held.reseals(&seal)) { return Err(HistoryError::Discontinuous); }
+            result.push(frames);
         }
+        Ok(result)
     }
 }
 

@@ -598,6 +598,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_fork_enters_the_feed_only_after_its_singleton_birth_seal() {
+        use logkeeper_contract::{BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
+        use rtdb_types::{frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw);
+        registers.feed = Some(Arc::clone(&feed));
+        let scope = scope();
+        let parent = head(&scope, 1, b"b", 1);
+        let mut child = head(&scope, 2, b"a", 1);
+        let signer = Signer::generate();
+        let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: format!("zone-{id}") }).collect::<Vec<_>>();
+        let genesis = SegmentGenesis {
+            format: LOG_FORMAT, db: parent.db.clone(), feed_key: parent.feed_key,
+            writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(), base: Lsn(1),
+            predecessor: Predecessor::Empty, members: members.clone(), masking_base: Lsn(0), nonce: 1,
+        };
+        let parent_seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], [9; 32], Lsn(1));
+        let checkpoint = Checkpoint { db: parent.db, through: Lsn(1), chain: parent_seal.chain, root: [4; 32], last_masking: Lsn(0),
+            evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal: parent_seal } };
+        child.head = Head::Cold { root: Bytes::from_static(b"fork"), through: Lsn(1), chain: parent_seal.chain,
+            basis: RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) }, last_masking: Lsn(0) };
+        let key = head_key(&child.db);
+        let intervals = [span(b"a", b"b")];
+        let tag = registers.put(&key, child.bytes().into(), Condition::Absent).await.unwrap();
+        assert!(registers.fork_birth(&child.db).await.unwrap().is_none());
+        assert!(feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap().iter().all(|page| page.entries.is_empty()));
+
+        let genesis = SegmentGenesis { db: child.db.clone(), feed_key: child.feed_key.clone(),
+            base: Lsn(2), predecessor: Predecessor::Root { digest: [4; 32], through: Lsn(1), chain: parent_seal.chain,
+                basis: RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(1) } }, members, ..genesis };
+        child.version = HeadVersion(2);
+        child.head = Head::hot(genesis.clone());
+        registers.put(&key, child.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        assert!(registers.fork_birth(&child.db).await.unwrap().is_none());
+        assert!(feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap().iter()
+            .flat_map(|page| &page.entries).all(|event| event.kind != ChangeKind::Forked));
+
+        let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, digest: [3; 32],
+            birth: Some(ForkBirth { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 1, time_micros: Some(40), filter: None }) },
+            record_leaf: [7; 32] };
+        let root = plain_root(Lsn(2), [opening.commitment().unwrap()].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(2), Lsn(1), chain_base(genesis.id()), [9; 32], root, Lsn(2));
+        let witness = WriterSeal { genesis, seal: Some(seal) };
+        let birth = SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap();
+        registers.publish_fork_birth(&birth).await.unwrap();
+        registers.publish_fork_birth(&birth).await.unwrap();
+        let pages = feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap();
+        let events = pages.iter().flat_map(|page| &page.entries).filter(|event| event.kind == ChangeKind::Forked).collect::<Vec<_>>();
+        assert_eq!(events.len(), 1);
+        assert_eq!(SealedBirth::decode(&events[0].detail).unwrap(), birth);
+        assert_eq!(registers.fork_birth(&child.db).await.unwrap(), Some(birth));
+    }
+
+    #[tokio::test]
     async fn a_split_publishes_its_definite_lifecycle_kind_and_successors() {
         use logkeeper_contract::EndCause;
 

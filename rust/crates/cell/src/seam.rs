@@ -85,6 +85,7 @@ pub enum ForkAt {
     Head,
     AsOf(i64),
     Position(u64),
+    Exact { position: u64, time_micros: i64 },
 }
 
 /// The byte keys and exact cut of a filtered fork prepared by the adapter.
@@ -285,6 +286,10 @@ pub trait Storage: Send + Sync {
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root lacks a checkpoint. The child is
     /// born keeping `window` resolved over the parent's.
+    fn puncture_parked_records<'a>(
+        &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
+    ) -> Fut<'a, ()>;
+
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
 
     fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;

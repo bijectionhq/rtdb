@@ -235,3 +235,56 @@ pub fn continues(predecessor: &SegmentGenesis, successor: &SegmentGenesis) -> Re
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+
+pub fn frame_evidence(frame: &rtdb_types::sealed_frame::FrameProof) -> rtdb_types::Result<proto::FrameEvidence> {
+    Ok(proto::FrameEvidence {
+        header: frame.opening.header.encode()?.into(),
+        record_leaf: bytes::Bytes::copy_from_slice(&frame.opening.record_leaf),
+        batch_index: frame.path.index,
+        siblings: frame.path.siblings.iter().map(|value| bytes::Bytes::copy_from_slice(value)).collect(),
+    })
+}
+
+pub fn fork_birth(birth: &rtdb_types::sealed_frame::SealedBirth) -> rtdb_types::Result<proto::ForkBirthEvidence> {
+    Ok(proto::ForkBirthEvidence {
+        sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
+        frame: Some(frame_evidence(&birth.frame)?),
+    })
+}
+
+pub fn verify_frame(
+    frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
+) -> Result<rtdb_types::frame_header::FrameHeader, SealRefused> {
+    use rtdb_types::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::FrameProof, writer_seal::WriterSeal};
+
+    let (genesis, seal) = decode(sealed, None)?;
+    if sealed.kind() != proto::SealKind::Exact { return Err(SealRefused::Malformed); }
+    let header = FrameHeader::decode(&frame.header).map_err(|_| SealRefused::Malformed)?;
+    let record_leaf = frame.record_leaf.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
+    let siblings = frame.siblings.iter().map(|hash| hash.as_ref().try_into().map_err(|_| SealRefused::Malformed))
+        .collect::<Result<Vec<_>, _>>()?;
+    let proof = FrameProof {
+        opening: FrameOpening { header, record_leaf },
+        path: logkeeper_contract::PlainCommitmentPath { index: frame.batch_index, siblings },
+    };
+    proof.verify(&WriterSeal { genesis, seal }, position).map_err(|_| SealRefused::BadSignature)?;
+    Ok(proof.opening.header)
+}
+
+
+pub fn verify_fork_birth(
+    evidence: &proto::ForkBirthEvidence,
+) -> Result<rtdb_types::frame_header::ForkBirth, SealRefused> {
+    let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
+    let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
+    let (genesis, batch) = decode(sealed, None)?;
+    let batch = batch.ok_or(SealRefused::Malformed)?;
+    if batch.last != genesis.base || batch.previous_last != genesis.predecessor_end() {
+        return Err(SealRefused::Discontinuous);
+    }
+    let header = verify_frame(frame, sealed, genesis.base)?;
+    let birth = header.birth.ok_or(SealRefused::Malformed)?;
+    if birth.child != rtdb_types::log_address::database(&genesis.db) { return Err(SealRefused::Discontinuous); }
+    Ok(birth)
+}

@@ -74,9 +74,14 @@ impl BoundHeads {
             HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
             HistoryError::Read(error) => refusal(&error),
         })?;
-        let continuation = entries.last().filter(|entry| entry.seal.is_some_and(|seal| seal.last.0 < through.position))
-            .map(wire);
-        Ok(proto::SealsAfterPage { entries: entries.iter().map(wire).collect(), continuation })
+        let continuation = entries.last().filter(|entry| entry.witness.seal.is_some_and(|seal| seal.last.0 < through.position))
+            .map(|entry| wire(&entry.witness));
+        let entries = entries.into_iter().map(|entry| {
+            let frames = entry.frames.iter().map(crate::protocol::seal_evidence::frame_evidence)
+                .collect::<std::result::Result<_, _>>().map_err(|error| refusal(&error))?;
+            Ok::<_, Reason>(proto::SealedFrames { sealed: Some(wire(&entry.witness)), frames })
+        }).collect::<std::result::Result<_, _>>()?;
+        Ok(proto::SealsAfterPage { entries, continuation })
     }
 }
 

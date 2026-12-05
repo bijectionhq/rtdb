@@ -398,11 +398,22 @@ impl LifecycleApi {
         };
         let acted = self.directory.act(pool, Some(parent_db), &act).await?;
         Ok(match self.answer(pool, "", None, &acted).await? {
-            Ok(Some(db)) if db == child => Ok(Done::Forked(proto::Forked {
-                database_id: wire(child), at: Some(parent.clone()), sealed: request.parent_seal.clone(),
-                scope: Some(scope_proto(acted.require_scope(child)?)),
-                filter: request.filter.as_ref().map(proto::forked::Filter::from),
-            })),
+            Ok(Some(db)) if db == child => {
+                let Some(evidence) = acted.sealed.as_ref() else { return Ok(Err(unavailable())); };
+                let birth = rtdb_types::sealed_frame::SealedBirth::decode(evidence)?;
+                let header = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;
+                if header.child != child.0 || header.parent != parent_db.0 || header.position != parent.position
+                    || header.time_micros != parent.time_micros || header.filter != fork_filter(request)?
+                {
+                    return Err(rtdb_types::seal_pack::malformed());
+                }
+                let birth = crate::protocol::seal_evidence::fork_birth(&birth)?;
+                Ok(Done::Forked(proto::Forked {
+                    database_id: wire(child), at: Some(parent.clone()), sealed: request.parent_seal.clone(),
+                    scope: Some(scope_proto(acted.require_scope(child)?)),
+                    filter: request.filter.as_ref().map(proto::forked::Filter::from), birth: Some(birth),
+                }))
+            }
             Ok(_) => Err(unavailable()),
             Err(reason) => Err(reason),
         })

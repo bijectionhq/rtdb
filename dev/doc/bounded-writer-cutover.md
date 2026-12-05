@@ -606,6 +606,7 @@ The register of formats:
 | 135 | Segment evidence pack format 2 preserves a fork’s original first frame and its singleton batch seal. Readers refuse format 1. |
 | 136 | Birth registers use envelope format 4 and attached forks publish their name and tenant grants under `fork-attachment/<pool>/<db>` in envelope format 1. Readers refuse format 3 birth records and unknown attachment formats. |
 | 137 | Reverse birth-root references use format 2 and survive the child’s first root publication. Readers refuse references written in format 1. |
+| 138 | Logkeeper batch/v3 signs a 184-byte seal with a position-bound plaintext root. RTDB uses an erasable record envelope containing a randomly salted payload, segment evidence pack format 3, scoped head format 5 and cold root format 12. Readers refuse format 137, plaintext log entries and packs that expose a fork's original frame. |
 
 For the format 136 cutover, stop the old writers before rewriting birth records or enabling the create-only node policy.
 Rewrite `named/` records with envelope format 4, preserving feed keys and declared-loss links.

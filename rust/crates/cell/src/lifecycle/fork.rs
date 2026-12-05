@@ -111,13 +111,29 @@ impl CellLifecycle {
         let _child_turn = self.hold_turn(child).await;
         let db_name = child.to_string();
         if let Some(existing) = self.head(child).await? {
-            unended(&db_name, existing)?;
-            let same_birth = match &selection {
+            let existing = unended(&db_name, existing)?;
+            let log = self.db_log(child);
+            let published = match log.scoped_heads.as_ref() {
+                Some(registers) => registers.fork_birth(&log.db).await.map_err(rtdb_log::log_anomaly)?,
+                None => None,
+            };
+            let same_birth = if let Some(published) = published {
+                published.frame.opening.header.birth.is_some_and(|birth| {
+                    birth.parent == parent.0 && birth.position == cut.position && birth.time_micros == cut.time_micros
+                        && birth.filter.as_ref() == selection.as_ref().map(|selection| &selection.filter)
+                })
+            } else if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&existing.value)
+                && let rtdb_fold::placed_roots::ColdRoot::Fork(fork) = cold.decode()?
+                && let rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut
+            {
+                fork.parent == parent.0 && position == cut.position && Some(time.0) == cut.time_micros
+                    && fork.filtered.as_ref().map(|image| &image.filter) == selection.as_ref().map(|selection| &selection.filter)
+            } else { match &selection {
                 Some(selection) => self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some(),
                 None => matches!(self.storage.child_birth(parent, child).await?,
                     rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
                         && as_of.is_none_or(|time| Some(time) == cut.time_micros)),
-            };
+            } };
             return if same_birth { Ok(Outcome::Created { db: child }) } else {
                 Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
             };
@@ -172,7 +188,9 @@ impl CellLifecycle {
         self.arm(&timer, None).await?;
         let edge = self.timer(DueKind::ForkEdge, child, self.options.timing.bind);
         self.arm(&edge, Some(&parent_name)).await?;
-        let from = ForkAt::Position(cut.position);
+        let from = cut.time_micros.map_or(ForkAt::Position(cut.position), |time_micros| {
+            ForkAt::Exact { position: cut.position, time_micros }
+        });
         let point = match place {
             Place::Here => self.fork_root(parent, child, from, window, selection).await?,
             _ => self.storage.cold_fork_root(parent, child, from, window, selection).await?,
@@ -183,6 +201,22 @@ impl CellLifecycle {
         }
         unended(&db_name, adopted?)?;
         Ok(Outcome::Created { db: child })
+    }
+
+    pub(crate) async fn confirm_fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
+        let log = self.db_log(child);
+        if let Some(registers) = &log.scoped_heads {
+            if let Some(birth) = registers.fork_birth(&log.db).await.map_err(rtdb_log::log_anomaly)? {
+                return birth.encode().map(Some);
+            }
+            self.wake(child, false).await?;
+            return registers.fork_birth(&log.db).await.map_err(rtdb_log::log_anomaly)?
+                .map(|birth| birth.encode()).transpose();
+        }
+        self.wake(child, false).await?;
+        let Some(segment) = self.head(child).await?.and_then(|current| current.value.segment()) else { return Ok(None); };
+        let batch = log.frame_batch(&segment, segment.genesis.base).await?;
+        rtdb_types::sealed_frame::SealedBirth::from_batch(batch)?.encode().map(Some)
     }
 
     pub(crate) async fn attach_fork(&self, name: &str, db: Db, tier: rtdb_store::directory::registers::route::Tier) -> Result<Outcome> {

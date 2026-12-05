@@ -171,7 +171,7 @@ pub enum Record {
 
 /// The bytes of a [`Record::FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ previous_last ‖ previous ‖ chain ‖ commit ‖
 /// signature`.
-pub const BATCH_SEAL_BYTES: usize = 8 + 8 + 32 + 32 + 8 + 64;
+pub const BATCH_SEAL_BYTES: usize = 8 + 8 + 32 + 32 + 32 + 8 + 64;
 
 impl Record {
     /// The `Publish` record of `publication`, whose outputs the descriptors `outputs` name, in order.

@@ -1,0 +1,98 @@
+//! Keyless openings under a writer's position-bound plaintext batch root.
+
+use logkeeper_contract::{Lsn, PlainBatch, PlainCommitmentPath};
+
+use crate::{Result, frame_header::FrameOpening, seal_pack::malformed, writer_seal::WriterSeal};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameProof {
+    pub opening: FrameOpening,
+    pub path: PlainCommitmentPath,
+}
+
+impl FrameProof {
+    pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<()> {
+        let seal = witness.seal.as_ref().ok_or_else(malformed)?;
+        let commit = self.opening.commitment()?;
+        if !seal.verifies_plain_commitment(&witness.genesis.header(), at, &commit, &self.path) {
+            return Err(malformed());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedFrames {
+    pub witness: WriterSeal,
+    pub frames: Vec<FrameProof>,
+}
+
+impl SealedFrames {
+    pub fn open(witness: WriterSeal, openings: Vec<FrameOpening>) -> Result<Self> {
+        let seal = *witness.seal.as_ref().ok_or_else(malformed)?;
+        let commits = openings.iter().map(FrameOpening::commitment).collect::<Result<Vec<_>>>()?;
+        if !seal.verifies_batch(&witness.genesis.header()) || !seal.matches_plain_commits(commits.iter().copied()) {
+            return Err(malformed());
+        }
+        let batch = PlainBatch { seal, commits };
+        let first = seal.previous_last.0.checked_add(1).ok_or_else(malformed)?;
+        let frames = openings.into_iter().enumerate().map(|(index, opening)| {
+            let at = Lsn(first + index as u64);
+            let path = batch.path(at).ok_or_else(malformed)?;
+            Ok(FrameProof { opening, path })
+        }).collect::<Result<_>>()?;
+        Ok(Self { witness, frames })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedBirth {
+    pub witness: WriterSeal,
+    pub frame: FrameProof,
+}
+
+impl SealedBirth {
+    pub fn from_batch(batch: SealedFrames) -> Result<Self> {
+        let SealedFrames { witness, frames } = batch;
+        let [frame] = <[FrameProof; 1]>::try_from(frames).map_err(|_| malformed())?;
+        let birth = Self { witness, frame };
+        birth.verify()?;
+        Ok(birth)
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        let genesis = &self.witness.genesis;
+        let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
+        let birth = self.frame.opening.header.birth.as_ref().ok_or_else(malformed)?;
+        if seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
+            || birth.child != crate::log_address::database(&genesis.db)
+            || !genesis.well_formed()
+        {
+            return Err(malformed());
+        }
+        self.frame.verify(&self.witness, genesis.base)
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        self.verify()?;
+        let witness = self.witness.bytes().ok_or_else(malformed)?;
+        let len = u32::try_from(witness.len()).map_err(|_| malformed())?;
+        let mut bytes = len.to_be_bytes().to_vec();
+        bytes.extend(witness);
+        bytes.extend(self.frame.opening.encode()?);
+        Ok(bytes)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(malformed)?;
+        let (witness, opening) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
+        let witness = WriterSeal::decode(witness).ok_or_else(malformed)?;
+        let frame = FrameProof {
+            opening: FrameOpening::decode(opening)?,
+            path: PlainCommitmentPath { index: 0, siblings: Vec::new() },
+        };
+        let birth = Self { witness, frame };
+        birth.verify()?;
+        Ok(birth)
+    }
+}

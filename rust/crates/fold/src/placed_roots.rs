@@ -43,7 +43,7 @@ use uuid::Uuid;
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots.
-const FORMAT: u8 = 11;
+const FORMAT: u8 = 12;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -67,6 +67,7 @@ pub struct RootRef {
 pub enum ForkCut {
     Head,
     AsOf(Timestamp),
+    Exact { position: u64, time: Timestamp, cap: Option<Timestamp> },
     /// A loss successor of `lost`: it stays parked until `lost`'s checked `End` names it as its lost successor.
     /// `lost` is the parent when the successor forks the lost database's checkpoint, and the lost fork child when it
     /// inherits that child's fork root.
@@ -113,6 +114,7 @@ impl ForkRoot {
     pub fn as_of(&self) -> Option<Timestamp> {
         match self.cut {
             ForkCut::AsOf(cap) => Some(cap),
+            ForkCut::Exact { cap, .. } => cap,
             ForkCut::Head | ForkCut::DeclaredLoss { .. } => None,
         }
     }
@@ -359,6 +361,13 @@ impl ColdRoot {
                         bytes.put_u8(1);
                         bytes.put_i64(cap.0);
                     }
+                    ForkCut::Exact { position, time, cap } => {
+                        bytes.put_u8(3);
+                        bytes.put_u64(position);
+                        bytes.put_i64(time.0);
+                        bytes.put_u8(u8::from(cap.is_some()));
+                        if let Some(cap) = cap { bytes.put_i64(cap.0); }
+                    }
                     ForkCut::DeclaredLoss { lost } => {
                         bytes.put_u8(2);
                         bytes.put_slice(lost.as_bytes());
@@ -410,6 +419,17 @@ impl ColdRoot {
                     0 => ForkCut::Head,
                     1 if bytes.remaining() >= 9 => ForkCut::AsOf(Timestamp(bytes.get_i64())),
                     2 if bytes.remaining() >= 17 => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes) },
+                    3 if bytes.remaining() >= 18 => {
+                        let position = bytes.get_u64();
+                        let time = Timestamp(bytes.get_i64());
+                        let cap = match take_u8(&mut bytes)? {
+                            0 => None,
+                            1 if bytes.remaining() >= 9 => Some(Timestamp(bytes.get_i64())),
+                            _ => return Err(malformed("a fork root's exact cut cap is malformed")),
+                        };
+                        if position > at { return Err(malformed("a fork's exact cut is above its parent root")); }
+                        ForkCut::Exact { position, time, cap }
+                    }
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
                 let filtered = match (take_u8(&mut bytes)?, bytes.remaining()) {

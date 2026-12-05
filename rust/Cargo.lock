@@ -5681,6 +5681,7 @@ dependencies = [
  "futures",
  "keyhome",
  "libc",
+ "logkeeper-contract",
  "memmap2",
  "object_store",
  "parking_lot",

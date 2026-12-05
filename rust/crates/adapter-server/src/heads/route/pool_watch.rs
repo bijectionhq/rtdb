@@ -331,6 +331,14 @@ impl PoolWatch {
         }).transpose()?;
         let cell = change.db.cell.as_str();
         let detail = match change.kind {
+            ChangeKind::Forked => {
+                let birth = rtdb_types::sealed_frame::SealedBirth::decode(&change.detail).map_err(|_| incomplete())?;
+                if birth.witness.genesis.db != change.db || birth.witness.genesis.feed_key.as_bytes() != change.feed_key.as_ref() {
+                    return Err(incomplete());
+                }
+                let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|_| incomplete())?;
+                Some(Detail::Forked(birth))
+            }
             ChangeKind::Restored => {
                 let restored = log.restore_seal(&change.db, change.head.as_ref().ok_or_else(incomplete)?, &change.detail)
                     .map_err(|_| incomplete())?;

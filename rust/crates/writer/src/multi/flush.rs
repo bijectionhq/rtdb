@@ -8,7 +8,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::{PublishRecord, db_log::Record};
 use rtdb_types::object_keys::published_object_key;
-use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
+use rtdb_fold::digest::{Digest, chain_link, chain_seed};
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
 use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::Limits;
@@ -672,8 +672,10 @@ impl FlushWriter<'_> {
 
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
-        let result = database.db_log.drop_covered(&coverage, database.drop_limit(), |segment, end| async move {
-            database.write_view().keep_segment_evidence(writer_epoch, log, &segment, end).await
+        let roots = database.options.domain_storage.parent_roots();
+        let result = database.db_log.drop_covered(&coverage, roots.as_ref(), database.drop_limit(), |segment, end| async move {
+            database.write_view().keep_segment_evidence(writer_epoch, log, &segment, end).await?;
+            database.write_view().puncture_segment_records(log, &segment, end).await
         }).await;
         match result {
             Ok(()) => {}
@@ -937,7 +939,7 @@ impl FlushRead<'_> {
                 if lsn != from {
                     return Err(Anomaly::fault("rtdb/flush-chain", "The log page skips a record of the chain"));
                 }
-                chain = chain_link(chain, stored_frame_digest(&bytes));
+                chain = chain_link(chain, rtdb_tx::log_entry::frame_evidence(&bytes)?.0);
                 from = next(lsn)?;
             }
             if from == start {

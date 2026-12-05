@@ -142,6 +142,7 @@ pub mod fence_backed;
 pub mod writer_seal;
 pub mod frame_header;
 pub mod seal_pack;
+pub mod sealed_frame;
 pub mod lost_end;
 pub mod terminal_memo;
 

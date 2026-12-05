@@ -794,9 +794,31 @@ message GenesisStart {
   uint64 position = 3;
 }
 
+// A keyless opening of one position in SealEvidence.seal's plaintext root.
+message FrameEvidence {
+  // Canonical RTDB frame header bytes. Includes recorded time and a hiding digest.
+  bytes header = 1;
+  bytes record_leaf = 2;
+  uint64 batch_index = 3;
+  // 32-byte sibling digests in leaf-to-root order.
+  repeated bytes siblings = 4;
+}
+
+message SealedFrames {
+  SealEvidence sealed = 1;
+  // Every frame in the signed batch in position order.
+  repeated FrameEvidence frames = 2;
+}
+
+message ForkBirthEvidence {
+  // The child's singleton birth batch with genesis inline.
+  SealEvidence sealed = 1;
+  FrameEvidence frame = 2;
+}
+
 message SealsAfterPage {
   // Writer-signed batches in chain order with inline genesis.
-  repeated SealEvidence entries = 1;
+  repeated SealedFrames entries = 1;
   // Echo as after with the same through cut. Absent once a batch holds through.
   SealEvidence continuation = 2;
 }
@@ -955,6 +977,7 @@ message PoolWatchLifecycle {
     ResumptionReceipt resumption = 5;
     Due due = 6;
     PoolRootsRotated roots_rotated = 7;
+    ForkBirthEvidence forked = 8;
   }
 }
 
@@ -1259,11 +1282,12 @@ message Forked {
   // The Exact seal of at, with its segment genesis inline on every answer.
   SealEvidence sealed = 3;
   ServingScope scope = 4;
-  // The selection committed in the child's first batch when its writer opens.
+  // The selection authenticated by the child's sealed birth frame.
   oneof filter {
     bytes key_prefix = 5;
     ByteRange key_range = 6;
   }
+  ForkBirthEvidence birth = 7;
 }
 
 message ForkReply {

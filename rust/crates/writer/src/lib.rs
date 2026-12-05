@@ -34,3 +34,5 @@ pub use multi::restore::{RecordedRestore, Restored};
 pub use multi::store_hold::StoreRetention;
 pub use multi::StoreReadTurn;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+
+mod record_protection;

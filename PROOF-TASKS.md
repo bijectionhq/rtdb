@@ -914,7 +914,8 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## H3/H5 RTDB plaintext frame commitment and erasure
 - status: todo
-- files: `rust/crates/types/src/frame_header.rs` (`FrameHeader::commitment`, `record_leaf`, `hiding_digest`), `rust/crates/keys/src/record_payload.rs` (`RecordPayload::seal`, `RecordPayload::open`).
+- files: `rust/crates/types/src/frame_header.rs` (`FrameHeader::commitment`, `record_leaf`, `hiding_digest`), `rust/crates/keys/src/record_payload.rs` (`RecordPayload::seal`, `RecordPayload::open`), `rust/crates/log/src/db_log.rs` (`DbLog::open_frame`, `DbLog::commitment_fault`), `rust/crates/tx/src/log_entry.rs` (`agrees_with_header`).
+  Bind the read-before-apply check at `DbLog::open_frame` and its checked reopen at the record successor.
 - obligation: Every honest writer's commitment recomputes from the authenticated header and decrypted payload at its original position, and every decrypting reader checks it against the stored commitment under the signed batch root before returning content.
   A page successor preserves every survivor's commitment by copying the random salt verbatim with the plaintext into its newly encrypted payload.
   An erased record's commitment hides its content because the salt lives inside the payload encrypted under the erasable per-record key K_rec.

@@ -1151,7 +1151,7 @@ fn fork_from(at: ForkAt) -> ForkFrom {
     match at {
         ForkAt::Head => ForkFrom::Head,
         ForkAt::AsOf(micros) => ForkFrom::AsOf(Timestamp(micros)),
-        ForkAt::Position(position) => ForkFrom::Position(position),
+        ForkAt::Position(position) | ForkAt::Exact { position, .. } => ForkFrom::Position(position),
     }
 }
 
@@ -1175,7 +1175,7 @@ async fn prepared_filtered_fork(
 
 async fn write_fork_birth(
     database: &mut MultiDatabase, storage: &rtdb_writer::DomainStorage, child: Db,
-    origin: rtdb_writer::ForkOrigin, window: ChildWindow, selection: Option<ForkSelection>,
+    origin: rtdb_writer::ForkOrigin, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
 ) -> Result<ForkPoint> {
     let window = window.of(origin.point.window);
     let parent = Db(uuid::Uuid::from_u128(origin.parent.db.db.0));
@@ -1189,6 +1189,11 @@ async fn write_fork_birth(
             database.forks().filtered_birth(child.0, &origin, window, &selection.filter, cut).await?
         }
     };
+    let cold = if let ForkAt::Exact { position, time_micros } = at {
+        let ColdRoot::Fork(mut fork) = cold.decode()? else { return Err(rtdb_types::seal_pack::malformed()); };
+        fork.cut = rtdb_fold::placed_roots::ForkCut::Exact { position, time: Timestamp(time_micros), cap: fork.as_of() };
+        rtdb_fold::placed_roots::ColdImage::of(&ColdRoot::Fork(fork), cold.basis)?
+    } else { cold };
     let buffers = storage.buffers();
     match rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await {
         Ok(()) => Ok(ForkPoint { fork_root: cold.root, basis: cold.basis }),
@@ -1309,12 +1314,22 @@ impl Storage for NodeStorage {
         })
     }
 
+    fn puncture_parked_records<'a>(
+        &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
+    ) -> Fut<'a, ()> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let database = agent.databases.reader_database(LineageDbId(log.database())).await?;
+            database.write_view().puncture_parked_records(log, segment, coverage).await
+        })
+    }
+
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let agent = self.agent()?;
             let mut database = agent.databases.reader_database(LineageDbId(parent.0)).await?;
             let basis = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
-            write_fork_birth(&mut database, agent.databases.storage(), child, basis, window, selection).await
+            write_fork_birth(&mut database, agent.databases.storage(), child, basis, at, window, selection).await
         })
     }
 
@@ -1541,7 +1556,7 @@ impl Writer for NodeWriter {
             let mut database = self.serving.control().lock().await;
             let basis = database.forks().fork_root(child.0, fork_from(at)).await?;
             let agent = self.agent()?;
-            write_fork_birth(&mut database, agent.databases.storage(), child, basis, window, selection).await
+            write_fork_birth(&mut database, agent.databases.storage(), child, basis, at, window, selection).await
         })
     }
 

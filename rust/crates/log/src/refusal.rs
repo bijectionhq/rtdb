@@ -168,6 +168,7 @@ mod tests {
 
     fn seal(last: u64, previous_last: u64) -> BatchSeal {
         BatchSeal {
+            plain_root: [0; 32],
             last: Lsn(last),
             previous_last: Lsn(previous_last),
             previous: [1; 32],

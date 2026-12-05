@@ -200,7 +200,7 @@ mod tests {
         let world = world();
         let log = log_of(&world, None);
         let (writer, _) = awake(&log).await;
-        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a")), Record::masking(Bytes::from_static(b"b"))])
+        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32]), Record::masking(Bytes::from_static(b"b"), [0; 32])])
             .await.unwrap();
         let probe = FreshProbe::new(log);
         assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: writer.segment().id, target: Lsn(2), last_masking: Lsn(2) });
@@ -211,7 +211,7 @@ mod tests {
         let world = world();
         let log = log_of(&world, None);
         let (writer, _) = awake(&log).await;
-        world.lock().unwrap().accept_on_minority(writer.segment().id, Record::plain(Bytes::from_static(b"timed out")));
+        world.lock().unwrap().accept_on_minority(writer.segment().id, Record::plain(Bytes::from_static(b"timed out"), [0; 32]));
         let probe = FreshProbe::new(log);
         assert_eq!(probe.cut().await.unwrap_err().code, "rtdb/log-unavailable");
     }
@@ -258,6 +258,10 @@ mod tests {
         fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
             self.inner.latest_seal(segment)
         }
+        fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
+            Reads::plain_batch(&self.inner, segment, at)
+        }
+
         fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
             self.inner.seals_after(segment, after, max)
         }
@@ -292,7 +296,7 @@ mod tests {
         settle().await;
         assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
         // Invoked after the first round was sent: neither may answer from it.
-        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"))]).await.unwrap();
+        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).await.unwrap();
         let later: Vec<_> = (0..8).map(|_| tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } })).collect();
         settle().await;
         assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1, "the later reads wait for the round in flight to finish");

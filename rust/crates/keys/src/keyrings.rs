@@ -210,7 +210,7 @@ impl UnitKeyrings {
     }
 
     /// The keyring `seal` names, read from the key home past every lease.
-    async fn fresh(&self, object: &ObjectKey, seal: UnitSeal) -> Result<Keyring> {
+    pub(crate) async fn fresh(&self, object: &ObjectKey, seal: UnitSeal) -> Result<Keyring> {
         self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
             .map_err(|error| key_error(object, error))?
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })

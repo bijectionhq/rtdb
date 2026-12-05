@@ -377,8 +377,14 @@ impl DomainStorage {
             adapter_receipt_retention: self.options.adapter_receipt_retention,
             erase_inflight: self.options.erase_inflight,
         };
-        let db_log = DbLog::new(db_id);
+        let db_log = DbLog::new(db_id).with_record_protection(Arc::new(crate::record_protection::LogRecordProtection {
+            keys: self.log_record_keys(db_id, founder), registers: self.directory_registers.clone(),
+        }));
         MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))
+    }
+
+    fn log_record_keys(&self, db: Uuid, founder: Uuid) -> rtdb_keys::record_payload::RecordKeys {
+        rtdb_keys::record_payload::RecordKeys::new(Arc::clone(self.units.keys()), rtdb_types::kernel::LineageId(founder.into_bytes()), db)
     }
 
     /// A database of `db_id` that writes once [`crate::SeatLifecycle::open_writer`] installs it on a `Hot` head this node's CAS

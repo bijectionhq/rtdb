@@ -203,8 +203,8 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
         scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
     };
     let submitted = [
-        Record::plain(Bytes::from_static(b"plain")),
-        Record::masking(Bytes::from_static(b"masking")),
+        Record::plain(Bytes::from_static(b"plain"), [0; 32]),
+        Record::masking(Bytes::from_static(b"masking"), [0; 32]),
     ];
     let open =
         |io| ScheduledKeepers::open(media_dir.path(), &members, &identities, caller.clone(), io);
@@ -428,7 +428,7 @@ fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
                 .into_parts();
             let writer = writer.expect("a wake returns the writer");
             let appended = writer
-                .append(Lsn(1), vec![Record::plain(Bytes::from_static(b"unflushed"))])
+                .append(Lsn(1), vec![Record::plain(Bytes::from_static(b"unflushed"), [0; 32])])
                 .await
                 .unwrap();
             assert_eq!(appended.end, Lsn(1));

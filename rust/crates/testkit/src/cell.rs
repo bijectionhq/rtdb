@@ -260,7 +260,7 @@ impl FakeWriter {
         let segment = self.segment();
         let query = self.log.reads.query(&segment).await.map_err(log_error)?;
         let at = Lsn(query.commit.0.saturating_add(1).max(segment.genesis.base.0));
-        let appended = writer.append(at, vec![Record::plain(Bytes::from_static(b"flush"))]).await.map_err(write_error)?;
+        let appended = writer.append(at, vec![Record::plain(Bytes::from_static(b"flush"), [0; 32])]).await.map_err(write_error)?;
         let last_masking = self.log.reads.query(&segment).await.map_err(log_error)?.last_masking;
         let root = root_at(appended.end);
         let checkpoint = writer.checkpoint(appended.end, root_digest(&root), last_masking).map_err(log_error)?;
@@ -586,11 +586,27 @@ impl Storage for FakeStorage {
     }
 
     fn open_writer(
-        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, _previous: Head, admission: WriterAdmission,
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
     ) -> Fut<'_, Arc<dyn Writer>> {
         self.admissions.lock().insert(db, admission);
         Box::pin(async move {
             let tail = held_tail(&log, &won.value).await;
+            if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&previous)
+                && let rtdb_fold::placed_roots::ColdRoot::Fork(root) = cold.decode()?
+            {
+                use rtdb_types::frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening};
+                let selected = root.filtered.as_ref();
+                let position = selected.map_or(root.at, |image| image.position);
+                let birth = ForkBirth { child: db.0, parent: root.parent, position,
+                    time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
+                    filter: selected.map(|image| image.filter.clone()) };
+                let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control,
+                    digest: [3; 32], birth: Some(birth) }, record_leaf: [7; 32] };
+                let commit = opening.commitment()?;
+                let bytes = rtdb_log::db_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode()?;
+                let at = writer.segment().genesis.base;
+                writer.append(at, vec![Record::plain(bytes, commit)]).await.map_err(write_error)?;
+            }
             Ok(self.writer(db, log, &won, writer, tail))
         })
     }
@@ -688,7 +704,7 @@ impl Storage for FakeStorage {
             let writer = writer.expect("the restore's writer");
             assert_eq!(hot.version.0, scope_change.successor_epoch);
             let segment = writer.segment().clone();
-            let appended = writer.append(at, vec![Record::masking(bytes)]).await.map_err(write_error)?;
+            let appended = writer.append(at, vec![Record::masking(bytes, [0; 32])]).await.map_err(write_error)?;
             let seal = log.reads.seal_holding(&segment, at).await.map_err(log_error)?;
             let recorded = RecordedRestore {
                 restore: Restore { position: to.position, cap, at: at.0, through: through.0, root, kept: None, scope_change: Some(scope_change) },
@@ -699,6 +715,12 @@ impl Storage for FakeStorage {
                 .await.map_err(write_error)?;
             Ok(Some(recorded))
         })
+    }
+
+    fn puncture_parked_records<'a>(
+        &'a self, _: &'a DatabaseLog, _: &'a SegmentRef, _: &'a logkeeper_contract::Checkpoint,
+    ) -> Fut<'a, ()> {
+        Box::pin(async { Ok(()) })
     }
 
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
@@ -999,6 +1021,10 @@ impl Reads for Hooked {
     fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
         Reads::latest_seal(&*self.inner, segment)
     }
+    fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
+        Reads::plain_batch(&*self.inner, segment, at)
+    }
+
     fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
         Reads::seals_after(&*self.inner, segment, after, max)
     }

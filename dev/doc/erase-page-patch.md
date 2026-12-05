@@ -122,3 +122,14 @@ The point directory holds page and row addresses and the page directory digests,
 ## Landing
 
 `rtdb-erasure`’s page codec (`redact_event_page`, `patch_block`, `patch_metadata`, `blooming_blocks`) and the padded IPC encoding landed first, then the page view in `UnitStore`, then the hard cutover at FORMAT 80: the overlay on `SealedUnder`, per-page successors and punctures, the per-page reader, collection and audit, with the whole-file successor job and its CBOR replacement patch deleted.
+
+
+## Signed log frame evidence
+
+A frame's random 32-byte salt lives with the plaintext in its payload under the erasable per-record key K_rec.
+The position-bound commitment authenticates separate header and record leaves.
+A reader verifies the commitment against the writer's signed batch before accepting decrypted content.
+A successor for a surviving record preserves its salt verbatim when encrypting the payload under the successor key.
+Puncturing K_rec makes the old payload and salt unreadable under the punctured key view while the Logkeeper ciphertext can persist under K_S until segment drop.
+An evidence pack retains the public header, opaque record leaf and batch position.
+Recorded time can survive erasure as write metadata because the header carries no subject or user identifier and its salted digest is hiding.

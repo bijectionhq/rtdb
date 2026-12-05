@@ -50,6 +50,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(feed): serve heads and pool watch through cell ports` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server heads; cargo test --locked -p rtdb-host --features hosted lifecycle_api.
 
 - `refactor(auth): follow pool grant rotations in the session` (roots-thin). Built: no. cargo test --locked -p rtdb-cell grant_roots; cargo test --locked -p rtdb-host --features hosted rotating_pool_tls.
+- `feat(adapter): authenticate erasable frame headers and fork births` (frame-headers). Built: no. Run `cargo test --locked -p rtdb-keys --lib record_payload`, `cargo test --locked -p rtdb-types --lib seal_pack`, `cargo test --locked -p rtdb-format --lib format_137`, `cargo test --locked -p rtdb-log --lib a_fork_enters_the_feed`, `cargo test --locked -p rtdb-adapter-server --lib a_birth_header`, `cargo test --locked -p rtdb-writer --lib a_cut_names_the_digest`, `cargo test --locked -p rtdb-writer --lib a_fork_birth_batch_outlives`, `cargo test --locked -p rtdb-adapter-server --lib a_filtered_fork_replays` and `cargo test --locked -p rtdb-adapter-server --lib seals_after_pages`.
+
 - `build(log): pin Logkeeper plaintext commitments` (frame-headers). Built: no. Run `cargo test --locked -p rtdb-log --lib` and `cargo test --locked -p rtdb-writer --lib` with the RTDB format cutover.
 
 - `refactor(feed): keep pool page scheduling in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell pool_watch; cargo test --locked -p rtdb-host --features hosted heads.

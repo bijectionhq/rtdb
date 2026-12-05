@@ -33,7 +33,7 @@ fn leaves(from: Digest32, leaves: &[u8]) -> Digest32 {
 pub(crate) fn seal(
     signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, previous: Digest32, chain: Digest32, commit: u64,
 ) -> BatchSeal {
-    BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), Lsn(previous_last), previous, chain, Lsn(commit))
+    BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), Lsn(previous_last), previous, chain, [0; 32], Lsn(commit))
 }
 
 /// What a client holds of a reply: the evidence decoded against the genesis it already has, then verified.
@@ -177,4 +177,37 @@ fn the_genesis_before_feed_keys_is_refused() {
     old[..2].copy_from_slice(&(LOG_FORMAT - 1).to_be_bytes());
     assert_eq!(SegmentGenesis::decode(&old), None);
     assert_eq!(SegmentGenesis::decode(&current.bytes()), Some(current));
+}
+
+
+pub(crate) fn birth_evidence(
+    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_types::lineage::ForkFilter>,
+) -> proto::ForkBirthEvidence {
+    use rtdb_types::{frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    let signer = Signer::generate();
+    let mut genesis = genesis(&signer, 1, Predecessor::Empty);
+    genesis.db.db = DbId(u128::from_be_bytes(child));
+    genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    let opening = FrameOpening {
+        header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, digest: [3; 32],
+            birth: Some(ForkBirth { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros, filter }) },
+        record_leaf: [5; 32],
+    };
+    let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
+    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
+    let witness = WriterSeal { genesis, seal: Some(seal) };
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn a_birth_header_verifies_without_the_record_key_or_salt() {
+    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_types::lineage::ForkFilter::Prefix(b"orders/".to_vec())));
+    let opened = verify_fork_birth(&receipt).unwrap();
+    assert_eq!((*opened.child.as_bytes(), *opened.parent.as_bytes(), opened.position, opened.time_micros), ([6; 16], [8; 16], 21, Some(77)));
+    let mut edited = receipt.clone();
+    let frame = edited.frame.as_mut().unwrap();
+    let mut header = rtdb_types::frame_header::FrameHeader::decode(&frame.header).unwrap();
+    header.recorded_micros += 1;
+    frame.header = header.encode().unwrap().into();
+    assert!(matches!(verify_fork_birth(&edited), Err(SealRefused::BadSignature)));
 }
