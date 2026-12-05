@@ -299,6 +299,8 @@ contract DomainCollection {
         -- Replay looks up the terminal register by database id and authorizes against the pool recorded with the original decision.
         -- A dropped name supplies its recorded database id for replay, which returns the same kept evidence while the terminal register is retained.
         -- A new order on a dropped name returns Gone.
+        -- An order that observes an ended head in its own pool with no terminal register returns Gone and leaves the register absent.
+        -- At an ended head, an order can recover or replay a terminal decision already in the register.
         -- When the log has reached its terminal end, the original ordered request and any competing ordered request publish `Sealed` at a positive cut only after keeping its Exact or FenceBacked evidence.
         -- At cut zero, genesis-only evidence suffices because the empty log has no position for a batch to prove.
         -- A terminal receipt at an empty continuation's positive fence-only cut carries FenceBacked evidence from the parked-seal register.
@@ -310,7 +312,7 @@ contract DomainCollection {
         -- Erase, revocation and fork receipts use Exact anchors.
         -- An ordered retry and a replay after a drop return the same retained evidence.
         -- While neither Exact nor admissible FenceBacked evidence is available at a positive cut, the request receives `rtdb/terminal-unsealed` within the bounded lifecycle retry policy and the register stays in `Deciding`.
-        -- Before a decision is asked of the register, the node that writes or parks the database parks it, so the head it checks is exact, and refuses with nothing decided unless that head is the expected cut: its position, and the time of its last batch at or below it, which is absent exactly where no batch assigned one, an empty log's or a root whose records are none of them batches.
+        -- Before beginning a new decision in the register, the node that writes or parks the database parks it, so the head it checks is exact, and refuses with nothing decided unless that head is the expected cut: its position, and the time of its last batch at or below it, which is absent exactly where no batch assigned one, an empty log's or a root whose records are none of them batches.
         -- It refuses likewise unless the successor is a direct fork of the database at the expected cut, read from the lineage manifests of the database's storage domain, never from the successor's head, so the check is the same wherever the successor is placed and whether or not it is awake.
         -- A fork at another position, or one read as of a time before the expected head's, is `NotForkedAt` with its cut, and a database the manifests do not record as a fork of it is `NotForkedAt` with none.
         -- A successor whose fork cut is missing from this storage domain receives the retryable `rtdb.multi/terminal-successor-unrecorded`.
@@ -1719,7 +1721,8 @@ rule NoCommitAfterASuspensionReceipt {
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
     -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.
     -- Scoped reads and changes check the epoch before dispatch and linearize at the final scope check after taking each batch or page's data snapshot.
-    -- Head confirmations check the epoch before selecting and before returning the result.
+    -- Scoped head confirmations linearize at the final epoch and suspension check, after selecting the remote head observation and before replying.
+    -- An epoch check before selecting the head is an optional fast path.
     -- Each check reads the suspension register because the `Suspending` compare-and-set can land independently of the writer seat.
     -- The writer checks head ownership locally while its current segment has a lease from a quorum-acknowledged append or witness beacon and it has seen no fence or foreign head.
     -- The writer measures monotonic elapsed time from local send time, and the acknowledging keepers start their quiet windows on their own monotonic clocks upon receipt.

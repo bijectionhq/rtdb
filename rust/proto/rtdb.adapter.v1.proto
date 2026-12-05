@@ -746,6 +746,7 @@ message EraseReply {
 // Each database's scope, cut, recorded time and frame digest come from a
 // single observation of its head register. The read never wakes or attaches
 // a database. A parked checkpoint carries its matching retained Exact seal or its verified FenceBacked evidence.
+// For a scoped confirmation, the final check validates the selected remote observation's epoch and reads suspension before replying.
 // Each database is authorized as a read of it is; one the principal may not
 // read is refused Unauthorized in its own entry, and the others are answered.
 message HeadsRequest {
@@ -1385,7 +1386,8 @@ message RestoreReply {
 // REPLAY_ONLY reads the decision by database_id under its original authorization scope and returns the identical receipt after a later drop.
 // REPLAY_ONLY returns NoDecision for an unsettled decision, or Gone for a dropped database once its terminal register is absent.
 // Before checking an awake writer's head, RTDB parks it at a confirmed cut.
-// A refused order leaves the log open, possibly parked.
+// Refusing a mismatched cut or successor leaves the log open, possibly parked.
+// An order on a plain-dropped database without a terminal register returns Gone and leaves the register absent.
 message SealTerminalRequest {
   bytes database_id = 1;
   oneof cause {

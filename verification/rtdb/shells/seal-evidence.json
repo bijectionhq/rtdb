@@ -104,7 +104,7 @@
         "rust/crates/cell/src/lifecycle/terminal.rs"
       ],
       "require": {
-        "the terminal lifecycle looks up evidence at the observed head's cut": "let\\s+parked_seal\\s*=\\s*self\\.parked_seal_at\\(db,\\s*&current\\.value,\\s*current\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let\\s+reply\\s*=\\s*order::seal_terminal\\(&self\\.registers,\\s*&self\\.options\\.cell,\\s*&self\\.db_log\\(db\\),\\s*name,\\s*decision,\\s*TerminalMode::Order,\\s*parked_seal\\.as_ref\\(\\)\\)\\.await\\?;"
+        "the terminal lifecycle looks up evidence at the observed head's cut": "let\\s+parked_seal\\s*=\\s*if\\s*matches!\\(&current\\.value,\\s*Head::End\\s*\\{\\s*cause:\\s*EndCause::Terminal\\s*\\{\\s*memo,\\s*\\.\\.\\s*\\},\\s*\\.\\.\\s*\\}\\s*if\\s*memo\\.is_empty\\(\\)\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*self\\.parked_seal_at\\(db,\\s*&current\\.value,\\s*current\\.value\\.recorded\\(\\)\\)\\.await\\?\\s*\\};\\s*let\\s+reply\\s*=\\s*order::seal_terminal\\(&self\\.registers,\\s*&self\\.options\\.cell,\\s*&self\\.db_log\\(db\\),\\s*name,\\s*decision,\\s*mode,\\s*parked_seal\\.as_ref\\(\\)\\)\\.await\\?;"
       }
     },
     {

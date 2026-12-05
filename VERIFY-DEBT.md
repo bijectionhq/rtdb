@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(rtdb): finish the host consumer cutover` (roots-thin). Built: no. cargo check --locked -p rtdb-multi -p rtdb-e2e --tests.
 
 - `dev(architecture): enforce public root entry points` (roots-thin). Built: no. python3 -I -B tools/crate-graph/root_entrypoints.py --self-test.
+- `fix(cell): refuse new terminal orders on ended heads` (p22-heads). Built: no. Run `cargo test --locked -p rtdb-cell --test terminal a_plain_drop_refuses_a_terminal_seal_without_creating_a_register`, `cargo test --locked -p rtdb-cell --lib terminal_recovery_settles_an_empty_log_with_genesis_only`, `cargo test --locked -p rtdb-adapter-server --lib scoped_head_confirmation_checks_the_writer_epoch` and `cargo test --locked -p rtdb-adapter-server --lib serving_scope_survives_an_in_place_roll_and_changes_at_the_next_installation` from `rust/`.
 
 - `refactor(feed): check keeper continuation in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server heads; python3 verification/rtdb/shell_gate.py --selftest.
 

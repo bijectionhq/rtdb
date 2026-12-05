@@ -23,6 +23,7 @@ const SEAL_ATTEMPTS: usize = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TerminalMode {
     Order,
+    Recover,
     ReplayOnly,
 }
 
@@ -32,7 +33,7 @@ pub(super) enum TerminalReply {
     Sealed(TerminalDecision),
     /// Another decision stands.
     Terminal(TerminalDecision),
-    /// Nothing was decided; the refusal is kept as the attempt's audit.
+    /// Nothing was decided.
     Refused(TerminalRefusal),
     /// A replay found no decision.
     NoDecision,
@@ -90,7 +91,11 @@ pub(super) async fn seal_terminal(
             None => TerminalReply::NoDecision,
         });
     }
-    let deciding = match TerminalRecord::begin(current.as_ref().map(|record| &record.value.record), &decision) {
+    let record = current.as_ref().map(|record| &record.value.record);
+    if mode == TerminalMode::Recover && matches!(record, None | Some(TerminalRecord::Refused { .. })) {
+        return Ok(TerminalReply::Refused(TerminalRefusal::Gone));
+    }
+    let deciding = match TerminalRecord::begin(record, &decision) {
         Begin::Stands(stands) => return Ok(standing(stands, &decision)),
         Begin::Busy => return settle_other(registers, cell, log, current.ok_or_else(busy)?, &decision, parked).await,
         Begin::Resume => current.ok_or_else(busy)?,
@@ -450,8 +455,8 @@ mod tests {
         assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: Lsn(0) });
         assert!(matches!(x.log.head().await.unwrap().value, Head::End { basis: RootBasis::Empty, .. }));
 
-        assert_eq!(x.ask(decision(3, 0), TerminalMode::Order).await, TerminalReply::Terminal(original.clone()));
-        assert_eq!(x.ask(original.clone(), TerminalMode::Order).await, TerminalReply::Sealed(original.clone()));
+        assert_eq!(x.ask(decision(3, 0), TerminalMode::Recover).await, TerminalReply::Terminal(original.clone()));
+        assert_eq!(x.ask(original.clone(), TerminalMode::Recover).await, TerminalReply::Sealed(original.clone()));
         assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value.record, TerminalRecord::Sealed(original.clone()));
         assert!(terminals.terminal_seal(&x.cell, db).await.unwrap().is_none());
     }

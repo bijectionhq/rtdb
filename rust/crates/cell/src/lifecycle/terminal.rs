@@ -1,5 +1,6 @@
 mod order;
 
+use logkeeper_contract::{EndCause, Head};
 use order::{TerminalMode, TerminalReply};
 use rtdb_store::directory::Db;
 use rtdb_store::directory::registers::name::NameRecord;
@@ -45,7 +46,7 @@ impl CellLifecycle {
             }
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
-        if !matches!(current.value, logkeeper_contract::Head::End { .. }) {
+        if !matches!(current.value, Head::End { .. }) {
             self.require_unsuspended(db).await?;
         }
         if matches!(decide::place(&current, self.options.me), Place::Here) {
@@ -54,11 +55,10 @@ impl CellLifecycle {
             let Some(parked) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
             current = parked;
         }
-        match decide::place(&current, self.options.me) {
+        let mode = match decide::place(&current, self.options.me) {
             Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, None)),
             Place::Ended { moved: Some(pool) } => return Ok((Outcome::Elsewhere { pool }, None)),
-            // Ended in this pool: the terminal register answers the decision that stands, if any.
-            Place::Ended { moved: None } => {}
+            Place::Ended { moved: None } => TerminalMode::Recover,
             Place::Here => return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict",
                 format!("{name} was woken again before its terminal seal; retry"))),
             Place::Parked { .. } => {
@@ -70,10 +70,15 @@ impl CellLifecycle {
                 if let Some(refused) = self.check_terminal_children(name, db, &decision).await? {
                     return Ok((Outcome::Done, Some(refused)));
                 }
+                TerminalMode::Order
             }
-        }
-        let parked_seal = self.parked_seal_at(db, &current.value, current.value.recorded()).await?;
-        let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), name, decision, TerminalMode::Order,
+        };
+        let parked_seal = if matches!(&current.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
+            None
+        } else {
+            self.parked_seal_at(db, &current.value, current.value.recorded()).await?
+        };
+        let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), name, decision, mode,
             parked_seal.as_ref()).await?;
         Ok((Outcome::Done, Some(self.answer(name, db, reply).await?)))
     }

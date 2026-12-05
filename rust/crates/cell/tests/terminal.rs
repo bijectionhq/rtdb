@@ -1,0 +1,26 @@
+use std::sync::Arc;
+
+use rtdb_cell::{decide::Outcome, wire::TerminalAnswer};
+use rtdb_store::directory::{Db, registers::terminal::{TerminalCut, TerminalDecision}};
+use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool, registers};
+
+#[tokio::test]
+async fn a_plain_drop_refuses_a_terminal_seal_without_creating_a_register() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let node = node(&registers, &storage, vec![(pool("p"), SharedLog::default().as_writer(key(1)))], "x", key(1));
+    let lifecycle = &node.lifecycle;
+    let Outcome::Created { db } = lifecycle.create("orders", rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap() else {
+        panic!("expected a newly created database");
+    };
+    assert_eq!(lifecycle.end(db).await.unwrap(), Outcome::Done);
+
+    let decision = TerminalDecision::successor(
+        Db(uuid::Uuid::new_v4()), TerminalCut { position: 0, time_micros: None }, [5; 32],
+    );
+    assert_eq!(
+        lifecycle.seal_terminal("orders", decision, false).await.unwrap(),
+        (Outcome::Done, Some(TerminalAnswer::Gone)),
+    );
+    assert!(registers.terminals().terminal(lifecycle.cell(), db).await.unwrap().is_none());
+}

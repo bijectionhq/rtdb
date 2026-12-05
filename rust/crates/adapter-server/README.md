@@ -76,6 +76,7 @@ The response's cut records the committed position.
 - A parked database's committed checkpoint carries the writer's seal at its end, with the genesis its parker kept, so a `seal_terminal`, and a fork at that end, carry an exact seal after the segment is dropped.
 - A fork reply can omit its seal at position zero or at a cut for which the parked checkpoint supplies only keeper fence evidence and no writer batch covers the cut.
 - A terminal reply at cut zero carries no seal.
+- A terminal seal order that observes a plain drop with no terminal register returns `Gone` and leaves the register absent.
 - No seal holds a segment: segments drop on their own schedule.
 
 `heads` answers each named database from its head register, authorized as a read of it, and never wakes one.
@@ -144,7 +145,7 @@ Managed Read, Changes and Submit require a version 8 serving grant and the `x-rt
 The requested epoch must match both the grant and the current writer epoch, and the grant must name the current pool and database id.
 Reads, retained reads, range batches, changes pages and head confirmations recheck the epoch before they return data or evidence.
 A matching scope refuses `Suspended` while the database is suspended.
-Scoped head confirmations require the writer and may return `NotWriter` on other nodes.
+For `heads`, a scoped confirmation checks the epoch of the selected remote head observation and reads the suspension register before replying.
 Read-only `heads` may proceed with the header, and the database continues to serve reads, changes, holds and suspension reads under its own authority.
 An erase that names no writer epoch is admitted while suspended, so a legal erasure is never blocked: it commits under the erase authority, carries its own exact seal, and is the only thing that moves the head past `fence_cut`.
 An erase that names the suspended epoch is that server's output and refuses `Suspended`.
