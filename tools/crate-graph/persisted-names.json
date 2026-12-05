@@ -1,5 +1,5 @@
 {
- "format_version": 146,
+ "format_version": 147,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1258,6 +1258,7 @@
    "grant-roots/",
    "headfeed-pending/",
    "headfeed-state/",
+   "headfeed-summary/",
    "headfeed/",
    "keys/",
    "log-records/",

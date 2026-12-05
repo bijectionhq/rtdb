@@ -12,9 +12,12 @@ use uuid::Uuid;
 use crate::scoped_head::{HeadObservation, decode, read_error};
 
 mod publication;
+mod summary;
 
 pub use publication::{REPAIR_LANES, repair_prefix};
 use publication::{BATCH_SIZE, Batch};
+pub use summary::summary_repair_prefix;
+use summary::valid_summary_cursor;
 
 const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v3\0";
 const ROOTS_SHARD: &str = "roots";
@@ -428,6 +431,7 @@ impl HeadFeed {
             let entry = entry_key(pool, shard, next.tail);
             let published = self.write_entry(&entry, turn.entry.clone()).await?;
             if decision_already_durable { applied = Some(published); }
+            self.mark_summary(pool, shard, next.tail).await?;
             if next.tail > RETAINED {
                 self.0.delete(&entry_key(pool, shard, next.tail - RETAINED)).await?;
             }
@@ -455,6 +459,7 @@ impl HeadFeed {
     pub async fn tails(&self, scope: &Scope, intervals: &[FeedInterval]) -> Result<Vec<(String, u64)>, HeadFeedError> {
         let ranges = shard_ranges(intervals);
         let mut visit = root_shards();
+        let summary = self.summary(&scope.pool).await.map_err(refused)?;
         let mut tails = Vec::new();
         while let Some(shard) = visit.pop() {
             if !intersects(&shard, &ranges) { continue; }
@@ -465,17 +470,22 @@ impl HeadFeed {
             }
             tails.push((shard, state.tail));
         }
+        tails.extend(intervals.iter().map(|range| summary.checkpoint(range)));
         Ok(tails)
     }
 
     pub async fn pages(
         &self, scope: &Scope, intervals: &[FeedInterval], cursors: &BTreeMap<String, u64>, limit: usize,
     ) -> Result<Vec<HeadFeedPage>, HeadFeedError> {
-        if cursors.keys().any(|shard| !valid_shard(shard)) {
+        if cursors.keys().any(|shard| !valid_shard(shard) && !valid_summary_cursor(shard)) {
             return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
         }
-        let ranges = shard_ranges(intervals);
-        let mut visit = root_shards();
+        let summary = self.summary(&scope.pool).await.map_err(refused)?;
+        let (idle, active): (Vec<_>, Vec<_>) = intervals.iter().map(|range| (range, summary.checkpoint(range)))
+            .partition(|(_, (key, through))| cursors.get(key) == Some(through));
+        let ranges = active.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
+        let idle_ranges = idle.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
+        let mut visit = if ranges.is_empty() { Vec::new() } else { root_shards() };
         let mut pages = Vec::new();
         while let Some(shard) = visit.pop() {
             if !intersects(&shard, &ranges) { continue; }
@@ -513,6 +523,13 @@ impl HeadFeed {
             }
             pages.push(HeadFeedPage { shard, entries, after, through: state.tail });
         }
+        let drained = pages.iter().all(|page| page.after == page.through);
+        pages.extend(cursors.iter().filter(|(shard, _)| {
+            valid_shard(shard) && intersects(shard, &idle_ranges) && !intersects(shard, &ranges)
+        }).map(|(shard, through)| HeadFeedPage { shard: shard.clone(), after: *through, through: *through, entries: Vec::new() }));
+        pages.extend(idle.into_iter().map(|(_, checkpoint)| checkpoint).chain(
+            active.into_iter().filter(|_| drained).map(|(_, checkpoint)| checkpoint),
+        ).map(|(shard, through)| HeadFeedPage { shard, after: through, through, entries: Vec::new() }));
         Ok(pages)
     }
 }
@@ -618,7 +635,7 @@ mod tests {
         let tag = registers.put(&key, created.bytes().into(), Condition::Absent).await.unwrap();
         let intervals = [span(b"a", b"b")];
         let before = feed.tails(&scope, &intervals).await.unwrap();
-        assert!(before.is_empty());
+        assert!(before.iter().all(|(_, through)| *through == 0));
         let before_state = raw.get(&state_key(&scope.pool, "61")).await.unwrap();
         raw.reads.lock().unwrap().clear();
         let raised = HeadRecord { version: HeadVersion(2), annex: Bytes::from_static(b"floor"), ..created.clone() };
@@ -677,7 +694,7 @@ mod tests {
         raw.reads.lock().unwrap().clear();
         let idle = feed.pages(&scope, &intervals, &positions, 1).await.unwrap();
         assert!(idle.iter().all(|page| page.entries.is_empty()));
-        assert!(raw.reads.lock().unwrap().iter().all(|read| read.starts_with("headfeed-state/")));
+        assert!(raw.reads.lock().unwrap().iter().all(|read| read.starts_with("headfeed-state/") || read.starts_with("headfeed-summary/")));
     }
 
     #[tokio::test]
@@ -878,10 +895,36 @@ mod tests {
         }
         let interval = [span(b"a", b"b")];
         let tails = feed.tails(&scope, &interval).await.unwrap();
-        assert_eq!(tails, vec![("61".into(), RETAINED + 1), ("610".into(), 19)]);
-        assert!(raw.reads.lock().unwrap().iter().all(|key| key.starts_with("headfeed-state/")));
+        assert_eq!(&tails[..2], &[("61".into(), RETAINED + 1), ("610".into(), 19)]);
+        assert!(raw.reads.lock().unwrap().iter().all(|key| key.starts_with("headfeed-state/") || key.starts_with("headfeed-summary/")));
+        raw.reads.lock().unwrap().clear();
         let pages = feed.pages(&scope, &interval, &tails.into_iter().collect(), 1).await.unwrap();
         assert!(pages.iter().all(|page| page.entries.is_empty()));
+        assert_eq!(*raw.reads.lock().unwrap(), vec![format!("headfeed-summary/{}/current", scope.pool)]);
+    }
+
+    #[tokio::test]
+    async fn summary_rollup_reopens_only_intervals_with_progress() {
+        let raw = Arc::new(Registers::default());
+        let feed = HeadFeed::new(raw.clone());
+        let scope = scope();
+        let quiet = [span(b"a", b"b")];
+        let changed = [span(b"z", &[255])];
+        let quiet_cursor = feed.tails(&scope, &quiet).await.unwrap().into_iter().collect();
+        let changed_cursor = feed.tails(&scope, &changed).await.unwrap().into_iter().collect();
+        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"z000000000000000")) };
+        feed.publish_due(&db, &due).await.unwrap();
+
+        let prefix = summary_repair_prefix(&scope.pool);
+        let keys = raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
+        feed.repair_summary(&scope.pool, &keys).await.unwrap();
+        raw.reads.lock().unwrap().clear();
+        let pages = feed.pages(&scope, &quiet, &quiet_cursor, 4).await.unwrap();
+        assert!(pages.iter().all(|page| page.entries.is_empty()));
+        assert_eq!(raw.reads.lock().unwrap().len(), 1);
+        let pages = feed.pages(&scope, &changed, &changed_cursor, 4).await.unwrap();
+        assert_eq!(pages.iter().flat_map(|page| &page.entries).count(), 1);
     }
 
     #[tokio::test]

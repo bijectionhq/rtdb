@@ -244,6 +244,7 @@ impl Agent {
             Arc::clone(&self).run_timers(cancellation.clone()),
             watch::run_writer_tick(&self.residency, &self.exit, cancellation.clone()),
             self.run_head_publication(cancellation.clone()),
+            self.run_head_summary(cancellation.clone()),
             Arc::clone(&self).run_audit(cancellation),
         );
     }
@@ -295,6 +296,46 @@ impl Agent {
                     result = feed.repair(scope, &keys, u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default()) => if let Err(error) = result {
                         tracing::warn!(?error, "Could not repair pending head publications");
                     },
+                }
+            }
+        }
+    }
+
+    async fn run_head_summary(&self, cancellation: CancellationToken) {
+        let Some(feed) = self.cell.head_feed() else { return; };
+        let pool = &self.log.scope.pool;
+        let prefix = rtdb_log::head_feed::summary_repair_prefix(pool);
+        let objects = self.registers.shared().objects();
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tick.tick() => {}
+            }
+            let Some(members) = self.presence.membership().pool(&self.pool) else { continue; };
+            if !members.ranks_first(self.presence.node(), &prefix, self.clock.unix_millis()) { continue; }
+            let mut after = None::<String>;
+            loop {
+                let batch = async {
+                    let keys = objects.list(&prefix, after.as_deref(), 256).await?;
+                    if let Err(error) = feed.repair_summary(pool, &keys).await {
+                        tracing::warn!(?error, "Could not advance the head feed summary");
+                    }
+                    Ok::<_, Anomaly>((keys.len() == 256).then(|| keys.last().cloned()).flatten())
+                };
+                match tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    _ = self.exit.cancelled() => return,
+                    result = batch => result,
+                } {
+                    Ok(Some(last)) => after = Some(last),
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::warn!(code = %error.code, "Could not list head feed summary updates");
+                        break;
+                    }
                 }
             }
         }

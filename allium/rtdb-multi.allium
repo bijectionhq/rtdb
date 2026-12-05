@@ -1260,6 +1260,8 @@ rule DisposeNativeApplication {
 -- Repair discovers pending work through the pool's publication lanes.
 -- Raising a head annex updates the database register directly, preserving the publication identifier and leaving feed positions unchanged.
 -- A shard splits when its measured append rate crosses the split threshold across distinct keys.
+-- Pool repair rolls up changed subtree watermarks in one summary.
+-- A consumer caught up through its interval watermark reads the summary to detect new head changes.
 -- A recoverable range intent precedes each authority CAS and any publisher or watcher can finish it.
 -- Only a winning CAS creates the next numbered entry, with no gaps.
 -- An annex-only CAS advances the register version and preserves the writer epoch, cut and lifecycle state.

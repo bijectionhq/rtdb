@@ -250,6 +250,7 @@ impl HeadFeed {
             if state.tail != prepared_tail { self.signal_change(); }
             state.batch = None;
         }
+        self.mark_summary(pool, shard, state.tail).await?;
         let before = state.tail - batch.ids.len() as u64;
         let old_floor = before.saturating_sub(RETAINED);
         let floor = state.tail.saturating_sub(RETAINED);
