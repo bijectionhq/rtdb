@@ -264,10 +264,10 @@ impl ScanCursor {
             let snapshot = verifier.partition;
             let winners = winners.as_mut().map(|winners| winners.take_partition(partition));
             let bounds = bounds(&scan, snapshot, &execution).await?;
-            let promotion = if !accelerate { IndexSelection::Primary }
+            let mode = if !accelerate { IndexSelection::Primary }
                 else if fixed_iids { IndexSelection::FixedScope }
                 else { IndexSelection::Nominate };
-            let choice = AccessPathSelection { verifier, database, promotion };
+            let choice = AccessPathSelection { verifier, database, mode };
             let chosen = choice.choose(bounds, ranking.clone(), &queries, winners, restricted_iids).await?;
             let counts = *verifier.counts.lock();
             let (candidate_iids, ranking, matches) = match chosen {
@@ -926,6 +926,41 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, 1);
         assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(2));
+        assert!(cursor.next_batch().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_index_can_decline_one_ask_and_narrow_the_next() {
+        use crate::{IndexAccess, IndexSupport, ScanRequest};
+
+        struct Combined(Iid);
+
+        #[async_trait]
+        impl IndexAccess for Combined {
+            fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+                match ask {
+                    IndexAsk::Match(MatchAsk::Candidates) | IndexAsk::Ordered(OrderedAsk::Candidates) => IndexSupport::Snapshot,
+                    _ => IndexSupport::Unsupported,
+                }
+            }
+
+            async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+                match ask {
+                    IndexAsk::Ordered(OrderedAsk::Candidates) => Narrowing::from_iids([self.0].into(), request.memory).map(Some),
+                    _ => Ok(None),
+                }
+            }
+        }
+
+        let (state, table, events) = live_table();
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let (scan, mut execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+        execution.context = execution.context.with_indexes(Arc::from([Arc::new(Combined(events[1].iid)) as Arc<dyn IndexAccess>]));
+
+        let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+        let batch = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(batch.len, 1);
+        assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
 

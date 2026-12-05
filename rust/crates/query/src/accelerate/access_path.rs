@@ -30,7 +30,7 @@ pub(crate) enum PartitionAccess {
 pub(crate) struct AccessPathSelection<'a> {
     pub(crate) verifier: &'a ScanVerifier<'a>,
     pub(crate) database: &'a DatabaseSnapshot,
-    pub(crate) promotion: IndexSelection,
+    pub(crate) mode: IndexSelection,
 }
 
 impl AccessPathSelection<'_> {
@@ -103,7 +103,7 @@ impl AccessPathSelection<'_> {
                 Err(error) => return Err(error),
             }
         }
-        if self.promotion.enabled() && scan.access.is_plain() && verifier.pushdowns.is_none()
+        if self.mode.enabled() && scan.access.is_plain() && verifier.pushdowns.is_none()
             && bounds.valid_time.is_point() && bounds.system_time.is_point()
             && let Some(iids) = scan.access.points().filter(|iids| (1..=128).contains(&iids.len())) {
             match PointRead(verifier).read(scan, bounds, database, iids).await? {
@@ -118,8 +118,11 @@ impl AccessPathSelection<'_> {
             scan.predicates.iter().find_map(|predicate| nearest_ask(scan, predicate)),
             scan.predicates.iter().find_map(|predicate| spatial_ask(scan, predicate)),
         ];
-        for index in indexes.indexes.iter().filter(|_| matches!(self.promotion, IndexSelection::Nominate) && !ranked_here) {
-            let Some(ask) = asks.iter().flatten().find(|ask| indexes.supports(index.as_ref(), ask)) else { continue; };
+        let asks = &asks;
+        let nominations = indexes.indexes.iter().flat_map(move |index| {
+            asks.iter().flatten().filter(move |ask| indexes.supports(index.as_ref(), ask)).map(move |ask| (index, ask))
+        });
+        for (index, ask) in nominations.filter(|_| matches!(self.mode, IndexSelection::Nominate) && !ranked_here) {
             let request = crate::ScanRequest { database: name, scan,
                 candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
                 current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
@@ -180,13 +183,13 @@ impl AccessPathSelection<'_> {
             memory: &execution.context.memory, current_time: execution.context.current_time,
             cancellation: &execution.context.cancellation, constants, verifier, read: database };
         let ranked_analyzer = ranking.as_ref().and_then(|ranking| ranking.scorer.as_ref()).map(|scorer| scorer.query().analyzer());
-        if self.promotion.enabled() && let Some(ranking) = &mut ranking && let Some(analyzer) = ranked_analyzer {
+        if self.mode.enabled() && let Some(ranking) = &mut ranking && let Some(analyzer) = ranked_analyzer {
             ranking.live = live_terms(indexes, request, &ranking.source, analyzer).await?;
         }
         for (evaluated, query) in scan.access.matches().iter().zip(queries) {
             let mut answers = None;
             let mut live = None;
-            if self.promotion.enabled() && let Some(query) = query {
+            if self.mode.enabled() && let Some(query) = query {
                 live = ranking.as_ref().filter(|ranking| ranking.source == evaluated.column && ranked_analyzer == Some(evaluated.analyzer))
                     .and_then(|ranking| ranking.live.clone());
                 if live.is_none() { live = live_terms(indexes, request, &evaluated.column, evaluated.analyzer).await?; }

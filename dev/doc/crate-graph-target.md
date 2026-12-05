@@ -107,6 +107,9 @@ The batch plan chooses how to apply the evaluator's kernels to the admitted layo
 This is the function boundary recorded by `cut-query` in `73b329c932`.
 `rtdb-query-columnar` owns funded batch layouts and selections, `rtdb-query-aggregate` owns grouping, aggregation, sort and windows, `rtdb-query-operators` owns physical operators and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
+`rtdb-plan` binds table sources and scalar function identities and carries the scan access into the physical node.
+`rtdb-query` normalizes the scan at admission and selects index work against each captured partition.
+`rtdb-query-scan` receives the captured scan policy, evaluator and page source at open.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
 The search and vector plug-ins read their definition catalogs through fixed plans supplied by `rtdb-plan`.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.
