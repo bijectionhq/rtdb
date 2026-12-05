@@ -18,6 +18,8 @@ url.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 http.workspace = true
+bytes.workspace = true
+uuid.workspace = true
 google-cloud-auth = "=1.17.0"
 
 [lints]

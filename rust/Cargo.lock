@@ -5525,6 +5525,7 @@ name = "rtdb-gcs"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "google-cloud-auth",
  "http 1.5.0",
  "object_store",
@@ -5536,6 +5537,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+ "uuid",
 ]
 
 [[package]]

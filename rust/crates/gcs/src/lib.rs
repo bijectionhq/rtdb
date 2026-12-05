@@ -1,4 +1,5 @@
 mod credential;
+mod fork_upload;
 mod retirement;
 
 use std::sync::Arc;
@@ -42,7 +43,9 @@ impl GcsConfig {
             .map_err(|error| Anomaly::incorrect("xtdb.gcp/invalid-config", error.to_string()))?;
         let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io)
             .with_catalog_ledger()?
-            .with_exact_allocation_deletion(Arc::new(retirement));
+            .with_exact_allocation_deletion(Arc::new(retirement))
+            .with_fork_uploads(Arc::new(fork_upload::ResumableUploads::new(&self.bucket, &bridge)
+                .map_err(|error| Anomaly::incorrect("xtdb.gcp/invalid-config", error.to_string()))?));
         Ok(Arc::new(store))
     }
 }

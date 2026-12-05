@@ -42,8 +42,18 @@
         "rust/crates/azure/src/fork_upload.rs"
       ],
       "require": {
-        "Azure must arm its block-list publication before sending it": "blocks\\.push_str\\(\"</BlockList>\"\\);\\s*attachment\\.arm_azure\\(\\)\\.await\\.map_err\\(\\|error\\|\\s*remote\\(path,\\s*error\\)\\)\\?;[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?\\.insert\\(\"if-none-match\",\\s*\"\\*\"\\.parse\\(\\)\\.expect\\(\"static precondition\"\\)\\);[\\s\\S]*?self\\.request\\(path,\\s*request\\)\\.await\\?",
+        "Azure must arm its block-list publication before sending it": "blocks\\.push_str\\(\"</BlockList>\"\\);\\s*attachment\\.arm\\(\\)\\.await\\.map_err\\(\\|error\\|\\s*remote\\(path,\\s*error\\)\\)\\?;[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?\\.insert\\(\"if-none-match\",\\s*\"\\*\"\\.parse\\(\\)\\.expect\\(\"static precondition\"\\)\\);[\\s\\S]*?self\\.request\\(path,\\s*request\\)\\.await\\?",
         "Azure cancellation can delete only an uncommitted name": "let\\s+mut\\s+request\\s*=\\s*request\\(path,\\s*\"DELETE\",\\s*&url,\\s*HttpRequestBody::empty\\(\\)\\)\\?;[\\s\\S]*?request\\.headers_mut\\(\\)\\.insert\\(\"if-none-match\",\\s*\"\\*\"\\.parse\\(\\)\\.expect\\(\"static precondition\"\\)\\);[\\s\\S]*?self\\.request\\(path,\\s*request\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/gcs/src/fork_upload.rs"
+      ],
+      "require": {
+        "the GCS resumable upload is create-only": "append_pair\\(\"name\",\\s*path\\.as_ref\\(\\)\\)\\.append_pair\\(\"ifGenerationMatch\",\\s*\"0\"\\)",
+        "the final GCS request needs a live staging attachment": "if\\s+next\\s*==\\s*length\\s*\\{\\s*attachment\\.arm\\(\\)\\.await\\.map_err\\(\\|error\\|\\s*remote\\(path,\\s*error\\)\\)\\?;\\s*\\}\\s*let\\s+response",
+        "GCS recovery cancels or confirms the end of the exact resumable session": "let\\s+url\\s*=\\s*self\\.session\\(path,\\s*fence\\)\\?;\\s*let\\s+response\\s*=\\s*self\\.request\\(path,\\s*Method::DELETE,\\s*&url,\\s*Bytes::new\\(\\),\\s*&\\[\\]\\)\\.await\\?;\\s*match\\s+response\\.status\\(\\)\\.as_u16\\(\\)\\s*\\{\\s*499\\s*\\|\\s*404\\s*\\|\\s*410\\s*=>\\s*Ok\\(\\(\\)\\),"
       }
     },
     {

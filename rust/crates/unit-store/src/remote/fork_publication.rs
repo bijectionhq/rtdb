@@ -44,7 +44,7 @@ impl ForkPayload {
     }
 }
 
-/// Grants Azure's block-list call only after the registered writer confirms that all blocks were staged.
+/// Grants an upload's final publication only while its staging attempt still owns admission.
 pub struct ForkAttachment<'a> {
     writer: &'a WritingForkStaging,
     upload: &'a mut ForkUpload,
@@ -53,8 +53,8 @@ pub struct ForkAttachment<'a> {
 impl ForkAttachment<'_> {
     pub fn fence(&self) -> &UploadFence { &self.upload.fence }
 
-    pub async fn arm_azure(&mut self) -> rtdb_value::error::Result<()> {
-        self.writer.arm_azure_attachment(self.upload).await
+    pub async fn arm(&mut self) -> rtdb_value::error::Result<()> {
+        self.writer.arm_attachment(self.upload).await
     }
 }
 
@@ -90,7 +90,7 @@ impl<T: PublicationUploads + ?Sized> ForkUploads for T {
 fn multipart<'a>(path: &Path, fence: &'a UploadFence) -> Result<&'a str> {
     match fence {
         UploadFence::Multipart(upload) => Ok(upload),
-        UploadFence::Local | UploadFence::AzureStaging(_) | UploadFence::AzureAttaching(_) | UploadFence::GcsResumable(_) => {
+        UploadFence::Local | UploadFence::AzureStaging(_) | UploadFence::AzureAttaching(_) | UploadFence::GcsResumable(_) | UploadFence::GcsAttaching(_) => {
             Err(Error::Closed(format!("The upload for {path} names another provider")))
         }
     }
@@ -176,7 +176,7 @@ impl RemoteObjects {
             let expected = upload.id.to_string();
             let attribute = match &upload.fence {
                 UploadFence::AzureStaging(_) | UploadFence::AzureAttaching(_) => Attribute::Metadata("rtdb_publication".into()),
-                UploadFence::GcsResumable(_) | UploadFence::Multipart(_) | UploadFence::Local => publication_attribute(),
+                UploadFence::GcsResumable(_) | UploadFence::GcsAttaching(_) | UploadFence::Multipart(_) | UploadFence::Local => publication_attribute(),
             };
             object.attributes.get(&attribute).is_some_and(|id| id.as_ref() == expected.as_str())
         });

@@ -13,6 +13,7 @@ pub enum UploadFence {
     AzureStaging(Uuid),
     AzureAttaching(Uuid),
     GcsResumable(String),
+    GcsAttaching(String),
 }
 
 impl std::fmt::Debug for UploadFence {
@@ -23,6 +24,7 @@ impl std::fmt::Debug for UploadFence {
             Self::AzureStaging(_) => "AzureStaging",
             Self::AzureAttaching(_) => "AzureAttaching",
             Self::GcsResumable(_) => "GcsResumable",
+            Self::GcsAttaching(_) => "GcsAttaching",
         })
     }
 }

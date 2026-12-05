@@ -141,6 +141,8 @@ contract DomainCollection {
         -- A matching digest settles as written. A fenced upload with no matching object settles as abandoned.
         -- Azure stages blocks before the admission register arms the create-only block-list request.
         -- After admission closes, an armed Azure upload settles only after its first payload block leaves the uncommitted list.
+        -- GCS durably names each resumable session before sending chunks and arms its final request before it attaches the hidden object.
+        -- Disposal cancels an outstanding GCS session or observes that it ended before checking the object's digest.
         -- Disposal keeps objects and upload tags while an attempt is open or draining.
         -- An unborn receipt may return while that durable work still owns the fenced child's staging. An installed child's disposal receipt waits for reclamation.
         -- A tenant can resolve the child after Attach installs its grants and binds its name.

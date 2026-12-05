@@ -1384,6 +1384,8 @@ message ForkReply {
 // The original scoped provisioning principal and immutable reservation authenticate disposal.
 // Each admitted staging attempt arms its own durable collection before writing any child storage.
 // After the named staging deadline, RTDB fences outstanding uploads and checks their digests against the provider.
+// Azure fences an armed block list by observing its uncommitted payload block. GCS cancels or observes the exact resumable session.
+// The hidden object's physical publication precedes the signed birth. Public Attach controls name and grant visibility.
 // Disposal can answer Unavailable while that settlement or reclamation runs. Retry the original request.
 // An unborn receipt can settle while durable collection still owns the fenced child's staging.
 // A retry returns the saved receipt even after the fork retry key expires.

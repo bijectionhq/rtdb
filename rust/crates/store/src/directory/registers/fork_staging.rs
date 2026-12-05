@@ -66,11 +66,17 @@ impl WritingForkStaging {
         }).await
     }
 
-    /// Azure grants the final block-list request only after the writer has staged every block.
-    pub async fn arm_azure_attachment(&self, upload: &mut ForkUpload) -> Result<()> {
-        let &UploadFence::AzureStaging(id) = &upload.fence else { return Err(staging_pending()); };
+    /// Once the attempt has closed, a staged upload can no longer issue its final publication request.
+    pub async fn arm_attachment(&self, upload: &mut ForkUpload) -> Result<()> {
+        let fence = match &upload.fence {
+            UploadFence::AzureStaging(id) => UploadFence::AzureAttaching(*id),
+            UploadFence::GcsResumable(uri) => UploadFence::GcsAttaching(uri.clone()),
+            UploadFence::Multipart(_) | UploadFence::Local | UploadFence::AzureAttaching(_) | UploadFence::GcsAttaching(_) => {
+                return Err(staging_pending());
+            }
+        };
         let mut attaching = upload.clone();
-        attaching.fence = UploadFence::AzureAttaching(id);
+        attaching.fence = fence;
         self.staging.update(self.attempt, |phase| {
             let ForkStagingPhase::Writing { uploads, .. } = phase else { return Err(staging_pending()); };
             if uploads.get(&upload.id) != Some(&*upload) { return Err(staging_pending()); }
@@ -273,7 +279,7 @@ mod tests {
         };
         writer.admit(&upload).await.unwrap();
         staging.close_expired(attempt, 51).await.unwrap();
-        assert!(writer.arm_azure_attachment(&mut upload).await.is_err());
+        assert!(writer.arm_attachment(&mut upload).await.is_err());
         assert_eq!(upload.fence, UploadFence::AzureStaging(id));
     }
 }

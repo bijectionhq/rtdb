@@ -32,7 +32,7 @@ impl ForkUploads for BlobStorage {
             append_block(&mut blocks, &id);
         }
         blocks.push_str("</BlockList>");
-        attachment.arm_azure().await.map_err(|error| remote(path, error))?;
+        attachment.arm().await.map_err(|error| remote(path, error))?;
 
         let mut url = self.blob_url(path)?;
         url.query_pairs_mut().append_pair("comp", "blocklist");
@@ -58,7 +58,7 @@ impl ForkUploads for BlobStorage {
             // Closing the journal fenced the block-list request. Uncommitted blocks may now expire.
             UploadFence::AzureStaging(_) => return Ok(()),
             UploadFence::AzureAttaching(attempt) => *attempt,
-            UploadFence::Multipart(_) | UploadFence::GcsResumable(_) | UploadFence::Local => return Err(remote(path, "The upload names another provider")),
+            UploadFence::Multipart(_) | UploadFence::GcsResumable(_) | UploadFence::GcsAttaching(_) | UploadFence::Local => return Err(remote(path, "The upload names another provider")),
         };
         let guard = block_id(attempt, 0);
         let Some(blocks) = self.fork_blocks(path).await? else { return Ok(()); };
