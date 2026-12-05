@@ -496,7 +496,6 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
 
 #[tokio::test]
 async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
-    use logkeeper_contract::Predecessor;
     use rtdb_cell::pool_watch::{ChangeKind, PoolWatchLog};
 
     let fixture = Fixture::new();
@@ -518,12 +517,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
     let held = |seal| Some((segment.genesis.clone(), seal));
     assert!(!log.links_head(Some(previous.value.clone()), None, &next.value, ChangeKind::Continued).unwrap());
     assert!(!log.links_head(Some(previous.value.clone()), held(before), &next.value, ChangeKind::Continued).unwrap());
-    assert!(log.links_head(Some(previous.value.clone()), held(final_seal), &next.value, ChangeKind::Continued).unwrap());
-
-    let mut invalid = next.value.segment().unwrap().genesis;
-    let Predecessor::Segment { members, .. } = &mut invalid.predecessor else { unreachable!() };
-    members[0].zone = "wrong-zone".into();
-    assert!(log.links_head(Some(previous.value), held(final_seal), &Head::hot(invalid), ChangeKind::Continued).is_err());
+    assert!(log.links_head(Some(previous.value), held(final_seal), &next.value, ChangeKind::Continued).unwrap());
 }
 
 #[tokio::test]

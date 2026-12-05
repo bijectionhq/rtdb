@@ -84,6 +84,33 @@ check 'fork basis' '[A-Za-z0-9_]*fork[_ -]?basis[A-Za-z0-9_]*' '' -i
 check 'basis hold' 'basis[_ -]hold' '' -i
 check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|KeeperStamps|NoStamps|FixedStamps|VirtualStamps|with_stamps|STAMP_DRIFT_MICROS' ''
 
+# Compare a segment roll through continuation_of. The predecessor variant can still select the path to take.
+field_path='(?:\b\w+\s*\.\s*)*'
+genesis_predecessor='\b(?:\w*genesis|genesis_\w+)\s*\.\s*predecessor\b'
+predecessor_field="${field_path}(?:${genesis_predecessor}|\b\w+\s*\.\s*predecessor\s*\.\s*(?:base|chain|end|fence|id|members|seal|checkpoint)\b)"'(?:\s*\.\s*\w+)*'
+predecessor_value="${field_path}"'\b\w+\s*\.\s*predecessor\b'
+comparison='(?:==|!=|<=?|>=?)'
+operand_prefix='(?:[&*(!]\s*)*'
+comparison_method='\.\s*(?:eq|ne|lt|le|gt|ge|cmp|partial_cmp)\s*\('
+continuity_hits=$(rg -U --no-heading --line-number --glob '*.rs' \
+  --glob '!rust/crates/log/src/segment_continuity.rs' \
+  -e "${predecessor_field}"'\s*(?:\)\s*)*'"${comparison}" \
+  -e "${comparison}"'\s*'"${operand_prefix}${predecessor_field}" \
+  -e "${predecessor_field}\s*${comparison_method}|${comparison_method}\s*${operand_prefix}${predecessor_field}" \
+  -e "${predecessor_value}\s*${comparison}\s*${operand_prefix}${predecessor_value}" \
+  -e "${predecessor_value}\s*(?:==|!=)\s*${operand_prefix}Predecessor::" \
+  -e "Predecessor::\w+\s*(?:==|!=)\s*${operand_prefix}${predecessor_value}" rust)
+status=$?
+if ((status > 1)); then
+  echo "lint-vocabulary: rg failed with status $status for segment continuity" >&2
+  exit 2
+fi
+if [[ -n $continuity_hits ]]; then
+  echo "Direct comparison of segment predecessor fields. Call continuation_of:"
+  echo "$continuity_hits"
+  failed=1
+fi
+
 # `drift_micros` is an ordering hint for the Store ordering clock: visibility, expiry, deletion and admission take
 # keeper-witnessed time (`Log::witness`). Comments, field declarations and initialisers from a literal or constant
 # pass; any other line naming it must be one of the reads below, so a new read anywhere fails.

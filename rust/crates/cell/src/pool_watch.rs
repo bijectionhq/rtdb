@@ -334,6 +334,29 @@ mod tests {
         let cursor = keeper_tail(&RetainedKeeper, &scope, PoolKeeperId(1)).await.unwrap();
         assert_eq!((cursor.generation, cursor.sequence), (23, 900));
     }
+
+    #[tokio::test]
+    async fn pool_watch_refuses_a_roll_with_a_different_predecessor_roster() {
+        use bytes::Bytes;
+        use rtdb_store::directory::RegisterObjects;
+        use rtdb_testkit::{cell::{FakeStorage, SharedLog, wake_as}, memory_store::MemoryStore};
+
+        let log = SharedLog::default().as_writer([1; 32])
+            .pool_log(&Pool::new("pool"), &FakeStorage::default());
+        let db = log.database(uuid::Uuid::from_u128(1));
+        let created = db.heads.create(&db.db, Bytes::from_static(b"empty")).await.unwrap();
+        let (previous, _prior_writer) = wake_as(&db, created.version).await;
+        let (next, _successor_writer) = wake_as(&db, previous.version).await;
+        let registers = Arc::new(crate::HeadRegisters(RegisterObjects::new(Arc::new(MemoryStore::default()))));
+        let watch = PoolWatchLog { head_changes: Arc::new(HeadFeed::new(registers)), log };
+        assert!(watch.links_head(Some(previous.value.clone()), None, &next.value, ChangeKind::Continued).unwrap());
+
+        let mut genesis = next.value.segment().unwrap().genesis;
+        let Predecessor::Segment { members, .. } = &mut genesis.predecessor else { unreachable!() };
+        members[0].zone = "wrong-zone".into();
+        assert!(matches!(watch.links_head(Some(previous.value), None, &Head::hot(genesis), ChangeKind::Continued),
+            Err(IncompleteHistory)));
+    }
 }
 
 pub mod page;

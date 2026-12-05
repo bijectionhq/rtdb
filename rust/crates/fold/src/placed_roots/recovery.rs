@@ -142,3 +142,41 @@ fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use logkeeper_contract::{Lsn, Record};
+    use rtdb_store::directory::Pool;
+    use rtdb_testkit::{cell::{FakeStorage, SharedLog, wake_as}, memory_store::MemoryStore};
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn fold_recovery_refuses_a_continuation_without_a_quorum_fence() {
+        let db = Uuid::from_u128(1);
+        let log = SharedLog::default().as_writer([1; 32])
+            .pool_log(&Pool::new("pool"), &FakeStorage::default()).database(db);
+        let store = MemoryStore::default();
+        let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        crate::placed_roots::put_birth_root(&store, db, &birth).await.unwrap();
+        let created = log.heads.create(&log.db, birth.root.clone()).await.unwrap();
+        let (previous, writer) = wake_as(&log, created.version).await;
+        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).await.unwrap();
+        let prior = previous.value.segment().unwrap();
+        let (next, _writer) = wake_as(&log, previous.version).await;
+        let successor = next.value.segment().unwrap();
+
+        let (root, tail) = walk(&log, &store, &successor).await.unwrap();
+        assert_eq!(root, birth);
+        assert_eq!(tail, vec![prior.clone()]);
+
+        let mut genesis = successor.genesis;
+        let Predecessor::Segment { fence, end, chain, .. } = &mut genesis.predecessor else { unreachable!() };
+        fence.replies.truncate(1);
+        assert_eq!(fence.check(&prior, log.verifier.as_ref()), Ok((*end, *chain, false)));
+        let refused = walk(&log, &store, &SegmentRef::new(genesis)).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb/predecessor-unsigned");
+    }
+}
