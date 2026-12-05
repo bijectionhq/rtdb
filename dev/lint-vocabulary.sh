@@ -244,4 +244,7 @@ python3 -I -B dev/lint-proto-schema.py || failed=1
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1
 
+python3 -B verification/rtdb/shell_gate.py || failed=1
+python3 -B verification/rtdb/shell_gate.py --selftest || failed=1
+
 exit $failed

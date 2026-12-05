@@ -463,8 +463,11 @@ def run_gate(args):
         if rust or args.area:
             area_args = ["--affected", args.range or "worktree"] if rust else []
             gate.run(python_script("run_area.py", *area_args, *args.area))
-        if rust or any(path.startswith("verification/rtdb/shells/") for path in paths):
+        if rust or any(path.startswith("verification/rtdb/shells/") or path in {
+            "verification/rtdb/selftest-stale.allow", "verification/rtdb/shell_gate.py",
+        } for path in paths):
             gate.run(python_script("shell_gate.py"))
+            gate.run(python_script("shell_gate.py", "--selftest"))
         if args.lean:
             gate.run([gate.env["RTDB_LAKE"], toolchain, "build", *args.lean], HERE, heavy=True)
             modules = [target for target in args.lean if (HERE / (target.replace(".", "/") + ".lean")).is_file()]

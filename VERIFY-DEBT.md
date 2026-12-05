@@ -1272,6 +1272,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(plan): bind scalar function identities once` (eg-s8/w3d4c). Built: no. Run `cargo test --locked -p rtdb-plan --lib function_id`, `cargo test --locked -p rtdb-expr --test scalar_aliases`, `cargo test --locked -p rtdb-query-functions --lib calls_resolve_to_kernels_once_in_any_spelling`, and `cargo test --locked -p rtdb-sql --test explain` from `rust/`.
 - `fix(query): consult every nomination an index supports` (eg-s8/w3d4c). Built: no. Run `cargo test --locked -p rtdb-query --lib an_index_can_decline_one_ask_and_narrow_the_next` from `rust/`.
 
+- `fix(verification): enforce current shell mutation controls` (eg-s8/selftest-fix). Built: no. Run `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest` with `--logkeeper-root` at the final pin.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

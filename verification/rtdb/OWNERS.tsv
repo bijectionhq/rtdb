@@ -993,6 +993,7 @@ verification/rtdb/recovery_controls.py	r-w2-fold
 verification/rtdb/recovery_fixtures/**	r-w2-fold
 verification/rtdb/recovery_trace_controls.py	r-w2-fold
 verification/rtdb/run_area.py	r-w0-infra
+verification/rtdb/selftest-stale.allow	r-w0-infra
 verification/rtdb/shell_gate.py	r-w0-infra
 verification/rtdb/shells/activation.json	eg-multi-agent
 verification/rtdb/shells/change-feed.json	eg-multi-holder

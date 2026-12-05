@@ -36,7 +36,6 @@ jobs:
           python3 verification/rtdb/gate.py --selftest
           python3 verification/rtdb/check_owners.py
           python3 verification/rtdb/check_inventory.py
-          python3 verification/rtdb/shell_gate.py
           python3 verification/rtdb/check_retired_names.py
           python3 verification/rtdb/check_verus_bindings.py --self-test
       - name: Install ripgrep
