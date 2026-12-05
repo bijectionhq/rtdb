@@ -172,6 +172,9 @@ pub trait Requests: Send + Sync {
     fn expire_retry<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
         Box::pin(async { Err(rtdb_value::error::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")) })
     }
+    fn dispose_registers<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
+        Box::pin(async { Err(rtdb_value::error::Anomaly::fault("rtdb.cell/register-disposal", "No control disposal client is available")) })
+    }
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// `sweep`: a reclaim pass on this node's writer of `db` ([`super::seam::DisposalWriter::reclaim`]).
@@ -187,14 +190,15 @@ pub struct LocalRequests {
     disposal: Arc<dyn DisposalStorage>,
     forks: Arc<dyn ForkStorage>,
     retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
+    control_disposal: Option<crate::control::ControlDisposal>,
 }
 
 impl LocalRequests {
     pub(crate) fn new(
         lifecycle: Arc<CellLifecycle>, disposal: Arc<dyn DisposalStorage>, forks: Arc<dyn ForkStorage>,
-        retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
+        retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>, control_disposal: Option<crate::control::ControlDisposal>,
     ) -> Self {
-        Self { lifecycle, disposal, forks, retries }
+        Self { lifecycle, disposal, forks, retries, control_disposal }
     }
 }
 
@@ -235,6 +239,15 @@ impl Requests for LocalRequests {
                 rtdb_value::error::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")
             })?;
             service.expire_retry(marker).await
+        })
+    }
+
+    fn dispose_registers<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> {
+        Box::pin(async move {
+            let client = self.control_disposal.as_ref().ok_or_else(|| {
+                rtdb_value::error::Anomaly::fault("rtdb.cell/register-disposal", "No control disposal client is available")
+            })?;
+            client.retire(marker).await
         })
     }
 
@@ -438,6 +451,7 @@ impl DueTimers {
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
             DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry => self.requests.deadline(marker).await?,
             DueKind::RetryExpiry => self.requests.expire_retry(marker).await?,
+            DueKind::RegisterDisposal => self.requests.dispose_registers(marker).await?,
         }
         Ok(true)
     }

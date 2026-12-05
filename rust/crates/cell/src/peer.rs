@@ -62,7 +62,7 @@ pub fn data_pool(pool: &str) -> Result<rtdb_store::directory::Pool> {
 }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
-/// pool or the keepers', so a process that advertises a member record refuses to run under either's certificate.
+/// pool or the keepers'. Database-serving processes use this check before advertising membership.
 pub fn own_pool(scope: &Scope) -> Result<rtdb_store::directory::Pool> {
     if scope.is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-certificate", "This process needs a data pool certificate, not the control pool's"));
@@ -113,6 +113,7 @@ pub enum Request {
     WatchFeedShard { shard: u8 },
     WakeFeedShard { shard: u8, notice: crate::feed_notices::FeedNotice },
     TimerChanged { key: String, armed: bool },
+    DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the certificate from its client TLS session.
     Adapter { client_certificate: Option<[u8; 32]>, client_addr: Option<std::net::SocketAddr> },
 }
@@ -157,6 +158,7 @@ pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
         Request::WatchFeedShard { .. } | Request::WakeFeedShard { .. } | Request::TimerChanged { .. } => !own.is_control() && peer.scope.same_pool(own),
+        Request::DisposeRegisters { .. } => own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { pool, version } =>
             !own.is_control() && peer.scope.is_control() && own.pool() == pool.as_str() && *version > 0,
         Request::Admin(crate::admin::Request::RotateGrantRoot { pool, .. }) =>
@@ -379,6 +381,17 @@ mod tests {
         let repair = Request::Act(crate::wire::Act::DropQuarantined { name: "orders".into(), db });
         assert!(!admits(&own, &certified("pool-b"), &repair));
         assert!(admits(&own, &certified(CONTROL_POOL), &repair));
+    }
+
+    #[test]
+    fn register_disposal_goes_from_data_pool_to_control() {
+        let request = Request::DisposeRegisters { key: "invitation".into() };
+        let control = certified(CONTROL_POOL).scope;
+        let data = certified("pool-a");
+        assert!(admits(&control, &data, &request));
+        assert!(!admits(&data.scope, &data, &request));
+        assert!(!admits(&control, &certified(CONTROL_POOL), &request));
+        assert!(!admits(&control, &certified(KEEPERS_POOL), &request));
     }
 
     #[test]

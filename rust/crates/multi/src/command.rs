@@ -37,7 +37,7 @@ Usage: rtdb-multi --build-info\n\
                   [--cache PATH] [--peer-cache-port PORT] [--local]\n\
        rtdb-multi ingress --cell CELL --trust FILE --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
                   [--k N] [--max-connections N] [--max-connections-per-pool N] [--shutdown-grace SECONDS]\n\
-       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--local [--ready-file FILE] [--parent-stdin]]\n\
+       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--advertise-host HOST] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb-multi drain IDENTITY --node ADDR\n\
@@ -348,7 +348,7 @@ impl Arguments {
                 "cell", "registers", "listen", "flight-listen", "node-client-port", "k", "max-connections",
                 "max-connections-per-pool", "shutdown-grace",
             ],
-            "control" => &["registers", "listen", "local", "ready-file", "parent-stdin"],
+            "control" => &["registers", "listen", "advertise-host", "local", "ready-file", "parent-stdin"],
             "admin" => &["control", "request"],
             "move" => &["node", "db-id", "to"],
             "drain" => &["node"],

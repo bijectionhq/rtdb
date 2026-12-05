@@ -99,7 +99,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
     let mut before = keys(&store).await;
     assert!(before.contains(&current_route));
-    assert!(registers.dispose_register_page(&cell, None).await.unwrap().is_none());
+    let retire = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+    assert!(!registers.timers().armed(&retire).await.unwrap());
     assert_eq!(before, keys(&store).await);
 
     lineage::close_edge(storage.store().as_ref(), db.0, child).await.unwrap();
@@ -109,8 +110,10 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert_eq!(runner.dispose_until(ended).await.unwrap(), None);
     before.extend(keys(&store).await);
     let restarted = Registers::new(store.clone());
-    restarted.dispose_register_page(&cell, None).await.unwrap();
-    restarted.dispose_register_page(&cell, None).await.unwrap();
+    let work = restarted.timers().due(&pool, &retire.prefix(), 0, 10).await.unwrap().pop().unwrap();
+    assert_eq!(work.marker, retire);
+    restarted.fire_register_disposal(&cell, &pool, &retire.key()).await.unwrap();
+    restarted.timers().settle(&work).await.unwrap();
     let after = keys(&store).await;
     assert!(shared.quarantines().quarantine(&cell, neighbour).await.unwrap().is_some());
     assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::End { .. }));
@@ -136,7 +139,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(!after.iter().any(|key| key.starts_with("due/") && key.contains("/by-db/") && (key.contains(&db) || key.contains(&retry.marker().id))));
                 continue;
             }
-            "register-disposal/<cell>/<db>" | "name-bindings/<cell>/<db>/<pool>/<name>"
+            "name-bindings/<cell>/<db>/<pool>/<name>"
             | "deadline/<pool>/slots/<db>" | "deadline-receipt/<cell>/<db>/<operation>"
             | "source-watch/<pool>/waiting/<source>/<generation>/<cursor>/<db>/<epoch>"
             | "source-watch/<pool>/by-db/<db>/<source>/<generation>/<cursor>/<epoch>"

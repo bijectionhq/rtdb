@@ -1,15 +1,10 @@
 use rtdb_store::directory::{Cell, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{Db, Registers, cas_at, component, due::DueKind, name::NameRecord, read_at};
+use super::{Db, Registers, cas_at, component, due::{DueKind, DueMarker}, name::NameRecord};
 
-const DISPOSAL_FORMAT: u32 = 1;
+const BINDING_FORMAT: u32 = 1;
 const PAGE_SIZE: usize = 128;
-
-fn requests(cell: &Cell) -> Result<String> {
-    component("cell", cell.as_str())?;
-    Ok(format!("register-disposal/{cell}/"))
-}
 
 fn bindings(cell: &Cell, db: Db) -> Result<String> {
     component("cell", cell.as_str())?;
@@ -21,36 +16,20 @@ impl Registers {
         component("pool", pool.as_str())?;
         component("name", name)?;
         let key = format!("{}{pool}/{name}", bindings(cell, db)?);
-        cas_at(self.shared.objects(), &key, None, &(), DISPOSAL_FORMAT).await?;
+        cas_at(self.shared.objects(), &key, None, &(), BINDING_FORMAT).await?;
         Ok(())
     }
 
-    pub(crate) async fn request_register_disposal(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
-        let key = format!("{}{db}", requests(cell)?);
-        cas_at(self.shared.objects(), &key, None, pool, DISPOSAL_FORMAT).await?;
-        Ok(())
-    }
-
-    pub(crate) async fn dispose_register_page(&self, cell: &Cell, after: Option<&str>) -> Result<Option<String>> {
-        let objects = self.shared.objects();
-        let prefix = requests(cell)?;
-        let page = objects.list(&prefix, after, PAGE_SIZE).await?;
-        for key in &page {
-            let result = async {
-                let db = Db(uuid::Uuid::try_parse(&key[prefix.len()..]).map_err(|error| {
-                    Anomaly::incorrect("rtdb.directory/register-disposal", format!("Invalid database for register disposal: {error}"))
-                })?);
-                let Some(request) = read_at::<Pool>(objects, key, DISPOSAL_FORMAT).await? else { return Ok(()) };
-                if self.shared.drops().dropped(&request.value, db).await?.is_some() { return Ok(()); }
-                self.dispose_registers(cell, &request.value, db).await?;
-                objects.delete_tagged(key, &request.tag).await?;
-                Ok::<_, Anomaly>(())
-            }.await;
-            if let Err(error) = result {
-                tracing::warn!(%key, code = %error.code, "Could not dispose of database registers");
-            }
+    pub(crate) async fn fire_register_disposal(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<()> {
+        let marker = DueMarker::parse(key)?;
+        let db = marker.db().filter(|_| marker.kind == DueKind::RegisterDisposal && marker.pool == *pool)
+            .ok_or_else(|| Anomaly::incorrect("rtdb.directory/register-disposal", "The invitation is outside the sender's pool"))?;
+        if !self.timers().armed(&marker).await? { return Ok(()); }
+        if self.shared.drops().dropped(pool, db).await?.is_some() {
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.directory/register-disposal",
+                "The database's drop record is still retained"));
         }
-        Ok(page.last().cloned().filter(|_| page.len() == PAGE_SIZE))
+        self.dispose_registers(cell, pool, db).await
     }
 
     async fn dispose_registers(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
@@ -94,7 +73,7 @@ impl Registers {
     async fn forget_disposed_timers(&self, pool: &Pool, db: Db) -> Result<()> {
         let timers = self.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
-            if marker.db() == Some(db) && !matches!(marker.kind, DueKind::ForkEdge | DueKind::ForkStaging) {
+            if marker.db() == Some(db) && !matches!(marker.kind, DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::ForkStaging) {
                 timers.clear_disposed(&marker).await?;
             }
         }
@@ -132,8 +111,14 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use std::sync::Arc;
 
+    #[test]
+    fn the_retired_cell_disposal_queue_key_refuses_timer_decoding() {
+        let key = "register-disposal/c/00000000000000000000000000000001";
+        assert!(DueMarker::parse(key).is_err());
+    }
+
     #[tokio::test]
-    async fn a_restarted_control_preserves_a_route_recreated_after_the_recorded_generation() {
+    async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
         let store = Arc::new(MemoryStore::default());
         let node = Registers::new(store.clone());
         let cell = Cell::new("c");
@@ -147,7 +132,21 @@ mod tests {
         routes.claim(&cell, name, &pool, Tier::Standard, Some(db), true).await.unwrap();
         names.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         node.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
-        node.request_register_disposal(&cell, &pool, db).await.unwrap();
+        let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+        let timers = node.timers();
+        timers.arm(&disposal, "node").await.unwrap();
+        let other = (3..).map(|id| Db(uuid::Uuid::from_u128(id)))
+            .map(|db| DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db))
+            .find(|other| other.prefix() != disposal.prefix()).unwrap();
+        timers.arm(&other, "node").await.unwrap();
+        let drop = rtdb_store::directory::registers::dropped::DropRecord {
+            unreadable_by_micros: 10, origin: Default::default(),
+        };
+        node.shared().drops().record_drop(&pool, db, &drop).await.unwrap();
+        assert!(node.fire_register_disposal(&cell, &pool, &disposal.key()).await.is_err());
+        assert!(node.fire_register_disposal(&cell, &Pool::new("other"), &disposal.key()).await.is_err());
+        assert!(names.name(&pool, name).await.unwrap().is_some());
+        node.shared().drops().forget_drop(&pool, db).await.unwrap();
         let generation = routes.entry(&cell, name).await.unwrap().unwrap().value.generation;
         let observed = names.name(&pool, name).await.unwrap().unwrap();
         names.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(generation) }).await.unwrap();
@@ -156,8 +155,11 @@ mod tests {
         let replacement = routes.entry(&cell, name).await.unwrap().unwrap().tag;
 
         let control = Registers::new(store);
-        control.dispose_register_page(&cell, None).await.unwrap();
-        control.dispose_register_page(&cell, None).await.unwrap();
+        control.fire_register_disposal(&cell, &pool, &disposal.key()).await.unwrap();
+        control.fire_register_disposal(&cell, &pool, &disposal.key()).await.unwrap();
+        assert!(timers.armed(&disposal).await.unwrap());
+        timers.clear(&disposal).await.unwrap();
+        assert!(timers.armed(&other).await.unwrap());
         assert_eq!(routes.entry(&cell, name).await.unwrap().unwrap().tag, replacement);
         assert!(names.name(&pool, name).await.unwrap().is_none());
         assert!(node.shared().named_records().named(&cell, db).await.unwrap().is_none());

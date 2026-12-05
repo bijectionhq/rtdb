@@ -457,8 +457,13 @@ are back as acts.
 process writes.
 - `route/<cell>/v2/<hh>/<name>` holds the pool, service tier, a route generation and an optional original claimant, in register format 3.
   The generation distinguishes a recreated route from the old copy, even when both use the same pool and tier.
-  The node queues final register disposal under `register-disposal/<cell>/<db>` before it removes the expired drop record.
-  Control reads the database's `name-bindings/<cell>/<db>/` entries to recover its name in each pool, even after a crash.
+  The node arms a `register_disposal` invitation in the drop pool's due shards before it removes the expired drop record.
+  Each shard owner sends only its due invitations to control replicas ranked by pool and database.
+  Control replicas advertise their own peer listener in the control membership ring.
+  A wildcard control listener takes a routable `--advertise-host` per replica.
+  Control checks the invitation in the sender's pool and defers while the drop record remains.
+  It reads the database's `name-bindings/<cell>/<db>/` entries to recover its name in each pool, even after a crash.
+  The shard owner settles the invitation after receiving the cleanup reply.
   Control reserves each retiring name until it has removed the matching route generation, then removes the name and its database binding index entry.
 - Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`) for
   `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW`).

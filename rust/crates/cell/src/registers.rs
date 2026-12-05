@@ -8,7 +8,6 @@
 //! | `headfeed-summary/<pool>/current/<root>` | Root publication watermark | that pool's nodes | create-only, then CAS |
 //! | `headfeed-summary/<pool>/pending/<range>/<seq>` | Changed feed keys awaiting summary publication | that pool's nodes | create-only, then delete |
 //! | `headfeed-summary/<pool>/merge/<range>/<seq>` | Tail sample for deciding when split children can fold | that pool's nodes | create-only, then CAS and delete on merge |
-//! | `register-disposal/<cell>/<db>` | Completed disposal awaiting retirement of directory registers | pool nodes and control | nodes create-only, control deletes |
 //! | `name-bindings/<cell>/<db>/<pool>/<name>` | Pools and names used by a database | pool nodes and control | nodes create-only, control deletes |
 //! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | pool nodes and operators | nodes create-only, operators CAS or delete |
 //! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound`, `Dropped`, `Moved` or `Retiring` | pool nodes and control | create-only to bind, CAS to change, control deletes |

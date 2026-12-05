@@ -69,6 +69,44 @@ pub trait Acts: Send + Sync {
     fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>>;
 }
 
+pub(crate) struct ControlDisposal {
+    pub(crate) registers: Registers,
+    pub(crate) dialer: Dialer,
+    pub(crate) clock: &'static dyn rtdb_budget::runtime::HostClock,
+}
+
+impl ControlDisposal {
+    pub(crate) async fn retire(&self, marker: &crate::registers::due::DueMarker) -> Result<()> {
+        let control = Pool::new(rtdb_identity::CONTROL_POOL);
+        let rank_key = format!("{}/{}/{}", marker.pool, marker.subject(), marker.at);
+        let ring = crate::registers::ring_position(&rank_key);
+        let members = self.registers.members();
+        let keys = members.ring_from(&control, &ring, crate::rank::K).await?;
+        let candidates = stream::iter(keys).map(|key| {
+            let (members, control) = (&members, &control);
+            async move {
+                let record = members.member(control, &key).await?;
+                Ok::<_, Anomaly>(record.map(|record| crate::rank::Candidate { key, record }))
+            }
+        }).buffer_unordered(crate::rank::K).collect::<Vec<_>>().await;
+        let candidates = candidates.into_iter().collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
+        let target = crate::rank::order(&rank_key, candidates, self.clock.unix_millis(), None).into_iter().next()
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/control-disposal", "No live control replica is available for register disposal"))?;
+        let req = peer::Request::DisposeRegisters { key: marker.key() };
+        let (answer, _, peer) = self.dialer.request(&target.record.addr, &req).await?;
+        if !peer.scope.is_control() || peer.node.to_string() != target.key.node.as_str()
+            || crate::edge::writer_digest(peer.key) != target.record.key_digest
+        {
+            return Err(peer::unauthenticated());
+        }
+        match answer {
+            Answer::Done => Ok(()),
+            Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+            _ => Err(Anomaly::fault("rtdb.multi/control-disposal", "Expected a register disposal reply")),
+        }
+    }
+}
+
 /// Routes and acts sent to the pools' nodes.
 pub struct ControlPlane {
     control: Control,
@@ -94,28 +132,6 @@ impl ControlPlane {
     pub fn membership(&self) -> &Arc<crate::membership::Membership> { self.edge.membership() }
 
     fn registers(&self) -> &Registers { &self.control.registers }
-
-    pub async fn run_register_disposal(&self, cancellation: tokio_util::sync::CancellationToken) {
-        let mut after = None;
-        loop {
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                page = self.registers().dispose_register_page(&self.control.cell, after.as_deref()) => match page {
-                    Ok(next) => after = next,
-                    Err(error) => {
-                        tracing::warn!(code = %error.code, "Could not read the register disposal queue");
-                        after = None;
-                    }
-                },
-            }
-            if after.is_none() {
-                tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = tokio::time::sleep(EDGE_TTL) => {}
-                }
-            }
-        }
-    }
 
     pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_identity::capability::RootEdit) -> Result<()> {
         let pool = peer::data_pool(pool)?;
@@ -482,6 +498,14 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
+            peer::Request::DisposeRegisters { key } => {
+                match self.plane.registers().fire_register_disposal(
+                    &self.plane.control.cell, &Pool::new(peer.scope.pool()), &key,
+                ).await {
+                    Ok(()) => Answer::Done,
+                    Err(error) => Answer::refused(&error),
+                }
+            }
             peer::Request::Admin(request) => {
                 tracing::info!(target: "rtdb_multi::control", operator = %peer.node, ?request, "Admin request");
                 match self.plane.handle(request).await {

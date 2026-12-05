@@ -1913,8 +1913,10 @@ rule CollectDropDeadline {
     -- Completed storage disposal removes the database's deadline slots, deadline edit receipts and database timers by database id.
     -- It removes the suspension, quarantine and terminal seal evidence after the readers have released their holds.
     -- Each pool indexes a name binding by database id before publishing it, including a binding adopted in a pool move.
-    -- When storage disposal and the retry window have both completed, the node records a create-only register disposal request before removing the drop record.
-    -- Control settles a request after the drop record is gone and deletes the request after its cleanup completes.
+    -- When storage disposal and the retry window have both completed, the node arms register disposal in the drop pool's due shards before removing the drop record.
+    -- The shard owner sends the due act to a live control replica ranked by pool and database.
+    -- The replica checks the invitation in the sender's pool and acts after the drop record is gone.
+    -- The shard owner settles the invitation after the replica confirms cleanup.
     -- It visits only this database's indexed bindings, then drops its birth, fork attachments and terminal decision.
     -- A retiring name reserves its slot until control deletes its route generation and then deletes the in-pool name, retaining any replacement binding or route generation.
     -- Disposal removes the former pools' deadline slots, source waits and database timers by database id.

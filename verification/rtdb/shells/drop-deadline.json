@@ -103,6 +103,42 @@
         "the pool scheduler waits on its earliest invitation and takes only ready work": "let next = deadlines\\.first\\(\\)\\.map\\(\\|work\\| work\\.marker\\.at\\);\\s*tokio::select! \\{\\s*\\(\\) = wait_for_deadline\\(next, clock\\) => \\{[\\s\\S]*?while ready\\.len\\(\\) <= batch && deadlines\\.first\\(\\)\\.is_some_and\\(\\|work\\| work\\.marker\\.at <= now\\) \\{\\s*ready\\.extend\\(deadlines\\.pop_first\\(\\)\\);",
         "arm and cancellation update the index by invitation generation": "event = notices\\.recv\\(\\) => match event \\{\\s*Ok\\(\\(work, true\\)\\) => \\{ deadlines\\.insert\\(work\\); \\}\\s*Ok\\(\\(work, false\\)\\) => \\{ deadlines\\.remove\\(&work\\); \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/disposal.rs"
+      ],
+      "require": {
+        "the register disposal invitation precedes removal of the drop deadline": "let marker = DueMarker::of_db\\(pool\\.clone\\(\\), 0, DueKind::RegisterDisposal, db\\);\\s*registers\\.timers\\(\\)\\.arm\\(&marker, \"disposal\"\\)\\.await\\?;\\s*drops\\.forget_drop\\(pool, db\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/timers.rs"
+      ],
+      "require": {
+        "register disposal runs through the due dispatcher": "DueKind::RegisterDisposal => self\\.requests\\.dispose_registers\\(marker\\)\\.await\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs",
+        "rust/crates/multi/src/control.rs"
+      ],
+      "forbid": {
+        "control does not poll a serial disposal queue": "run_register_disposal|dispose_register_page|sleep\\(EDGE_TTL\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/registers/disposal.rs"
+      ],
+      "require": {
+        "control checks the exact invitation and retained drop record before cleanup": "if !self\\.timers\\(\\)\\.armed\\(&marker\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if self\\.shared\\.drops\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*self\\.dispose_registers\\(cell, pool, db\\)\\.await"
+      },
+      "forbid": {
+        "control has no legacy database disposal queue path": "register-disposal/\\{"
+      }
     }
   ]
 }

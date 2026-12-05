@@ -275,6 +275,24 @@ impl MemberRegisters<'_> {
         Ok(member)
     }
 
+    pub async fn advertise_control(&self, node: &NodeId, record: &MemberRecord) -> Result<MemberKey> {
+        let pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let key = crate::rank::uncached(node.as_str());
+        self.put_over(&Self::member_key(&pool, &key.ring, node)?, record).await?;
+        Ok(key)
+    }
+
+    pub async fn expire_control(&self, member: &MemberKey, now: Millis) -> Result<()> {
+        let pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let key = Self::member_key(&pool, &member.ring, &member.node)?;
+        if let Some(record) = read::<MemberRecord>(self.store, &key).await?
+            && record.value.expires_at <= now
+        {
+            self.store.delete_tagged(&key, &record.tag).await?;
+        }
+        Ok(())
+    }
+
     async fn put_over<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let observed = self.store.get_tagged(key).await?.map(|(_, tag)| tag);
         let _ = cas(self.store, key, observed.as_ref(), value).await?;

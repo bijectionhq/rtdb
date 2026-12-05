@@ -107,8 +107,8 @@ impl Handler for NodeHandler {
             Request::Act(_) => Answer::refused(&Anomaly::new(
                 AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a current node of this pool can follow a lifecycle redirect",
             )),
-            Request::Admin(_) => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "Operator requests go to the control process",
+            Request::Admin(_) | Request::DisposeRegisters { .. } => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "This request goes to a control process",
             )),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;

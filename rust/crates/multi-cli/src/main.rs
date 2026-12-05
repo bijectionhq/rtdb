@@ -76,13 +76,15 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let store = rtdb_host::command::register_store(arguments.required("registers")?, clock).await?;
             let cancellation = process_cancellation(&arguments)?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
+            let bound = listener.local_addr().map_err(io)?;
+            let addr = rtdb_cell::peer::advertised(bound, arguments.optional("advertise-host"))?;
             if let Some(path) = ready {
                 publish_ready(path, &serde_json::json!({
                     "format": LOCAL_PROCESS_PROTOCOL,
-                    "control": listener.local_addr().map_err(io)?,
+                    "control": bound,
                 }))?;
             }
-            rtdb_host::control::run_control(identity, store, listener, clock, cancellation).await
+            rtdb_host::control::run_control(identity, store, listener, addr, clock, cancellation).await
         }
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)

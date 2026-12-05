@@ -7,7 +7,7 @@ use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded,
 use {rtdb_budget::runtime::HostClock, rtdb_value::{error::Result, timestamp::Timestamp, lineage::LineageDbId}};
 use rtdb_writer::domain::DisposalStep;
 
-use crate::{databases::WriterDatabases, registers::{Registers, due::DueKind}, seam::{DisposalStorage, Fut}};
+use crate::{databases::WriterDatabases, registers::{Registers, due::{DueKind, DueMarker}}, seam::{DisposalStorage, Fut}};
 
 pub(super) struct DisposalRunner {
     clock: &'static dyn HostClock,
@@ -57,7 +57,7 @@ impl DisposalRunner {
         let domain = Domain::new(storage.domain().as_str());
         forget_disposed_registers(&self.registers, &self.cell, &self.pool, &domain, db).await?;
         let witnesses = KeeperWitness::new(&self.log.database(ended.db()));
-        collect_drop_record(&self.registers, &self.cell, &self.pool, db, now, &witnesses).await
+        collect_drop_record(&self.registers, &self.pool, db, now, &witnesses).await
     }
 
     /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool, or unconditionally where
@@ -94,7 +94,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     shared.objects().delete(&rtdb_store::directory::registers::placed_reclaim::placed_reclaim_key(domain.as_str(), db)?).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
-        if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::ForkEdge | DueKind::ForkStaging) {
+        if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::ForkStaging) {
             timers.clear_disposed(&marker).await?;
         }
     }
@@ -129,7 +129,7 @@ pub(super) const DISPOSAL_RETRY_MS: Millis = 30_000;
 
 /// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
 pub(super) async fn collect_drop_record(
-    registers: &Registers, cell: &Cell, pool: &Pool, db: Db, now: Millis, witnesses: &dyn WitnessSource,
+    registers: &Registers, pool: &Pool, db: Db, now: Millis, witnesses: &dyn WitnessSource,
 ) -> Result<Option<Millis>> {
     let drops = registers.shared().drops();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
@@ -144,7 +144,8 @@ pub(super) async fn collect_drop_record(
     if witnesses.bounded_time().await?.lower.0 <= retain_through {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
-    registers.request_register_disposal(cell, pool, db).await?;
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+    registers.timers().arm(&marker, "disposal").await?;
     drops.forget_drop(pool, db).await?;
     Ok(None)
 }

@@ -170,25 +170,26 @@ impl CellLifecycle {
 
     /// Opens a timer driver for this lifecycle with a per-shard batch limit.
     pub fn due_timers(self: &Arc<Self>, batch: usize) -> DueTimers {
-        self.due_timers_as(crate::rank::uncached(self.options.node.as_str()), batch, None)
+        self.due_timers_as(crate::rank::uncached(self.options.node.as_str()), batch, None, None)
     }
 
     /// Opens a timer driver that also settles the pool's lifecycle retries.
     pub fn due_timers_with_retries(
         self: &Arc<Self>, batch: usize, retries: Arc<crate::lifecycle_directory::CellLifecycle>,
     ) -> DueTimers {
-        self.due_timers_as(crate::rank::uncached(self.options.node.as_str()), batch, Some(retries))
+        self.due_timers_as(crate::rank::uncached(self.options.node.as_str()), batch, Some(retries), None)
     }
 
     pub(crate) fn due_timers_as(
         self: &Arc<Self>, me: MemberKey, batch: usize, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
+        control_disposal: Option<crate::control::ControlDisposal>,
     ) -> DueTimers {
         DueTimers {
             registers: self.registers.clone(),
             pool: self.options.pool.clone(),
             me,
             log: self.own.clone(),
-            requests: Arc::new(super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone(), retries)),
+            requests: Arc::new(super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone(), retries, control_disposal)),
             awake: self.options.timing.awake,
             batch,
         }

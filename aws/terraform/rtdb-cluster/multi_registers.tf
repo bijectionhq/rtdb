@@ -83,7 +83,7 @@ locals {
   ] : []
 
   multi_disposal_prefixes = local.multi_services ? [
-    "register-disposal/${local.multi_config.cell}/", "name-bindings/${local.multi_config.cell}/",
+    "name-bindings/${local.multi_config.cell}/",
   ] : []
   multi_node_cas_prefixes = local.multi_services ? [
     "parked-seal/${local.multi_config.cell}/",
@@ -107,6 +107,7 @@ locals {
         [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_named_prefix, "retry/${unit.pool}/v4/", "fork-retry-watermark/${unit.pool}/", "grant-roots/${unit.pool}/"],
         local.multi_node_cas_prefixes,
         local.multi_node_create_only_prefixes,
+        ["member/control/"],
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", local.multi_route_prefix, local.multi_named_prefix, "fork-disposition/${unit.pool}/", "retry/${unit.pool}/v4/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes, local.multi_disposal_prefixes)
       swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-pending", "headfeed-summary", "fork-disposition"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v4/", "fork-retry-watermark/${unit.pool}/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "due/${unit.pool}/shards", "due/${unit.pool}/summary/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/index/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
@@ -128,9 +129,10 @@ locals {
   multi_control_root_records      = [for pool in local.multi_pools : "grant-roots/${pool}/"]
   multi_control_root_feed_state   = [for pool in local.multi_pools : "headfeed-state/${pool}/roots"]
   multi_control_root_feed_entries = [for pool in local.multi_pools : "headfeed/${pool}/roots/"]
+  multi_control_membership        = ["member/control/"]
   multi_control_grants = {
     read = concat(
-      [local.multi_route_prefix, local.multi_named_prefix], local.multi_disposal_prefixes,
+      [local.multi_route_prefix, local.multi_named_prefix], local.multi_disposal_prefixes, local.multi_control_membership,
       local.multi_control_root_records, local.multi_control_root_feed_state, local.multi_control_root_feed_entries,
       local.multi_services ? ["quarantine/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : [],
       flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
@@ -139,12 +141,12 @@ locals {
     )
     create = concat([local.multi_route_prefix, local.multi_named_prefix],
       [for pool in local.multi_pools : "fork-disposition/${pool}/"],
-      local.multi_control_root_records, local.multi_control_root_feed_state, local.multi_control_root_feed_entries)
+      local.multi_control_root_records, local.multi_control_root_feed_state, local.multi_control_root_feed_entries, local.multi_control_membership)
     swap = concat([local.multi_route_prefix, local.multi_named_prefix],
       flatten([for pool in local.multi_pools : ["name/${pool}/v2/", "due/${pool}/by-db/", "due/${pool}/summary/", "fork-disposition/${pool}/"]]),
-      local.multi_control_root_records, local.multi_control_root_feed_state)
+      local.multi_control_root_records, local.multi_control_root_feed_state, local.multi_control_membership)
     delete = concat([local.multi_route_prefix, local.multi_named_prefix, "terminal/${local.multi_config.cell}/"],
-      local.multi_disposal_prefixes, local.multi_control_root_feed_entries,
+      local.multi_disposal_prefixes, local.multi_control_root_feed_entries, local.multi_control_membership,
       flatten([for pool in local.multi_pools : ["name/${pool}/v2/", "fork-disposition/${pool}/", "deadline/${pool}/slots/",
         "source-watch/${pool}/by-db/", "source-watch/${pool}/waiting/", "due/${pool}/by-db/", "due/${pool}/queue/"]]),
     )
@@ -213,7 +215,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "headfeed-pending", "headfeed-summary", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-disposition", "retry", "fork-retry-watermark", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "register-disposal", "name-bindings", "masking-mark", "placed-reclaim"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "headfeed-pending", "headfeed-summary", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-disposition", "retry", "fork-retry-watermark", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "name-bindings", "masking-mark", "placed-reclaim"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
       {

@@ -1,5 +1,5 @@
 {
- "format_version": 169,
+ "format_version": 170,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -58,6 +58,7 @@
    "rtdb.cell/deadline-placement",
    "rtdb.cell/grant-root-change",
    "rtdb.cell/grant-root-write",
+   "rtdb.cell/register-disposal",
    "rtdb.cell/retry-expiry",
    "rtdb.clock/challenge",
    "rtdb.clock/decision-late",
@@ -287,6 +288,7 @@
    "rtdb.multi/client-hello",
    "rtdb.multi/configuration",
    "rtdb.multi/control-certificate",
+   "rtdb.multi/control-disposal",
    "rtdb.multi/control-pool",
    "rtdb.multi/create-claim",
    "rtdb.multi/create-scope",
@@ -1301,7 +1303,6 @@
    "quarantine/",
    "receipt/",
    "recovery-custody/",
-   "register-disposal/",
    "released-pins/",
    "retired/",
    "retry/",
@@ -4228,6 +4229,7 @@
    "DueKind::fork_staging",
    "DueKind::orphan",
    "DueKind::pin_expiry",
+   "DueKind::register_disposal",
    "DueKind::retry_expiry",
    "DueKind::source",
    "DueKind::sweep",
@@ -4659,6 +4661,7 @@
    "Request::Act",
    "Request::Adapter",
    "Request::Admin",
+   "Request::DisposeRegisters",
    "Request::Drain",
    "Request::Move",
    "Request::RootsRotated",
