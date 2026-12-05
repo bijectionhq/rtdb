@@ -189,7 +189,7 @@ impl Forks<'_> {
                 }
             }
         };
-        if working.version > base.version && matches!(working.value, Head::Cold { .. }) {
+        if working.version > base.version && matches!(working.value, Head::Cold(..)) {
             if saved.is_none() {
                 saved = self.database.fork_history().recorded_restore(retry).await?;
             }
@@ -223,7 +223,7 @@ impl Forks<'_> {
         let recovered = Self::recover_restore_frame(log, &working, at).await?;
         let (frame, accepted) = match &recovered {
             Some((segment, _, frame)) => {
-                let batch = log.reads.plain_batch(segment, at).await.map_err(log_anomaly)?;
+                let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
                 let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
                 (frame.clone(), accepted)
@@ -281,7 +281,7 @@ impl Forks<'_> {
             && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
         {
             let roots = self.database.options.domain_storage.parent_roots();
-            logkeeper_contract::admit_drop(log.reads.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
+            logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
                 .await.map_err(log_anomaly)?;
             self.database.write_view().puncture_segment_records(log, &segment, checkpoint.through).await?;
             log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
@@ -290,7 +290,7 @@ impl Forks<'_> {
             Some((segment, chain, _)) => (working, segment, chain),
             None => Self::commit_restore_frame(log, working, at, frame).await?,
         };
-        let seal = log.reads.seal_holding(&segment, at).await.map_err(log_anomaly)?;
+        let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
         if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain
             || !seal.verifies_batch(&segment.genesis.header())
         {
@@ -349,7 +349,7 @@ impl Forks<'_> {
             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
         if end.0.checked_add(1) == Some(at.0) { return Ok(None); }
         if end != at { return Err(invalid_restore()); }
-        let page = log.reads.read(&segment, at, 1).await.map_err(log_anomaly)?;
+        let page = log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
         let mut records = page.records.into_iter();
         match (records.next(), records.next()) {
             (Some((found, frame)), None) if found == at => Ok(Some((segment, chain, frame))),

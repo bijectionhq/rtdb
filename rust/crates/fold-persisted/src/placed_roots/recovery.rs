@@ -47,7 +47,7 @@ impl Won {
 
 /// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
 pub async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    let reads = log.reads.as_ref();
+    let reads = log.segments.as_ref();
     let verifier = log.verifier.as_ref();
     let newest = super::newest_object(store, log.database()).await?;
     let mut tail = Vec::new();
@@ -161,7 +161,7 @@ mod tests {
         let store = MemoryStore::default();
         let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         crate::placed_roots::put_birth_root(&store, db, &birth).await.unwrap();
-        let created = log.heads.create(&log.db, birth.root.clone()).await.unwrap();
+        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
         writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).await.unwrap();
         let prior = previous.value.segment().unwrap();

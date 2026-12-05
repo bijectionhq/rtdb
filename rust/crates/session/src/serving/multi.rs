@@ -3141,9 +3141,9 @@ mod tests {
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
         let segment = log.head().await.unwrap().value.segment().unwrap();
         let cold = driver.maintenance().park_cold().await.unwrap();
-        assert!(log.reads.read(&segment, segment.genesis.base, 1).await.is_ok());
+        assert!(log.segments.read(&segment, segment.genesis.base, 1).await.is_ok());
         log.maintenance.drop_segment(&segment, cold.value.checkpoint().unwrap()).await.unwrap();
-        assert!(log.reads.read(&segment, segment.genesis.base, 1).await.is_err());
+        assert!(log.segments.read(&segment, segment.genesis.base, 1).await.is_err());
 
         let mut writer = cell.writer(id, 2).await;
         let next_epoch = writer.writes().adapter_writer().await.unwrap().epoch;

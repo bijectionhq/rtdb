@@ -54,9 +54,9 @@ impl ChangeKind {
 
     pub(crate) fn for_head(head: &Head, condition: &Condition) -> Self {
         match head {
-            Head::Cold { basis: logkeeper_contract::RootBasis::Fork { .. }, .. } if *condition == Condition::Absent => Self::Forked,
-            Head::Cold { .. } if *condition == Condition::Absent => Self::Created,
-            Head::Cold { .. } => Self::Parked,
+            Head::Cold(logkeeper_contract::ColdImage { basis: logkeeper_contract::RootBasis::Fork { .. }, .. }) if *condition == Condition::Absent => Self::Forked,
+            Head::Cold(..) if *condition == Condition::Absent => Self::Created,
+            Head::Cold(..) => Self::Parked,
             Head::Hot { .. } => Self::Woken,
             Head::End { cause: logkeeper_contract::EndCause::Lost { .. }, .. } => Self::Lost,
             Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. } => Self::Moved,
@@ -705,7 +705,7 @@ mod tests {
             db: DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(id) },
             feed_key: FeedKey::new(key.to_vec()).unwrap(),
             version: HeadVersion(version), nonce: u128::from(version), annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         }
     }
 
@@ -837,7 +837,7 @@ mod tests {
         let parent = head(&scope, 1, b"b", 1);
         let mut child = head(&scope, 2, b"a", 1);
         let signer = Signer::generate();
-        let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: format!("zone-{id}") }).collect::<Vec<_>>();
+        let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("zone-{id}")).unwrap() }).collect::<Vec<_>>();
         let genesis = SegmentGenesis {
             format: LOG_FORMAT, db: parent.db.clone(), feed_key: parent.feed_key,
             writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(), base: Lsn(1),
@@ -846,8 +846,7 @@ mod tests {
         let parent_seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], [9; 32], Lsn(1));
         let checkpoint = Checkpoint { db: parent.db, through: Lsn(1), chain: parent_seal.chain, root: [4; 32], last_masking: Lsn(0),
             evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal: parent_seal } };
-        child.head = Head::Cold { root: Bytes::from_static(b"fork"), through: Lsn(1), chain: parent_seal.chain,
-            basis: RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) }, last_masking: Lsn(0) };
+        child.head = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(1), chain: parent_seal.chain, last_masking: Lsn(0) }, root: Bytes::from_static(b"fork"), basis: RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) } });
         let key = head_key(&child.db);
         let intervals = [span(b"a", b"b")];
         let tag = registers.put(&key, child.bytes().into(), Condition::Absent).await.unwrap();

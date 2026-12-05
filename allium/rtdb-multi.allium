@@ -1256,8 +1256,10 @@ rule DisposeNativeApplication {
 -- A stale hint costs a failed genesis, never safety; a failed read keeps the hints last read.
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
--- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), log/src/keeper/tier.rs (keeper_discovery, keeper_directory, LogTier::refresh_keepers)
+-- See: cell/src/lib.rs (LogkeeperLogs::connect, HeadRegisters, HintRegisters), log/src/keeper/tier.rs (Placement, LogTier::refresh_keepers)
+-- Pool clients expose separate head and segment read ports.
 -- Each birth fixes a feed key in the birth register and Logkeeper copies it into every segment genesis.
+-- Pool adoption carries the source head's feed key and publishes at its next version.
 -- Pool nodes publish public head changes and completed suspension and resume decisions through the feed range containing the key.
 -- A public head CAS records the identifier of its pending publication in the database register.
 -- The pool repairs pending publications in batches by feed shard and publishes a database's changes in CAS order.

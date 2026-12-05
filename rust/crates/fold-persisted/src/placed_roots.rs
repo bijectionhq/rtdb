@@ -199,7 +199,7 @@ pub fn basis_chain(basis: &RootBasis) -> Digest32 {
     match basis {
         RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => EMPTY_CHAIN,
         RootBasis::Checkpoint(checkpoint) | RootBasis::Lost { durable: DurablePoint::Checkpoint(checkpoint), .. } => checkpoint.chain,
-        RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. } => fork_child(parent, *cap).1,
+        RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. } => fork_child(parent, *cap).chain,
         RootBasis::Reroot { prev, leaves } => chain_fold_leaves(prev.chain, leaves),
     }
 }
@@ -229,7 +229,7 @@ impl ColdImage {
             (ColdRoot::Root(root), _) => (root.through, root.last_masking),
             (ColdRoot::Empty { .. }, RootBasis::Empty) => (Lsn(0), Lsn(0)),
             (ColdRoot::Fork(_), RootBasis::Fork { parent, cap }) => {
-                let (through, _, last_masking) = fork_child(parent, *cap);
+                let logkeeper_contract::Cut { through, last_masking, .. } = fork_child(parent, *cap);
                 (through, last_masking)
             }
             _ => return Err(malformed("a birth root is not on its birth basis")),
@@ -276,7 +276,7 @@ impl ColdImage {
     /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
     pub fn of_cold_head(head: &Head) -> Option<Self> {
         match head {
-            Head::Cold { root, through, basis, last_masking, .. } => {
+            Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, last_masking, .. }, root, basis }) => {
                 Some(Self::of_head(root.clone(), basis.clone(), *through, *last_masking))
             }
             _ => None,

@@ -308,7 +308,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
     };
     assert_eq!(log_address::successor(&to), (pool_id(&b).expect("pool"), db.0));
     let adopted = head(&y.log, db).await;
-    assert_eq!(adopted.value, Head::Cold { root, through: end, chain, basis, last_masking },
+    assert_eq!(adopted.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: end, chain, last_masking }, root, basis }),
         "the adopted head carries the chain and root basis of the end it continues");
     assert_eq!(adopted.version, HeadVersion(ended.version.0 + 1), "B's versions continue A's");
     assert_eq!(registers.routes().route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
@@ -398,7 +398,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let parked = head(&x.log, db).await;
-    assert!(matches!(parked.value, Head::Cold { basis: RootBasis::Checkpoint(_), .. }), "a park from Hot records its certificate");
+    assert!(matches!(parked.value, Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Checkpoint(_), .. })), "a park from Hot records its certificate");
     forged.forge(forged_signature);
 
     assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, "rtdb/fence-certificate");
@@ -547,7 +547,7 @@ async fn an_unbound_end_is_disposed_and_the_sweep_rearms_a_lost_disposal_marker(
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let runner = runner_of(&registers, &p, &x, "x");
     let db = Db(uuid::Uuid::new_v4());
-    x.log.heads.create(&x.db(db).db, Bytes::from_static(b"empty")).await.expect("head");
+    x.log.heads.birth(&x.db(db).db, logkeeper_contract::Birth::empty(x.db(db).db.db, Bytes::from_static(b"empty"))).await.expect("head");
     assert_eq!(x.lifecycle.end_unbound(db, None).await.expect("end unbound"), Outcome::Gone);
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
@@ -653,7 +653,7 @@ async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let parked = head(&x.log, db).await;
-    assert!(matches!(parked.value, Head::Cold { basis: RootBasis::Checkpoint(_), .. }), "parked on its checkpoint");
+    assert!(matches!(parked.value, Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Checkpoint(_), .. })), "parked on its checkpoint");
     let expires: Millis = 1_000_000;
     let expiry = DueMarker::of_db(p.clone(), expires, DueKind::PinExpiry, db);
     registers.timers().arm(&expiry, "x").await.expect("arm");
@@ -731,7 +731,7 @@ async fn a_shared_upstream_wakes_only_the_parked_database_whose_offset_advanced(
     let marker = markers(&registers, &p, behind, DueKind::Source).await.pop().unwrap();
     runner.fire(&marker, marker.at).await.unwrap();
     assert!(matches!(head(&x.log, behind).await.value, Head::Hot { .. }));
-    assert!(matches!(head(&x.log, current).await.value, Head::Cold { .. }));
+    assert!(matches!(head(&x.log, current).await.value, Head::Cold(..)));
     assert!(markers(&registers, &p, current, DueKind::Source).await.is_empty());
     rtdb_cell::source_watch::queue_ready(&registers, &p, "topic", observed).await.unwrap();
     assert!(markers(&registers, &p, behind, DueKind::Source).await.is_empty());
@@ -841,7 +841,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
 
     let orphan = Db(uuid::Uuid::new_v4());
     let point = storage.loss_successor_root(db, DurablePoint::Checkpoint(Box::new(durable.clone())), orphan).await.expect("successor root");
-    o.log.heads.create(&o.db(orphan).db, point.fork_root).await.expect("create");
+    o.log.heads.birth(&o.db(orphan).db, logkeeper_contract::Birth::empty(o.db(orphan).db.db, point.fork_root)).await.expect("create");
     assert_eq!(head(&o.log, db).await, before, "the refused declaration sealed nothing");
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED);
     assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
@@ -852,7 +852,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     assert_eq!(surviving, Some(ROOT_CUT), "the prefix D and D′ share is D′'s root's cut");
     let Head::End { cause: EndCause::Lost { successor: Some((_, named)) }, .. } = head(&o.log, db).await.value else { panic!("D did not end lost") };
     assert_eq!(named, log_db(successor), "the head records the successor link");
-    let Head::Cold { basis: RootBasis::Fork { parent, cap }, through, .. } = head(&o.log, successor).await.value else {
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, basis: RootBasis::Fork { parent, cap }, .. }) = head(&o.log, successor).await.value else {
         panic!("D′ is adopted on a `RootBasis::Fork`")
     };
     let Predecessor::Checkpoint(continued) = &genesis.predecessor else { panic!("D was woken from its parked checkpoint") };
@@ -906,7 +906,7 @@ async fn a_never_flushed_created_databases_loss_creates_an_empty_successor() {
     let ended = head(&o.log, db).await.value;
     assert!(matches!(&ended, Head::End { basis: RootBasis::Lost { durable: DurablePoint::Empty, .. }, end: Lsn(0),
         cause: EndCause::Lost { successor: Some((_, named)) }, .. } if *named == log_db(successor)), "lost on its empty birth, naming the successor: {ended:?}");
-    assert!(matches!(head(&o.log, successor).await.value, Head::Cold { basis: RootBasis::Empty, through: Lsn(0), .. }), "created empty");
+    assert!(matches!(head(&o.log, successor).await.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(0), .. }, basis: RootBasis::Empty, .. })), "created empty");
     assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     assert_eq!(rtdb_unit_store::crypt::lineage_secrets::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), db.0, "it joins the lost database's family");
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
@@ -924,7 +924,7 @@ async fn a_never_flushed_fork_childs_loss_adopts_its_fork_root_basis_with_the_pa
     else { panic!("lost on its fork birth: {ended:?}") };
     assert_eq!(RootBasis::Fork { parent: from.clone(), cap: *cap }, born, "the durable point is the child's birth basis");
     assert_eq!(*named, log_db(successor));
-    let Head::Cold { basis, .. } = head(&o.log, successor).await.value else { panic!("the successor is born parked") };
+    let Head::Cold(logkeeper_contract::ColdImage { basis, .. }) = head(&o.log, successor).await.value else { panic!("the successor is born parked") };
     assert_eq!(basis, born, "the successor adopts the lost child's `RootBasis::Fork`");
     assert_eq!(registers.names().name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     assert!(lineage_manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
@@ -960,7 +960,7 @@ async fn lost_fork_child() -> (Registers, Arc<FakeStorage>, Node, Db, Db, RootBa
     parked_checkpoint(&x, parent).await;
     let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW })
         .await.expect("fork") else { panic!("no child") };
-    let Head::Cold { basis: born, .. } = head(&x.log, child).await.value else { panic!("a fork child is born parked") };
+    let Head::Cold(logkeeper_contract::ColdImage { basis: born, .. }) = head(&x.log, child).await.value else { panic!("a fork child is born parked") };
     let successor = lose_unflushed(&shared, &x, &o, "c", child).await;
     (registers, storage, o, parent, child, born, successor)
 }
@@ -1073,7 +1073,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     };
     runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");
     assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)], "the timer closes the edge");
-    assert!(matches!(head(&x.log, parent).await.value, Head::Cold { .. }), "closing the edge left the parent parked");
+    assert!(matches!(head(&x.log, parent).await.value, Head::Cold(..)), "closing the edge left the parent parked");
     assert!(x.lifecycle.writing().is_empty(), "nothing woke the parent");
     assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
 }
@@ -1094,7 +1094,7 @@ async fn an_awake_parent_forks_without_parking_and_its_child_names_the_checkpoin
     assert_eq!(head(&x.log, parent).await, awake, "the parent kept its segment: nothing parked it");
     assert_eq!(x.lifecycle.writing(), vec![parent]);
     let born = head(&x.log, child).await;
-    let Head::Cold { basis: RootBasis::Fork { parent: named, cap }, through: cut, .. } = &born.value else { panic!("on a `RootBasis::Fork`") };
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: cut, .. }, basis: RootBasis::Fork { parent: named, cap }, .. }) = &born.value else { panic!("on a `RootBasis::Fork`") };
     assert_eq!(named.db.db.0, parent.0.as_u128());
     let CheckpointEvidence::Committed { genesis: flushed, .. } = &named.evidence else { panic!("a flush's checkpoint") };
     assert_eq!(flushed.id(), genesis.id(), "cut by the parent's own writer on the segment it keeps writing");
@@ -1167,7 +1167,7 @@ async fn a_free_database_is_born_at_one_day_and_the_node_refuses_more() {
     let Outcome::Created { db } = x.lifecycle.create_windowed("n", None).await.expect("create") else { panic!("not created") };
     assert_eq!(storage.born.lock().get(&db), Some(&DAY), "a free create is born at 1 d");
     assert!(x.lifecycle.writing().is_empty(), "nothing woke to set the window after the create");
-    assert!(matches!(head(&log, db).await.value, Head::Cold { .. }), "the new database is still cold");
+    assert!(matches!(head(&log, db).await.value, Head::Cold(..)), "the new database is still cold");
     // The control process checks too, but the node re-reads the route and refuses on its own.
     let refused = x.lifecycle.set_history_window("n", 2 * DAY).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
@@ -1285,13 +1285,13 @@ async fn an_orphan_timer_fences_a_silent_writers_segment_and_fails_it_over() {
     let subject = registers.timers().marker_segment(&orphans[0]).await.expect("subject").expect("the marker carries its subject");
     assert_eq!(subject.db, db);
     assert_eq!(subject.members.len(), genesis.members.len());
-    assert!(!y.log.reads.query(&segment).await.expect("query").fenced);
+    assert!(!y.log.segments.query(&segment).await.expect("query").fenced);
 
     // x crashes: the keepers stop hearing from it.
     shared.silence(key(1));
     runner_of(&registers, &p, &y, "y").pass_prefix(orphans[0].prefix(), orphans[0].at).await.expect("pass");
 
-    assert!(y.log.reads.query(&segment).await.expect("query").fenced, "the timer fenced the segment");
+    assert!(y.log.segments.query(&segment).await.expect("query").fenced, "the timer fenced the segment");
     let after = head(&y.log, db).await;
     let Head::Hot { writer, genesis: next, .. } = &after.value else { panic!("not awake") };
     assert_eq!(*writer, key(2), "y failed x over");
@@ -1389,7 +1389,7 @@ async fn a_park_of_a_segment_past_d_seg_rolls_first_and_parks() {
     shared.set_time(i64::try_from(logkeeper_contract::D_SEG.as_micros()).unwrap());
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let parked = head(&x.log, db).await;
-    assert!(matches!(parked.value, Head::Cold { .. }), "{parked:?}");
+    assert!(matches!(parked.value, Head::Cold(..)), "{parked:?}");
     assert_eq!(parked.version, HeadVersion(before.version.0 + 2), "a roll, then the park");
     assert!(x.lifecycle.writing().is_empty());
 }
@@ -1420,10 +1420,10 @@ async fn a_rolled_segment_is_dropped_only_under_a_checkpoint_that_covers_its_end
     assert_eq!(x.log.maintenance.drop_segment(&segment, &older).await, Err(WriteError::Definite(Refusal::Needed { through: segment.genesis.base })),
         "a checkpoint short of E(S) drops nothing");
     assert!(shared.holds_key(segment.id), "the refused drop left the segment's key");
-    assert_eq!(x.log.reads.read(&segment, segment.genesis.base, 10).await.expect("still readable").records.len(), 1);
+    assert_eq!(x.log.segments.read(&segment, segment.genesis.base, 10).await.expect("still readable").records.len(), 1);
     x.log.maintenance.drop_segment(&segment, &covering).await.expect("a covered drop");
     assert!(!shared.holds_key(segment.id), "the covered drop deleted K_S");
-    assert_eq!(x.log.reads.read(&segment, segment.genesis.base, 10).await.map(|page| page.records.len()), Err(Refusal::Punctured));
+    assert_eq!(x.log.segments.read(&segment, segment.genesis.base, 10).await.map(|page| page.records.len()), Err(Refusal::Punctured));
 }
 
 /// The parker drops the segment its park leaves behind, under the park's own checkpoint: its `K_S` and keeper bytes are
@@ -1445,10 +1445,10 @@ async fn a_park_drops_the_segment_it_leaves_behind_and_a_wake_continues_its_chai
 
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let parked = head(&x.log, db).await;
-    let Head::Cold { through, chain, .. } = &parked.value else { panic!("parked") };
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &parked.value else { panic!("parked") };
     assert_eq!(*through, Lsn(segment.genesis.base.0 + 1), "the park's checkpoint reaches the segment's end");
     assert!(!shared.holds_key(segment.id), "the park deleted the segment's K_S");
-    assert_eq!(x.log.reads.read(&segment, segment.genesis.base, 10).await.map(|page| page.records.len()), Err(Refusal::Punctured),
+    assert_eq!(x.log.segments.read(&segment, segment.genesis.base, 10).await.map(|page| page.records.len()), Err(Refusal::Punctured),
         "and its keeper bytes are unreadable");
 
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
@@ -1475,7 +1475,7 @@ async fn a_prepared_park_installs_cold_only_when_its_seal_runs() {
     assert!(matches!(head(&node.log, db).await.value, Head::Hot { .. }));
     let _ = prepared.settled_head.await.unwrap();
     assert!(matches!(head(&node.log, db).await.value, Head::Hot { .. }));
-    assert!(matches!(prepared.seal.await.unwrap().value, Head::Cold { .. }));
+    assert!(matches!(prepared.seal.await.unwrap().value, Head::Cold(..)));
 }
 
 /// A park whose seal is refused, or whose outcome is unknown, confirms no `Cold` head, so the parker drops nothing:
@@ -1516,7 +1516,7 @@ async fn a_planned_moves_takeover_succeeds_without_waiting_out_q() {
 
     assert_eq!(x.lifecycle.move_writer(db, key(2)).await.expect("move"), Outcome::Redirect { writer: key(2) });
     assert!(x.lifecycle.writing().is_empty(), "the old writer withdrew");
-    assert!(x.log.reads.query(&old).await.expect("query").fenced, "the old writer fenced its own segment");
+    assert!(x.log.segments.query(&old).await.expect("query").fenced, "the old writer fenced its own segment");
 
     assert_eq!(y.lifecycle.wake(db, true).await.expect("takeover"), Outcome::Writing { db });
     let Head::Hot { writer, genesis, .. } = head(&y.log, db).await.value else { panic!("not awake") };
@@ -1657,10 +1657,10 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
     for parent in [lost, Db(uuid::Uuid::new_v4())] {
         let successor = Db(uuid::Uuid::new_v4());
         let point = storage.loss_successor_root(parent, DurablePoint::Checkpoint(Box::new(durable.clone())), successor).await.expect("successor root");
-        o.log.heads.create(&o.db(successor).db, point.fork_root.clone()).await.expect("create");
+        o.log.heads.birth(&o.db(successor).db, logkeeper_contract::Birth::empty(o.db(successor).db.db, point.fork_root.clone())).await.expect("create");
         assert!(!storage.may_serve(successor, &point.fork_root).await.expect("may serve"), "a parent with no lost End, or no head");
         assert_eq!(o.lifecycle.wake(successor, false).await.unwrap_err().code, LOSS_UNDECLARED);
-        assert!(matches!(head(&o.log, successor).await.value, Head::Cold { .. }), "a refused wake seals nothing");
+        assert!(matches!(head(&o.log, successor).await.value, Head::Cold(..)), "a refused wake seals nothing");
     }
 }
 
@@ -1686,7 +1686,7 @@ async fn fresh_read_reports_the_probed_cut_when_local_apply_is_ahead() {
     let probe = FreshProbes::new(pool_log.clone()).of(db);
     let local = Applied(Lsn(2));
     let log = pool_log.database(db.0);
-    let cold = log.heads.create(&log.db, Bytes::new()).await.unwrap();
+    let cold = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::new())).await.unwrap();
 
     assert_eq!(
         position(&probe, &local, Freshness::Fresh, Duration::ZERO)
@@ -1787,7 +1787,7 @@ async fn forked(node: &Node, parent: &str, child: &str) -> Db {
 
 /// `db`'s parked cut: its position and the time this node reads there.
 async fn parked_cut(node: &Node, db: Db) -> TerminalCut {
-    let Head::Cold { through, .. } = head(&node.log, db).await.value else { panic!("parked") };
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = head(&node.log, db).await.value else { panic!("parked") };
     TerminalCut { position: through.0, time_micros: cut_time_at(through.0) }
 }
 
@@ -1845,7 +1845,7 @@ impl Forks {
         let stranger = Db(uuid::Uuid::new_v4());
         let (_, none) = self.x.lifecycle.seal_terminal("n", self.decision(stranger), false).await.expect("seal_terminal");
         assert_eq!(none, Some(TerminalAnswer::NotForkedAt { fork_cut: None }), "no fork of the parent");
-        assert!(matches!(head(&self.x.log, self.parent).await.value, Head::Cold { .. }), "nothing was sealed");
+        assert!(matches!(head(&self.x.log, self.parent).await.value, Head::Cold(..)), "nothing was sealed");
 
         let decision = self.decision(self.exact);
         let (_, sealed) = self.x.lifecycle.seal_terminal("n", decision.clone(), false).await.expect("seal_terminal");
@@ -1892,7 +1892,7 @@ async fn a_terminal_seal_checks_the_expected_time_whether_or_not_a_batch_assigne
     assert_eq!(timed, Some(TerminalAnswer::HeadMoved { position: 0, time_micros: None }), "an empty log recorded no time");
     let (_, untimed) = x.lifecycle.seal_terminal("e", at_empty(None), false).await.expect("seal_terminal");
     assert_eq!(untimed, Some(TerminalAnswer::NotForkedAt { fork_cut: None }), "no time expected, none read: on to the successor");
-    assert!(matches!(head(&x.log, empty).await.value, Head::Cold { .. }));
+    assert!(matches!(head(&x.log, empty).await.value, Head::Cold(..)));
 
     let cut = forks.cut;
     assert!(cut.time_micros.is_some(), "a batch assigned the parent's cut a time");
@@ -2017,7 +2017,7 @@ mod suspension {
         let Suspended { storage, x, y, db, epoch, answer, .. } = suspended().await;
         let SuspensionAnswer::Suspended { suspension } = answer else { panic!("{answer:?}") };
         assert_eq!(suspension.scope, ScopeRef { database_id: db, writer_epoch: epoch });
-        assert!(matches!(head(&x.log, db).await.value, Head::Cold { .. }), "the suspension parked the database");
+        assert!(matches!(head(&x.log, db).await.value, Head::Cold(..)), "the suspension parked the database");
         assert!(x.lifecycle.writing().is_empty());
 
         assert_eq!(y.lifecycle.wake(db, false).await.expect("y wakes"), Outcome::Writing { db });
@@ -2124,7 +2124,7 @@ mod suspension {
     /// Appends one record to the segment `x` writes `db` on, as its writer: the double reads it as erasure unless planted.
     async fn append_one(x: &Node, db: Db) -> u64 {
         let segment = head(&x.log, db).await.value.segment().expect("awake");
-        let at = x.db(db).reads.query(&segment).await.expect("query").commit.0.saturating_add(1).max(segment.genesis.base.0);
+        let at = x.db(db).segments.query(&segment).await.expect("query").commit.0.saturating_add(1).max(segment.genesis.base.0);
         x.writer_of(db).append(Lsn(at), vec![Record::plain(Bytes::from_static(b"erase"), [0; 32])]).await.expect("append").end.0
     }
 

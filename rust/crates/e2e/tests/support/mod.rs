@@ -242,7 +242,7 @@ impl Cell {
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_writer::parent_roots::ParentRoots::cached());
-        let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell.clone(), LIMITS.quiet_ms, config,
+        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), LIMITS.quiet_ms, config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
@@ -703,7 +703,7 @@ impl Node {
 
     /// Reads `segment` from `from` through this node's log, as a reader of its records does.
     pub async fn read_segment(&self, segment: &SegmentRef, from: Lsn) -> ReadResult<()> {
-        self.lifecycle().log().reads.read(segment, from, 1).await.map(|_| ())
+        self.lifecycle().log().segments.read(segment, from, 1).await.map(|_| ())
     }
 
     /// Forces a root of `db` whose checkpoint covers the head, and returns that checkpoint's `through`. The served
@@ -712,7 +712,7 @@ impl Node {
     pub async fn checkpoint(&self, db: Db) -> Result<Lsn> {
         self.park(db).await?;
         match self.head_version(db).await?.0 {
-            Head::Cold { through, .. } => Ok(through),
+            Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) => Ok(through),
             other => Err(Anomaly::fault("rtdb.e2e/checkpoint", format!("the park left {other:?}"))),
         }
     }

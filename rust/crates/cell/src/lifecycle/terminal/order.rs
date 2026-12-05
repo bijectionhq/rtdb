@@ -345,7 +345,7 @@ mod tests {
 
     impl Roots {
         fn remember(&self, head: &Head) {
-            let Head::Cold { root, through, chain, basis, .. } = head else { panic!("a parked root") };
+            let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, root, basis }) = head else { panic!("a parked root") };
             let db = head.checkpoint().unwrap().db.clone();
             *self.0.lock().unwrap() = Some(FetchedRoot { bytes: root.clone(), db, through: *through, chain: *chain, basis: basis.clone() });
         }
@@ -361,7 +361,7 @@ mod tests {
         let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), roots);
         let verifier = world.lock().unwrap().identities();
         let log = DatabaseLog::open(Arc::new(handle), verifier, None, &scope, Uuid::from_u128(1));
-        log.heads.create(&log.db, Bytes::from_static(b"root")).await.unwrap();
+        log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"root"))).await.unwrap();
         Fixture { registers: Registers::new(Arc::new(MemoryStore::default())), cell: Cell::new("cell"), log }
     }
 
@@ -385,7 +385,7 @@ mod tests {
         let moved = decision(2, 5);
         assert_eq!(x.ask(moved.clone(), TerminalMode::Order).await, TerminalReply::Refused(TerminalRefusal::HeadMoved { position: 0 }));
         assert_eq!(x.ask(moved.clone(), TerminalMode::ReplayOnly).await, TerminalReply::NoDecision, "a refused key holds no decision");
-        assert!(matches!(x.log.head().await.unwrap().value, logkeeper_contract::Head::Cold { .. }), "a refusal changes nothing");
+        assert!(matches!(x.log.head().await.unwrap().value, logkeeper_contract::Head::Cold(..)), "a refusal changes nothing");
         let at_head = decision(2, 0);
         assert_eq!(x.ask(at_head.clone(), TerminalMode::Order).await, TerminalReply::Sealed(at_head.clone()));
         assert_eq!(x.ask(at_head.clone(), TerminalMode::ReplayOnly).await, TerminalReply::Sealed(at_head.clone()));

@@ -6,15 +6,16 @@
 use std::{
     collections::HashMap,
     io,
-    sync::{Arc, Mutex, OnceLock},
+    num::NonZeroUsize,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use logkeeper::{
-    HintDiscovery, HintStore, KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, MemberLookup, NODE_BUCKETS, RegisterStore,
+    KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, RegisterStore,
 };
-use logkeeper_contract::{CellId, IdentityVerifier, KeeperId, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE};
-use logkeeper_net::{CaIdentityVerifier, Transport};
+use logkeeper_contract::{CellId, IdentityVerifier, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
+use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 
 use crate::scoped_head::{CutCodec, ScopedHeadRegisters};
 
@@ -23,21 +24,20 @@ use crate::scoped_head::{CutCodec, ScopedHeadRegisters};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scale {
     /// `b`: the hash points of each zone a node reads, one leaf each.
-    pub node_buckets: usize,
+    pub node_buckets: NonZeroUsize,
     /// How long `Clock::bounded_time` reuses a witnessed interval.
     pub witness_reuse: Duration,
 }
 
 impl Default for Scale {
     fn default() -> Self {
-        Self { node_buckets: NODE_BUCKETS, witness_reuse: WITNESS_REUSE }
+        Self { node_buckets: NonZeroUsize::new(NODE_BUCKETS).expect("positive default bucket count"), witness_reuse: WITNESS_REUSE }
     }
 }
 
 impl Scale {
-    /// `config` reading `self.node_buckets` leaves per zone and reusing witnessed time for `self.witness_reuse`.
+    /// Clock policy for the clients that share this directory.
     pub fn log_config(&self, mut config: LogConfig) -> LogConfig {
-        config.node_buckets = self.node_buckets;
         config.witness_reuse = self.witness_reuse;
         config
     }
@@ -46,13 +46,13 @@ impl Scale {
 /// The cell's zones, where a node reads keeper hints: nothing lists them (SCALE-v1.1 S8), so a node is told them.
 /// At least one, each named, sorted and without duplicates.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Zones(Vec<String>);
+pub struct Zones(Vec<Zone>);
 
 impl Zones {
     /// `None` for no zone or an unnamed one.
     pub fn new(zones: impl IntoIterator<Item = String>) -> Option<Self> {
-        let mut zones: Vec<String> = zones.into_iter().collect();
-        if zones.is_empty() || zones.iter().any(String::is_empty) {
+        let mut zones: Vec<Zone> = zones.into_iter().map(Zone::new).collect::<Option<_>>()?;
+        if zones.is_empty() {
             return None;
         }
         zones.sort();
@@ -60,27 +60,9 @@ impl Zones {
         Some(Self(zones))
     }
 
-    pub fn names(&self) -> &[String] {
+    pub fn names(&self) -> &[Zone] {
         &self.0
     }
-}
-
-/// The cell's keeper discovery, which every pool log's transport locates keepers through (Logkeeper's
-/// [`HintDiscovery`]): the addresses its [`KeeperDirectory`]'s refreshes learn, each until its hint expires, and else
-/// a [`MemberLookup`] over the same hints, which resolves a keeper outside the node's leaves, such as a member of a
-/// segment another node placed. No keeper is configured, so nothing is seeded.
-pub fn keeper_discovery(hints: Arc<dyn HintStore>, cell: &str, zones: &Zones) -> Arc<HintDiscovery> {
-    let discovery = HintDiscovery::new(std::iter::empty::<(KeeperId, String)>())
-        .with_lookup(Arc::new(MemberLookup::new(hints, cell.to_owned())));
-    discovery.set_zones(zones.names().to_vec());
-    Arc::new(discovery)
-}
-
-/// The cell's one keeper directory, shared by its pool logs: it reads `hints` of `cell`'s `zones` at
-/// `hint/<cell>/<zone>/b<prefix>/<keeper>` (no keeper roster, and nothing listed: a refresh reads the leaves of the
-/// node's own hash points) and teaches `discovery`, the one the transport locates through, what each refresh reads.
-pub fn keeper_directory(hints: Arc<dyn HintStore>, cell: &str, zones: &Zones, discovery: Arc<HintDiscovery>) -> Arc<KeeperDirectory> {
-    Arc::new(KeeperDirectory::new(hints, cell.to_owned(), zones.names().to_vec(), discovery))
 }
 
 /// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
@@ -92,7 +74,7 @@ pub fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
 
 /// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
 /// the caller's key and `{cell, pool}` from it; [`renew`] swaps the chain in place.
-pub fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<HintDiscovery>) -> io::Result<Arc<dyn Transport>> {
+pub fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<dyn Discovery>) -> io::Result<Arc<dyn Transport>> {
     Ok(logkeeper_net::connect(super::transport_identity(identity)?, discovery))
 }
 
@@ -103,13 +85,18 @@ pub fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) 
     transport.renew(super::transport_identity(identity)?)
 }
 
+/// How the tier places new segments across its pool clients.
+pub enum Placement {
+    Static(Vec<Member>),
+    Hints(Arc<KeeperDirectory>),
+}
+
 /// One node's Logkeeper clients on the log tier of its cell, one per pool.
 pub struct LogTier {
     port: Arc<dyn KeeperPort>,
     registers: Arc<ScopedHeadRegisters>,
     cut_codec: Option<CutCodec>,
-    /// The keepers a pool's client places on until its first refresh ([`LogTier::refresh_keepers`]).
-    keepers: KeeperSet,
+    placement: Placement,
     cell: CellId,
     config: LogConfig,
     verifier: Arc<dyn IdentityVerifier>,
@@ -118,20 +105,17 @@ pub struct LogTier {
     /// What every client fetches a checkpoint's root through when it verifies one.
     roots: Arc<dyn RootFetch>,
     pools: Mutex<HashMap<PoolId, Arc<Log>>>,
-    /// The cell's keeper directory, from the first [`LogTier::refresh_keepers`]: a pool client opened after it is
-    /// refreshed through it at once.
-    directory: OnceLock<Arc<KeeperDirectory>>,
 }
 
 impl LogTier {
-    /// Segments through `port` on `keepers`, heads in `registers`, written under `config`, fence certificates checked
+    /// Segments through `port` under `placement`, heads in `registers`, written under `config`, fence certificates checked
     /// under `verifier` ([`ca_verifier`] in production), segment keys in `segment_keys`, and checkpoint roots fetched
     /// through `roots`. `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         port: Arc<dyn KeeperPort>,
         registers: Arc<dyn RegisterStore>,
-        keepers: Vec<Member>,
+        placement: Placement,
         cell: CellId,
         quiet_ms: u64,
         config: LogConfig,
@@ -145,18 +129,21 @@ impl LogTier {
         }
         config.validate().map_err(invalid)?;
         Ok(Self {
-            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), keepers: KeeperSet::new(keepers), cell, config, verifier, segment_keys, roots,
-            cut_codec: None, pools: Mutex::default(), directory: OnceLock::new(),
+            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, config, verifier, segment_keys, roots,
+            cut_codec: None, pools: Mutex::default(),
         })
     }
 
-    /// Refreshes every open pool client through the cell's `directory`, `own` (the pool the node writes) first, opening
+    /// Refreshes every open pool client through the cell's directory, `own` (the pool the node writes) first, opening
     /// it if need be: each reads the leaves of this node's hash points (GETs only, `node_buckets × zones` in steady state,
     /// whatever the size of the cell), teaches the shared discovery their live addresses, and places new segments on
-    /// their eligible keepers, which a draining keeper is not. Returns how many are eligible. From the first, a pool
-    /// client opened between refreshes is refreshed through `directory` as it opens ([`LogTier::log`]).
-    pub async fn refresh_keepers(&self, directory: &Arc<KeeperDirectory>, own: &PoolId) -> io::Result<usize> {
-        let own = self.log(own)?;
+    /// their eligible keepers. Returns how many are eligible. A pool client opened between refreshes starts a refresh
+    /// when it opens ([`LogTier::log`]).
+    pub async fn refresh_keepers(&self, own: &PoolId) -> io::Result<usize> {
+        let Placement::Hints(directory) = &self.placement else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "keeper refresh requires hint placement"));
+        };
+        let (own, _) = self.open_pool(own)?;
         let eligible = directory.refresh(&own).await?;
         let others: Vec<Arc<Log>> = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).values()
             .filter(|log| !Arc::ptr_eq(log, &own))
@@ -165,7 +152,6 @@ impl LogTier {
         for log in others {
             directory.refresh(&log).await?;
         }
-        let _ = self.directory.set(Arc::clone(directory));
         Ok(eligible)
     }
 
@@ -189,18 +175,29 @@ impl LogTier {
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 
     /// This process's client on `pool`'s heads and segments: the same client for the process's life. A client opened
-    /// once the tier has a directory is refreshed through it at once, on the caller's runtime, so it never places on
-    /// the members the tier was built with; until that refresh lands it places nowhere.
+    /// with hint placement starts a refresh on the caller's runtime. Its placement set starts empty.
     pub fn log(&self, pool: &PoolId) -> io::Result<Arc<Log>> {
+        let (client, opened) = self.open_pool(pool)?;
+        if opened && let Placement::Hints(directory) = &self.placement
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let client = Arc::clone(&client);
+            let directory = Arc::clone(directory);
+            // A failed read leaves it to the next timed refresh.
+            runtime.spawn(async move { let _ = directory.refresh(&client).await; });
+        }
+        Ok(client)
+    }
+
+    fn open_pool(&self, pool: &PoolId) -> io::Result<(Arc<Log>, bool)> {
         let mut pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(log) = pools.get(pool) {
-            return Ok(Arc::clone(log));
+            return Ok((Arc::clone(log), false));
         }
-        let directory = self.directory.get().cloned();
-        let keepers = match directory {
-            Some(_) => KeeperSet::new(Vec::new()),
-            None => self.keepers.clone(),
-        };
+        let keepers = KeeperSet::new(match &self.placement {
+            Placement::Static(members) => members.clone(),
+            Placement::Hints(_) => Vec::new(),
+        });
         let registers = Arc::new(self.registers.for_pool());
         let client = Log::new(
             Arc::clone(&self.port), registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
@@ -209,12 +206,7 @@ impl LogTier {
         let client = Arc::new(client);
         if let Some(codec) = self.cut_codec { registers.bind_log(&client, codec); }
         pools.insert(pool.clone(), Arc::clone(&client));
-        if let (Some(directory), Ok(runtime)) = (directory, tokio::runtime::Handle::try_current()) {
-            let opened = Arc::clone(&client);
-            // A failed read leaves it to the next timed refresh.
-            runtime.spawn(async move { let _ = directory.refresh(&opened).await; });
-        }
-        Ok(client)
+        Ok((client, true))
     }
 }
 

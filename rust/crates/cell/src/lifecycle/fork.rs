@@ -258,7 +258,7 @@ impl CellLifecycle {
                 self.head(db).await?.ok_or_else(|| write_error(error))?
             }
             Err(error @ WriteError::Definite(logkeeper_contract::Refusal::Exists)) => {
-                self.head(db).await?.filter(|head| matches!(&head.value, logkeeper_contract::Head::Cold { root, basis, .. }
+                self.head(db).await?.filter(|head| matches!(&head.value, logkeeper_contract::Head::Cold(logkeeper_contract::ColdImage { root, basis, .. })
                     if *root == point.fork_root && *basis == point.basis)).ok_or_else(|| write_error(error))?
             }
             Err(error) => return Err(write_error(error)),

@@ -378,7 +378,7 @@ impl CellLifecycle {
         self.arm(&awake, None).await?;
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over it, and
         // the parking node, which alone cached them, may be gone.
-        if let (Head::Cold { .. }, Some(roots)) = (&current.value, &self.logs.parent_roots) {
+        if let (Head::Cold(..), Some(roots)) = (&current.value, &self.logs.parent_roots) {
             roots.remember(self.db_log(db).db, &current.value, self.own.verifier.as_ref());
         }
         // The writer is always the sealer (API-v1 OQ-4): the seal returns this node's capability to write the segment.
@@ -435,13 +435,13 @@ impl CellLifecycle {
                 return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
                     format!("{db} has not reached the subscribed park")));
             }
-            if head.is_some_and(|(head, epoch)| epoch == expected && matches!(head.value, Head::Cold { .. })) {
+            if head.is_some_and(|(head, epoch)| epoch == expected && matches!(head.value, Head::Cold(..))) {
                 self.wake_parked_version(db, expected).await?;
             }
         } else {
             let (head, epoch) = head.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
                 format!("{db} has not arrived in this pool")))?;
-            if matches!(head.value, Head::Cold { .. }) && let Some(watch) = &self.storage.source_watch {
+            if matches!(head.value, Head::Cold(..)) && let Some(watch) = &self.storage.source_watch {
                 watch.restore_source_watch(db, epoch).await?;
             }
         }
@@ -637,7 +637,7 @@ impl CellLifecycle {
         if !batch_seal.holds(at) {
             return Ok(None);
         }
-        match self.db_log(db).reads.genesis(header.id(), &header.members).await {
+        match self.db_log(db).segments.genesis(header.id(), &header.members).await {
             Ok(segment) => Ok(Some(rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) })),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
             Err(refusal) => Err(log_error(refusal)),
@@ -651,7 +651,7 @@ impl CellLifecycle {
     /// `Cold`, and the next writer, which finds the segment from its genesis's checkpoint, drops it. Nothing is dropped
     /// after a failed or ambiguous seal, since no `Cold` head is confirmed.
     async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
-        let Head::Cold { .. } = &parked.value else { return Ok(()) };
+        let Head::Cold(..) = &parked.value else { return Ok(()) };
         let coverage = parked.value.checkpoint()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
         // Idempotent: an unknown outcome is the park's refusal, and the next writer drops the segment again.
@@ -860,7 +860,7 @@ impl CellLifecycle {
                     basis => child.adopt_fork(point.fork_root, basis).await.map(drop).map_err(write_error)?,
                 }
             }
-            Some(Versioned { value: Head::Cold { .. }, .. }) => {}
+            Some(Versioned { value: Head::Cold(..), .. }) => {}
             Some(_) => return Err(successor_ended(successor)),
         }
         self.prepared(successor).await
@@ -905,7 +905,7 @@ impl CellLifecycle {
             }
             Loss::Refused(refused) => return Err(refused),
         };
-        if !matches!(self.head(successor).await?, Some(Versioned { value: Head::Cold { .. }, .. })) {
+        if !matches!(self.head(successor).await?, Some(Versioned { value: Head::Cold(..), .. })) {
             self.clear_fork_timer(successor).await;
             return Err(successor_ended(successor));
         }
@@ -1032,7 +1032,7 @@ fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_types::wri
 
 /// Keep the checkpoint before a park drops its segment or a terminal decision replaces the parked head.
 async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>, writer_epoch: u64) -> Result<()> {
-    let Head::Cold { through, .. } = &head.value else { return Ok(()) };
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = &head.value else { return Ok(()) };
     let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
     if *through == Lsn(0) || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { genesis, .. } if *through < genesis.base) {
         return Ok(());

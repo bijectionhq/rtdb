@@ -14,7 +14,7 @@ use crate::registers::due::DueKind;
 use crate::registers::route::Tier;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{
-    Checkpoint, DbId, Digest32, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
+    Checkpoint, DbId, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_types::log_address;
@@ -85,7 +85,7 @@ pub fn place(current: &Versioned<Head>, me: KeyDigest) -> Place {
         Head::End { .. } => Place::Ended { moved: None },
         Head::Hot { writer, .. } if *writer != me => Place::Writer(*writer),
         Head::Hot { .. } => Place::Here,
-        Head::Cold { root, .. } => Place::Parked { version: current.version, root: root.clone() },
+        Head::Cold(logkeeper_contract::ColdImage { root, .. }) => Place::Parked { version: current.version, root: root.clone() },
     }
 }
 
@@ -143,7 +143,7 @@ pub enum Unbound {
 
 pub fn unbound(current: Option<&Versioned<Head>>) -> Unbound {
     match current {
-        Some(Versioned { version, value: Head::Cold { through, .. }, .. }) => Unbound::End { version: *version, through: *through },
+        Some(Versioned { version, value: Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }), .. }) => Unbound::End { version: *version, through: *through },
         Some(Versioned { value: Head::End { cause, .. }, .. }) if dropped(cause) => Unbound::Disposal,
         _ => Unbound::Nothing,
     }
@@ -370,19 +370,8 @@ pub fn moved_out(to: (PoolId, DbId)) -> Next {
     Next::End(Ending::Moved { to, checkpoint: None })
 }
 
-/// What a pool move's `B` adopts from `A`'s `End`: the head `head/<B>/<db> = Cold{root, through: end}`, carrying the
-/// `End`'s chain, basis and last masking position on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MovedIn {
-    pub root: Bytes,
-    pub end: Lsn,
-    pub chain: Digest32,
-    pub basis: RootBasis,
-    pub last_masking: Lsn,
-}
-
 /// `A`'s checked `End` of `db`, read by `B` (the pool `to`): what `B` adopts, if `A` moved `db` out to `B`.
-pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<MovedIn> {
+pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<logkeeper_contract::ColdImage> {
     let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to: moved }, last_masking } = head else {
         return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
     };
@@ -390,7 +379,7 @@ pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<MovedIn> {
     if pool_of(&pool) != *to || successor != db.0 {
         return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {to}")));
     }
-    Ok(MovedIn { root, end, chain, basis, last_masking })
+    Ok(logkeeper_contract::ColdImage { root, cut: logkeeper_contract::Cut { through: end, chain, last_masking }, basis })
 }
 
 /// Whether a timer of kind `kind` that `A` holds for a database is owed again in `B` once the database moved there: `A`'s
@@ -432,7 +421,7 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
         Head::Hot { segment, genesis, .. } => Loss::Declare { segment, genesis },
         Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if log_address::successor(&named).1 == successor.0 => Loss::Declared,
         // A retry after a refused declaration whose failover the database has since parked lands here too.
-        Head::Cold { .. } => Loss::Refused(not_lost(name, db)),
+        Head::Cold(..) => Loss::Refused(not_lost(name, db)),
         Head::End { .. } => Loss::Refused(not_hot(name)),
     }
 }

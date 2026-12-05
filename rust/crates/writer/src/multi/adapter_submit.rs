@@ -119,7 +119,7 @@ impl WriteView<'_> {
             Err(Refusal::NotFound | Refusal::Needed { .. } | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => {}
             Err(error) => return failed(error),
         }
-        match seat.log.reads.seal_holding(holding, at).await {
+        match seat.log.segments.seal_holding(holding, at).await {
             Ok(seal) => sealed(seal),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)),
             Err(error) => failed(error),

@@ -72,7 +72,7 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
 
     use logkeeper::LogConfig;
     use logkeeper_contract::{
-        CellId, EMPTY_CHAIN, Head, HeadVersion, Heads, Lsn, NoRoots, NodeId, PoolId, RootBasis, Scope, Versioned,
+        CellId, Head, HeadVersion, Heads, NoRoots, NodeId, PoolId, Scope, Versioned,
         WriteError,
     };
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
@@ -93,7 +93,7 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
             let tier = LogTier::new(
                 port,
                 Arc::new(registers),
-                keepers.members(),
+                rtdb_log::keeper::Placement::Static(keepers.members()),
                 cell.clone(),
                 u64::try_from(quiet.as_millis()).unwrap(),
                 LogConfig::new(quiet),
@@ -107,7 +107,7 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
                 &Scope { cell, pool },
                 "00000000-0000-0000-0000-000000000001".parse().unwrap(),
             );
-            let head = log.create(&db, Bytes::from_static(b"empty")).await?;
+            let head = log.birth(&db, logkeeper_contract::Birth::empty(db.db, Bytes::from_static(b"empty"))).await?;
             head.value.check_basis(&db, identities.as_ref(), None)?;
             Ok::<_, WriteError>(head)
         },
@@ -124,13 +124,7 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
         Ok(Versioned {
             version: HeadVersion(1),
             annex: Bytes::new(),
-            value: Head::Cold {
-                root: Bytes::from_static(b"empty"),
-                through: Lsn(0),
-                chain: EMPTY_CHAIN,
-                basis: RootBasis::Empty,
-                last_masking: Lsn(0),
-            },
+            value: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::from_static(b"empty"))),
         })
     );
     let deliveries: Vec<_> = run

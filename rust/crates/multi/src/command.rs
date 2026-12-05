@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -391,14 +392,11 @@ impl Arguments {
 fn scale(arguments: &Arguments) -> Result<Scale> {
     let defaults = Scale::default();
     let reuse_ms = u64::try_from(defaults.witness_reuse.as_millis()).unwrap_or(u64::MAX);
-    let scale = Scale {
-        node_buckets: arguments.number("node-buckets", defaults.node_buckets)?,
+    let node_buckets = arguments.number("node-buckets", defaults.node_buckets.get())?;
+    Ok(Scale {
+        node_buckets: NonZeroUsize::new(node_buckets).ok_or_else(|| usage("--node-buckets must be positive".into()))?,
         witness_reuse: Duration::from_millis(arguments.number("witness-reuse-ms", reuse_ms)?),
-    };
-    if scale.node_buckets == 0 {
-        return Err(usage("--node-buckets must be positive".into()));
-    }
-    Ok(scale)
+    })
 }
 
 /// `--zones`: the cell's keeper zones, comma-separated. A node always places on keeper hints, so it needs them.
@@ -435,7 +433,7 @@ mod tests {
         assert_eq!(parsed(&[]).unwrap(), Scale::default());
         assert_eq!(
             parsed(&["--node-buckets", "2", "--witness-reuse-ms", "0"]).unwrap(),
-            Scale { node_buckets: 2, witness_reuse: Duration::ZERO },
+            Scale { node_buckets: NonZeroUsize::new(2).unwrap(), witness_reuse: Duration::ZERO },
         );
         assert!(parsed(&["--node-buckets", "0"]).is_err(), "a node reads at least one leaf per zone");
         assert!(Arguments::parse("node", &["--hint-buckets".to_owned(), "8".to_owned()]).is_err(), "a zone's buckets split on their own");
@@ -448,7 +446,7 @@ mod tests {
             keeper_zones(&Arguments::parse("node", &options)?)
         }
 
-        assert_eq!(parsed(&["--zones", "use1-az2,use1-az1,use1-az4"]).unwrap().names(), ["use1-az1", "use1-az2", "use1-az4"]);
+        assert_eq!(parsed(&["--zones", "use1-az2,use1-az1,use1-az4"]).unwrap().names().iter().map(|zone| zone.as_str()).collect::<Vec<_>>(), ["use1-az1", "use1-az2", "use1-az4"]);
         assert_eq!(parsed(&[]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES);
         assert_eq!(parsed(&["--zones"]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES, "a flag with no value");
         assert_eq!(parsed(&["--zones", "use1-az1,,use1-az2"]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES, "an unnamed zone");

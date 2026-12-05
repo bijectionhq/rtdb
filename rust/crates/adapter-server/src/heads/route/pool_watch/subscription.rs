@@ -273,7 +273,7 @@ mod tests {
 
         host.lifecycle.park(db).await.unwrap();
         let parked = host.db(db).head().await.unwrap();
-        assert!(matches!(parked.value, Head::Cold { .. }));
+        assert!(matches!(parked.value, Head::Cold(..)));
         assert!(host.lifecycle.version(db).is_none());
         subscriber.changed(proto::PoolWatchChange {
             database_id: database_id.clone(),

@@ -111,7 +111,7 @@ impl crate::DatabaseLog {
             if matches!(&current.genesis.predecessor, Predecessor::Root { basis: RootBasis::Fork { .. }, .. }) {
                 return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some);
             }
-            segment = match self.reads.predecessor(&current).await {
+            segment = match self.segments.predecessor(&current).await {
                 Ok(older) => older,
                 Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => None,
                 Err(error) => return Err(crate::log_anomaly(error)),
@@ -128,7 +128,7 @@ impl crate::DatabaseLog {
         }
         let segment = SegmentRef::new(birth.witness.genesis.clone());
         let at = segment.genesis.base;
-        let page = match self.reads.read(&segment, at, 1).await {
+        let page = match self.segments.read(&segment, at, 1).await {
             Ok(page) => page,
             Err(logkeeper_contract::Refusal::NotFound | logkeeper_contract::Refusal::Punctured | logkeeper_contract::Refusal::Trimmed { .. }) => return Ok(None),
             Err(error) => return Err(crate::log_anomaly(error)),
@@ -144,11 +144,11 @@ impl crate::DatabaseLog {
     pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<rtdb_types::sealed_frame::SealedFrames> {
         use rtdb_types::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
-        let batch = self.reads.plain_batch(segment, at).await.map_err(crate::log_anomaly)?;
+        let batch = self.segments.plain_batch(segment, at).await.map_err(crate::log_anomaly)?;
         let mut next = Lsn(batch.seal.previous_last.0.checked_add(1).ok_or_else(invalid)?);
         let mut openings = Vec::new();
         while next <= batch.seal.last {
-            let page = self.reads.read(segment, next, (batch.seal.last.0 - next.0 + 1) as usize)
+            let page = self.segments.read(segment, next, (batch.seal.last.0 - next.0 + 1) as usize)
                 .await.map_err(crate::log_anomaly)?;
             if page.records.is_empty() { return Err(invalid()); }
             for (position, record) in page.records {

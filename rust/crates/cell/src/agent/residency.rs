@@ -495,7 +495,7 @@ impl Residency {
         checked(&log, &previous)?;
         // The woken segment continues the parked end and chain: Logkeeper's seal from `Cold` names it by the head's
         // basis, `Empty` from an empty birth, the checkpoint itself, or the root for a fork, re-root or loss.
-        if let Head::Cold { through, chain, .. } = &previous
+        if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &previous
             && !match &segment.genesis.predecessor {
                 Predecessor::Empty => through.0 == 0,
                 Predecessor::Checkpoint(checkpoint) => checkpoint.through == *through && checkpoint.chain == *chain,
@@ -506,7 +506,7 @@ impl Residency {
             return Err(Anomaly::fault("rtdb/root-mismatch", "The woken segment does not continue the parked head's end and chain"));
         }
         let won = match previous {
-            cold @ Head::Cold { .. } => Won {
+            cold @ Head::Cold(..) => Won {
                 log, writer, version: won.version,
                 root: ColdImage::of_cold_head(&cold).ok_or_else(|| Anomaly::fault("rtdb.multi/open", "A Cold head names no root"))?,
                 tail: Vec::new(),
@@ -906,7 +906,7 @@ mod handoff_tests {
         let (old, successor) = (node(old_key), node(new_key));
         let db = Db(uuid::Uuid::new_v4());
         let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
-        let created = old.heads.create(&old_db.db, Bytes::from_static(b"empty")).await.expect("create");
+        let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
         let woken = old.heads.seal(&old_db.db, created.version, Next::Hot { checkpoint: None }).await.expect("wake");
         let segment = woken.head().value.segment().expect("hot");
         // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.

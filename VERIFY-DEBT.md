@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(reclaim): authenticate edge coverage in the ledger revision` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-reclaim certified_ranges_join_adjacent_coverage_without_inventing_edges_at_gaps`, `cargo test --locked -p rtdb-reclaim disposal_requires_intake_certified_at_the_current_cut`, `cargo test --locked -p rtdb-reclaim the_ledger_refuses_old_revisions_without_certified_history` and the reclaim grant, trim and clip cases.
+- `refactor(log): cut RTDB over to Logkeeper birth and read roles` (lk-pin). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log keeper::tier`, `cargo test --locked -p rtdb-log fresh::tests`, `cargo test --locked -p rtdb-cell test_logkeeper`, `cargo test --locked -p rtdb-format format_151_predates_the_keeper_fence_state_cutover` and `cargo test --locked -p rtdb-simulation the_pinned_keeper_rejects_the_previous_fence_state_encoding`. Check the changed host, writer and test targets together against the pin.
 
 - `fix(reclaim): retain objects under unknown generation coverage` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-reclaim placed_anchors_and_cursors_preserve_identity_without_certifying_ranges`, `cargo test --locked -p rtdb-erasure collection_reports_each_object_retained_by_unknown_coverage_once` and `cargo test --locked -p rtdb-metrics reclaim_unknown_bytes_is_a_per_database_gauge`. Certified edge ranges and intake watermarks refine the conservative projection.
 

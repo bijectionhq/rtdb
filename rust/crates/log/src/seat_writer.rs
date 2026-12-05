@@ -10,7 +10,7 @@ use std::{
 };
 
 use logkeeper_contract::{
-    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, Head, Lsn, ReadResult, Reads, Record, Refusal, SegmentId, SegmentRef,
+    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, Head, Lsn, ReadResult, SegmentReads, Record, Refusal, SegmentId, SegmentRef,
     WriteError, WriteResult, Writer,
 };
 use tokio::{sync::RwLock, time::Instant};
@@ -156,7 +156,7 @@ impl SeatWriter {
         (elapsed.checked_add(margin)? < quiet && !stand.fence_seen() && !writer.needs_reseal()).then_some(deadline)
     }
 
-    /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
+    /// SegmentReads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
     pub async fn observe_head(&self, log: &DatabaseLog) -> ReadResult<(u64, bool)> {
         let _held = self.held.read().await;
         let (head, recorded_epoch) = log.head_with_epoch().await?;
@@ -234,7 +234,7 @@ impl SeatWriter {
 
     /// Whether the seat may roll in place: no call on its segment was answered `Fenced` or left `Unknown`, and the
     /// keepers answer the segment unfenced. A seat for which this is false seals onward by teardown, never in place.
-    pub async fn unfenced(&self, reads: &dyn Reads) -> bool {
+    pub async fn unfenced(&self, reads: &dyn SegmentReads) -> bool {
         let stand = self.stand();
         if stand.fence_seen() { return false; }
         match reads.query(&stand.segment).await {
@@ -357,7 +357,7 @@ mod tests {
         let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
         let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
         let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
-        let born = log.create(&db, bytes::Bytes::from_static(b"root")).await.unwrap();
+        let born = log.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
         match log.seal(&db, born.version, logkeeper_contract::Next::Hot { checkpoint: None }).await.unwrap() {
             Sealed::Hot { writer, .. } => (world, log, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
@@ -460,7 +460,7 @@ mod tests {
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {
                 let db = self.inner.segment().db().clone();
-                let head = Reads::head(&self.fencer, &db).await.unwrap().expect("a head");
+                let head = logkeeper_contract::HeadReads::head(&self.fencer, &db).await.unwrap().expect("a head");
                 match self.fencer.seal(&db, head.version, Next::Hot { checkpoint: None }).await.expect("the fencer's seal wins") {
                     Sealed::Hot { .. } => {}
                     Sealed::Settled(head) => panic!("a failover installs a segment, not {head:?}"),
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(stand.segment.genesis.base, Lsn(first.0 + 1));
         assert_eq!(stand.tail.iter().map(|segment| segment.id).collect::<Vec<_>>(), vec![old.id]);
         assert_eq!(stand.floor(), old.genesis.base, "reads still reach the old segment");
-        let Some(Head::Hot { segment, .. }) = Reads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
+        let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, stand.segment.id, "the roll's CAS installed the fresh segment");
 
         assert_eq!(writer.roll(old.id, None).await, Ok(first), "a second roll off the same segment rolls nothing");
@@ -543,8 +543,8 @@ mod tests {
         let fresh = writer.segment();
         assert_ne!(fresh.id, old.id);
         assert_eq!(fresh.genesis.base, second);
-        assert_eq!(Reads::query(&log, &old).await.unwrap().commit, first, "the old segment holds nothing of the expired batch");
-        assert_eq!(Reads::query(&log, &fresh).await.unwrap().commit, second, "the fresh segment holds it once");
+        assert_eq!(SegmentReads::query(&log, &old).await.unwrap().commit, first, "the old segment holds nothing of the expired batch");
+        assert_eq!(SegmentReads::query(&log, &fresh).await.unwrap().commit, second, "the fresh segment holds it once");
     }
 
     #[tokio::test]
@@ -557,7 +557,7 @@ mod tests {
         let stand = writer.stand();
         assert_eq!(stand.segment.id, old.id, "the seat still writes the old segment");
         assert!(stand.tail.is_empty());
-        let Some(Head::Hot { segment, .. }) = Reads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
+        let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, old.id, "the head is unchanged");
         assert_eq!(writer.append(old.genesis.base, record()).await.map(|appended| appended.end), Ok(old.genesis.base),
             "the capability came back and appends on");
@@ -581,11 +581,11 @@ mod tests {
         assert_ne!(stand.segment.id, old.id, "the seat writes a fresh segment");
         assert_eq!(stand.tail.iter().map(|segment| segment.id).collect::<Vec<_>>(), vec![old.id], "the old segment joins the tail");
         if end == in_flight {
-            assert_eq!(Reads::query(&log, &old).await.unwrap().commit, in_flight, "it landed before the roll, on the old segment");
+            assert_eq!(SegmentReads::query(&log, &old).await.unwrap().commit, in_flight, "it landed before the roll, on the old segment");
         } else {
             assert_eq!(end, first, "the roll recovered the old segment's end");
             assert_eq!(stand.segment.genesis.base, in_flight);
-            assert_eq!(Reads::query(&log, &stand.segment).await.unwrap().commit, in_flight, "it waited for the roll and landed on the fresh segment");
+            assert_eq!(SegmentReads::query(&log, &stand.segment).await.unwrap().commit, in_flight, "it waited for the roll and landed on the fresh segment");
         }
         assert!(!writer.needs_reseal(), "the fresh segment is young");
     }
@@ -638,11 +638,11 @@ mod tests {
 
         assert!(!writer.unfenced(&log).await, "a lost CAS marks the seat fenced, so it never rolls in place again");
         assert_eq!(writer.stand().segment.id, old.id, "nothing was installed for the seat");
-        let Some(Head::Hot { segment, genesis, .. }) = Reads::head(&log, old.db()).await.unwrap().map(|head| head.value)
+        let Some(Head::Hot { segment, genesis, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value)
         else { panic!("the fencer's head is awake") };
         assert_ne!(segment, old.id, "the fencer's head stands");
         assert_eq!(genesis.predecessor_end(), after_check, "the fencer's fence recovered every append, so none is lost");
-        assert_eq!(Reads::query(&log, &old).await.unwrap().commit, after_check, "and none was sent again");
+        assert_eq!(SegmentReads::query(&log, &old).await.unwrap().commit, after_check, "and none was sent again");
     }
 
     #[tokio::test]
@@ -658,7 +658,7 @@ mod tests {
         assert_eq!(writer.roll(old.id, None).await, Err(WriteError::Definite(Refusal::Fenced)), "no roll in place");
         assert_eq!(writer.stand().segment.id, old.id);
         assert!(writer.holds().await, "the capability stays for the teardown to withdraw");
-        let Some(Head::Hot { segment, .. }) = Reads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
+        let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, old.id, "the head is unchanged");
     }
 }

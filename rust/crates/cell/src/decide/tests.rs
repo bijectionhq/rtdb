@@ -12,7 +12,7 @@ fn cold(version: u64) -> Versioned<Head> {
     Versioned {
         version: HeadVersion(version),
         annex: Bytes::new(),
-        value: Head::Cold { root: root(), through: Lsn(3), chain: [0; 32], basis: RootBasis::Empty, last_masking: Lsn(0) },
+        value: Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) }, root: root(), basis: RootBasis::Empty }),
     }
 }
 
@@ -161,7 +161,7 @@ fn a_loss_needs_two_named_members_confirmed_terminated() {
     assert!(!LossEvidence { keepers: vec![1, 1], ..evidence() }.is_complete());
     assert!(!LossEvidence { confirmed: false, ..evidence() }.is_complete());
     assert!(!LossEvidence { statement: " ".into(), ..evidence() }.is_complete());
-    let members = [1, 2, 3].map(|keeper| Member { keeper: KeeperId(keeper), zone: "z".into() });
+    let members = [1, 2, 3].map(|keeper| Member { keeper: KeeperId(keeper), zone: logkeeper_contract::Zone::new("z").unwrap() });
     assert!(names_two(&members, &[1, 3, 9]));
     assert!(!names_two(&members, &[1, 9]));
     assert!(!sealed_by_quorum(&Predecessor::Empty, &[1, 2]));

@@ -570,7 +570,7 @@ mod tests {
         let p = test_pool("p");
         let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
         let db = Db(uuid::Uuid::new_v4());
-        x.log.heads.create(&x.db(db).db, bytes::Bytes::from_static(b"empty")).await.expect("head");
+        x.log.heads.birth(&x.db(db).db, logkeeper_contract::Birth::empty(x.db(db).db.db, bytes::Bytes::from_static(b"empty"))).await.expect("head");
         x.lifecycle.end_unbound(db, None).await.expect("a create abandoned before its name bound ends its head");
         let dispose = |registers: &Registers| {
             let (registers, p) = (registers.clone(), p.clone());

@@ -98,7 +98,7 @@ impl WriteView<'_> {
     }
 
     async fn original_batch_seal(log: &DatabaseLog, segment: &SegmentRef, at: Lsn) -> Result<Option<BatchSeal>> {
-        match log.reads.seal_holding(segment, at).await {
+        match log.segments.seal_holding(segment, at).await {
             Ok(seal) => Ok(Some(seal)),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
             Err(error) => Err(log_error(error)),
@@ -142,7 +142,7 @@ impl WriteView<'_> {
     }
     pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
         let roots = self.database.options.domain_storage.parent_roots();
-        logkeeper_contract::admit_drop(log.reads.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
+        logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
             .await.map_err(log_error)?;
         self.puncture_segment_records(log, segment, coverage.through).await
     }
@@ -151,7 +151,7 @@ impl WriteView<'_> {
         let mut next = segment.genesis.base;
         let mut batch = None::<logkeeper_contract::PlainBatch>;
         while next <= through {
-            let page = match log.reads.read(segment, next, ARCHIVE_PAGE).await {
+            let page = match log.segments.read(segment, next, ARCHIVE_PAGE).await {
                 Ok(page) => page,
                 Err(Refusal::Punctured | Refusal::NotFound) => return Ok(()),
                 Err(error) => return Err(log_error(error)),
@@ -160,7 +160,7 @@ impl WriteView<'_> {
             for (at, record) in page.records {
                 if at != next || at > through { return Err(invalid_evidence()); }
                 if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
-                    batch = Some(log.reads.plain_batch(segment, at).await.map_err(log_error)?);
+                    batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
                 self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
                 next = rtdb_log::segment_log::next(at)?;
@@ -190,7 +190,7 @@ impl super::MultiDatabase {
             let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database);
             if end.0 < floor.position || archive.contains(archive_range(segment, end)).await? { continue; }
             while next <= through {
-                let page = seat.log.reads.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
+                let page = seat.log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
                 let start = next;
                 for (at, record) in page.records.into_iter().take_while(|(at, _)| *at <= through) {
                     if at != next { return Err(invalid_evidence()); }

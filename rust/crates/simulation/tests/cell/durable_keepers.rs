@@ -10,7 +10,7 @@ use bytes::Bytes;
 use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
 use logkeeper_contract::{
     BoxFuture, Caller, CellId, Clock, DbRef, DurablePoint, EMPTY_CHAIN, EndCause, Ending, Head, HeadVersion, Heads,
-    KeeperId, KeyDigest, LossEvidence, Lsn, Member, Next, NoRoots, NodeId, PoolId, Reads, Record, Refusal, RootBasis,
+    KeeperId, KeyDigest, LossEvidence, Lsn, Member, Next, NoRoots, NodeId, PoolId, SegmentReads, Record, Refusal, RootBasis,
     Scope, Sealed, SegmentId, TimeWitness, WriteError, chain_base, chain_fold,
 };
 use logkeeper_keeper::{SegmentStore, StoreSettings};
@@ -29,6 +29,26 @@ use rtdb_types::Timestamp;
 use tokio::time::Instant;
 
 const QUIET_MS: u64 = 1_000;
+
+#[test]
+fn the_pinned_keeper_rejects_the_previous_fence_state_encoding() {
+    let files = [
+        ("wal-00000000000000000001", [b"LKSEGW25".as_slice(), &[0xE9], &1u64.to_be_bytes()].concat()),
+        ("checkpoint", [b"LKCUT006".as_slice(), &[0xE9]].concat()),
+        ("slots/00000000000000000000000000000001.snap", [b"LKSLOT06".as_slice(), &[0xE9]].concat()),
+    ];
+    for (name, bytes) in files {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("slots")).unwrap();
+        std::fs::write(dir.path().join(name), bytes).unwrap();
+        let identity = logkeeper_keeper::KeeperIdentity::unsigned(
+            KeeperId(1), logkeeper_contract::Zone::new("zone-1").unwrap(), None,
+        );
+        let error = SegmentStore::open(dir.path(), StoreSettings::new(identity, QUIET_MS)).err().unwrap();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("unsupported"), "{name}: {error}");
+    }
+}
 
 fn database(caller: &Caller, id: &str) -> DbRef {
     db_ref(&caller.scope, id.parse().unwrap())
@@ -64,10 +84,10 @@ impl ScheduledKeepers {
         let mut keepers = HashMap::with_capacity(members.len());
         for member in members {
             let keeper = member.keeper;
-            let mut settings = StoreSettings::new(keeper, &member.zone, QUIET_MS);
-            settings.identity = Some(Arc::new(identities.issue(keeper)));
-            settings.verifier = Some(identities.clone());
-            settings.cell = Some(caller.scope.cell.clone());
+            let identity = logkeeper_keeper::KeeperIdentity::signed(
+                member.zone.clone(), Some(caller.scope.cell.clone()), Arc::new(identities.issue(keeper)), identities.clone(),
+            );
+            let settings = StoreSettings::new(identity, QUIET_MS);
             let clock = VirtualClock::new(
                 Instant::now(),
                 Timestamp(boot_wall(keeper)),
@@ -84,7 +104,7 @@ impl ScheduledKeepers {
                 keeper,
                 MountedKeeper {
                     store,
-                    media: KeeperMedia::new(keeper, &member.zone),
+                    media: KeeperMedia::new(keeper, member.zone.as_str()),
                 },
             );
         }
@@ -194,7 +214,7 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
     let members: Vec<_> = (1..=3)
         .map(|id| Member {
             keeper: KeeperId(id),
-            zone: format!("zone-{id}"),
+            zone: logkeeper_contract::Zone::new(format!("zone-{id}")).unwrap(),
         })
         .collect();
     let caller = Caller {
@@ -223,7 +243,7 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
                         Arc::new(MemoryRegisters::new()),
                         io,
                     )),
-                    members.clone(),
+                    rtdb_log::keeper::Placement::Static(members.clone()),
                     caller.scope.cell.clone(),
                     QUIET_MS,
                     LogConfig::new(Duration::from_millis(QUIET_MS)),
@@ -259,7 +279,7 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
                 );
 
                 let db = database(caller, "00000000-0000-0000-0000-000000000001");
-                let cold = log.create(&db, Bytes::from_static(b"empty")).await.unwrap();
+                let cold = log.birth(&db, logkeeper_contract::Birth::empty(db.db, Bytes::from_static(b"empty"))).await.unwrap();
                 let Sealed::Hot { writer, .. } = log
                     .seal(&db, cold.version, Next::Hot { checkpoint: None })
                     .await
@@ -312,7 +332,7 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
                             .iter()
                             .map(|member| KeeperCopy {
                                 keeper: member.keeper,
-                                zone: member.zone.clone(),
+                                zone: member.zone.as_str().to_owned(),
                             })
                             .collect(),
                     })
@@ -379,7 +399,7 @@ fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
     let members: Vec<_> = (1..=3)
         .map(|id| Member {
             keeper: KeeperId(id),
-            zone: format!("zone-{id}"),
+            zone: logkeeper_contract::Zone::new(format!("zone-{id}")).unwrap(),
         })
         .collect();
     let identities = Arc::new(TestIdentities::new());
@@ -405,7 +425,7 @@ fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
                     Arc::new(MemoryRegisters::new()),
                     io,
                 )),
-                members,
+                rtdb_log::keeper::Placement::Static(members),
                 caller.scope.cell.clone(),
                 QUIET_MS,
                 LogConfig::new(Duration::from_millis(QUIET_MS)),
@@ -420,7 +440,7 @@ fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
             let db = database(&caller, "00000000-0000-0000-0000-000000000001");
             let successor = database(&caller, "00000000-0000-0000-0000-000000000002");
             let root = Bytes::from_static(b"birth root");
-            let cold = log.create(&db, root.clone()).await.unwrap();
+            let cold = log.birth(&db, logkeeper_contract::Birth::empty(db.db, root.clone())).await.unwrap();
             let (hot, writer) = log
                 .seal(&db, cold.version, Next::Hot { checkpoint: None })
                 .await
@@ -433,7 +453,7 @@ fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
                 .unwrap();
             assert_eq!(appended.end, Lsn(1));
             let successor_head = log
-                .create(&successor, Bytes::from_static(b"successor root"))
+                .birth(&successor, logkeeper_contract::Birth::empty(successor.db, Bytes::from_static(b"successor root")))
                 .await
                 .unwrap();
 

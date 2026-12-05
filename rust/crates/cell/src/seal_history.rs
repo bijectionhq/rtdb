@@ -150,7 +150,7 @@ impl SealHistory {
     async fn live_seals(log: &DatabaseLog, after: Lsn, max: usize) -> Result<Vec<SealedFrames>, HistoryError> {
         let next = Lsn(after.0.checked_add(1).ok_or(HistoryError::Unsealable)?);
         let Some(segment) = log.segment_holding(next).await.map_err(log_error)? else { return Ok(Vec::new()); };
-        let seals = match log.reads.seals_after(&segment, after, max).await {
+        let seals = match log.segments.seals_after(&segment, after, max).await {
             Ok(seals) => seals,
             Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => return Ok(Vec::new()),
             Err(error) => return Err(log_error(error).into()),

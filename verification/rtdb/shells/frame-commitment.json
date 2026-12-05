@@ -88,7 +88,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "segment puncture takes each original record with its batch": "if\\s+at\\s+!=\\s+next\\s+\\|\\|\\s+at\\s+>\\s+through\\s+\\{\\s+return\\s+Err\\(invalid_evidence\\(\\)\\);\\s+\\}\\s+if\\s+batch\\.as_ref\\(\\)\\.is_none_or\\(\\|batch\\|\\s+!batch\\.seal\\.holds\\(at\\)\\)\\s+\\{\\s+batch\\s+=\\s+Some\\(log\\.reads\\.plain_batch\\(segment,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\);\\s+\\}\\s+self\\.database\\.db_log\\.puncture_frame\\(at,\\s+\\&record,\\s+segment,\\s+batch\\.as_ref\\(\\)\\.expect\\(\"batch\\s+holding\\s+the\\s+record\\s+was\\s+read\"\\)\\)\\.await\\?;\\s+next\\s+=\\s+rtdb_log::segment_log::next\\(at\\)\\?;"
+        "segment puncture takes each original record with its batch": "if\\s+at\\s+!=\\s+next\\s+\\|\\|\\s+at\\s+>\\s+through\\s+\\{\\s+return\\s+Err\\(invalid_evidence\\(\\)\\);\\s+\\}\\s+if\\s+batch\\.as_ref\\(\\)\\.is_none_or\\(\\|batch\\|\\s+!batch\\.seal\\.holds\\(at\\)\\)\\s+\\{\\s+batch\\s+=\\s+Some\\(log\\.segments\\.plain_batch\\(segment,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\);\\s+\\}\\s+self\\.database\\.db_log\\.puncture_frame\\(at,\\s+\\&record,\\s+segment,\\s+batch\\.as_ref\\(\\)\\.expect\\(\"batch\\s+holding\\s+the\\s+record\\s+was\\s+read\"\\)\\)\\.await\\?;\\s+next\\s+=\\s+rtdb_log::segment_log::next\\(at\\)\\?;"
       }
     },
     {

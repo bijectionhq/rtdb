@@ -199,7 +199,7 @@ impl Fixture {
     /// A database bound to `name` in the pool, born parked.
     async fn create(&self, name: &str, n: u128) -> Db {
         let db = self.bind(name, n).await;
-        self.log.create(&address(db), Bytes::from_static(b"root")).await.unwrap();
+        self.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, Bytes::from_static(b"root"))).await.unwrap();
         db
     }
 
@@ -245,7 +245,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let log = pool.database(parent);
     let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), parent, &root).await.unwrap();
-    let created = log.heads.create(&log.db, root.root.clone()).await.unwrap();
+    let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, root.root.clone())).await.unwrap();
     let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let mut database = storage.writer_database(parent).await.unwrap();
     database.seat_lifecycle().open_writer(Won {
@@ -393,7 +393,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
 
         fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
             Box::pin(async move {
-                if decode_head_record(&bytes).is_some_and(|head| matches!(head.head, Head::Cold { .. }))
+                if decode_head_record(&bytes).is_some_and(|head| matches!(head.head, Head::Cold(..)))
                     && self.refuse.swap(false, Ordering::SeqCst)
                 {
                     return Err(RegisterError::Busy);
@@ -423,7 +423,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     };
     let log: DatabaseLog = connect(1);
     let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    let cold = log.heads.create(&log.db, birth.root.clone()).await.unwrap();
+    let cold = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
     let (hot, writer) = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let mut database = storage.writer_database(db).await.unwrap();
     database.seat_lifecycle().open_writer(Won {
@@ -717,7 +717,7 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
     let after = fixture.log.head(&address(db)).await.unwrap().unwrap();
     assert_eq!(after.version, before.version);
-    assert!(matches!(after.value, Head::Cold { .. }));
+    assert!(matches!(after.value, Head::Cold(..)));
 }
 
 #[tokio::test]
@@ -732,7 +732,7 @@ async fn workload_scope_tracks_a_wake_without_waking_the_parked_database() {
     let parked = fixture.heads.current(&principal, "parked", id).await.unwrap();
     assert_eq!((parked.pool.as_str(), parked.database_id, parked.writer_epoch), ("pool", id, before.version.0));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
-    assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold { .. }));
+    assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)));
     assert!(fixture.heads.current(&principal, "other", id).await.is_err());
 
     let (_, writer) = fixture.log.seal(&address(db), before.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
@@ -757,7 +757,7 @@ async fn a_heads_read_of_parked_databases_wakes_none() {
     assert_eq!(registers.get("get"), Some(&queries.len()), "one head register read per database");
     for query in &queries {
         let db = Db(Uuid::from_slice(&query.database_id).unwrap());
-        assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold { .. }), "still parked");
+        assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)), "still parked");
     }
 }
 

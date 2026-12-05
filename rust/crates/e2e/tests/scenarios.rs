@@ -78,7 +78,7 @@ async fn a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let db = node.create("orders").await.unwrap();
-    assert!(matches!(head(&node, db).await, Head::Cold { .. }), "a database is born parked");
+    assert!(matches!(head(&node, db).await, Head::Cold(..)), "a database is born parked");
 
     node.put(db, &[(1, "one"), (2, "two")]).await.unwrap();
     assert!(matches!(head(&node, db).await, Head::Hot { .. }), "the first session woke it");
@@ -151,7 +151,7 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     first.put(db, &[(1, "parked")]).await.unwrap();
 
     first.park(db).await.unwrap();
-    assert!(matches!(head(&first, db).await, Head::Cold { .. }), "the park sealed a Cold head");
+    assert!(matches!(head(&first, db).await, Head::Cold(..)), "the park sealed a Cold head");
     assert!(first.agent().residency().held_databases().is_empty(), "the parking node no longer writes it");
 
     let Verdict::Accept { scope } = second.wake(db).await.unwrap() else { panic!("expected a wake") };
@@ -186,7 +186,7 @@ async fn a_parks_drop_verifies_its_checkpoint_against_the_stored_root_and_erases
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)));
 
     node.park(db).await.unwrap();
-    assert!(matches!(node.head_version(db).await.unwrap(), (Head::Cold { .. }, HeadVersion(3))), "the park sealed a Cold head");
+    assert!(matches!(node.head_version(db).await.unwrap(), (Head::Cold(..), HeadVersion(3))), "the park sealed a Cold head");
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park's drop deleted S1's K_S");
     assert_eq!(node.read_segment(&SegmentRef::new(genesis), Lsn(1)).await, Err(Refusal::Punctured));
 
@@ -252,7 +252,7 @@ async fn a_parked_parents_cut_time_is_its_batch_time_there() {
     let parent = node.create("parent").await.unwrap();
     let (kept, kept_micros) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     node.checkpoint(parent).await.unwrap();
-    assert!(matches!(head(&node, parent).await, Head::Cold { .. }), "parked");
+    assert!(matches!(head(&node, parent).await, Head::Cold(..)), "parked");
     assert_eq!(node.lifecycle().cut_time("parent", kept).await.unwrap(), Some(kept_micros));
     node.kill().await;
 }
@@ -834,11 +834,11 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cases = head_cases(&cell, &node, db).await;
     let since: Vec<&HeadRecord> = cases.iter().filter(|case| case.version > before).collect();
     let (seal, rolls) = since.split_last().expect("the park is a CAS");
-    assert!(matches!(seal.head, Register::Cold { .. }), "the park's CAS is its last: {since:?}");
+    assert!(matches!(seal.head, Register::Cold(..)), "the park's CAS is its last: {since:?}");
     assert!(rolls.iter().all(|roll| matches!(roll.head, Register::Hot { .. })), "every other CAS since is a roll: {since:?}");
     assert_eq!(seal.version.0, before.0 + rolls.len() as u64 + 1, "the rolls and the park's seal are every CAS since");
 
-    let reading = node.lifecycle().log().reads.read(&SegmentRef::new(g1.clone()), Lsn(1), 16).await;
+    let reading = node.lifecycle().log().segments.read(&SegmentRef::new(g1.clone()), Lsn(1), 16).await;
     assert!(reading.is_err(), "a reader of S1's records is refused once its key is gone: {reading:?}");
     cell.keepers().restart(kept);
     if let Ok(records) = cell.stored(POOL, kept, s1).await.unwrap() {
@@ -888,7 +888,7 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
     assert_eq!((pool.as_str(), successor.0, version), (OTHER_POOL, db.0.as_u128(), HeadVersion(4)), "End names the successor pool at v=4, after the park's v=3");
 
     let (adopted, version) = second.head_version(db).await.unwrap();
-    let Head::Cold { through, .. } = adopted else { panic!("the successor adopted a Cold head: {adopted:?}") };
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = adopted else { panic!("the successor adopted a Cold head: {adopted:?}") };
     assert_eq!((through, version), (end, HeadVersion(5)), "the adoption continues the versions at End's + 1");
 
     let session = second.session(db).await.unwrap();
@@ -966,7 +966,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     let mut phases = Vec::new();
     assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { scope } if scope.r#ref.database_id == db && scope.r#ref.writer_epoch == 3), "the successor seals at v=3");
     phases.push(("handoff", started.elapsed()));
-    let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.fenced)).count();
+    let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.is_fenced())).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
 
     let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the claim sealed a Hot head") };
@@ -1027,7 +1027,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
     let mut before = Vec::new();
     for db in &family {
         let (head, version) = node.head_version(*db).await.unwrap();
-        assert!(matches!(head, Head::Cold { .. }), "{db} is parked");
+        assert!(matches!(head, Head::Cold(..)), "{db} is parked");
         before.push((head, version));
     }
     let keys = cell.segment_keys().unwrap();
@@ -1371,7 +1371,7 @@ async fn head_cases(cell: &Cell, node: &Node, db: Db) -> Vec<HeadRecord> {
                             _ => assert_eq!(segment_before, None, "only a roll follows a hot head"),
                         }
                     }
-                    Register::Cold { .. } => assert!(before.is_none() || segment_before.is_some(), "a park seals a hot head"),
+                    Register::Cold(..) => assert!(before.is_none() || segment_before.is_some(), "a park seals a hot head"),
                     Register::End { .. } => panic!("no scenario here ends {db:?}"),
                 }
             }
@@ -1829,7 +1829,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     assert!(matches!(head, Head::Hot { segment: now, .. } if now == segment) && version == HeadVersion(2), "the head is unchanged");
     for member in &genesis.members {
         let state = cell.keepers().state(member.keeper, segment).unwrap();
-        assert!(!state.fenced, "the foreign fence took nowhere");
+        assert!(!state.is_fenced(), "the foreign fence took nowhere");
         if let Ok(records) = cell.stored(POOL, member.keeper, segment).await.unwrap() {
             assert!(records.iter().all(|(_, record)| record.bytes.as_ref() != b"foreign"), "no keeper took the foreign record");
         }
@@ -2136,7 +2136,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     let parked = node.create("parked").await.unwrap();
     node.put(parked, &[(1, "kept")]).await.unwrap();
     node.park(parked).await.unwrap();
-    let Register::Cold { through, .. } = head(&node, parked).await else { panic!("parked") };
+    let Register::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = head(&node, parked).await else { panic!("parked") };
     let at = TerminalCut { position: through.0, time_micros: node.lifecycle().cut_time("parked", through.0).await.unwrap() };
     let successor = match fork_at(&node, "parked", "successor", at.position).await.outcome.outcome().unwrap() {
         Outcome::Created { db } => db,

@@ -79,7 +79,7 @@ impl MultiDatabase {
         if self.seat.health.incident() != Some(&current.value) {
             return Ok(());
         }
-        let verified = log.reads.recovery_bound(segment, &held).await.map_err(rtdb_log::log_error)?;
+        let verified = log.segments.recovery_bound(segment, &held).await.map_err(rtdb_log::log_error)?;
         let mut seal = Vec::new();
         verified.seal.put(&mut seal);
         let bound = QuarantineBound { through: verified.through.0, seal };

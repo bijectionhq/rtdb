@@ -352,7 +352,7 @@ impl SegmentLog {
     pub async fn fresh_head(&self) -> SegmentLogResult<FreshHead> {
         let seat = self.seated_on()?;
         let before = seat.stand();
-        let fresh = seat.log.reads.fresh(&seat.log.db).await;
+        let fresh = seat.log.head_reads.fresh(&seat.log.db).await;
         // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
         // than the published one waits for the roll in flight before it reads the seat as fenced.
         let own = match &fresh {
@@ -373,7 +373,7 @@ impl SegmentLog {
             // No round answers while the head still names a fenced segment no successor has replaced yet, nor while the
             // seat's own segment holds records above its commit. The seat's own fence is final, so it settles that this
             // seat no longer writes, though it answers no head; records above the commit are the tail moving.
-            Err(Refusal::Unreachable) => match seat.log.reads.query(&own.segment).await {
+            Err(Refusal::Unreachable) => match seat.log.segments.query(&own.segment).await {
                 Ok(query) if query.fenced => {
                     own.mark_fenced();
                     Ok(FreshHead::Fenced)
@@ -404,7 +404,7 @@ impl SegmentLog {
             if from < segment.genesis.base {
                 continue;
             }
-            let page = match seat.log.reads.read(segment, from, limit).await {
+            let page = match seat.log.segments.read(segment, from, limit).await {
                 Ok(page) => page,
                 // Dropped under a checkpoint through its end.
                 Err(Refusal::NotFound) if newer > 0 => {
@@ -423,7 +423,7 @@ impl SegmentLog {
             let mut batch = None::<logkeeper_contract::PlainBatch>;
             for (at, record) in page.records {
                 if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
-                    batch = Some(match seat.log.reads.plain_batch(segment, at).await {
+                    batch = Some(match seat.log.segments.plain_batch(segment, at).await {
                         Ok(batch) => batch,
                         Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, at, *sent).await),
                         Err(error) => return Err(log_error(error)),
@@ -504,7 +504,7 @@ impl SegmentLog {
             if end > coverage.through.min(through) {
                 break;
             }
-            match logkeeper_contract::admit_drop(seat.log.reads.as_ref(), segment, coverage, seat.log.verifier.as_ref(), roots).await {
+            match logkeeper_contract::admit_drop(seat.log.head_reads.as_ref(), seat.log.segments.as_ref(), segment, coverage, seat.log.verifier.as_ref(), roots).await {
                 Ok(()) => {}
                 Err(Refusal::Needed { .. }) => break,
                 Err(error) => return Err(DropCoveredError::Log(log_error(error))),

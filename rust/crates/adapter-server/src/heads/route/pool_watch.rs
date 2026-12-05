@@ -470,7 +470,7 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
     let at = observed.head.value.recorded().0;
     let head = match &observed.head.value {
         Head::Hot { genesis, .. } => WireHead::Awake(proto::AwakeHead { sealed: Some(genesis_only(genesis)) }),
-        Head::Cold { root, through, chain, basis, last_masking } => {
+        Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis }) => {
             let evidence = basis.checkpoint().filter(|checkpoint| checkpoint.through == *through && checkpoint.chain == *chain)
                 .and_then(|checkpoint| match &checkpoint.evidence {
                     CheckpointEvidence::Sealed { .. } => Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
@@ -552,10 +552,13 @@ fn cursor_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseC
     };
     let value = match last.head.as_ref().ok_or_else(incomplete)? {
         WireHead::Awake(awake) => Head::hot(inline_genesis(awake.sealed.as_ref().ok_or_else(incomplete)?)?),
-        WireHead::Parked(parked) if parked.through == at.0 => Head::Cold {
-            root: parked.root.clone(), through: at, chain: parked.chain.as_ref().try_into().map_err(|_| incomplete())?,
-            basis: RootBasis::decode(&parked.basis).ok_or_else(incomplete)?, last_masking: Lsn(parked.last_masking),
-        },
+        WireHead::Parked(parked) if parked.through == at.0 => Head::Cold(logkeeper_contract::ColdImage {
+            root: parked.root.clone(),
+            cut: logkeeper_contract::Cut {
+                through: at, chain: parked.chain.as_ref().try_into().map_err(|_| incomplete())?, last_masking: Lsn(parked.last_masking),
+            },
+            basis: RootBasis::decode(&parked.basis).ok_or_else(incomplete)?,
+        }),
         WireHead::Ended(ended) => {
             let destination = |dest: &proto::pool_watch_ended::Destination| -> Reply<(PoolId, DbId)> {
                 let pool = PoolId::new(dest.pool.as_str()).ok_or_else(incomplete)?;

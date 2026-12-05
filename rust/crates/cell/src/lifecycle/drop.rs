@@ -73,7 +73,7 @@ impl CellLifecycle {
             if let Err(error) = admission.require_drop_scope(&log.db, epoch, writer_epoch) {
                 // A retry can find the Cold head its own drop parked before sealing End.
                 if error.code == rtdb_types::GONE
-                    || !matches!(&current.value, Head::Cold { .. } | Head::End { .. })
+                    || !matches!(&current.value, Head::Cold(..) | Head::End { .. })
                     || !self.registers.shared().drops().dropped(&self.options.pool, db).await?.is_some_and(|record| record.origin == *origin)
                 {
                     return Err(error);
@@ -143,7 +143,7 @@ impl CellLifecycle {
                 // terminally at that root's `through`, as a pool move does.
                 self.record_drop_with_origin(db, origin).await?;
                 let parked = self.park_locked(db).await?;
-                let Head::Cold { through, .. } = parked.value else {
+                let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/drop", "A park installed a head that is not Cold"));
                 };
                 ended(self.seal(db, parked.version, decide::end(through)).await?)?;

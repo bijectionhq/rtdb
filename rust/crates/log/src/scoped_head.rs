@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
-use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, Reads, Refusal, SegmentId, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, Versioned};
 use rtdb_types::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
 use uuid::Uuid;
 
@@ -69,7 +69,7 @@ impl<'a> PendingRestore<'a> {
 
     fn base(&self, db: &DbRef) -> Option<HeadRecord> {
         let (head, _, _, _, _) = decode(self.base)?;
-        (head.db == *db && matches!(head.head, Head::Cold { .. })
+        (head.db == *db && matches!(head.head, Head::Cold(..))
             && self.predecessor_epoch > 0 && self.predecessor_epoch <= head.version.0).then_some(head)
     }
 }
@@ -145,6 +145,12 @@ impl HeadObservation {
         Self { head, writer_epoch, last_seal, cut, register: None }
     }
 
+    pub(crate) fn feed_key(&self) -> ReadResult<Option<logkeeper_contract::FeedKey>> {
+        self.register.as_ref().map(|register| {
+            HeadRecord::decode(&register.raw).map(|record| record.feed_key).ok_or(Refusal::Corrupted)
+        }).transpose()
+    }
+
     pub fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
         decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()))
     }
@@ -166,7 +172,7 @@ impl HeadObservation {
         Ok(AdoptedHead { db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, birth, loss })
     }
 
-    pub(crate) async fn read_seal(&self, reads: &dyn Reads, segment: &SegmentRef, at: Lsn) -> ReadResult<BatchSeal> {
+    pub(crate) async fn read_seal(&self, reads: &dyn SegmentReads, segment: &SegmentRef, at: Lsn) -> ReadResult<BatchSeal> {
         let seal = reads.seal_holding(segment, at);
         match &self.register {
             // Logkeeper reads the head to bound the seal lookup at a fenced segment's recorded end.
@@ -179,7 +185,7 @@ impl HeadObservation {
 impl AdoptedHead {
     fn verify(&self, next: &HeadRecord) -> ReadResult<BirthEvidence<'_>> {
         if self.db != next.db || self.through != next.head.recorded() || self.version != next.version
-            || !matches!(next.head, Head::Cold { .. }) || !next.annex.is_empty()
+            || !matches!(next.head, Head::Cold(..)) || !next.annex.is_empty()
         {
             return Err(Refusal::InvalidBasis);
         }
@@ -205,7 +211,7 @@ impl AdoptedHead {
                 }),
                 Some(BirthOrigin::DeclaredLoss(parent)) => loss.is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()),
                 None => birth.is_none() && loss.is_none()
-                    && !matches!(next.head, Head::Cold { basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }, .. }),
+                    && !matches!(next.head, Head::Cold(logkeeper_contract::ColdImage { basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }, .. })),
             };
             if !has_floor { return Err(Refusal::InvalidBasis); }
         }
@@ -300,7 +306,7 @@ impl ScopedHeadRegisters {
             if !prior.loss.is_empty() {
                 return if prior.loss == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
             }
-            if !matches!(head.head, Head::Cold { through, .. } if through.0 == floor.position) {
+            if !matches!(head.head, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through.0 == floor.position) {
                 return Err(Refusal::InvalidBasis);
             }
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { loss: &evidence, ..prior }, last_seal);
@@ -351,7 +357,7 @@ impl ScopedHeadRegisters {
             }
             let (base, epoch, _, _, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
             if base.db != *db { return Err(Refusal::Corrupted); }
-            if epoch != predecessor_epoch || !(last_seal..=base.version).contains(&expected) || !matches!(base.head, Head::Cold { .. }) {
+            if epoch != predecessor_epoch || !(last_seal..=base.version).contains(&expected) || !matches!(base.head, Head::Cold(..)) {
                 return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
             }
             let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
@@ -404,7 +410,7 @@ impl ScopedHeadRegisters {
         let base = pending.base(db).ok_or(Refusal::Corrupted)?;
         let (working, epoch, cut, raw, last_seal) = decode(pending.working).ok_or(Refusal::Corrupted)?;
         if pending.retry != retry || working.db != *db || working.version != expected
-            || working.version <= base.version || !matches!(working.head, Head::Cold { .. })
+            || working.version <= base.version || !matches!(working.head, Head::Cold(..))
         {
             return Err(Refusal::Busy);
         }
@@ -588,7 +594,7 @@ impl ScopedHeadRegisters {
                 let segment = current.head.segment().ok_or_else(malformed)?;
                 recovered_cut(&log, codec, &segment, at, *cut).await
             }
-            (Head::Cold { root, .. }, _) => Ok(RecordedCut { time_micros: (codec.root_time)(root), ..RecordedCut::default() }),
+            (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => Ok(RecordedCut { time_micros: (codec.root_time)(root), ..RecordedCut::default() }),
             _ => Ok(RecordedCut::default()),
         }
     }
@@ -727,8 +733,8 @@ impl RegisterStore for ScopedHeadRegisters {
                 let current = &before.as_ref().ok_or_else(malformed)?.0;
                 let working = encode_with_birth(next.version.0, cut, &bytes, birth, next.version);
                 let base = match (&current.head, &next.head) {
-                    (Head::Hot { .. }, Head::Cold { .. }) if turn.parking => Some(working.as_ref()),
-                    (Head::Cold { .. }, Head::Hot { .. }) if !turn.parking => Some(prior),
+                    (Head::Hot { .. }, Head::Cold(..)) if turn.parking => Some(working.as_ref()),
+                    (Head::Cold(..), Head::Hot { .. }) if !turn.parking => Some(prior),
                     _ => None,
                 };
                 if let Some(base) = base {
@@ -763,7 +769,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut before_feed = b"rtdb/head-scope/v3\0".to_vec();
@@ -777,7 +783,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let mut legacy = b"rtdb/head-scope/v1\0".to_vec();
         legacy.extend_from_slice(&1u64.to_be_bytes());
@@ -791,7 +797,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let mut bytes = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
         bytes[b"rtdb/head-scope/v".len()] = b'2';
@@ -803,7 +809,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let mut bytes = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
         bytes[b"rtdb/head-scope/v".len()] = b'5';
@@ -815,7 +821,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v6\0".to_vec();
@@ -830,7 +836,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v7\0".to_vec();
@@ -853,7 +859,7 @@ mod tests {
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db: db.clone(),
             version: HeadVersion(4), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(3), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: EMPTY_CHAIN, last_masking: Lsn(0) }, root: Bytes::new(), basis: RootBasis::Empty }),
         };
         let adoption = AdoptedHead {
             db: db.clone(), through: Lsn(3), version: record.version, cut: RecordedCut::default(),
@@ -871,7 +877,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let bytes = Bytes::from(record.bytes());
         store.put(&head_key(&db), bytes, Condition::Absent).await.unwrap();

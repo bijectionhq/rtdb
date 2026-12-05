@@ -27,7 +27,7 @@ impl Roll {
             segment_key: writer.public_key(),
             base: Lsn(1),
             predecessor: Predecessor::Empty,
-            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: format!("zone-{id}") }).collect(),
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("zone-{id}")).unwrap() }).collect(),
             masking_base: Lsn(0),
             nonce: 1,
         };
@@ -84,7 +84,7 @@ fn segment_continuity_refuses_a_gap() {
 fn segment_continuity_refuses_a_different_roster_even_with_the_same_keeper_ids() {
     let mut roll = Roll::new();
     let Predecessor::Segment { members, .. } = &mut roll.next.predecessor else { unreachable!() };
-    members[0].zone = "wrong-zone".into();
+    members[0].zone = logkeeper_contract::Zone::new("wrong-zone").unwrap();
     assert_eq!(roll.check(), Err(ContinuityRefusal::WrongMembers));
 }
 

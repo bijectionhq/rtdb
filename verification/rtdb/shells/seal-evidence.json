@@ -97,7 +97,7 @@
       ],
       "require": {
         "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::fault\\(\"rtdb\\.adapter/submit-unsealed\",[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
-        "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match\\s+seat\\.log\\.reads\\.seal_holding\\(holding,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+sealed\\(seal\\),",
+        "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match\\s+seat\\.log\\.segments\\.seal_holding\\(holding,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+sealed\\(seal\\),",
         "exact submit retries use the original receipt position": "let seal = self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
       }
     },

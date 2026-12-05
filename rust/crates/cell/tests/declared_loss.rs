@@ -48,7 +48,7 @@ async fn lost_database(
     } else {
         let db = Db(uuid::Uuid::new_v4());
         let log = writer.database(db.0);
-        log.heads.create(&log.db, bytes::Bytes::from_static(b"empty")).await.unwrap();
+        log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
         let bound = lifecycle.registers().names().put_name(lifecycle.pool(), name, None, &NameRecord::bound(db)).await.unwrap();
         assert!(matches!(bound, PutOutcome::Applied(_)));
         db

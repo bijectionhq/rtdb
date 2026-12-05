@@ -58,12 +58,12 @@ impl DatabaseLog {
                 head.version == original.version || head.differs_only_by_annex(&original)
             };
             let directly_parked = matches!(original.value, Head::Hot { .. })
-                && matches!(head.value, Head::Cold { .. })
+                && matches!(head.value, Head::Cold(..))
                 && original.version.0.checked_add(1) == Some(observed.last_seal.0);
             if !same_authority && !directly_parked {
                 return Err(Refusal::HeadMoved { current: Box::new(head) }.into());
             }
-            if matches!(head.value, Head::Cold { through, .. } if through < Lsn(floor.position)) {
+            if matches!(head.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through < Lsn(floor.position)) {
                 return Err(Refusal::InvalidBasis.into());
             }
             match self.heads.set_annex(&self.db, head.version, floor.encode()).await {

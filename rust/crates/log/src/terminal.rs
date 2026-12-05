@@ -34,7 +34,7 @@ pub enum Recorded {
 
 pub fn recorded(head: &Head) -> Recorded {
     match head {
-        Head::Hot { .. } | Head::Cold { .. } => Recorded::Open,
+        Head::Hot { .. } | Head::Cold(..) => Recorded::Open,
         Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => Recorded::Dropped { end: *end },
         Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } => match TerminalMemo::decode(memo) {
             Some(memo) => Recorded::Decided { memo, end: *end },
@@ -160,9 +160,7 @@ mod tests {
     #[test]
     fn a_replay_after_an_unknown_seal_settles_only_on_this_decision() {
         assert_eq!(replayed(&memo(), Lsn(4), &ended(memo().encode().bytes().clone(), 4)), Some(Answer::Sealed { end: Lsn(4) }));
-        let cold = Head::Cold {
-            root: Bytes::from_static(b"r"), through: Lsn(4), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0),
-        };
+        let cold = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(4), chain: EMPTY_CHAIN, last_masking: Lsn(0) }, root: Bytes::from_static(b"r"), basis: RootBasis::Empty });
         assert_eq!(replayed(&memo(), Lsn(4), &cold), None);
         assert_eq!(replayed(&memo(), Lsn(4), &ended(Bytes::new(), 4)), Some(Answer::Gone));
     }

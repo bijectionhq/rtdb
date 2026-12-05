@@ -93,18 +93,21 @@ pub fn segment_subject(db: Db, genesis: &SegmentGenesis) -> SegmentSubject {
     SegmentSubject {
         db,
         members: genesis.members.iter().map(|member| SubjectMember {
-            keeper: format!("{:x}", member.keeper.0), zone: member.zone.clone(),
+            keeper: format!("{:x}", member.keeper.0), zone: member.zone.as_str().to_owned(),
         }).collect(),
     }
 }
 
-/// A segment timer's members, as `Reads::genesis` takes them.
+/// A segment timer's members, as `SegmentReads::genesis` takes them.
 fn subject_members(marker: &DueMarker, subject: &SegmentSubject) -> Result<Vec<Member>> {
     subject.members.iter().map(|member| {
         let keeper = u128::from_str_radix(&member.keeper, 16).map_err(|_| {
             rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper", marker.key()))
         })?;
-        Ok(Member { keeper: KeeperId(keeper), zone: member.zone.clone() })
+        let zone = logkeeper_contract::Zone::new(member.zone.clone()).ok_or_else(|| {
+            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper zone", marker.key()))
+        })?;
+        Ok(Member { keeper: KeeperId(keeper), zone })
     }).collect()
 }
 
@@ -425,7 +428,7 @@ impl Runner {
                     // Not ended: the drop that armed this before its seal is still running or never sealed. A timer
                     // never seals, and only the writer may end a `Hot` head; a drop that seals arms a marker of its own
                     // after the seal (`CellLifecycle::end`). So this one goes without acting.
-                    Some(Head::Hot { .. } | Head::Cold { .. }) => {}
+                    Some(Head::Hot { .. } | Head::Cold(..)) => {}
                     // A pool move's `End`: the database lives on under the same id in the successor pool, and
                     // disposal is by id in the shared domain, so nothing here is disposed. A declared loss's: its
                     // successor forks from its roots and erasure follows the link; it is not a drop, and a stray
@@ -453,7 +456,7 @@ impl Runner {
             // A sweep reaches the writer and runs a reclaim pass there, so the marker settles only once it passed. The
             // woken writer's tick advances a Store closure scan it owes.
             DueKind::Sweep => match self.head(subject()?).await? {
-                Some(Head::Hot { .. } | Head::Cold { .. }) => {
+                Some(Head::Hot { .. } | Head::Cold(..)) => {
                     // A remote writer's tick retries an owed destroy by its park or quiet visit at the latest.
                     // If the writer dies first, its successor retries the destroy on open.
                     if let Outcome::Writing { db } = self.requests.wake(subject()?, false).await? {
@@ -478,7 +481,7 @@ impl Runner {
     async fn fire_pin_expiry(&self, marker: &DueMarker, db: Db, now: Millis) -> Result<()> {
         match self.head(db).await? {
             head @ Some(Head::End { .. }) => return self.backstop_disposal(db, head.as_ref()).await,
-            Some(Head::Hot { .. } | Head::Cold { .. }) => {}
+            Some(Head::Hot { .. } | Head::Cold(..)) => {}
             None => return Ok(()),
         }
         let timers = self.registers.timers();
@@ -541,7 +544,7 @@ impl Runner {
             return Ok(());
         };
         let members = subject_members(marker, &subject)?;
-        let segment = match self.log.reads.genesis(id, &members).await {
+        let segment = match self.log.segments.genesis(id, &members).await {
             Ok(segment) => segment,
             // Dropped: its keepers keep a fenced tombstone, so nothing is left to fence.
             Err(Refusal::NotFound) => return Ok(()),

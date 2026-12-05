@@ -41,7 +41,7 @@ impl CellLifecycle {
                 // Park first (storage's park_cold and seal_parked: a root exact at the recovered end), then end the
                 // parked head with that root: one more CAS, on the same path as a cold database's move.
                 let parked = self.park_locked(db).await?;
-                let Head::Cold { .. } = parked.value else {
+                let Head::Cold(..) = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
                 self.move_deadlines_out(db, to).await?;
@@ -76,7 +76,8 @@ impl CellLifecycle {
         self.arm(&DueMarker::of_db(self.options.pool.clone(), 0, DueKind::Source, db), None).await?;
         let log = self.db_log(db);
         if self.head(db).await?.is_none() {
-            let time = if moved.end.0 == 0 { None } else { self.storage.parked.cold_cut_time(db, moved.end.0).await? };
+            let through = moved.cut.through.0;
+            let time = if through == 0 { None } else { self.storage.parked.cold_cut_time(db, through).await? };
             let cut = RecordedCut::adopted(time, old.cut.frame_digest);
             let origin = if log.scoped_heads.is_some() {
                 let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
@@ -94,7 +95,7 @@ impl CellLifecycle {
                 }
                 self.storage.birth.birth_origin(db).await?
             } else { None };
-            match log.adopt_moved(moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, &old, cut, origin).await {
+            match log.adopt_moved(moved, &old, cut, origin).await {
                 Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
                 // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
                 Err(error @ WriteError::Unknown(_)) => if self.head(db).await?.is_none() { return Err(write_error(error)) },

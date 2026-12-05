@@ -7,7 +7,7 @@
 //!
 //! | Event | Head | Around it |
 //! | --- | --- | --- |
-//! | create | `Heads::create` → `Cold{empty}` | `unbound` timer before; bind the name after; re-check the head |
+//! | create | `Heads::birth` → `Cold(Empty)` | `unbound` timer before; bind the name after; re-check the head |
 //! | wake | `Cold → Hot{me}` | `awake` timer before the CAS; install and append only after it |
 //! | park | `Hot → Cold{root, through = E}` | folded obligations armed before the CAS |
 //! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `orphan` timer with the fenced segment's members and `awake` timer before the CAS |
@@ -97,13 +97,13 @@ use std::{
 use bytes::Bytes;
 use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{Condition, HintStore, KeeperDirectory, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort};
-use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
+use logkeeper_contract::{BoxFuture, CellId, HeadReads, IdentityVerifier, PoolId, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::Transport;
 use rtdb_store::directory::{OUTCOME_UNKNOWN, Pool, RegisterObjects};
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
-use rtdb_log::keeper::{LogTier, Scale, Zones};
+use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
@@ -126,7 +126,7 @@ pub const NO_KEEPER_ZONES: &str = "rtdb.multi/no-keeper-zones";
 
 /// The cell's zones a node reads keeper hints in: at least one, each named.
 pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
-    Zones::new(zones).ok_or_else(|| Anomaly::incorrect(NO_KEEPER_ZONES, "A node on keeper hints needs the cell's zones, each named"))
+    Zones::new(zones).ok_or_else(|| Anomaly::incorrect(NO_KEEPER_ZONES, "A node on keeper hints needs the cell's zones, each a valid Logkeeper zone"))
 }
 
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
@@ -171,14 +171,14 @@ impl LogkeeperLogs {
         segment_keys: Arc<dyn SegmentKeys>,
     ) -> Result<Arc<Self>> {
         let hints: Arc<dyn HintStore> = Arc::new(HintRegisters(RegisterObjects::new(Arc::clone(&store))));
-        let cell = identity.scope().cell.to_string();
-        let discovery = rtdb_log::keeper::keeper_discovery(Arc::clone(&hints), &cell, &zones);
-        let directory = rtdb_log::keeper::keeper_directory(Arc::clone(&hints), &cell, &zones, Arc::clone(&discovery));
-        let transport = rtdb_log::keeper::connect(identity, discovery).map_err(tier_error)?;
+        let cell = CellId::new(identity.scope().cell)
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
+        let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
+        let transport = rtdb_log::keeper::connect(identity, directory.discovery().clone()).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, directory, zones, port, store, Vec::new(), limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, directory, zones, port, store, limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -189,7 +189,7 @@ impl LogkeeperLogs {
     /// first: the transport dials what they name until their hints expire, and new segments go on the eligible ones.
     /// Returns how many are eligible.
     pub async fn refresh_keepers(&self) -> Result<usize> {
-        self.tier.refresh_keepers(&self.directory, &self.own).await.map_err(|error| {
+        self.tier.refresh_keepers(&self.own).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints", format!("The keeper hints could not be read: {error:?}"))
         })
     }
@@ -217,7 +217,6 @@ impl LogkeeperLogs {
         zones: Zones,
         port: Arc<dyn KeeperPort>,
         store: Arc<dyn ObjectStore>,
-        members: Vec<Member>,
         limits: LogLimits,
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
@@ -241,7 +240,7 @@ impl LogkeeperLogs {
                 let heads = Arc::clone(&built);
                 let logs: rtdb_writer::parent_roots::ParentLogs = Arc::new(move |db| {
                     let log = heads.get()?.upgrade()?.log(&db.pool).ok()?;
-                    Some(log as Arc<dyn Reads>)
+                    Some(log as Arc<dyn HeadReads>)
                 });
                 ParentRoots::reading(runtime, logs, Arc::clone(&verifier), ROOT_HEAD_BOUND)
             }
@@ -252,7 +251,7 @@ impl LogkeeperLogs {
         let tier = LogTier::new(
             port,
             heads.clone(),
-            members,
+            Placement::Hints(Arc::clone(&directory)),
             cell.clone(),
             limits.quiet_ms,
             scale.log_config(LogConfig::new(Duration::from_millis(limits.quiet_ms))),
@@ -298,8 +297,8 @@ impl PoolLogs for LogkeeperLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = pool_id(pool)?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
-        Ok(PoolLog::new(Arc::clone(&log), Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool })
-            .with_scoped_heads(self.tier.scoped_heads()).with_keyed_heads(log))
+        Ok(PoolLog::new(log, Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool })
+            .with_scoped_heads(self.tier.scoped_heads()))
     }
 }
 
@@ -340,20 +339,6 @@ impl pool_watch::KeeperWatch for LogkeeperLogs {
 struct HintRegisters(RegisterObjects);
 
 impl HintStore for HintRegisters {
-    /// Keepers write hints; the node writes one only in tests, as `HintStore::publish_at` does.
-    fn put<'a>(&'a self, key: String, bytes: Vec<u8>) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        Box::pin(async move {
-            let expect = match self.0.get_tagged(&key).await.map_err(register_error)? {
-                Some((_, tag)) => RegisterCondition::Matches(tag),
-                None => RegisterCondition::Absent,
-            };
-            match self.0.put_if(&key, bytes, expect).await.map_err(register_error)? {
-                PutOutcome::Applied(_) => Ok(()),
-                PutOutcome::Conflict => Err(RegisterError::Lost),
-            }
-        })
-    }
-
     fn get<'a>(&'a self, key: String) -> BoxFuture<'a, std::result::Result<Option<Vec<u8>>, RegisterError>> {
         Box::pin(async move { Ok(self.0.get_tagged(&key).await.map_err(register_error)?.map(|(bytes, _)| bytes.to_vec())) })
     }

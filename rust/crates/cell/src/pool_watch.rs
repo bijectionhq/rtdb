@@ -81,7 +81,7 @@ impl PoolWatchLog {
         &self, previous: Option<Head>, last: Option<(SegmentGenesis, BatchSeal)>, next: &Head, kind: ChangeKind,
     ) -> std::result::Result<bool, IncompleteHistory> {
         if kind == ChangeKind::Lost { return Ok(true); }
-        if let Some(Head::Cold { root, through, chain, basis, last_masking }) = &previous
+        if let Some(Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis })) = &previous
             && let Head::End { end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
                 cause: EndCause::Split { .. } } = next
             && (end != through || ended_root.as_ref() != Some(root) || ended_chain != chain
@@ -89,7 +89,7 @@ impl PoolWatchLog {
         {
             return Err(IncompleteHistory);
         }
-        if let Some(Head::Cold { root, through, chain, basis, .. }) = &previous
+        if let Some(Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, root, basis })) = &previous
             && let Head::Hot { genesis, .. } = next
         {
             let linked = match &genesis.predecessor {
@@ -112,7 +112,7 @@ impl PoolWatchLog {
                     }
                 }
                 Head::Hot { .. } => return Err(IncompleteHistory),
-                Head::Cold { .. } | Head::End { .. } => next.checkpoint()
+                Head::Cold(..) | Head::End { .. } => next.checkpoint()
                     .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
             };
             if let Some((through, chain)) = point {
@@ -142,7 +142,7 @@ impl PoolWatchLog {
 
     pub fn restore_seal(&self, address: &DbRef, observed: &HeadObservation, detail: &[u8]) -> Result<rtdb_types::writer_seal::WriterSeal> {
         let invalid = || rtdb_types::Anomaly::fault("rtdb/restore-evidence", "A restore feed entry lacks its parked cut");
-        let Head::Cold { through, chain, .. } = &observed.head.value else { return Err(invalid()) };
+        let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Err(invalid()) };
         let frame = observed.cut.frame_digest.ok_or_else(invalid)?;
         rtdb_writer::RecordedRestore::from_feed(detail, address, observed.writer_epoch, *through, *chain, frame)
     }
@@ -155,14 +155,14 @@ impl PoolWatchLog {
         while through > floor {
             let from = Lsn((floor.0 + 1).max(through.0.saturating_sub(31)));
             let count = (through.0 - from.0 + 1) as usize;
-            let mut records = match log.reads.read(&segment, from, count).await {
+            let mut records = match log.segments.read(&segment, from, count).await {
                 Ok(page) => page.records,
                 Err(logkeeper_contract::Refusal::NotFound | logkeeper_contract::Refusal::Punctured
                     | logkeeper_contract::Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
                 Err(error) => return Err(rtdb_log::log_anomaly(error)),
             };
             if records.len() != count || records.last().is_none_or(|(position, _)| *position != through) {
-                records = match log.reads.read(&segment, through, 1).await {
+                records = match log.segments.read(&segment, through, 1).await {
                     Ok(page) if page.records.first().is_some_and(|(position, _)| *position == through) => page.records,
                     Ok(_) | Err(logkeeper_contract::Refusal::NotFound | logkeeper_contract::Refusal::Punctured
                         | logkeeper_contract::Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
@@ -171,7 +171,7 @@ impl PoolWatchLog {
             }
             through = Lsn(records[0].0.0 - 1);
             for (at, record) in records.iter().rev() {
-                let batch = log.reads.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?;
+                let batch = log.segments.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?;
                 rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch)?;
                 let (_, time) = rtdb_tx::log_entry::frame_evidence(&record.bytes)?;
                 if let FrameTime::Batch(time) = time { return Ok(WatchTime::Batch(time)); }
@@ -395,7 +395,7 @@ mod tests {
         let log = SharedLog::default().as_writer([1; 32])
             .pool_log(&Pool::new("pool"), &FakeStorage::default());
         let db = log.database(uuid::Uuid::from_u128(1));
-        let created = db.heads.create(&db.db, Bytes::from_static(b"empty")).await.unwrap();
+        let created = db.heads.birth(&db.db, logkeeper_contract::Birth::empty(db.db.db, Bytes::from_static(b"empty"))).await.unwrap();
         let (previous, _prior_writer) = wake_as(&db, created.version).await;
         let (next, _successor_writer) = wake_as(&db, previous.version).await;
         let registers = Arc::new(crate::HeadRegisters(RegisterObjects::new(Arc::new(MemoryStore::default()))));
@@ -404,7 +404,7 @@ mod tests {
 
         let mut genesis = next.value.segment().unwrap().genesis;
         let Predecessor::Segment { members, .. } = &mut genesis.predecessor else { unreachable!() };
-        members[0].zone = "wrong-zone".into();
+        members[0].zone = logkeeper_contract::Zone::new("wrong-zone").unwrap();
         assert!(matches!(watch.links_head(Some(previous.value), None, &Head::hot(genesis), ChangeKind::Continued),
             Err(IncompleteHistory)));
     }

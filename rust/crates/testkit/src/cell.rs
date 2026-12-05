@@ -26,7 +26,7 @@ use rtdb_store::directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, FenceCertificate,
     FetchedRoot, Fresh, Head, HeadVersion, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode,
-    Page, PoolId, Predecessor, Query, ReadResult, Reads, Record, Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentRef,
+    Page, PoolId, Predecessor, Query, ReadResult, HeadReads, SegmentReads, Record, Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentRef,
     Versioned, Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
@@ -183,7 +183,7 @@ impl FakeRoots {
     /// The root object `head`, of `db`, names, if it names one.
     fn head(&self, db: DbRef, head: &Head) {
         match head {
-            Head::Cold { root, through, chain, basis, .. } | Head::End { root: Some(root), end: through, chain, basis, .. } => {
+            Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, root, basis }) | Head::End { root: Some(root), end: through, chain, basis, .. } => {
                 self.put(FetchedRoot { bytes: root.clone(), db, through: *through, chain: *chain, basis: basis.clone() });
             }
             _ => {}
@@ -267,7 +267,7 @@ impl FakeWriter {
             let held = self.capability.lock().await.as_ref().and_then(|writer| writer.committed_seal_holding(at).ok());
             let seal = match held {
                 Some(seal) => Some(seal),
-                None => self.log.reads.seal_holding(&segment, at).await.ok(),
+                None => self.log.segments.seal_holding(&segment, at).await.ok(),
             };
             Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
         })
@@ -291,10 +291,10 @@ impl FakeWriter {
         let held = self.capability.lock().await;
         let writer = held.as_ref().ok_or_else(|| log_error(Refusal::Fenced))?;
         let segment = self.segment();
-        let query = self.log.reads.query(&segment).await.map_err(log_error)?;
+        let query = self.log.segments.query(&segment).await.map_err(log_error)?;
         let at = Lsn(query.commit.0.saturating_add(1).max(segment.genesis.base.0));
         let appended = writer.append(at, vec![Record::plain(Bytes::from_static(b"flush"), [0; 32])]).await.map_err(write_error)?;
-        let last_masking = self.log.reads.query(&segment).await.map_err(log_error)?.last_masking;
+        let last_masking = self.log.segments.query(&segment).await.map_err(log_error)?.last_masking;
         let root = root_at(appended.end);
         let checkpoint = writer.checkpoint(appended.end, root_digest(&root), last_masking).map_err(log_error)?;
         self.roots.put(FetchedRoot {
@@ -325,7 +325,7 @@ impl SeatWriter for FakeWriter {
                 return Ok(Roll::NotDue);
             }
             let segment = writer.segment().clone();
-            if !self.log.reads.query(&segment).await.is_ok_and(|query| !query.fenced) {
+            if !self.log.segments.query(&segment).await.is_ok_and(|query| !query.fenced) {
                 *held = Some(writer);
                 return Ok(Roll::Fenced);
             }
@@ -462,7 +462,7 @@ impl SuspensionWriter for FakeWriter {
                     Some(end) => end,
                     None => return Ok(None),
                 },
-                rtdb_writer::ReadTo::Head => self.log.reads.query(&self.segment()).await.map_err(log_error)?.commit.0.max(from),
+                rtdb_writer::ReadTo::Head => self.log.segments.query(&self.segment()).await.map_err(log_error)?.commit.0.max(from),
             };
             let planted = self.suspended.non_erase_at.lock().filter(|at| (from + 1..=end).contains(at));
             let reading = match planted {
@@ -544,8 +544,8 @@ async fn held_tail(log: &DatabaseLog, won: &Head) -> Option<HeldTail> {
     let woken = won.segment()?;
     let Predecessor::Checkpoint(checkpoint) = &woken.genesis.predecessor else { return None };
     let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
-    let segment = log.reads.genesis(genesis.id(), &genesis.members).await.ok()?;
-    if matches!(log.reads.read(&segment, segment.genesis.base, 1).await, Err(Refusal::Punctured)) { return None; }
+    let segment = log.segments.genesis(genesis.id(), &genesis.members).await.ok()?;
+    if matches!(log.segments.read(&segment, segment.genesis.base, 1).await, Err(Refusal::Punctured)) { return None; }
     Some(HeldTail { floor: segment.genesis.base.0.saturating_sub(1), end: checkpoint.through.0 })
 }
 
@@ -612,7 +612,7 @@ impl FakeStorage {
 
 async fn restore_end(log: &DatabaseLog, head: &Head) -> Result<u64> {
     match head.segment() {
-        Some(segment) => Ok(log.reads.query(&segment).await.map_err(log_error)?.commit.0.max(head.recorded().0)),
+        Some(segment) => Ok(log.segments.query(&segment).await.map_err(log_error)?.commit.0.max(head.recorded().0)),
         None => Ok(head.recorded().0),
     }
 }
@@ -766,15 +766,15 @@ impl RestoreStorage for FakeStorage {
                 return Ok(Some(recorded));
             }
             let before = log.head().await.map_err(log_error)?;
-            let Head::Cold { through, .. } = before.value else { panic!("restore of a cold head") };
+            let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = before.value else { panic!("restore of a cold head") };
             if to.position == through.0 { return Ok(None); }
             let at = Lsn(through.0 + 1);
             scope_change.cut_time_micros = cut_time_at(to.position);
             scope_change.proof = Some(if to.position > 0 {
                 let position = Lsn(to.position);
                 let segment = log.segment_holding(position).await.map_err(log_error)?.expect("the surviving segment");
-                let seal = log.reads.seal_holding(&segment, position).await.map_err(log_error)?;
-                let page = log.reads.read(&segment, position, 1).await.map_err(log_error)?;
+                let seal = log.segments.seal_holding(&segment, position).await.map_err(log_error)?;
+                let page = log.segments.read(&segment, position, 1).await.map_err(log_error)?;
                 RestoreCutProof::Exact(RestoredCutSeal {
                     frame_digest: rtdb_fold_core::digest::stored_frame_digest(&page.records[0].1.bytes),
                     sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap(),
@@ -791,7 +791,7 @@ impl RestoreStorage for FakeStorage {
             assert_eq!(hot.version.0, scope_change.successor_epoch);
             let segment = writer.segment().clone();
             let appended = writer.append(at, vec![Record::masking(bytes, [0; 32])]).await.map_err(write_error)?;
-            let seal = log.reads.seal_holding(&segment, at).await.map_err(log_error)?;
+            let seal = log.segments.seal_holding(&segment, at).await.map_err(log_error)?;
             let recorded = RecordedRestore {
                 restore: Restore { position: to.position, cap, at: at.0, through: through.0, root, kept: None, scope_change: Some(scope_change) },
                 marker: RestoredCutSeal { frame_digest, sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap() },
@@ -1012,23 +1012,12 @@ impl Hooked {
 }
 
 impl Heads for Hooked {
-    fn create<'a>(&'a self, db: &'a DbRef, root: Bytes) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+    fn birth<'a>(&'a self, db: &'a DbRef, birth: logkeeper_contract::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
         Box::pin(async move {
-            if let Some(error) = self.hooks.fault(LogCall::Create) { return Err(error) }
-            let created = Heads::create(&*self.inner, db, root).await?;
-            self.installed(db, &created);
-            Ok(created)
-        })
-    }
-
-    fn adopt<'a>(
-        &'a self, db: &'a DbRef, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion,
-    ) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
-        Box::pin(async move {
-            if let Some(error) = self.hooks.fault(LogCall::Adopt) { return Err(error) }
-            let adopted = Heads::adopt(&*self.inner, db, root, through, chain, basis, last_masking, after).await?;
-            self.installed(db, &adopted);
-            Ok(adopted)
+            if let Some(error) = self.hooks.fault(LogCall::Birth) { return Err(error) }
+            let born = self.inner.birth(db, birth).await?;
+            self.installed(db, &born);
+            Ok(born)
         })
     }
 
@@ -1050,46 +1039,52 @@ impl Heads for Hooked {
     }
 }
 
-impl Reads for Hooked {
+impl HeadReads for Hooked {
     fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
         let forge = self.hooks.forge.lock().clone();
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Head) { return Err(refusal) }
-            let mut read = Reads::head(&*self.inner, db).await?;
+            let mut read = HeadReads::head(&*self.inner, db).await?;
             if let (Some(forge), Some(read)) = (forge, read.as_mut()) { read.value = forge(read.value.clone()); }
             let hook = self.hooks.after_head.lock().take();
             if let Some(hook) = hook { hook().await; }
             Ok(read)
         })
     }
-    fn fresh<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Fresh>> { Reads::fresh(&*self.inner, db) }
-    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> { Reads::query(&*self.inner, segment) }
+    fn fresh<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Fresh>> { HeadReads::fresh(&*self.inner, db) }
+    fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<logkeeper_contract::Feed>> {
+        Box::pin(logkeeper_contract::feed_via(self, self, db, from, max))
+    }
+}
+
+impl SegmentReads for Hooked {
+    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> { SegmentReads::query(&*self.inner, segment) }
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
-        Reads::read(&*self.inner, segment, from, max)
+        SegmentReads::read(&*self.inner, segment, from, max)
     }
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
-        Reads::predecessor(&*self.inner, segment)
+        SegmentReads::predecessor(&*self.inner, segment)
     }
     fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
-        Reads::genesis(&*self.inner, segment, members)
+        SegmentReads::genesis(&*self.inner, segment, members)
     }
     fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
-        Reads::latest_seal(&*self.inner, segment)
+        SegmentReads::latest_seal(&*self.inner, segment)
     }
     fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
-        Reads::plain_batch(&*self.inner, segment, at)
+        SegmentReads::plain_batch(&*self.inner, segment, at)
     }
 
     fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
-        Reads::seals_after(&*self.inner, segment, after, max)
+        SegmentReads::seals_after(&*self.inner, segment, after, max)
     }
     fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
-        Reads::seal_holding(&*self.inner, segment, at)
+        SegmentReads::seal_holding(&*self.inner, segment, at)
     }
     fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal)
         -> BoxFuture<'a, ReadResult<logkeeper_contract::RecoveryBound>>
     {
-        Reads::recovery_bound(&*self.inner, segment, held)
+        SegmentReads::recovery_bound(&*self.inner, segment, held)
     }
 }
 
@@ -1126,7 +1121,7 @@ impl Clock for Hooked {
 
 /// The fence certificate a `Cold` or `End` head's `Sealed` checkpoint carries, if any.
 fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
-    let (Head::Cold { basis: RootBasis::Checkpoint(checkpoint), .. } | Head::End { basis: RootBasis::Checkpoint(checkpoint), .. }) = head
+    let (Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Checkpoint(checkpoint), .. }) | Head::End { basis: RootBasis::Checkpoint(checkpoint), .. }) = head
     else { return None };
     match &mut checkpoint.evidence {
         CheckpointEvidence::Sealed { fence_certificate, .. } => Some(fence_certificate),

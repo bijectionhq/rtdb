@@ -39,7 +39,7 @@ impl CellLifecycle {
         if segment.db() != &log.db {
             return Err(corrupt());
         }
-        let verified = self.own.reads.recovery_bound(&segment, &held).await.map_err(log_error)?;
+        let verified = self.own.segments.recovery_bound(&segment, &held).await.map_err(log_error)?;
         let mut bytes = Vec::new();
         verified.seal.put(&mut bytes);
         let bound = QuarantineBound { through: verified.through.0, seal: bytes };
@@ -61,7 +61,7 @@ impl CellLifecycle {
         let mut installed = None;
         let successor = if head.value.segment().is_some_and(|hot| hot.id == segment.id) {
             let fence = self.own.maintenance.fence(&segment).await.map_err(write_error)?;
-            if fence.admits(&segment, verified.through, &held.chain, false, self.own.verifier.as_ref()).is_err() {
+            if fence.admits(&segment, verified.through, &held.chain, logkeeper_contract::Admit::Fenced, self.own.verifier.as_ref()).is_err() {
                 return Err(outside_bound(db, verified.through));
             }
             let admission = self.admission(db).await?;

@@ -87,6 +87,9 @@ Each variable is optional, and a flag given on the command line overrides the on
 `ingress` holds no identity and no TLS key: it takes `--cell` and `--registers` and passes through unchanged.
 Supply a node's client TLS certificate and key as files through `--tls-certificate` and `--tls-private-key`.
 Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
+RTDB format 152 uses Logkeeper segment wire version `0xE8`.
+Prepare keeper volumes for WAL `LKSEGW26`, manifest `LKCUT007` and slot `LKSLOT07` before starting the pinned keeper images.
+The pinned keeper refuses the previous WAL, manifest and slot versions at open.
 Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.
 
 == Matrix execution evidence

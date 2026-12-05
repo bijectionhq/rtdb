@@ -273,7 +273,7 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
 async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::ForkRequest {
     node.lifecycle.wake(parent, false).await.unwrap();
     let segment = head(&node.log, parent).await.value.segment().unwrap();
-    if node.db(parent).reads.query(&segment).await.unwrap().commit.0 == 0 {
+    if node.db(parent).segments.query(&segment).await.unwrap().commit.0 == 0 {
         node.writer_of(parent).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"fork point"), [0; 32])]).await.unwrap();
     }
     let checkpoint = parked_checkpoint(node, parent).await;
@@ -458,7 +458,7 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.restore(rewind.clone()).await, Err(Reason::Unavailable(Empty {})));
     let after = head(&local.node.log, db).await;
-    assert!(matches!(after.value, Head::Cold { .. }));
+    assert!(matches!(after.value, Head::Cold(..)));
     assert!(after.version > before.version);
 
     let replayed = backend.restore(rewind.clone()).await.unwrap();
@@ -1062,7 +1062,7 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     let (genesis, batch) = crate::protocol::seal_evidence::decode(evidence.sealed.as_ref().unwrap(), None).unwrap();
     let batch = batch.unwrap();
     let child = local.node.db(db_of(&fork.child_database_id));
-    let original = child.reads.plain_batch(&logkeeper_contract::SegmentRef::new(genesis), batch.last).await.unwrap();
+    let original = child.segments.plain_batch(&logkeeper_contract::SegmentRef::new(genesis), batch.last).await.unwrap();
     assert!(batch.reseals(&original.seal));
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt.clone()));
     assert_eq!(backend.fork(fork.clone()).await, Ok(receipt));
@@ -1571,7 +1571,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
         let asked = request(child(id.clone(), requested_digest));
         assert_eq!(backend.seal_terminal(asked).await,
             Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected { child_database_id: id, cause: cause.into() })));
-        assert!(matches!(head(&local.node.log, parent).await.value, Head::Cold { .. }));
+        assert!(matches!(head(&local.node.log, parent).await.value, Head::Cold(..)));
     }
 
     let order = request(child(second.child_database_id, right_digest.clone()));

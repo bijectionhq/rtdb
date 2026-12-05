@@ -36,7 +36,7 @@ async fn restorable_floor(
     let value = &head.head.value;
     let at = Lsn(floor.position);
     if floor.position > 0 {
-        if matches!(value, Head::Cold { through, .. } if at > *through) {
+        if matches!(value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if at > *through) {
             return Err(log_error(Refusal::Corrupted));
         }
         let live = if matches!(value, Head::Hot { .. }) {
@@ -67,10 +67,10 @@ async fn restorable_floor(
     {
         return Ok(FloorEvidence::Fork(birth));
     }
-    if matches!(value, Head::Cold { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. }) {
+    if matches!(value, Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. })) {
         return Err(floor_unavailable());
     }
-    if matches!(value, Head::Cold { through: Lsn(0), basis: RootBasis::Empty, .. }) {
+    if matches!(value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(0), .. }, basis: RootBasis::Empty, .. })) {
         return Ok(FloorEvidence::Genesis(None));
     }
     if let Head::Hot { genesis, .. } = value {
@@ -85,7 +85,7 @@ async fn restorable_floor(
                 Predecessor::Empty => return Ok(FloorEvidence::Genesis(Some(current.id))),
                 _ => {}
             }
-            segment = match log.reads.predecessor(&current).await {
+            segment = match log.segments.predecessor(&current).await {
                 Ok(older) => older,
                 Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => None,
                 Err(error) => return Err(log_error(error)),
@@ -103,7 +103,7 @@ async fn restorable_floor(
     {
         return Ok(FloorEvidence::Genesis(Some(checkpoint.genesis().id())));
     }
-    if matches!(value, Head::Cold { .. })
+    if matches!(value, Head::Cold(..))
         && let Some(segment) = log.segment_holding_from(value, Lsn(1)).await.map_err(log_error)?
         && matches!(segment.genesis.predecessor, Predecessor::Empty)
     {
@@ -129,7 +129,7 @@ pub async fn require_scope(
 pub async fn parked(
     registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation,
 ) -> Result<Option<ParkedEvidence>> {
-    let Head::Cold { through, chain, .. } = &observed.head.value else { return Ok(None) };
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Ok(None) };
     let Some(checkpoint) = observed.head.value.checkpoint() else { return Ok(None) };
     let log = pool.database(db.0);
     if !checkpoint.db.same_database(&log.db) { return Ok(None); }
@@ -273,7 +273,7 @@ pub async fn read(
             genesis: genesis.clone(),
             restorable_floor: floor().await?,
         },
-        Head::Cold { root, through, chain, basis, last_masking } => ConfirmedKind::Parked {
+        Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis }) => ConfirmedKind::Parked {
             through: through.0, chain: *chain, root: root.clone(), basis: basis.clone(), last_masking: last_masking.0,
             evidence: parked(registers, cell, &log, db, &observed).await?,
             restorable_floor: floor().await?,

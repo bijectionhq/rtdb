@@ -16,7 +16,7 @@ macro_rules! log_cell_fixture {
 
         use logkeeper_contract::{
             CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, NodeId, PoolId,
-            Reads, Record, RootBasis, Scope, Sealed, Versioned,
+            HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
         };
         use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
         use rtdb_log::{DatabaseLog, LogLimits};
@@ -96,7 +96,7 @@ macro_rules! log_cell_fixture {
             /// `db_id`'s log, as node `node` calls the register through `log`.
             pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
             where
-                L: Heads + Reads + Maintenance + Clock + 'static,
+                L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
             {
                 DatabaseLog::open(log, self.verifier(), self.limits, &Self::scope(), db_id)
             }
@@ -124,7 +124,7 @@ macro_rules! log_cell_fixture {
             pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned<Head>> {
                 rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, cold).await?;
                 let log = self.observer(child);
-                log.heads.create(&log.db, cold.root.clone()).await.map_err(write_anomaly)
+                log.create(cold.root.clone()).await.map_err(write_anomaly)
             }
 
             /// Creates `child` parked on `parent`'s root published through `at` with top-page digest `root`, read as `cut`, one
@@ -154,7 +154,7 @@ macro_rules! log_cell_fixture {
                     writer.flush_writer().park().await?;
                     current = self.head(db_id).await?;
                 }
-                if let Head::Cold { through, .. } = current.value {
+                if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = current.value {
                     let log = self.observer(db_id);
                     let end = Next::End(Ending::Terminal { expected_end: through, memo: bytes::Bytes::new() });
                     current = log.heads.seal(&log.db, current.version, end).await.map_err(write_anomaly)?.into_head();
@@ -202,14 +202,14 @@ macro_rules! log_cell_fixture {
             /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
             pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<MultiDatabase>
             where
-                L: Heads + Reads + Maintenance + Clock + 'static,
+                L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
             {
                 let log = self.database_log(log, db_id);
                 self.storage.require_clear_quarantine(&log).await?;
                 let current = log.head().await.map_err(log_anomaly)?;
                 checked_head(&log, &current.value)?;
                 let won = match current.value.clone() {
-                    Head::Cold { .. } => {
+                    Head::Cold(..) => {
                         let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None }).await.map_err(write_anomaly)?;
                         let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                         let root = ColdImage::of_cold_head(&current.value).ok_or_else(no_writer)?;
@@ -234,7 +234,7 @@ macro_rules! log_cell_fixture {
             /// The committed record at `at`, from the change feed of `db_id`; `None` past the committed end.
             pub async fn record(&self, db_id: Uuid, at: Lsn) -> Result<Option<Record>> {
                 let log = self.observer(db_id);
-                match log.reads.feed(&log.db, at, 1).await.map_err(log_anomaly)? {
+                match log.head_reads.feed(&log.db, at, 1).await.map_err(log_anomaly)? {
                     Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
                     Feed::History { .. } => {
                         Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.log-cell/below-root", "The position lies under a root"))

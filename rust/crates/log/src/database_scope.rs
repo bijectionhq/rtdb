@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, EndCause, FeedKey, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, KeyedHeads, Lsn, Maintenance, Next, ReadResult, Reads,
-    Refusal, RootBasis, Scope, Sealed, SegmentGenesis, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, FeedKey,
+    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Refusal,
+    RootBasis, Scope, Sealed, SegmentGenesis, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
@@ -14,13 +15,13 @@ use crate::{LogLimits, restorable_floor::RestorableFloor, scoped_head::{ADOPT, B
 use rtdb_types::applied_cut::DeclaredLossBasis;
 use rtdb_types::log_address;
 
-/// One pool's log, as one node holds it: the four roles of the pool's log handle, the verifier every head read through
+/// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
 #[derive(Clone)]
 pub struct PoolLog {
     pub heads: Arc<dyn Heads>,
-    pub keyed_heads: Option<Arc<dyn KeyedHeads>>,
-    pub reads: Arc<dyn Reads>,
+    pub head_reads: Arc<dyn HeadReads>,
+    pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
@@ -34,12 +35,12 @@ impl PoolLog {
     /// `scope`'s pool, through `log`, the pool's handle.
     pub fn new<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: Option<LogLimits>, scope: Scope) -> Self
     where
-        L: Heads + Reads + Maintenance + Clock + 'static,
+        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         Self {
             heads: Arc::clone(&log) as Arc<dyn Heads>,
-            keyed_heads: None,
-            reads: Arc::clone(&log) as Arc<dyn Reads>,
+            head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
+            segments: Arc::clone(&log) as Arc<dyn SegmentReads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             clock: log as Arc<dyn Clock>,
             verifier,
@@ -54,17 +55,12 @@ impl PoolLog {
         self
     }
 
-    pub fn with_keyed_heads(mut self, heads: Arc<dyn KeyedHeads>) -> Self {
-        self.keyed_heads = Some(heads);
-        self
-    }
-
     /// The log of the pool's database `db`: where a database's address is built.
     pub fn database(&self, db: Uuid) -> DatabaseLog {
         DatabaseLog {
             heads: Arc::clone(&self.heads),
-            keyed_heads: self.keyed_heads.clone(),
-            reads: Arc::clone(&self.reads),
+            head_reads: Arc::clone(&self.head_reads),
+            segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
@@ -75,13 +71,13 @@ impl PoolLog {
     }
 }
 
-/// One database's log: the four roles of the pool's log handle, the verifier every head read through it is checked
+/// One database's log: the roles of the pool's log handle, the verifier every head read through it is checked
 /// under, and the cell's limits it is written under ([`PoolLog::database`]).
 #[derive(Clone)]
 pub struct DatabaseLog {
     pub heads: Arc<dyn Heads>,
-    pub keyed_heads: Option<Arc<dyn KeyedHeads>>,
-    pub reads: Arc<dyn Reads>,
+    pub head_reads: Arc<dyn HeadReads>,
+    pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
@@ -95,7 +91,7 @@ impl DatabaseLog {
     /// `db` of `scope`'s pool, through `log`, the pool's handle.
     pub fn open<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: Option<LogLimits>, scope: &Scope, db: Uuid) -> Self
     where
-        L: Heads + Reads + Maintenance + Clock + 'static,
+        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         PoolLog::new(log, verifier, limits, scope.clone()).database(db)
     }
@@ -104,8 +100,8 @@ impl DatabaseLog {
     pub fn pool(&self) -> PoolLog {
         PoolLog {
             heads: Arc::clone(&self.heads),
-            keyed_heads: self.keyed_heads.clone(),
-            reads: Arc::clone(&self.reads),
+            head_reads: Arc::clone(&self.head_reads),
+            segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
@@ -130,7 +126,7 @@ impl DatabaseLog {
 
     /// A linearizable read of the head register: `NotFound` if it was never created.
     pub async fn head(&self) -> ReadResult<Versioned<Head>> {
-        self.reads.head(&self.db).await?.ok_or(Refusal::NotFound)
+        self.head_reads.head(&self.db).await?.ok_or(Refusal::NotFound)
     }
 
     pub async fn head_with_epoch(&self) -> ReadResult<(Versioned<Head>, u64)> {
@@ -190,26 +186,25 @@ impl DatabaseLog {
     }
 
     pub async fn create(&self, root: Bytes) -> WriteResult<Versioned<Head>> {
-        match &self.keyed_heads {
-            Some(heads) => heads.create_with_feed_key(&self.db, self.birth_feed_key().await?, root).await,
-            None => self.heads.create(&self.db, root).await,
-        }
+        let birth = Birth { feed_key: self.birth_feed_key().await?, ..Birth::empty(self.db.db, root) };
+        self.heads.birth(&self.db, birth).await
     }
 
     pub async fn adopt_moved(
-        &self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn,
-        source: &HeadObservation, cut: RecordedCut, origin: Option<BirthOrigin>,
+        &self, image: ColdImage, source: &HeadObservation, cut: RecordedCut, origin: Option<BirthOrigin>,
     ) -> WriteResult<Versioned<Head>> {
         let after = source.head.version;
-        let create = self.adopt(root, through, chain, basis, last_masking, after);
+        let through = image.cut.through;
+        let feed_key = source.feed_key()?.unwrap_or_else(|| FeedKey::for_database(self.db.db));
+        let birth = self.heads.birth(&self.db, Birth { image, feed_key, after });
         if self.scoped_heads.is_none() {
             let floor = RestorableFloor::from_head(&source.head)?;
-            let head = create.await?;
+            let head = birth.await?;
             return self.raise_restorable_floor(HeadObservation::from_parts(head, 0, after, cut), floor).await;
         }
         let version = HeadVersion(after.0.checked_add(1).ok_or(Refusal::Corrupted)?);
         let adoption = source.for_adoption(&self.db, through, version, cut, origin)?;
-        let mut head = ADOPT.scope(adoption, create).await?;
+        let mut head = ADOPT.scope(adoption, birth).await?;
         head.annex = source.head.annex.clone();
         Ok(head)
     }
@@ -230,20 +225,12 @@ impl DatabaseLog {
         registers.publish_loss_basis(&self.db, floor, &proof).await
     }
 
-    async fn adopt(&self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
-        -> WriteResult<Versioned<Head>>
-    {
-        match &self.keyed_heads {
-            Some(heads) => heads.adopt_with_feed_key(&self.db, self.birth_feed_key().await?, root, through, chain, basis, last_masking, after).await,
-            None => self.heads.adopt(&self.db, root, through, chain, basis, last_masking, after).await,
-        }
-    }
-
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
     pub async fn adopt_fork(&self, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
-        let (through, chain, last_masking) = fork_child(parent, *cap);
-        self.adopt(root, through, chain, basis, last_masking, HeadVersion(0)).await
+        let cut = fork_child(parent, *cap);
+        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key: self.birth_feed_key().await?, after: HeadVersion(0) };
+        self.heads.birth(&self.db, birth).await
     }
 
     /// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it, or a
@@ -255,24 +242,24 @@ impl DatabaseLog {
         if genesis.db != self.db {
             return Ok(None);
         }
-        let segment = match self.reads.genesis(genesis.id(), &genesis.members).await {
+        let segment = match self.segments.genesis(genesis.id(), &genesis.members).await {
             Ok(segment) => segment,
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(error),
         };
-        Ok(match self.reads.read(&segment, segment.genesis.base, 1).await {
+        Ok(match self.segments.read(&segment, segment.genesis.base, 1).await {
             Err(Refusal::Punctured) => None,
             _ => Some(segment),
         })
     }
 
     /// The writer's seal of the batch holding `at`, with its segment's genesis, as the keepers stored it with the batch
-    /// (`Reads::seal_holding`): in the segment the head names, or the one its checkpoint was taken on, or a predecessor of
+    /// (`SegmentReads::seal_holding`): in the segment the head names, or the one its checkpoint was taken on, or a predecessor of
     /// either. `None` once no keeper holds that batch: its segment was dropped or trimmed below `at`, or `at` is above the
     /// committed history or below its first segment.
     pub async fn seal_holding(&self, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
         let Some(segment) = self.segment_holding(at).await? else { return Ok(None) };
-        match self.reads.seal_holding(&segment, at).await {
+        match self.segments.seal_holding(&segment, at).await {
             Ok(seal) => Ok(Some((segment.genesis, seal))),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
             Err(refusal) => Err(refusal),
@@ -281,7 +268,7 @@ impl DatabaseLog {
 
     pub async fn seal_holding_from(&self, observed: &HeadObservation, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
         let Some(segment) = self.segment_holding_from(&observed.head.value, at).await? else { return Ok(None) };
-        match observed.read_seal(self.reads.as_ref(), &segment, at).await {
+        match observed.read_seal(self.segments.as_ref(), &segment, at).await {
             Ok(seal) => Ok(Some((segment.genesis, seal))),
             Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Unreachable) => Ok(None),
             Err(error) => Err(error),
@@ -301,7 +288,7 @@ impl DatabaseLog {
             parked => {
                 let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
                 let header = checkpoint.genesis();
-                match self.reads.genesis(header.id(), &header.members).await {
+                match self.segments.genesis(header.id(), &header.members).await {
                     Ok(segment) => segment,
                     Err(refusal) if gone(&refusal) => return Ok(None),
                     Err(refusal) => return Err(refusal),
@@ -309,7 +296,7 @@ impl DatabaseLog {
             }
         };
         while at < segment.genesis.base {
-            segment = match self.reads.predecessor(&segment).await {
+            segment = match self.segments.predecessor(&segment).await {
                 Ok(Some(older)) => older,
                 Ok(None) => return Ok(None),
                 Err(refusal) if gone(&refusal) => return Ok(None),
@@ -329,8 +316,8 @@ impl DatabaseLog {
 /// The `Hot` head a fork child wakes to continues its parent checkpoint `parent` capped at `cap`: the chain its genesis
 /// starts at, seeded by the parent checkpoint and the cap, and the last masking position it inherits, the lower of the
 /// parent checkpoint's and the cap.
-pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> (Lsn, Digest32, Lsn) {
-    (cap, fork_chain(parent, cap), Lsn(parent.last_masking.0.min(cap.0)))
+pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> Cut {
+    Cut { through: cap, chain: fork_chain(parent, cap), last_masking: Lsn(parent.last_masking.0.min(cap.0)) }
 }
 
 /// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper

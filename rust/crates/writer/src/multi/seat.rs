@@ -195,7 +195,7 @@ impl SeatLifecycle<'_> {
     ) -> Result<()> {
         let database = &mut *self.database;
         let root = match head.value {
-            cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?,
+            cold @ Head::Cold(..) => ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?,
             hot @ Head::Hot { .. } => {
                 let segment = hot.segment().ok_or_else(rtdb_log::no_writer)?;
                 let (root, tail) = walk(&log, store, &segment).await?;
@@ -382,7 +382,7 @@ impl SeatLifecycle<'_> {
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
-        if !seat.writer.unfenced(seat.log.reads.as_ref()).await {
+        if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
             return Ok(Roll::Fenced);
         }
         let from = seat.segment().id;

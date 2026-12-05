@@ -1,6 +1,6 @@
 //! Fresh reads on the head register (IDEAL §0.3, §2.3, SPEC r4 §4.1).
 //!
-//! **One reader rule.** A fresh read answers only from a `Reads::fresh` round sent after the read was invoked, from a
+//! **One reader rule.** A fresh read answers only from a `HeadReads::fresh` round sent after the read was invoked, from a
 //! quorum that is all unfenced and shows `commit ≥ target`. Writer and reader alike answer by it; a writer's self-seal
 //! is hygiene, never a second rule.
 //!
@@ -86,7 +86,7 @@ impl Inner {
                     rounds.sent = rounds.next.take();
                 }
             }
-            let answered = inner.log.reads.fresh(&inner.log.db).await;
+            let answered = inner.log.head_reads.fresh(&inner.log.db).await;
             let mut rounds = inner.rounds();
             if rounds.sent.as_ref().is_some_and(|sent| Arc::ptr_eq(&sent.id, &own)) {
                 rounds.sent = None;
@@ -99,7 +99,7 @@ impl Inner {
     }
 }
 
-/// Passive, shared by clones: one database's head register, read through `Reads::fresh` rounds its readers share.
+/// Passive, shared by clones: one database's head register, read through `HeadReads::fresh` rounds its readers share.
 #[derive(Clone)]
 pub struct FreshProbe(Arc<Inner>);
 
@@ -125,7 +125,7 @@ impl FreshProbe {
             Fresh::Settled(head) => {
                 checked_head(&self.0.log, &head.value)?;
                 match head.value {
-                    Head::Cold { through, last_masking, .. } => Ok(FreshCut::Cold { through, last_masking }),
+                    Head::Cold(image) => Ok(FreshCut::Cold { through: image.cut.through, last_masking: image.cut.last_masking }),
                     Head::End { .. } => Err(Anomaly::gone("The database has ended")),
                     Head::Hot { .. } => Err(Anomaly::fault("rtdb/fresh-settled-hot", "A settled fresh read named a Hot head")),
                 }
@@ -156,8 +156,8 @@ mod tests {
 
     use bytes::Bytes;
     use logkeeper_contract::{
-        BatchSeal, BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, Lsn, Member, Next, NoRoots, NodeId, Page, PoolId, Query,
-        ReadResult, Reads, Record, Scope, SegmentId, SegmentRef, Sealed, Versioned, Writer, chain_base,
+        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, Lsn, Next, NoRoots, NodeId, PoolId,
+        ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
     use crate::DatabaseLog;
@@ -177,18 +177,18 @@ mod tests {
         MemoryLog::handle(world, KEY, NodeId(1), scope.cell, scope.pool, Arc::new(NoRoots))
     }
 
-    /// Database 9's log through `reads`, the handle's own reads or a wrapper of them.
-    fn log_of(world: &Arc<Mutex<MemoryLogWorld>>, reads: Option<Arc<dyn Reads>>) -> DatabaseLog {
+    /// Database 9's log, optionally overriding the head reads.
+    fn log_of(world: &Arc<Mutex<MemoryLogWorld>>, head_reads: Option<Arc<dyn HeadReads>>) -> DatabaseLog {
         let identities = world.lock().unwrap().identities();
         let log = DatabaseLog::open(Arc::new(handle(world)), identities, None, &scope(), uuid::Uuid::from_u128(9));
-        match reads {
-            Some(reads) => DatabaseLog { reads, ..log },
+        match head_reads {
+            Some(head_reads) => DatabaseLog { head_reads, ..log },
             None => log,
         }
     }
 
     async fn awake(log: &DatabaseLog) -> (Box<dyn Writer>, HeadVersion) {
-        let born = log.heads.create(&log.db, Bytes::from_static(b"empty")).await.unwrap();
+        let born = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"empty"))).await.unwrap();
         match log.heads.seal(&log.db, born.version, Next::Hot { checkpoint: None }).await.unwrap() {
             Sealed::Hot { head, writer } => (writer, head.version),
             Sealed::Settled(head) => panic!("a wake installs a Hot head, not {head:?}"),
@@ -236,7 +236,7 @@ mod tests {
         gate: tokio::sync::Semaphore,
     }
 
-    impl Reads for Gated {
+    impl HeadReads for Gated {
         fn fresh<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Fresh>> {
             Box::pin(async move {
                 self.rounds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -245,34 +245,6 @@ mod tests {
             })
         }
         fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> { self.inner.head(db) }
-        fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> { self.inner.query(segment) }
-        fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
-            self.inner.read(segment, from, max)
-        }
-        fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
-            self.inner.predecessor(segment)
-        }
-        fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
-            self.inner.genesis(segment, members)
-        }
-        fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
-            self.inner.latest_seal(segment)
-        }
-        fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
-            Reads::plain_batch(&self.inner, segment, at)
-        }
-
-        fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
-            self.inner.seals_after(segment, after, max)
-        }
-        fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
-            self.inner.seal_holding(segment, at)
-        }
-        fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal)
-            -> BoxFuture<'a, ReadResult<logkeeper_contract::RecoveryBound>>
-        {
-            self.inner.recovery_bound(segment, held)
-        }
         fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
             self.inner.feed(db, from, max)
         }
@@ -291,7 +263,7 @@ mod tests {
         let world = world();
         let (writer, _) = awake(&log_of(&world, None)).await;
         let gated = gated(&world);
-        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn Reads>)));
+        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn HeadReads>)));
         let first = tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } });
         settle().await;
         assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -317,7 +289,7 @@ mod tests {
         awake(&log_of(&world, None)).await;
         let gated = gated(&world);
         gated.gate.add_permits(2);
-        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn Reads>)));
+        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn HeadReads>)));
         probe.cut().await.unwrap();
         probe.cut().await.unwrap();
         assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2, "a finished round answers no later read");

@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use bytes::Bytes;
-use logkeeper_contract::{HeadVersion, Heads, Next, Reads, Sealed};
+use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_types::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
@@ -88,10 +88,10 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let seal = seals_exactly(exact, at.0);
     assert_eq!(seal.previous_last.0 + 1, at.0);
     assert_eq!(seal.last, at);
-    let page = seat.log.reads.read(&segment, at, 1).await.unwrap();
+    let page = seat.log.segments.read(&segment, at, 1).await.unwrap();
     let [(position, frame)] = page.records.as_slice() else { panic!("expected the birth frame"); };
     assert_eq!(*position, at);
-    let batch = seat.log.reads.plain_batch(&segment, at).await.unwrap();
+    let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
     let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
     assert_eq!(writer.db_log.decode(at, &opened).unwrap().record, rtdb_format::log_record::Record::Forked {
         parent: DATABASE, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(range),
