@@ -556,8 +556,12 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
         })?;
         let principal = rtdb_types::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
         let kind = request.seal_evidence();
+        let seal = match kind {
+            proto::SealKind::Covering => rtdb_types::adapter::SubmitSeal::ReceiptOnly,
+            proto::SealKind::Exact => rtdb_types::adapter::SubmitSeal::Exact,
+        };
         let (receipt, exact) = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
-            .adapter_submit(writer.epoch.0, principal, submit, kind == proto::SealKind::Exact,
+            .adapter_submit(writer.epoch.0, principal, submit, seal,
                 call.serving_admission.as_ref().map(ServingAdmission::expires_at), &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {

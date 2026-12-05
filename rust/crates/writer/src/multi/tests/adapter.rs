@@ -136,14 +136,32 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let pipeline = crate::WritePipeline::new(Arc::clone(&database));
     {
         let _writer = database.lock().await;
-        assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), true, None).now_or_never().is_none());
+        assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).now_or_never().is_none());
     }
 
-    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), true, None).await.unwrap();
+    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
     seals_exactly(seal, retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert_eq!(retried.system_time, first.requested);
     assert!(matches!(retried.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
+}
+
+#[tokio::test]
+async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let pipeline = crate::WritePipeline::new(Arc::new(tokio::sync::Mutex::new(writer)));
+
+    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    assert!(seal.is_none());
+
+    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
+    assert!(retried.replayed);
+    assert_eq!(retried.basis, receipt.basis);
+    seals_exactly(seal, receipt.basis.position());
 }
 
 #[tokio::test]
@@ -158,7 +176,7 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let database = Arc::new(tokio::sync::Mutex::new(writer));
     let pipeline = crate::WritePipeline::new(Arc::clone(&database));
-    let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, true, None).await.unwrap();
+    let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     let status = pipeline.tx_status(&key).await.unwrap();
@@ -424,9 +442,8 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
     for retry in 1..=3 {
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
         let receipt = submit(&mut writer, epoch, write).await;
-        let seal = seals_exactly(writer.write_view().adapter_seal(&receipt, true).await.unwrap(), receipt.basis.position());
+        let seal = seals_exactly(writer.write_view().adapter_exact_seal(&receipt).await.unwrap(), receipt.basis.position());
         assert_eq!(seal.last.0, receipt.basis.position(), "the original seal of the batch it ends");
-        assert!(writer.write_view().adapter_seal(&receipt, false).await.unwrap().is_none(), "no exact seal unasked");
     }
 }
 
@@ -468,7 +485,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let applied = submit(&mut writer, epoch, write.clone()).await;
-    let first = writer.write_view().adapter_seal(&applied, true).await.unwrap().expect("a fresh submit is sealed");
+    let first = writer.write_view().adapter_exact_seal(&applied).await.unwrap().expect("a fresh submit is sealed");
 
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -479,7 +496,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
         "the reopened writer no longer holds the batch, and the keepers serve the seal stored with it");
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    assert_eq!(writer.write_view().adapter_seal(&resent, true).await.unwrap(), Some(first), "the kept seal answers");
+    assert_eq!(writer.write_view().adapter_exact_seal(&resent).await.unwrap(), Some(first), "the kept seal answers");
 }
 
 #[tokio::test]
@@ -495,8 +512,8 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    let taken = writer.write_view().adapter_seal(&resent, true).await.unwrap();
+    let taken = writer.write_view().adapter_exact_seal(&resent).await.unwrap();
     let seal = seals_exactly(taken.clone(), applied.basis.position());
     assert_eq!(seal.last.0, applied.basis.position(), "the batch the submit ended");
-    assert_eq!(writer.write_view().adapter_seal(&resent, true).await.unwrap(), taken, "every resend returns the original batch seal");
+    assert_eq!(writer.write_view().adapter_exact_seal(&resent).await.unwrap(), taken, "every resend returns the original batch seal");
 }

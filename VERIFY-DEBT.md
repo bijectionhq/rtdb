@@ -1791,3 +1791,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `dev(architecture): classify the PostgreSQL value codec as Foundation` (w5f-tidy). Built: no. Run `python3 -I -B tools/crate-graph/tools/test_ideal.py`.
 
 - `tidy(query): remove the unused spatial scan mode` (w1-dead W1b). Built: no. Run `cargo test --locked -p rtdb-query --lib spatial_` and `cargo test --locked -p rtdb-query --test scan scan_project_and_sort_pages_preserve_patch_history_across_output_batch_sizes`.
+- `refactor(adapter): make submit seal selection explicit` (w4e-hosted). Built: no. Run `cargo test --locked -p rtdb-writer --lib a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry`, `cargo test --locked -p rtdb-writer --lib a_submit_asking_for_an_exact_seal`, and `cargo check --locked -p rtdb-adapter-server -p rtdb-session --all-targets`.

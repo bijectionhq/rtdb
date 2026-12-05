@@ -127,8 +127,8 @@ impl WriteView<'_> {
     }
 
     /// The receipt supplies the original batch position for both the live lookup and the packed archive.
-    pub async fn adapter_seal(&self, receipt: &Receipt, exact: bool) -> Result<Option<WriterSeal>> {
-        if !exact || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
+    pub(super) async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<WriterSeal>> {
+        if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
         let seal = self.original_cut_seal(receipt.basis.position()).await?;

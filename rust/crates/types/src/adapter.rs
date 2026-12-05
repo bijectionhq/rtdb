@@ -28,6 +28,13 @@ pub struct AdapterHandoff {
     pub last_writer: [u8; 32],
 }
 
+/// The writer evidence requested with an adapter submission.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SubmitSeal {
+    ReceiptOnly,
+    Exact,
+}
+
 /// The applied cut and adapter outcome from a submission.
 pub struct AdapterReceipt {
     pub basis: crate::rtdb_v1::Basis,

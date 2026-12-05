@@ -839,11 +839,11 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, exact: bool,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, seal: rtdb_types::adapter::SubmitSeal,
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
     ) -> Result<(rtdb_types::adapter::AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, exact, grant_expiry))
+            cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant_expiry))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -3133,7 +3133,7 @@ mod tests {
             alternative: None,
         };
         let initial = request(1, 100, b"one");
-        let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), true, None, &cancel).await.unwrap();
+        let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
         let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
         let position = first.basis.position();
         let range = byte_range(b"k", Some(b"k\0"), None, false, 1);
@@ -3150,7 +3150,7 @@ mod tests {
         }
 
         clock.store(1_000, Ordering::SeqCst);
-        driver.adapter_submit(epoch, principal, request(2, 1_000, b"two"), true, None, &cancel).await.unwrap();
+        driver.adapter_submit(epoch, principal, request(2, 1_000, b"two"), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
         let segment = log.head().await.unwrap().value.segment().unwrap();
         let cold = {
@@ -3165,7 +3165,7 @@ mod tests {
         let mut writer = cell.writer(id, 2).await;
         let next_epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let reopened = MultiServing::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
-        let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, true, None, &cancel).await.unwrap();
+        let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
         assert!(replay.replayed);
         assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
         assert_eq!(seal, original);
@@ -3177,7 +3177,7 @@ mod tests {
 
         reopened.database().lock().await.forks().release_pin("original").await.unwrap();
         clock.store(2_000, Ordering::SeqCst);
-        reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), true, None, &cancel).await.unwrap();
+        reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
         reopened.database().lock().await.flush_writer().flush().await.unwrap();
         let refused = reopened.adapter_read(vec![range], Some(position), Exact, &cancel).await.err().unwrap();
         assert_eq!(refused.code, rtdb_types::CUT_RETIRED);

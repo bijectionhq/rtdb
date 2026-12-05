@@ -119,7 +119,7 @@ enum Command {
         epoch: u64,
         principal: [u8; 32],
         submit: Box<rtdb_types::adapter::Submit>,
-        exact: bool,
+        seal: rtdb_types::adapter::SubmitSeal,
         grant_expiry: Option<Timestamp>,
         reply: Reply<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)>,
     },
@@ -265,11 +265,11 @@ impl WritePipeline {
 
     /// Resolves an adapter submission on the writer even if the caller drops the reply.
     /// An applied submit ends its own batch and keeps its original seal before replying.
-    /// With `exact`, the reply carries the kept seal.
+    /// An Exact request returns the kept seal.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, exact: bool, grant_expiry: Option<Timestamp>,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, seal: rtdb_types::adapter::SubmitSeal, grant_expiry: Option<Timestamp>,
     ) -> Result<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
-        self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), exact, grant_expiry, reply }).await
+        self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant_expiry, reply }).await
     }
 
     /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
@@ -843,14 +843,17 @@ async fn run(
                 let result = Box::pin(async { database.lock().await.flush_writer().park().await }).await;
                 let _ = reply.send(result);
             }
-            Command::AdapterSubmit { epoch, principal, submit, exact, grant_expiry, reply } => {
+            Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
                 let result = Box::pin(async {
                     let mut database = database.lock().await;
                     let receipt = match grant_expiry {
                         Some(expiry) => database.writes().transact_at_epoch(&Transact::adapter(principal, *submit), epoch, expiry).await?,
                         None => database.writes().adapter_submit(epoch, principal, *submit).await?,
                     };
-                    let seal = database.write_view().adapter_seal(&receipt, exact).await?;
+                    let seal = match seal {
+                        rtdb_types::adapter::SubmitSeal::ReceiptOnly => None,
+                        rtdb_types::adapter::SubmitSeal::Exact => database.write_view().adapter_exact_seal(&receipt).await?,
+                    };
                     Ok((receipt, seal))
                 }).await;
                 let appended = result.as_ref().is_ok_and(|(receipt, _)| {
