@@ -918,7 +918,13 @@ No prover runs until the final pass: a written task names its checker command in
 - Mutations: delete a reverse reference at the first child publish, ignore an open edge during disposal, skip a sharing sibling, retire the first pack below the history floor, or release a disposed child’s pack while a descendant lives.
 
 ## H3/H5 RTDB plaintext frame commitment and erasure
-- status: todo
+- status: blocked (production successor for the erasable frame payload)
+- question: Which production successor opens a surviving frame under its original signed commitment and re-seals that same payload, including its salt, under the successor key?
+  `RecordPayload::open` checks the digest and commitment, and `RecordPayload::seal` seals the full salt-prefixed payload.
+  The only call that opens a payload and seals it under a successor key is in `puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor_commitments`.
+  `LogRecordProtection::open` exposes just the plaintext bytes, `DbLog::open_frame` returns the checked plaintext for replay, and `redact_event_page` and `patch_block` rebuild Arrow rows without a frame payload or salt.
+  The production log puncture path in `WriteView::puncture_segment_records` instead punctures every record of a covered segment before the segment drops.
+  A helper-level preservation law has no checked production successor to bind.
 - files: `rust/crates/types/src/frame_header.rs` (`FrameHeader::commitment`, `record_leaf`, `hiding_digest`), `rust/crates/keys/src/record_payload.rs` (`RecordPayload::seal`, `RecordPayload::open`), `rust/crates/log/src/db_log.rs` (`DbLog::open_frame`, `DbLog::commitment_fault`), `rust/crates/tx/src/log_entry.rs` (`agrees_with_header`).
   Bind the read-before-apply check at `DbLog::open_frame` and its checked reopen at the record successor.
 - obligation: Every honest writer's commitment recomputes from the authenticated header and decrypted payload at its original position, and every decrypting reader checks it against the stored commitment under the signed batch root before returning content.
