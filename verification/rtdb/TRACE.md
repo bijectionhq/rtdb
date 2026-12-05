@@ -50,6 +50,7 @@
 | P29 roll linkage and exact or covering evidence | `adapter/src/{seal_evidence,validate,flight}.rs` | `RTDB.Serve.SealEvidence` and `shells/seal-evidence.json` |
 | P29 signed path and equivocation | `adapter/src/seal_evidence.rs` `BatchEnd::reaches` and `VerifiedSeal::equivocates_with`, `cell/src/pool_watch.rs` `seal_step`, and the pinned Logkeeper `BatchSeal` contract | `RTDB.Serve.SealEvidence` path extension and equivocation laws and `shells/seal-evidence.json` |
 | H3/H5 sealed log frames, checked opening and puncture | `types/src/frame_header.rs`, `keys/src/{record_payload,keyrings,unit}.rs`, `writer/src/{record_protection,multi/cut_evidence}.rs`, `log/src/{db_log,db_log/commitment}.rs`, `tx/src/log_entry.rs`, `format/src/data.rs`, `erasure/src/passes/erasure/page_values.rs`, and the pinned Logkeeper and Keyhome code | `RTDB.Log.FrameCommitment`, `shells/frame-commitment.json` and `dependencies/logkeeper-frame-commitment.json` |
+| H3/H5 filtered birth privacy and split digests | `types/src/{frame_header,sealed_frame,seal_pack}.rs`, `keys/src/record_payload.rs`, `writer/src/domain.rs`, `log/src/{db_log/commitment,scoped_head}.rs`, `cell/src/{head_access,lifecycle/terminal,lifecycle/terminal/order}.rs`, `adapter-server/src/{heads/route,heads/route/pool_watch,lifecycle/hosted,protocol/seal_evidence}.rs`, and the pinned Logkeeper split codec | `RTDB.Log.FrameCommitment`, `RTDB.Serve.{Terminal,TerminalSuccessor}`, `shells/{frame-commitment,fork-filter-opening,terminal-split,terminal-disposal}.json` and `dependencies/logkeeper-split-digests.json` |
 | P29 kept receipts and original submit evidence | `writer/src/multi/{adapter_submit,cut_evidence}.rs`, `keys/src/storage/{receipt_seals,seal_archive}.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, and `cell/src/lifecycle.rs` | `RTDB.Serve.SealEvidence` original receipt position and persisted evidence laws and `shells/seal-evidence.json` |
 | P29 restorable floor and annex-bound reclamation | `log/src/{restorable_floor,database_log,scoped_head,head_feed}.rs`, `writer/src/{domain,multi/flush}.rs`, `erasure/src/passes/{collection,collection/root_objects}.rs`, `fold/src/placed_roots.rs`, `keys/src/storage/seal_archive.rs`, and `cell/src/head_evidence.rs` | `RTDB.Serve.RestorableFloor`, `shells/restorable-floor.json`, and `dependencies/logkeeper-restorable-floor.json` |
 | P29 inherited floor and FORMAT 141 rewind | `cell/src/{head_evidence,lifecycle/restore}.rs`, `adapter-server/src/{heads,protocol/validate}.rs`, `writer/src/multi/{fork,restore}.rs`, `types/src/{applied_cut,sealed_frame}.rs`, `tx/src/replay.rs`, `fold/src/meta/fold_meta/restore.rs`, and `format/src/db_log/wire.rs` | `RTDB.Serve.InheritedRestore`, `RTDB.Core.FoldMetaLaws`, and `shells/inherited-restore.json` |
@@ -305,7 +306,15 @@ It takes no frame salt or frame commitment as input.
 Keeper trim moves each original commitment from the live record into the genesis-indexed trimmed prefix.
 Segment drop replaces the live slot, including that prefix, with its tombstone.
 The Lean model composes these checks with abstract hash, signature and authenticated-decryption operations.
-The public filtered-birth header can carry caller-selected binary `_id` bounds, which leaves H3/H5 header privacy open pending a ruling on their disclosure.
+The public filtered-birth header carries child and parent database IDs, the parent cut and the optional 32-byte filter digest.
+The digest hashes the canonical selection with the birth record's salt in its own domain, and the same salt feeds the record leaf.
+The retained seal pack, Forked receipt and FORKED feed event reuse that public header opening.
+The filter exchange resolves the child's immutable feed interval or current read authority, then checks the authorization and pool again before delivery.
+The exchange reads the original signed position, checks the stored opening and commitment, and decrypts and recomputes before it returns the selection and salt.
+Custody verification checks the singleton birth seal and recomputes the digest from the canonical filter and 32-byte salt.
+The staged selection and committed birth payload use the same record leaf key and record salt.
+Puncturing that key closes both openings while leaving the public signed digest available.
+The hiding property uses the cryptographic abstraction for the salted hashes and ciphertext.
 
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
 The successor check reads the same domain store regardless of the successor's pool or writer placement.
@@ -323,9 +332,10 @@ A moved End retains the source cut evidence when it ends at the same positive po
 Pool adoption resolves the moved position through the same terminal cut-time lookup and pairs it with the source frame digest.
 The destination installs that pair with the newly created cold head only when the adoption's database and position match.
 
-The split check reads each completed fork reservation, both lineage manifests and the immutable filtered birth.
-It compares the birth position, recorded time and filter with the order.
-The split disposal witness requires the exact end and ordered child IDs and filter bytes from the dropped decision.
+The split check reads each completed fork reservation, both lineage manifests and the signed singleton birth.
+It compares the birth position, recorded time and filter digest with the order.
+The terminal register, split head, receipt and pool feed carry the same ordered child IDs and 32-byte digests.
+The split disposal witness requires the exact end and ordered digest pairs from the dropped decision.
 For a positive split cut, settlement and receipt replay use the parent's Exact writer evidence or the verified FenceBacked checkpoint.
 The same kept receipt is replayed from both the sealed and dropped register states.
 

@@ -38,7 +38,7 @@ theorem decode_encode (memo : Memo) : decode (encode memo) = some memo := by
   have digestPart : (successor ++ digest).drop 16 = digest := List.drop_left' hs
   simp [decode, successorPart, digestPart, hs, hd]
 
-abbrev SplitChild := Nat × List UInt8
+abbrev SplitChild := Nat × Bytes 32
 
 inductive Cause where
   | successor (memo : Memo)
@@ -261,6 +261,26 @@ theorem matched_split_end_has_the_same_ordered_children_and_position (decision :
       · simp [matchedEnd, cause, same] at checked
   · rintro ⟨⟨digest, cause⟩, position, report⟩
     simp [matchedEnd, cause, position, report]
+
+def splitPairs (decision : Decision) : Option (List SplitChild) :=
+  match decision.cause with
+  | .successor _ => none
+  | .split children _ => some children
+
+def splitFeed (head : Head) : Option (List SplitChild) :=
+  match head with
+  | .split _ children => some children
+  | _ => none
+
+theorem an_installed_split_keeps_the_ordered_child_digests_in_receipts_replay_and_feed
+    (decision : Decision) (endPosition reported : Nat) (children : List SplitChild)
+    (settled : matchedEnd decision (.split endPosition children) = some reported) :
+    (replay (.sealed decision)).bind splitPairs = some children ∧
+      (replay (.dropped decision)).bind splitPairs = some children ∧
+      splitFeed (.split endPosition children) = some children := by
+  obtain ⟨⟨_, cause⟩, _, _⟩ :=
+    (matched_split_end_has_the_same_ordered_children_and_position decision endPosition reported children).mp settled
+  simp [replay, splitPairs, splitFeed, cause]
 
 theorem split_needs_a_matching_dropped_register (record : Record)
     (endPosition reported : Nat) (children : List SplitChild) :

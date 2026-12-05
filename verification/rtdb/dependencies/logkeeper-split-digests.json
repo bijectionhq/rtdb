@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "contract/src/head.rs"
+      ],
+      "require": {
+        "the split end codec reads and writes only an ordered digest per child": "for\\s+\\(child,\\s+filter_digest\\)\\s+in\\s+successors\\s+\\{\\s+put_db\\(\\&mut\\s+out,\\s+child\\);\\s+out\\.extend_from_slice\\(filter_digest\\);\\s+\\}[\\s\\S]*?for\\s+_\\s+in\\s+0\\.\\.count\\s+\\{\\s+let\\s+child\\s+=\\s+input\\.db\\(\\)\\?;\\s+let\\s+filter_digest:\\s+Digest32\\s+=\\s+input\\.array\\(\\)\\?;\\s+successors\\.push\\(\\(child,\\s+filter_digest\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/seal.rs"
+      ],
+      "require": {
+        "the terminal split end keeps the ordered digest pairs from its decision": "Ending::Split\\s+\\{\\s+successors,\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(EndCause::Split\\s+\\{\\s+successors\\s+\\}\\),"
+      }
+    }
+  ]
+}

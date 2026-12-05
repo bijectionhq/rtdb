@@ -21,6 +21,7 @@ LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
 LOGKEEPER_PAGE_SUCCESSORS = HERE / "dependencies" / "logkeeper-page-successors.json"
 LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment.json"
 LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor.json"
+LOGKEEPER_SPLIT_DIGESTS = HERE / "dependencies" / "logkeeper-split-digests.json"
 
 
 def shell_paths(root, patterns):
@@ -893,6 +894,10 @@ class ShellTests(unittest.TestCase):
             ("the production open reads a fresh key and verifies the payload",
              "let keys = match self.keys.fresh(&name, seal).await {",
              "let keys = match self.keys.lease(&name, seal).await.map(|(keys, _)| keys) {"),
+            ("the production open reads a fresh key and verifies the payload",
+             "RecordPayload::open(&keys, &name, bytes, header, commit)",
+             "let Some(payload) = RecordPayload::open(&keys, &name, bytes, header, commit)? else { return Ok(None); };\n"
+             "        let _ = self.seal(position, &payload).await?;\n        Ok(Some(payload))"),
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "RecordPayload::with_salt(&opening.salt, plain)", "RecordPayload::new(plain)?"),
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
@@ -904,6 +909,32 @@ class ShellTests(unittest.TestCase):
              "encode_padded_page(schema.as_ref(), &batch, metadata_length, body_length)?"),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
+
+    def test_public_fork_birth_does_not_append_the_selection(self):
+        self.check_rejected_replacements(
+            "frame-commitment", "a fork header appends only the filter digest",
+            "if let Some(digest) = birth.filter_digest { bytes.extend(digest); }",
+            ("if let Some(digest) = birth.filter_digest { bytes.extend(digest); }\n"
+             "        if let Some(filter) = &birth.filter { bytes.extend(filter.split_bytes()?); }",),
+        )
+
+    def test_fork_filter_opening_requires_the_original_signed_birth_and_current_authority(self):
+        for law, original, replacement in (
+            ("the birth digest and leaf share the record salt", "fork_filter_digest(self.salt(), filter)",
+             "fork_filter_digest(&[0; 32], filter)"),
+            ("filter opening selects the ciphertext of the original signed position",
+             "if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {",
+             "if false {"),
+            ("the feed grant must cover the childs birth key and database",
+             "grant.admit_feed(node.access.cell(), self.pool.as_str(), std::slice::from_ref(&interval), (&self.clock).now())?;", ""),
+            ("a filter opening revalidates its authorized pool before delivery",
+             "if self.fork_filter_pool(&request.child_database_id, id).await? != pool {", "if false {"),
+            ("custody checks the signed birth before opening its filter digest",
+             "if !opening.verifies(&birth).map_err(|_| SealRefused::Malformed)? {", "if false {"),
+            ("the pool feed roundtrips the ordered split digests",
+             "filter_digest: Bytes::copy_from_slice(digest),", "filter_digest: Bytes::new(),"),
+        ):
+            self.check_rejected_replacements("fork-filter-opening", law, original, (replacement,))
 
     def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
         if self.logkeeper_root is None:
@@ -1829,6 +1860,8 @@ def main():
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_FRAME_COMMITMENT))
             if "restorable-floor" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_RESTORABLE_FLOOR))
+            if "fork-filter-opening" in names:
+                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_SPLIT_DIGESTS))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

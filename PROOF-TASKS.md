@@ -969,7 +969,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## H3/H5 RTDB plaintext frame commitment and erasure
 - status (sealed once and checked opening): written abdc6cef79
-- status (hiding and public-header privacy): todo
+- status (hiding and public-header privacy): claimed: codex-rtdb 2026-12-05T03:17:19+01:00
 - question: Is a filtered fork's disclosed selection allowed to contain subject or user identifiers, or must the evidence hide those bytes?
   A caller may use the complete bytes of a binary `_id` as a prefix, and `filtered_fork_rows` applies that prefix to the row's `_id`.
   `SeatLifecycle` copies the filter into `ForkBirth`, and `FrameHeader::encode` serializes its canonical bytes into the retained opening.

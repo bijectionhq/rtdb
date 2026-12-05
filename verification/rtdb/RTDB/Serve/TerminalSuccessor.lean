@@ -109,27 +109,27 @@ structure FilteredBirth where
   child : Nat
   position : Nat
   time : Int
-  filter : List UInt8
+  filterDigest : Option (Terminal.Bytes 32)
 
-def splitChild (parent child : Nat) (filter : List UInt8) (closing : Cut)
+def splitChild (parent child : Nat) (filterDigest : Terminal.Bytes 32) (closing : Cut)
     (reservation : ForkReservation) (childEligible listed : Bool)
     (lineage : Option Birth) (filtered : Option FilteredBirth) : Bool :=
   reservation.completed && childEligible &&
     match childBirth parent listed lineage, filtered with
     | .forked _, some birth => decide
         (birth.parent = parent ∧ birth.child = child ∧ birth.position = closing.position ∧
-          some birth.time = closing.time ∧ birth.filter = filter)
+          some birth.time = closing.time ∧ birth.filterDigest = some filterDigest)
     | _, _ => false
 
 theorem a_split_child_matches_the_completed_filtered_fork_at_the_exact_cut
-    (parent child : Nat) (filter : List UInt8) (closing : Cut)
+    (parent child : Nat) (filterDigest : Terminal.Bytes 32) (closing : Cut)
     (reservation : ForkReservation) (childEligible listed : Bool)
     (lineage : Option Birth) (filtered : Option FilteredBirth) :
-    splitChild parent child filter closing reservation childEligible listed lineage filtered = true ↔
+    splitChild parent child filterDigest closing reservation childEligible listed lineage filtered = true ↔
       reservation.completed = true ∧ childEligible = true ∧
         (∃ cut, listed = true ∧ lineage = some (.fork parent cut)) ∧
         (∃ birth, filtered = some birth ∧ birth.parent = parent ∧ birth.child = child ∧
-          birth.position = closing.position ∧ some birth.time = closing.time ∧ birth.filter = filter) := by
+          birth.position = closing.position ∧ some birth.time = closing.time ∧ birth.filterDigest = some filterDigest) := by
   have forkWitness : (∃ cut, childBirth parent listed lineage = .forked cut) ↔
       ∃ cut, listed = true ∧ lineage = some (.fork parent cut) := by
     constructor
