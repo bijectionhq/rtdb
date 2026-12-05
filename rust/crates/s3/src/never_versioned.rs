@@ -6,7 +6,8 @@ use bytes::Bytes;
 use object_store::path::Path;
 use rtdb_store::strong_entity_tag;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::remote::{PublicationResult, S3_RETIREMENT_ATTRIBUTE};
+use rtdb_keys::storage::remote::PublicationResult;
+use crate::versioning::S3_RETIREMENT_ATTRIBUTE;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, S3TombstoneCondition, S3TombstoneTarget, TerminalObjectPublication};
 use uuid::Uuid;
 

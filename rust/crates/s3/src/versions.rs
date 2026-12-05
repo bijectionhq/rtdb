@@ -1,3 +1,4 @@
+use crate::versioning::S3_RETIREMENT_ATTRIBUTE;
 use std::{collections::BTreeSet, sync::Arc};
 
 use aws_sdk_s3::Client;
@@ -13,7 +14,7 @@ use rtdb_types::kernel::Settled;
 use rtdb_store::strong_entity_tag;
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_keys::storage::{IoRegion, valid_object_version};
-use rtdb_keys::storage::remote::{ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads, S3_RETIREMENT_ATTRIBUTE, provider_path};
+use rtdb_keys::storage::remote::{ClassicUploadInventory, ExactAllocationDeletion, PublicationResult, PublicationUploads, provider_path};
 use rtdb_types::{
     Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, S3ObjectNamespace,
     S3TombstoneCondition, S3TombstoneTarget,
@@ -61,19 +62,7 @@ enum VersionedRetirementHead {
 }
 
 #[async_trait::async_trait]
-impl ClassicVersionRetirement for VersionedInventory {
-    async fn available(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> rtdb_types::store::Result<bool> {
-        self.exact_retirement_available(key, version).await.map_err(|error| version_error(key, error))
-    }
-
-    async fn erase(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> rtdb_types::store::Result<()> {
-        self.retire_observed_version(key, version).await.map_err(|error| version_error(key, error))
-    }
-
-    async fn require_never_versioned(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> {
-        self.never_versioned_retirement().await.map(drop).map_err(|error| version_error(key, error))
-    }
-
+impl ClassicUploadInventory for VersionedInventory {
     async fn settle_staging_upload(&self, upload: uuid::Uuid, version: Option<&str>) -> rtdb_types::store::Result<()> {
         let path = provider_path(&format!("{}/.tmp/upload-{upload}", self.root))?;
         let result = async {
@@ -342,11 +331,6 @@ impl VersionedInventory {
         }).await
     }
 
-    pub async fn exact_retirement_available(&self, key: &ObjectKey, observed: &PhysicalObjectVersion) -> Result<bool> {
-        let path = self.observed_path(key, observed)?;
-        Ok(self.version_status(path.as_ref(), &observed.version).await? != VersionStatus::WouldExposeOlderData)
-    }
-
     pub fn owns_publication(&self, key: &ObjectKey, observed: &PhysicalObjectVersion) -> bool {
         self.observed_path(key, observed).is_ok()
     }
@@ -398,7 +382,7 @@ impl VersionedInventory {
                 VersionedRetirementHead::Tombstone(prior) if prior == token => (),
                 VersionedRetirementHead::Live(observed) if observed == tag => {
                     let reply = owner.client.put_object().bucket(&owner.namespace.bucket).key(&path)
-                        .if_match(tag).metadata(S3_RETIREMENT_ATTRIBUTE, token.simple().to_string())
+                        .if_match(tag).metadata(token.simple().to_string())
                         .metadata(RETIRED_VERSION_ATTRIBUTE, &version)
                         .body(ByteStream::from(Bytes::new()))
                         .set_request_payer(owner.request_payer.clone()).send().await;

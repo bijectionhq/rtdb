@@ -6,10 +6,10 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream::BoxStream};
 use object_store::{CopyOptions, GetOptions, GetResult, GetResultPayload, ListResult, MultipartUpload, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload, PutResult, UploadPart, memory::InMemory, path::Path};
-use rtdb_types::MemoryBudget;
+use rtdb_types::{MemoryBudget, S3ObjectNamespace};
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_keys::storage::{IoRegion, ObjectStore, ReadReservation, publication_log::PublicationLog};
-use rtdb_keys::storage::remote::{PublicationResult, PublicationUploads, RemoteStore};
+use rtdb_keys::storage::remote::{CellPublication, CellWrites, ClassicUploadInventory, ProviderVersioning, PublicationMode, PublicationResult, PublicationUploads, RemoteStore};
 use tokio::sync::Semaphore;
 
 #[derive(Debug)]
@@ -273,10 +273,50 @@ fn logged_region() -> (Arc<IoRegion>, Arc<PublicationInventory>) {
     (io, db_log)
 }
 
+struct TestVersioning(S3ObjectNamespace);
+
+impl ProviderVersioning for TestVersioning {
+    fn namespace(&self) -> &S3ObjectNamespace { &self.0 }
+
+    fn address(&self, path: &Path) -> (S3ObjectNamespace, String) {
+        (self.0.clone(), path.to_string())
+    }
+
+    fn is_retirement_marker(&self, _attributes: &object_store::Attributes) -> bool { false }
+}
+
+fn namespace() -> S3ObjectNamespace {
+    S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None }
+}
+
+fn cell_mode(uploads: Arc<dyn PublicationUploads>, publication: CellPublication) -> PublicationMode {
+    PublicationMode::Cell {
+        versioning: Arc::new(TestVersioning(namespace())),
+        writes: CellWrites::Logged(uploads),
+        publication,
+    }
+}
+
+struct TestInventory { provider: Arc<ControlledStore>, prefix: Option<ObjectKey> }
+
+#[async_trait]
+impl ClassicUploadInventory for TestInventory {
+    async fn settle_staging_upload(&self, upload: uuid::Uuid, _version: Option<&str>) -> rtdb_types::store::Result<()> {
+        let prefix = self.prefix.as_ref().map_or_else(String::new, |prefix| format!("{prefix}/"));
+        self.provider.inner.delete(&Path::from(format!("{prefix}.tmp/upload-{upload}"))).await
+            .map_err(|error| Error::Task(error.to_string()))
+    }
+}
+
+fn classic_mode(provider: Arc<ControlledStore>, prefix: Option<ObjectKey>) -> PublicationMode {
+    PublicationMode::ClassicS3 {
+        versioning: Arc::new(TestVersioning(namespace())),
+        inventory: Arc::new(TestInventory { provider, prefix }),
+    }
+}
+
 #[tokio::test]
 async fn publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes() {
-    use rtdb_types::S3ObjectNamespace;
-
     let path = ObjectKey::new("data.arrow").unwrap();
     let contents = Bytes::from_static(b"sealed");
     for managed in [false, true] {
@@ -288,11 +328,12 @@ async fn publication_versions_come_from_the_acknowledgement_or_verified_existing
         });
         let prefix = ObjectKey::new("cell").unwrap();
         let (io, db_log) = logged_region();
-        let store = if managed {
-            RemoteStore::new_managed(provider.clone(), prefix, io.clone(), provider)
+        let mode = if managed {
+            cell_mode(provider.clone(), CellPublication::Versioned)
         } else {
-            RemoteStore::new_in(provider, Some(prefix), io.clone())
-        }.with_s3_versioning(S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None });
+            classic_mode(provider.clone(), Some(prefix.clone()))
+        };
+        let store = RemoteStore::with_publication(provider, Some(prefix), io.clone(), mode);
 
         let written = store.put_if(&path, contents.clone(), rtdb_store::Condition::AbsentOrIdentical).await.unwrap().publication(&path).unwrap().unwrap().into_version().unwrap();
         assert_eq!(written.key, "cell/data.arrow");
@@ -315,8 +356,7 @@ async fn multipart_file_publication_reports_the_version_whose_bytes_were_verifie
         head_version: Some("unverified-head-version"),
         ..Default::default()
     });
-    let store = RemoteStore::new(provider.clone(), None)
-        .with_s3_versioning(rtdb_types::S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None });
+    let store = RemoteStore::with_publication(provider.clone(), None, IoRegion::new(), classic_mode(provider.clone(), None));
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("data.arrow");
     let key = ObjectKey::new("data.arrow").unwrap();
@@ -346,15 +386,16 @@ async fn terminal_publication_carries_the_tag_from_its_acknowledgement_or_confir
     let prefix = ObjectKey::new("terminal-root").unwrap();
     let contents = Bytes::from_static(b"sealed");
     let allocation = uuid::Uuid::new_v4();
-    let namespace = rtdb_types::S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None };
+    let namespace = namespace();
     for lose_put_reply in [false, true] {
         let (io, db_log) = logged_region();
         let provider = ControlledStore::new(Hooks {
             put_etag: Some("\"acknowledged\""), head_etag: Some("\"confirmed\""), read_etag: Some("\"retried\""),
             lose_put_reply, ..Default::default()
         });
-        let store = RemoteStore::new_managed(provider.clone(), prefix.clone(), io.clone(), provider)
-            .with_s3_versioning(namespace.clone()).with_terminal_allocation(allocation);
+        let store = RemoteStore::with_publication(
+            provider.clone(), Some(prefix.clone()), io.clone(), cell_mode(provider, CellPublication::Terminal { allocation }),
+        );
         let receipt = |etag: &str| Some(rtdb_types::PhysicalObjectPublication::Terminal(rtdb_types::TerminalObjectPublication {
             namespace: namespace.clone(), key: "terminal-root/data.arrow".into(), allocation, etag: etag.into(),
         }));
@@ -373,7 +414,7 @@ async fn managed_completion_recovers_exact_bytes_or_retires_the_upload() {
     let prefix = ObjectKey::new("cell").unwrap();
     let (io, db_log) = logged_region();
     let provider = ControlledStore::new(Hooks::default());
-    let store = RemoteStore::new_managed(provider.clone(), prefix.clone(), io.clone(), provider);
+    let store = RemoteStore::with_publication(provider.clone(), Some(prefix.clone()), io.clone(), cell_mode(provider, CellPublication::Versioned));
     store.put(&key, contents.clone()).await.unwrap();
     assert!(matches!(
         store.put(&key, Bytes::from_static(b"other")).await,
@@ -384,8 +425,7 @@ async fn managed_completion_recovers_exact_bytes_or_retires_the_upload() {
 
     let (io, db_log) = logged_region();
     let provider = ControlledStore::new(Hooks { lose_put_reply: true, head_version: Some("confirmed-attempt-version"), ..Default::default() });
-    let store = RemoteStore::new_managed(provider.clone(), prefix.clone(), io.clone(), provider.clone())
-        .with_s3_versioning(rtdb_types::S3ObjectNamespace { bucket: "objects".into(), endpoint: None, region: None });
+    let store = RemoteStore::with_publication(provider.clone(), Some(prefix.clone()), io.clone(), cell_mode(provider.clone(), CellPublication::Versioned));
     let recovered = store.put_if(&key, contents.clone(), rtdb_store::Condition::AbsentOrIdentical).await.unwrap().publication(&key).unwrap().unwrap().into_version().unwrap();
     assert_eq!(recovered.version, "confirmed-attempt-version");
     io.close_and_wait().await;
@@ -398,7 +438,7 @@ async fn managed_completion_recovers_exact_bytes_or_retires_the_upload() {
     ] {
         let (io, db_log) = logged_region();
         let provider = ControlledStore::new(hooks);
-        let store = RemoteStore::new_managed(provider.clone(), prefix.clone(), io.clone(), provider.clone());
+        let store = RemoteStore::with_publication(provider.clone(), Some(prefix.clone()), io.clone(), cell_mode(provider.clone(), CellPublication::Versioned));
         assert!(matches!(store.put(&key, contents.clone()).await, Err(Error::Remote { .. })));
         io.close_and_wait().await;
         assert!(db_log.pending.lock().unwrap().is_empty());
@@ -417,7 +457,7 @@ async fn a_replacement_can_abort_the_closed_writers_exact_upload() {
         fail_first_publication_abort: true,
         ..Default::default()
     });
-    let old = RemoteStore::new_managed(provider.clone(), prefix.clone(), io.clone(), provider.clone());
+    let old = RemoteStore::with_publication(provider.clone(), Some(prefix.clone()), io.clone(), cell_mode(provider.clone(), CellPublication::Versioned));
     assert!(matches!(old.put(&key, Bytes::from_static(b"sealed")).await, Err(Error::Remote { .. })));
     io.close_and_wait().await;
     let pending = db_log.pending.lock().unwrap().clone();
@@ -466,7 +506,7 @@ async fn a_tracked_remote_put_waits_for_durable_admission_before_uploading_paylo
         let mut io = IoRegion::new();
         Arc::get_mut(&mut io).unwrap().track_publications(db_log.clone());
         let provider = ControlledStore::new(Hooks::default());
-        let store = RemoteStore::new_managed(provider.clone(), ObjectKey::new("cell").unwrap(), io.clone(), provider.clone());
+        let store = RemoteStore::with_publication(provider.clone(), Some(ObjectKey::new("cell").unwrap()), io.clone(), cell_mode(provider.clone(), CellPublication::Versioned));
         let key = ObjectKey::new("data.arrow").unwrap();
         let mut write = Box::pin(store.put(&key, Bytes::from_static(b"sealed")));
         assert_pending(write.as_mut()).await;

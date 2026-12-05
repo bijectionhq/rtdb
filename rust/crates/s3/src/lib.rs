@@ -1,4 +1,5 @@
 mod credential;
+mod versioning;
 #[cfg(feature = "versioning")]
 pub mod registers;
 #[cfg(feature = "versioning")]
@@ -14,7 +15,8 @@ use aws_credential_types::provider::SharedCredentialsProvider;
 use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
 use rtdb_keys::storage::layout::StorageRoot;
 use rtdb_keys::storage::{IoRegion, ObjectStore};
-use rtdb_keys::storage::remote::RemoteStore;
+use rtdb_keys::storage::remote::{CellPublication, CellWrites, PublicationMode, RemoteStore};
+use versioning::S3Versioning;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
@@ -222,42 +224,43 @@ impl S3Config {
                 .as_deref()
                 != Some("true")
             && !self.bucket.ends_with("--x-s3");
-        let namespace = S3ObjectNamespace {
+        let versioning = Arc::new(S3Versioning(S3ObjectNamespace {
             bucket: self.bucket.clone(),
             endpoint: endpoint.map(|endpoint| endpoint.to_string()),
             region: Some(region.unwrap_or_else(|| "us-east-1".into())),
-        };
+        }));
+        let client = build_client(ordinary)?;
         if kind == StoreKind::Classic {
-            let client = build_client(ordinary.clone())?;
-            let store = RemoteStore::new_classic_s3(client.clone(), prefix, io).with_catalog_ledger()?;
+            #[cfg(feature = "versioning")]
+            let (mode, deletion) = {
+                let inventory = Arc::new(classic_inventory.expect("Classic inventory"));
+                let deletion = inventory.exact_allocation_deletion(&versioning.0);
+                (PublicationMode::ClassicS3 { versioning, inventory }, deletion)
+            };
+            #[cfg(not(feature = "versioning"))]
+            let mode = PublicationMode::Plain;
+            let store = RemoteStore::with_publication(client.clone(), Some(prefix), io, mode).with_catalog_ledger()?;
             let store = if has_ledger_offsets { store.with_ledger_listing(client) } else { store };
             #[cfg(feature = "versioning")]
-            let store = {
-                let inventory = Arc::new(classic_inventory.expect("Classic inventory"));
-                let deletion = inventory.exact_allocation_deletion(&namespace);
-                let store = store
-                    .with_s3_versioning(namespace)
-                    .with_classic_versions(inventory);
-                match deletion {
-                    Some(deletion) => store.with_exact_allocation_deletion(deletion),
-                    None => store,
-                }
+            let store = match deletion {
+                Some(deletion) => store.with_exact_allocation_deletion(deletion),
+                None => store,
             };
             return Ok(Arc::new(store));
         }
-        let client = build_client(ordinary)?;
         #[cfg(feature = "versioning")]
-        let store = match uploads {
-            Some(uploads) => RemoteStore::new_managed(client, prefix, io, Arc::new(uploads)),
-            None => RemoteStore::new_single_put(client, prefix, io),
+        let writes = match uploads {
+            Some(uploads) => CellWrites::Logged(Arc::new(uploads)),
+            None => CellWrites::SinglePut,
         };
         #[cfg(not(feature = "versioning"))]
-        let store = RemoteStore::new_single_put(client, prefix, io);
-        let store = store.with_s3_versioning(namespace);
-        Ok(Arc::new(match &self.terminal_scope {
-            Some(scope) => store.with_terminal_allocation(scope.allocation),
-            None => store,
-        }))
+        let writes = CellWrites::SinglePut;
+        let publication = match &self.terminal_scope {
+            Some(scope) => CellPublication::Terminal { allocation: scope.allocation },
+            None => CellPublication::Versioned,
+        };
+        let mode = PublicationMode::Cell { versioning, writes, publication };
+        Ok(Arc::new(RemoteStore::with_publication(client, Some(prefix), io, mode)))
     }
 
     #[cfg(feature = "versioning")]
@@ -292,7 +295,7 @@ impl S3Config {
         let inventory = self.open_inventory(storage_root, remotes).await?;
         if let Some(scope) = &self.terminal_scope {
             let store = self.open_cell(storage_root, remotes, IoRegion::new()).await?;
-            if store.s3_namespace() != Some(inventory.namespace()) {
+            if store.versioning().map(|versioning| versioning.namespace()) != Some(inventory.namespace()) {
                 return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "The store and inventory resolve to different S3 namespaces"));
             }
             return Ok(inventory.with_terminal_allocation(scope.allocation));

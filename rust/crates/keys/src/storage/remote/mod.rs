@@ -33,9 +33,6 @@ mod catalog;
 #[path = "remote_ledger.rs"]
 mod ledger_exchange;
 
-pub const S3_RETIREMENT_ATTRIBUTE: &str = "rtdb-retirement";
-
-
 /// A provider may still be copying when its completion can no longer be established.
 #[derive(Debug, thiserror::Error)]
 #[error("copy outcome is unknown: {0}")]
@@ -102,24 +99,67 @@ pub trait ExactAllocationDeletion: Send + Sync {
     async fn erase(&self, key: &ObjectKey, path: &Path) -> Result<Settled>;
 }
 
-/// Provider inventory used to settle exactly the Classic publication selected by a grant.
+/// Retires a temporary multipart source after the Classic copy has settled.
 #[async_trait]
-pub trait ClassicVersionRetirement: Send + Sync {
-    async fn available(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<bool>;
-    async fn erase(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<()>;
-    async fn require_never_versioned(&self, key: &ObjectKey) -> Result<()>;
+pub trait ClassicUploadInventory: Send + Sync {
     async fn settle_staging_upload(&self, upload: uuid::Uuid, version: Option<&str>) -> Result<()>;
+}
+
+pub trait ProviderVersioning: Send + Sync {
+    fn namespace(&self) -> &S3ObjectNamespace;
+    fn address(&self, path: &Path) -> (S3ObjectNamespace, String);
+    fn is_retirement_marker(&self, attributes: &object_store::Attributes) -> bool;
+}
+
+#[derive(Clone)]
+pub enum CellWrites {
+    SinglePut,
+    Logged(Arc<dyn PublicationUploads>),
+}
+
+#[derive(Clone, Copy)]
+pub enum CellPublication {
+    Versioned,
+    Terminal { allocation: uuid::Uuid },
+}
+
+#[derive(Clone)]
+pub enum PublicationMode {
+    Plain,
+    Cell {
+        versioning: Arc<dyn ProviderVersioning>,
+        writes: CellWrites,
+        publication: CellPublication,
+    },
+    ClassicS3 {
+        versioning: Arc<dyn ProviderVersioning>,
+        inventory: Arc<dyn ClassicUploadInventory>,
+    },
+}
+
+impl PublicationMode {
+    fn cell(&self) -> bool { matches!(self, Self::Cell { .. }) }
+
+    fn versioning(&self) -> Option<&dyn ProviderVersioning> {
+        match self {
+            Self::Plain => None,
+            Self::Cell { versioning, .. } | Self::ClassicS3 { versioning, .. } => Some(versioning.as_ref()),
+        }
+    }
+
+    fn version(&self, path: &Path, version: Option<String>) -> Option<PhysicalObjectVersion> {
+        let version = version.filter(|version| valid_object_version(version.as_bytes()))?;
+        let (namespace, key) = self.versioning()?.address(path);
+        Some(PhysicalObjectVersion { namespace, key, version })
+    }
+
 }
 
 #[derive(Clone)]
 pub struct RemoteStore {
     objects: Arc<RemoteObjects>,
     io: Arc<IoRegion>,
-    cell: bool,
-    version_namespace: Option<Arc<S3ObjectNamespace>>,
-    terminal_allocation: Option<uuid::Uuid>,
     catalog: Option<Arc<catalog::CatalogLedger>>,
-    classic_versions: Option<Arc<dyn ClassicVersionRetirement>>,
     allocation_deletion: Option<Arc<dyn ExactAllocationDeletion>>,
 }
 
@@ -137,21 +177,25 @@ impl RemoteStore {
         prefix: Option<ObjectKey>,
         io: Arc<IoRegion>,
     ) -> Self {
+        Self::with_publication(client, prefix, io, PublicationMode::Plain)
+    }
+
+    pub fn with_publication(
+        client: Arc<dyn ProviderStore>,
+        prefix: Option<ObjectKey>,
+        io: Arc<IoRegion>,
+        mode: PublicationMode,
+    ) -> Self {
         Self {
             objects: Arc::new(RemoteObjects {
                 client,
                 path_prefix: prefix.map_or_else(String::new, |prefix| format!("{prefix}/")),
                 registers: None,
-                uploads: None,
-                hide_tombstones: false,
+                mode,
                 ledger_listing: None,
             }),
             io,
-            cell: false,
-            version_namespace: None,
-            terminal_allocation: None,
             catalog: None,
-            classic_versions: None,
             allocation_deletion: None,
         }
     }
@@ -166,54 +210,6 @@ impl RemoteStore {
         objects.path_prefix = path_prefix;
         objects.registers = Some(RegisterProtocol { listing, delete: tagged_delete });
         store
-    }
-
-    pub fn new_classic_s3(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>) -> Self {
-        Self::new_in(client, Some(prefix), io)
-    }
-
-    /// Cell storage publishes a final object with one conditional provider
-    /// write for untracked cell operations.
-    pub fn new_single_put(
-        client: Arc<dyn ProviderStore>,
-        prefix: ObjectKey,
-        io: Arc<IoRegion>,
-    ) -> Self {
-        Self {
-            objects: Arc::new(RemoteObjects {
-                client,
-                path_prefix: format!("{prefix}/"),
-                registers: None,
-                uploads: None,
-                hide_tombstones: true,
-                ledger_listing: None,
-            }),
-            io,
-            cell: true,
-            version_namespace: None,
-            terminal_allocation: None,
-            catalog: None,
-            classic_versions: None,
-            allocation_deletion: None,
-        }
-    }
-
-    /// Opens a cell store with abortable, logged publication.
-    pub fn new_managed(
-        client: Arc<dyn ProviderStore>,
-        prefix: ObjectKey,
-        io: Arc<IoRegion>,
-        uploads: Arc<dyn PublicationUploads>,
-    ) -> Self {
-        let objects = Arc::new(RemoteObjects {
-            client,
-            path_prefix: format!("{prefix}/"),
-            registers: None,
-            uploads: Some(uploads),
-            hide_tombstones: true,
-            ledger_listing: None,
-        });
-        Self { objects, io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
     pub fn with_catalog_ledger(mut self) -> Result<Self> {
@@ -236,17 +232,6 @@ impl RemoteStore {
         self
     }
 
-    /// Enables version observations for a store backed by the specified S3 namespace.
-    pub fn with_s3_versioning(mut self, namespace: S3ObjectNamespace) -> Self {
-        self.version_namespace = Some(Arc::new(namespace));
-        self
-    }
-
-    pub fn with_classic_versions(mut self, inventory: Arc<dyn ClassicVersionRetirement>) -> Self {
-        self.classic_versions = Some(inventory);
-        self
-    }
-
     /// The deletion provider must use the same physical namespace as this store.
     pub fn with_exact_allocation_deletion(
         mut self,
@@ -256,17 +241,7 @@ impl RemoteStore {
         self
     }
 
-    pub fn s3_namespace(&self) -> Option<&S3ObjectNamespace> { self.version_namespace.as_deref() }
-
-    pub fn s3_object_key(&self, key: &ObjectKey) -> Option<String> {
-        self.s3_namespace()?;
-        Some(self.objects.path(key).ok()?.to_string())
-    }
-
-    pub fn with_terminal_allocation(mut self, allocation: uuid::Uuid) -> Self {
-        self.terminal_allocation = Some(allocation);
-        self
-    }
+    pub fn versioning(&self) -> Option<&dyn ProviderVersioning> { self.objects.mode.versioning() }
 
     /// Rejects new requests and waits for admitted operations, including requests whose callers were cancelled.
     /// This closes the complete shared region when the store was opened with `new_in`.
@@ -286,11 +261,11 @@ impl RemoteStore {
         let admission = self.io.admit_read(self.objects.clone(), source.clone())?
             .and(destination.io.admit()?);
         let (objects, destination_objects, source, key) = (Arc::clone(&self.objects), Arc::clone(&destination.objects), source.clone(), key.clone());
-        if destination.cell {
+        if destination.objects.mode.cell() {
             let io = destination.io.clone();
             return IoRegion::run_async_admitted(admission, async move {
                 let bytes = objects.get(&source).await?;
-                destination_objects.put(&key, bytes, Some(&io)).await.map(drop)
+                destination_objects.put(&key, bytes, &io).await.map(drop)
             }).await;
         }
         IoRegion::run_async_admitted(admission, async move { objects.copy_to(&source, &destination_objects, &key).await }).await
@@ -313,17 +288,14 @@ impl RemoteStore {
     }
 
     async fn put_conditional(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
-        if self.cell && condition != Condition::AbsentOrIdentical {
+        if self.objects.mode.cell() && condition != Condition::AbsentOrIdentical {
             return Err(Error::Closed("Cell storage requires its publication log".into()));
         }
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         let io = self.io.clone();
-        let cell = self.cell;
-        let namespace = self.version_namespace.clone();
-        let terminal_allocation = self.terminal_allocation;
         self.io.run_async_sized(bytes.len() as u64, async move {
             let result = match condition {
-                Condition::AbsentOrIdentical => objects.put(&key, bytes, cell.then_some(io.as_ref())).await,
+                Condition::AbsentOrIdentical => objects.put(&key, bytes, &io).await,
                 Condition::Absent => objects.create(&key, bytes).await,
                 Condition::Matches(tag) => objects.put_mode(&key, bytes, PutMode::Update(UpdateVersion {
                     e_tag: tag.entity_tag().map(str::to_owned), version: tag.generation().map(str::to_owned),
@@ -334,15 +306,13 @@ impl RemoteStore {
                 Err(Error::ConflictingObject(_)) => return Ok(PutOutcome::Conflict),
                 Err(error) => return Err(error),
             };
-            let tag = publication_tag(&key, &objects.path(&key)?, published, namespace.as_deref(), terminal_allocation)?;
+            let tag = publication_tag(&key, &objects.path(&key)?, published, &objects.mode)?;
             Ok(PutOutcome::Applied(tag))
         }).await
     }
 
     async fn read_tagged_current(&self, key: &ObjectKey, known: Option<&Tag>) -> Result<TaggedRead> {
         let known = known.cloned();
-        let namespace = self.version_namespace.clone();
-        let terminal_allocation = self.terminal_allocation;
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
             let if_none_match = known.as_ref()
                 .filter(|tag| objects.registers.is_some() || tag.generation().is_none())
@@ -354,7 +324,7 @@ impl RemoteStore {
                 TaggedResponse::Current(response) => response,
             };
             let published = ProviderPublication { etag: response.meta.e_tag.clone(), version: response.meta.version.clone() };
-            let tag = publication_tag(&key, &objects.path(&key)?, published, namespace.as_deref(), terminal_allocation)?;
+            let tag = publication_tag(&key, &objects.path(&key)?, published, &objects.mode)?;
             if known.as_ref() == Some(&tag) { return Ok(TaggedRead::Unchanged); }
             let bytes = response.bytes().await.map_err(|error| provider_error(&key, error))?;
             Ok(TaggedRead::Changed(bytes, tag))
@@ -365,10 +335,10 @@ impl RemoteStore {
 #[async_trait]
 impl crate::storage::provider_publication::ProviderPublication for RemoteStore {
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(S3ObjectNamespace, String)> {
-        Some((self.s3_namespace()?.clone(), self.objects.path(key).ok()?.to_string()))
+        Some(self.versioning()?.address(&self.objects.path(key).ok()?))
     }
     async fn retirement_version(&self, key: &ObjectKey) -> Result<Option<PhysicalObjectVersion>> {
-        let Some(namespace) = self.version_namespace.clone() else { return Ok(None); };
+        if self.versioning().is_none() { return Ok(None); }
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
             let path = objects.path(&key)?;
             let metadata = match objects.metadata(&key).await {
@@ -376,21 +346,21 @@ impl crate::storage::provider_publication::ProviderPublication for RemoteStore {
                 Err(Error::MissingObject(_)) => return Ok(None),
                 Err(error) => return Err(error),
             };
-            Ok(physical_version(Some(namespace.as_ref()), &path, metadata.version))
+            Ok(objects.mode.version(&path, metadata.version))
         }).await
     }
     async fn retirement_publication(&self, key: &ObjectKey) -> Result<Option<PhysicalObjectPublication>> {
-        let Some(allocation) = self.terminal_allocation else {
+        let PublicationMode::Cell { versioning, publication: CellPublication::Terminal { allocation }, .. } = &self.objects.mode else {
             return Ok(self.retirement_version(key).await?.map(PhysicalObjectPublication::Version));
         };
-        let Some(namespace) = self.version_namespace.clone() else { return Ok(None); };
+        let (versioning, allocation) = (versioning.clone(), *allocation);
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
             let metadata = match objects.metadata(&key).await {
                 Ok(metadata) => metadata,
                 Err(Error::MissingObject(_)) => return Ok(None),
                 Err(error) => return Err(error),
             };
-            Ok(observed_terminal(&namespace, &objects.path(&key)?, allocation, metadata.version.as_deref(), metadata.e_tag))
+            Ok(observed_terminal(versioning.as_ref(), &objects.path(&key)?, allocation, metadata.version.as_deref(), metadata.e_tag))
         }).await
     }
 }
@@ -400,17 +370,16 @@ impl RemoteStore {
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.get(&key).await }).await
     }
     async fn observe_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> {
-        let namespace = self.version_namespace.clone();
-        self.io.read_async_sized(length as u64, self.objects.clone(), (key.clone(), length), move |objects, (key, length)| async move { objects.observe_exact(&key, length, namespace.as_deref()).await }).await
+        self.io.read_async_sized(length as u64, self.objects.clone(), (key.clone(), length), move |objects, (key, length)| async move { objects.observe_exact(&key, length).await }).await
     }
     async fn provider_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         let bytes = range.end.saturating_sub(range.start);
         self.io.read_async_sized(bytes, self.objects.clone(), (key.clone(), range), |objects, (key, range)| async move { objects.get_range(&key, range).await }).await
     }
     async fn observe_provider_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> {
-        let Some(namespace) = self.version_namespace.clone() else {
+        if self.versioning().is_none() {
             return Ok(ObjectObservation { value: self.provider_range(key, range).await?, version: None });
-        };
+        }
         if range.start >= range.end {
             let observed = self.observe_head(key).await?;
             if range.start == range.end && range.end <= observed.value.size {
@@ -426,11 +395,11 @@ impl RemoteStore {
             let mut check_tombstone = false;
             let response = async {
                 let response = objects.read(&key, GetOptions::new().with_range(Some(range.clone()))).await
-                    .inspect_err(|error| check_tombstone = objects.hide_tombstones && !matches!(error, Error::MissingObject(_)))?;
+                    .inspect_err(|error| check_tombstone = objects.mode.cell() && !matches!(error, Error::MissingObject(_)))?;
                 if response.range != range || response.meta.size < range.end {
                     return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length: response.meta.size });
                 }
-                let version = physical_version(Some(&namespace), &path, response.meta.version.clone());
+                let version = objects.mode.version(&path, response.meta.version.clone());
                 let value = collect_exact_body(response, &key, length, || Error::Remote {
                     key: key.to_string(), message: "provider returned a different byte range length".into(),
                 }).await?;
@@ -451,12 +420,11 @@ impl rtdb_store::ObjectStore for RemoteStore {
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
     }
     async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
-        let namespace = self.version_namespace.clone();
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
             let path = objects.path(&key)?;
             let metadata = objects.metadata(&key).await?;
             Ok(ObjectObservation {
-                version: physical_version(namespace.as_deref(), &path, metadata.version),
+                version: objects.mode.version(&path, metadata.version),
                 value: StoredObject { key, size: metadata.size },
             })
         }).await
@@ -506,18 +474,17 @@ impl rtdb_store::ObjectStore for RemoteStore {
         self.put_file_with_publication(key, source).await.map(drop)
     }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &std::path::Path) -> Result<Option<PhysicalObjectPublication>> {
-        if self.cell {
+        if self.objects.mode.cell() {
             return Err(Error::Remote { key: key.to_string(), message: "Cell writes must supply the final sealed bytes".into() });
         }
         let admission = self.io.admit_scheduled(0).await?;
         let input = std::fs::File::open(source).map_err(|error| Error::io(source, error))?;
-        let (objects, key, source, namespace) = (Arc::clone(&self.objects), key.clone(), source.to_owned(), self.version_namespace.clone());
-        let inventory = self.classic_versions.clone();
+        let (objects, key, source, io) = (self.objects.clone(), key.clone(), source.to_owned(), self.io.clone());
         IoRegion::run_async_admitted(admission, async move {
             let publication = objects.put_opened_file(
-                &key, tokio::fs::File::from_std(input), &source, inventory.as_deref(), namespace.is_some(),
+                &key, tokio::fs::File::from_std(input), &source, &io,
             ).await?;
-            Ok(physical_version(namespace.as_deref(), &objects.path(&key)?, publication.and_then(|object| object.version))
+            Ok(objects.mode.version(&objects.path(&key)?, publication.and_then(|object| object.version))
                 .map(PhysicalObjectPublication::Version))
         }).await
     }
@@ -526,7 +493,7 @@ impl rtdb_store::ObjectStore for RemoteStore {
         self.io.read_async(self.objects.clone(), directory.cloned(), |objects, directory| async move { objects.list(directory.as_ref()).await }).await
     }
     async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
-        if self.objects.registers.is_none() && (!self.cell || self.version_namespace.is_none()) {
+        if self.objects.registers.is_none() && !self.objects.mode.cell() {
             return Ok(self.list(Some(directory)).await?.into_iter()
                 .filter(|object| after.is_none_or(|after| &object.key > after)).take(limit).collect());
         }
@@ -537,7 +504,7 @@ impl rtdb_store::ObjectStore for RemoteStore {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        if self.cell {
+        if self.objects.mode.cell() {
             return Err(Error::Remote { key: key.to_string(), message: "Cell storage requires provider retirement authority".into() });
         }
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
@@ -570,7 +537,7 @@ impl ObjectStore for RemoteStore {
 }
 
 impl crate::storage::search_staging::SearchStaging for RemoteStore {
-    fn requires_search_publication(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
+    fn requires_search_publication(&self) -> bool { self.catalog.is_some() && matches!(self.objects.mode, PublicationMode::ClassicS3 { .. }) }
 }
 
 #[async_trait::async_trait]
@@ -656,7 +623,7 @@ impl crate::storage::retirement::Retirement for RemoteStore {
     }
 
     async fn delete_versions(&self, key: &ObjectKey, observer: crate::storage::retirement::DeletionObserver) -> Result<Settled> {
-        if self.cell {
+        if self.objects.mode.cell() {
             return Err(Error::Closed("Cell storage requires provider retirement authority".into()));
         }
         let path = self.objects.path(key)?;
@@ -679,8 +646,7 @@ struct RemoteObjects {
     client: Arc<dyn ProviderStore>,
     path_prefix: String,
     registers: Option<RegisterProtocol>,
-    uploads: Option<Arc<dyn PublicationUploads>>,
-    hide_tombstones: bool,
+    mode: PublicationMode,
     ledger_listing: Option<Arc<dyn PaginatedListStore>>,
 }
 
@@ -843,19 +809,12 @@ impl RemoteObjects {
     }
 }
 
-fn observed_terminal(namespace: &S3ObjectNamespace, path: &Path, allocation: uuid::Uuid,
+fn observed_terminal(versioning: &dyn ProviderVersioning, path: &Path, allocation: uuid::Uuid,
     version: Option<&str>, etag: Option<String>) -> Option<PhysicalObjectPublication> {
     if version.is_some_and(|version| version != "null") { return None; }
     let etag = etag.filter(|etag| strong_entity_tag(etag))?;
-    Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication {
-        namespace: namespace.clone(), key: path.to_string(), allocation, etag,
-    }))
-}
-
-fn physical_version(namespace: Option<&S3ObjectNamespace>, path: &Path, version: Option<String>) -> Option<PhysicalObjectVersion> {
-    let namespace = namespace?;
-    let version = version.filter(|version| valid_object_version(version.as_bytes()))?;
-    Some(PhysicalObjectVersion { namespace: namespace.clone(), key: path.to_string(), version })
+    let (namespace, key) = versioning.address(path);
+    Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication { namespace, key, allocation, etag }))
 }
 
 fn publication_attribute() -> Attribute { Attribute::Metadata("rtdb-publication".into()) }
@@ -866,26 +825,23 @@ struct ProviderPublication {
 }
 
 fn publication_tag(
-    key: &ObjectKey, path: &Path, published: ProviderPublication, namespace: Option<&S3ObjectNamespace>,
-    terminal_allocation: Option<uuid::Uuid>,
+    key: &ObjectKey, path: &Path, published: ProviderPublication, mode: &PublicationMode,
 ) -> Result<Tag> {
     let tag = Tag::provider(published.etag.clone(), published.version.clone()).ok_or_else(|| Error::Remote {
         key: key.to_string(), message: "The object provider returned neither an entity tag nor a generation".into(),
     })?;
-    let publication = match (namespace, terminal_allocation) {
-        (Some(namespace), Some(allocation)) => {
+    let publication = match mode {
+        PublicationMode::Cell { versioning, publication: CellPublication::Terminal { allocation }, .. } => {
             if published.version.as_deref().is_some_and(|version| version != "null") {
                 return Err(Error::Remote { key: key.to_string(), message: "A terminal publication returned a provider version".into() });
             }
             let etag = published.etag.filter(|etag| strong_entity_tag(etag)).ok_or_else(|| Error::Remote {
                 key: key.to_string(), message: "A terminal publication requires a strong entity tag".into(),
             })?;
-            Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication {
-                namespace: namespace.clone(), key: path.to_string(), allocation, etag,
-            }))
+            let (namespace, key) = versioning.address(path);
+            Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication { namespace, key, allocation: *allocation, etag }))
         }
-        (namespace, None) => physical_version(namespace, path, published.version).map(PhysicalObjectPublication::Version),
-        (None, Some(_)) => unreachable!("a terminal allocation has an S3 namespace"),
+        _ => mode.version(path, published.version).map(PhysicalObjectPublication::Version),
     };
     Ok(tag.with_publication(publication))
 }
@@ -964,13 +920,12 @@ impl RemoteObjects {
     }
 
     fn is_tombstone(&self, response: &GetResult) -> bool {
-        self.hide_tombstones && response.meta.size == 0
-            && response.attributes.get(&Attribute::Metadata(S3_RETIREMENT_ATTRIBUTE.into()))
-                .and_then(|value| uuid::Uuid::parse_str(value.as_ref()).ok()).is_some_and(|token| !token.is_nil())
+        response.meta.size == 0
+            && matches!(&self.mode, PublicationMode::Cell { versioning, .. } if versioning.is_retirement_marker(&response.attributes))
     }
 
     async fn metadata(&self, key: &ObjectKey) -> Result<ObjectMeta> {
-        if self.hide_tombstones {
+        if self.mode.cell() {
             return Ok(self.read(key, GetOptions { head: true, ..GetOptions::default() }).await?.meta);
         }
         self.client.head(&self.path(key)?).await.map_err(|error| provider_error(key, error))
@@ -985,14 +940,14 @@ impl RemoteObjects {
         self.read(key, GetOptions::default()).await?.bytes().await.map_err(|error| provider_error(key, error))
     }
 
-    async fn observe_exact(&self, key: &ObjectKey, length: usize, namespace: Option<&S3ObjectNamespace>) -> Result<ObjectObservation<Bytes>> {
+    async fn observe_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> {
         let path = self.path(key)?;
         let object = self.read(key, GetOptions::default()).await?;
         let wrong_size = || rtdb_store::wrong_size(key, length);
         if object.meta.size != length as u64 || object.range != (0..length as u64) {
             return Err(wrong_size());
         }
-        let version = physical_version(namespace, &path, object.meta.version.clone());
+        let version = self.mode.version(&path, object.meta.version.clone());
         let value = collect_exact_body(object, key, length, wrong_size).await?;
         Ok(ObjectObservation { value, version })
     }
@@ -1063,10 +1018,15 @@ impl RemoteObjects {
         &self,
         key: &ObjectKey,
         bytes: Bytes,
-        authority: Option<&IoRegion>,
+        io: &IoRegion,
     ) -> Result<ProviderPublication> {
-        if let Some(db_log) = authority.and_then(IoRegion::publication_log) {
-            return self.put_logged(key, bytes, db_log).await;
+        if let PublicationMode::Cell { writes, .. } = &self.mode
+            && let Some(db_log) = io.publication_log()
+        {
+            let CellWrites::Logged(uploads) = writes else {
+                return Err(Error::Remote { key: key.to_string(), message: "The cell store has no abortable publication capability".into() });
+            };
+            return self.put_logged(key, bytes, uploads.as_ref(), db_log).await;
         }
         match self.create(key, bytes.clone()).await {
             Err(Error::ConflictingObject(_)) => self.compare_existing(key, bytes).await,
@@ -1091,10 +1051,7 @@ impl RemoteObjects {
         }
     }
 
-    async fn put_logged(&self, key: &ObjectKey, bytes: Bytes, db_log: &dyn PublicationLog) -> Result<ProviderPublication> {
-        let uploads = self.uploads.as_ref().ok_or_else(|| Error::Remote {
-            key: key.to_string(), message: "The cell store has no abortable publication capability".into(),
-        })?;
+    async fn put_logged(&self, key: &ObjectKey, bytes: Bytes, uploads: &dyn PublicationUploads, db_log: &dyn PublicationLog) -> Result<ProviderPublication> {
         let unit = db_log.unit_attempt(key, &bytes).await?;
         let attempt = unit.unwrap_or_else(uuid::Uuid::new_v4);
         let path = self.path(key)?;
@@ -1179,14 +1136,14 @@ impl RemoteObjects {
     }
 
     async fn put_opened_file(&self, key: &ObjectKey, mut input: tokio::fs::File, source: &std::path::Path,
-        inventory: Option<&dyn ClassicVersionRetirement>, bind_publication: bool) -> Result<Option<ProviderPublication>> {
+        io: &IoRegion) -> Result<Option<ProviderPublication>> {
         let length = input.metadata().await.map_err(|error| Error::io(source, error))?.len();
         match self.head(key).await {
             Ok(_) => return self.compare_file(key, &mut input, source, length).await.map(Some),
             Err(Error::MissingObject(_)) => (),
             Err(error) => return Err(error),
         }
-        if length == 0 { return self.put(key, Bytes::new(), None).await.map(Some); }
+        if length == 0 { return self.put(key, Bytes::new(), io).await.map(Some); }
         let upload_id = uuid::Uuid::new_v4();
         let temporary = format!(".tmp/upload-{upload_id}");
         let temporary = self.path_for(&temporary)?;
@@ -1213,7 +1170,7 @@ impl RemoteObjects {
             }
         };
         let published = match self.client.copy_if_not_exists(&temporary, &self.path(key)?).await {
-            Ok(()) if !bind_publication => Ok(None),
+            Ok(()) if matches!(self.mode, PublicationMode::Plain) => Ok(None),
             Ok(()) | Err(object_store::Error::AlreadyExists { .. } | object_store::Error::Precondition { .. }) => {
                 // The conditional copy returns no destination version.
                 self.compare_file(key, &mut input, source, length).await.map(Some)
@@ -1222,9 +1179,9 @@ impl RemoteObjects {
             Err(error) if copy_outcome_unknown(&error) => return Err(provider_error(key, error)),
             Err(error) => Err(provider_error(key, error)),
         };
-        let cleanup = match inventory {
-            Some(inventory) => inventory.settle_staging_upload(upload_id, version.as_deref()).await,
-            None => self.client.delete(&temporary).await.map_err(|error| provider_error(key, error)),
+        let cleanup = match &self.mode {
+            PublicationMode::ClassicS3 { inventory, .. } => inventory.settle_staging_upload(upload_id, version.as_deref()).await,
+            _ => self.client.delete(&temporary).await.map_err(|error| provider_error(key, error)),
         };
         let publication = published?;
         cleanup?;
@@ -1265,7 +1222,7 @@ impl RemoteObjects {
             if relative.split('/').any(|part| part == ".tmp") { continue; }
             let key = decode_provider_key(relative)?;
             if directory.is_some_and(|directory| !key.is_under(directory)) { continue; }
-            if self.hide_tombstones && metadata.size == 0 {
+            if self.mode.cell() && metadata.size == 0 {
                 match self.metadata(&key).await {
                     Err(Error::MissingObject(_)) => continue,
                     Err(error) => return Err(error),
@@ -1328,24 +1285,52 @@ impl RemoteObjects {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use rtdb_store::ObjectStore as _;
+
+    const RETIREMENT_MARKER: &str = "test-retirement";
+
+    struct TestVersioning;
+
+    impl ProviderVersioning for TestVersioning {
+        fn namespace(&self) -> &S3ObjectNamespace {
+            static NAMESPACE: std::sync::LazyLock<S3ObjectNamespace> = std::sync::LazyLock::new(|| {
+                S3ObjectNamespace { bucket: "cell".into(), endpoint: None, region: None }
+            });
+            &NAMESPACE
+        }
+
+        fn address(&self, path: &Path) -> (S3ObjectNamespace, String) {
+            (self.namespace().clone(), path.to_string())
+        }
+
+        fn is_retirement_marker(&self, attributes: &object_store::Attributes) -> bool {
+            attributes.get(&Attribute::Metadata(RETIREMENT_MARKER.into())).is_some()
+        }
+    }
+
+    fn single_put() -> PublicationMode {
+        PublicationMode::Cell {
+            versioning: Arc::new(TestVersioning),
+            writes: CellWrites::SinglePut,
+            publication: CellPublication::Versioned,
+        }
+    }
+
     #[test]
     fn terminal_retirement_observes_only_unversioned_objects_with_a_strong_tag() {
-        let namespace = S3ObjectNamespace { bucket: "cell".into(), endpoint: None, region: None };
         let path = Path::from("partitions/docs/search-runs/file");
         let allocation = uuid::Uuid::from_u128(4);
         let tag = || Some(r#""etag""#.to_owned());
-        assert!(observed_terminal(&namespace, &path, allocation, Some("version"), tag()).is_none());
-        assert!(observed_terminal(&namespace, &path, allocation, None, Some(r#"W/"etag""#.into())).is_none());
-        let Some(PhysicalObjectPublication::Terminal(publication)) = observed_terminal(&namespace, &path, allocation, Some("null"), tag()) else {
+        assert!(observed_terminal(&TestVersioning, &path, allocation, Some("version"), tag()).is_none());
+        assert!(observed_terminal(&TestVersioning, &path, allocation, None, Some(r#"W/"etag""#.into())).is_none());
+        let Some(PhysicalObjectPublication::Terminal(publication)) = observed_terminal(&TestVersioning, &path, allocation, Some("null"), tag()) else {
             panic!("expected terminal publication evidence");
         };
         assert_eq!(publication.allocation, allocation);
         assert_eq!(publication.key, path.as_ref());
         assert_eq!(publication.etag, r#""etag""#);
     }
-
-    use super::*;
 
     #[test]
     fn provider_permission_denial_retains_the_requested_object_identity() {
@@ -1387,7 +1372,7 @@ mod tests {
     async fn a_cell_store_refuses_path_deletion() {
         let provider = Arc::new(object_store::memory::InMemory::new());
         let root = ObjectKey::new("cell").unwrap();
-        let cell = RemoteStore::new_single_put(provider.clone(), root.clone(), IoRegion::new());
+        let cell = RemoteStore::with_publication(provider.clone(), Some(root.clone()), IoRegion::new(), single_put());
         let ordinary = RemoteStore::new(provider, Some(root));
         let key = ObjectKey::new("data/retained").unwrap();
         cell.put(&key, Bytes::from_static(b"owned")).await.unwrap();
@@ -1402,13 +1387,12 @@ mod tests {
     async fn only_serving_reads_hide_retirement_tombstones() {
         let provider = Arc::new(object_store::memory::InMemory::new());
         let root = ObjectKey::new("cell").unwrap();
-        let serving = RemoteStore::new_single_put(provider.clone(), root.clone(), IoRegion::new())
-            .with_s3_versioning(S3ObjectNamespace { bucket: "bucket".into(), endpoint: None, region: None });
+        let serving = RemoteStore::with_publication(provider.clone(), Some(root.clone()), IoRegion::new(), single_put());
         let ordinary = RemoteStore::new(provider.clone(), Some(root));
         let retired = ObjectKey::new("~packs/b01.pack").unwrap();
         let empty = ObjectKey::new("data/empty").unwrap();
         let mut attrs = object_store::Attributes::new();
-        attrs.insert(Attribute::Metadata(S3_RETIREMENT_ATTRIBUTE.into()), uuid::Uuid::new_v4().simple().to_string().into());
+        attrs.insert(Attribute::Metadata(RETIREMENT_MARKER.into()), uuid::Uuid::new_v4().simple().to_string().into());
         provider.put_opts(&Path::from(format!("cell/{retired}")), Bytes::new().into(),
             PutOptions { attributes: attrs, ..PutOptions::default() }).await.unwrap();
         serving.put(&empty, Bytes::new()).await.unwrap();

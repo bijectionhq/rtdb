@@ -76,7 +76,7 @@ async fn read_enrollment(store: &RemoteStore) -> Result<Option<Bytes>> {
 }
 
 pub(crate) async fn require_enrollment(store: &RemoteStore, root: &ObjectKey, scope: &TerminalS3Scope) -> Result<()> {
-    let namespace = store.s3_namespace().ok_or_else(|| invalid("The cell has no resolved S3 namespace"))?;
+    let namespace = store.versioning().map(|versioning| versioning.namespace()).ok_or_else(|| invalid("The cell has no resolved S3 namespace"))?;
     let evidence = read_enrollment(store).await?.ok_or_else(|| unavailable("The terminal allocation has no enrollment evidence"))?;
     authenticate(&evidence, namespace, root, scope)?;
     let marker = ObjectKey::new(CELL_STORAGE_NAMESPACE_MARKER)?;
@@ -95,7 +95,7 @@ impl S3Config {
         let inventory = self.open_inventory(&root, remotes).await?;
         authenticate(&evidence, inventory.namespace(), &physical_root, scope)?;
         let store = self.open_store(&root, remotes, IoRegion::new(), crate::StoreKind::Cell).await?;
-        if store.s3_namespace() != Some(inventory.namespace()) {
+        if store.versioning().map(|versioning| versioning.namespace()) != Some(inventory.namespace()) {
             return Err(invalid("The store and inventory resolve to different S3 namespaces"));
         }
         inventory.never_versioned_retirement().await?;
