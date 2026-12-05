@@ -95,6 +95,50 @@
       "require": {
         "the log terminal decision retains the expected end": "pub fn decision\\(expected_end: Lsn, memo: NonEmptyMemo\\) -> Ending \\{\\s*Ending::Terminal \\{ expected_end, memo: memo\\.into_bytes\\(\\) \\}\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+position:\\s+u64\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.lineage\\(\\)\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+position\\)\\s+\\{\\s+return\\s+Ok\\(\\(restore\\.cap\\s+!=\\s+Timestamp::MIN\\)\\.then_some\\(restore\\.cap\\)\\);\\s+\\}\\s+rtdb_fold::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+position\\)\\.await\\s+\\}",
+        "cold restore stages a head with the resolved marker time": "let\\s+time\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.restore_cap_time\\(at\\.0\\)\\.await\\?;\\s+let\\s+cut\\s+=\\s+RecordedCut::parked\\(time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+recorded\\.marker\\.frame_digest\\);\\s+let\\s+sealed\\s+=\\s+log\\.seal_parked\\(hot\\.version,\\s+root\\.park\\(keeper_chain\\)\\?,\\s+cut\\)\\.await\\.map_err\\(write_anomaly\\)\\?;\\s+self\\.expose_restore\\(log,\\s+\\&sealed,\\s+\\&recorded\\)\\.await\\?;",
+        "exposing the restore checks its scope time against the staged cut": "let\\s+evidence\\s+=\\s+RecordedCut::parked\\(scope\\.cut_time_micros,\\s+recorded\\.marker\\.frame_digest\\);\\s+registers\\.expose_restore\\(\\&log\\.db,\\s+scope\\.retry_digest,\\s+head\\.version,\\s+evidence,\\s+\\&recorded\\.encode\\(\\)\\?\\)\\.await\\.map_err\\(log_anomaly\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/park.rs"
+      ],
+      "require": {
+        "parking resolves and installs the time at the parked root cut": "let\\s+frame\\s+=\\s+self\\.database\\.write_view\\(\\)\\.adapter_frame_digest\\(through\\.0\\)\\.await\\?;\\s+let\\s+time\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.restore_cap_time\\(through\\.0\\)\\.await\\?;\\s+let\\s+recorded\\s+=\\s+RecordedCut::parked\\(time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+frame\\);[\\s\\S]*?Ok\\(ColdParked\\s+\\{\\s+owing,\\s+root,\\s+chain:\\s+recovered,\\s+recorded\\s+\\}\\)[\\s\\S]*?match\\s+seat\\.log\\.seal_parked\\(version,\\s+parked\\.root\\.park\\(parked\\.chain\\)\\?,\\s+parked\\.recorded\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_log.rs"
+      ],
+      "require": {
+        "park installs its cut under the same database version and through": "let\\s+Next::Park\\s+\\{\\s+through,\\s+\\.\\.\\s+\\}\\s+=\\s+\\&next\\s+else\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\};\\s+PARK_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\),\\s+version,\\s+\\*through,\\s+cut\\),\\s+self\\.heads\\.seal\\(\\&self\\.db,\\s+version,\\s+next\\)\\)\\.await\\.map\\(\\|sealed\\|\\s+sealed\\.into_head\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "publication only takes the parked time at the matching cut": "if\\s+at\\s+==\\s+Lsn\\(0\\)\\s+\\|\\|\\s+matches!\\(next\\.head,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+!split\\s+\\{\\s+return\\s+Ok\\(RecordedCut::default\\(\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(\\(current,\\s+_,\\s+cut\\)\\)\\s+=\\s+before\\s+\\{\\s+if\\s+let\\s+Ok\\(park\\)\\s+=\\s+PARK_CUT\\.try_with\\(\\|\\(db,\\s+version,\\s+position,\\s+cut\\)\\|\\s+\\{\\s+\\(\\*db\\s+==\\s+next\\.db\\s+\\&\\&\\s+\\*version\\s+==\\s+current\\.version\\s+\\&\\&\\s+\\*position\\s+==\\s+at\\)\\.then_some\\(\\*cut\\)\\s+\\}\\)\\s+\\&\\&\\s+let\\s+Some\\(park\\)\\s+=\\s+park\\s+\\{\\s+return\\s+Ok\\(park\\);\\s+\\}",
+        "restore exposure retains the staged time option": "if\\s+base\\.version\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(epoch\\)\\s+\\|\\|\\s+cut\\s+!=\\s+evidence\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+self\\.write_head\\(\\&working,\\s+\\&key,\\s+encode_with_birth\\(epoch,\\s+cut,\\s+raw,\\s+split_birth\\(pending\\.working\\)\\.ok_or\\(Refusal::Corrupted\\)\\?\\.0\\),\\s+Condition::Matches\\(tag\\),\\s+Some\\(\\(ChangeKind::Restored,\\s+restored\\)\\)\\)\\.await\\.map_err\\(read_error\\)\\?;",
+        "the register preserves the full optional cut time": "let\\s+time_micros\\s+=\\s+take_option\\(\\&mut\\s+record,\\s+i64::from_be_bytes\\)\\?;[\\s\\S]*?valid\\.then_some\\(\\(head,\\s+epoch,\\s+RecordedCut\\s+\\{\\s+time_micros,\\s+frame_digest,\\s+pending\\s+\\},\\s+record\\)\\)[\\s\\S]*?put_option\\(\\&mut\\s+bytes,\\s+cut\\.time_micros\\.is_some\\(\\)\\);\\s+if\\s+let\\s+Some\\(time\\)\\s+=\\s+cut\\.time_micros\\s+\\{\\s+bytes\\.extend_from_slice\\(\\&time\\.to_be_bytes\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_evidence.rs"
+      ],
+      "require": {
+        "Heads delivers the cut time from the same head observation": "let\\s+position\\s+=\\s+observed\\.head\\.value\\.recorded\\(\\)\\.0;[\\s\\S]*?Ok\\(ConfirmedHead\\s+\\{\\s+version:\\s+observed\\.head\\.version\\.0,\\s+writer_epoch:\\s+observed\\.writer_epoch,\\s+position,\\s+time_micros:\\s+observed\\.cut\\.time_micros,\\s+frame_digest:\\s+observed\\.cut\\.frame_digest,\\s+kind,\\s+\\}\\)"
+      }
     }
   ]
 }

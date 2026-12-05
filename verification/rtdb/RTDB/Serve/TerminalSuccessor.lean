@@ -161,6 +161,50 @@ theorem no_batches_at_or_below_the_cut_returns_no_recorded_time (cut : Nat) (bat
       · simp [lookupTime, zero]
       · simpa [lookupTime, zero, List.find?_cons, outside] using smaller
 
+def optionalCap (minimum cap : Int) : Option Int := if cap = minimum then none else some cap
+
+def restoreCapTime (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int)) : Option Int :=
+  match markers.find? (fun marker => decide (marker.1 = cut)) with
+  | some (_, cap) => optionalCap minimum cap
+  | none => lookupTime cut batches
+
+theorem a_restore_marker_uses_its_cap_instead_of_the_batch_predecessor
+    (minimum cap : Int) (cut : Nat) (markers batches : List (Nat × Int))
+    (marker : markers.find? (fun mark => decide (mark.1 = cut)) = some (cut, cap)) :
+    restoreCapTime minimum cut markers batches = optionalCap minimum cap := by
+  simp [restoreCapTime, marker]
+
+theorem a_marker_without_a_cap_has_no_cut_time
+    (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int))
+    (marker : markers.find? (fun mark => decide (mark.1 = cut)) = some (cut, minimum)) :
+    restoreCapTime minimum cut markers batches = none := by
+  simp [restoreCapTime, marker, optionalCap]
+
+def parkedCut (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int)) : Cut :=
+  ⟨cut, if cut = 0 then none else restoreCapTime minimum cut markers batches⟩
+
+def exposeRestore (staged : Cut) (scopeTime : Option Int) : Option Cut :=
+  if staged.time = scopeTime then some staged else none
+
+theorem a_parked_heads_cut_passes_the_terminal_time_check
+    (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int)) :
+    expectedTime (parkedCut minimum cut markers batches).time
+      (if cut = 0 then none else restoreCapTime minimum cut markers batches) = true := by
+  simp [parkedCut, expectedTime]
+
+theorem an_exposed_restore_retains_the_checked_cap
+    (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int))
+    (scopeTime : Option Int) (visible : Cut)
+    (exposed : exposeRestore (parkedCut minimum cut markers batches) scopeTime = some visible) :
+    visible.position = cut ∧ visible.time = scopeTime ∧
+      expectedTime visible.time (if cut = 0 then none else restoreCapTime minimum cut markers batches) = true := by
+  by_cases same : (parkedCut minimum cut markers batches).time = scopeTime
+  · have retained : parkedCut minimum cut markers batches = visible := by
+      simpa [exposeRestore, same] using exposed
+    subst visible
+    exact ⟨rfl, same, a_parked_heads_cut_passes_the_terminal_time_check minimum cut markers batches⟩
+  · simp [exposeRestore, same] at exposed
+
 inductive Placement where
   | awakeHere | awakeElsewhere | moved | ended
   | parked (through : Nat) (recorded : Option Int)

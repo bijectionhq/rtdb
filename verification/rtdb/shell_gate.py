@@ -776,6 +776,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_terminal_restore_marker_agrees_with_heads(self):
+        for law, original, replacement in (
+            ("a restore marker resolves its cap before the batch predecessor",
+             "return Ok((restore.cap != Timestamp::MIN).then_some(restore.cap));", ""),
+            ("parking resolves and installs the time at the parked root cut",
+             "let time = self.database.fork_history().restore_cap_time(through.0).await?;",
+             "let time = Some(root.root_publish.t_through);"),
+            ("restore exposure retains the staged time option",
+             "if base.version.0.checked_add(1) != Some(epoch) || cut != evidence {",
+             "if base.version.0.checked_add(1) != Some(epoch) {"),
+            ("Heads delivers the cut time from the same head observation",
+             "time_micros: observed.cut.time_micros,", "time_micros: None,"),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
+
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (
             ("readback checks the signed opening before decrypting",

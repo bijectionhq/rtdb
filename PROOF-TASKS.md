@@ -357,7 +357,13 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
 - status (already-ended recovery and checked admission): written 5f9bbd6817
-- status (expected time at a restore marker): todo
+- status (expected time for park and cold restore): claimed: codex-rtdb 2026-12-05T02:07:11+01:00
+- status (expected time after pool adoption): blocked (the target pool reconstructs cut time from the root)
+- question: Should pool adoption preserve the recorded cut time from the source head or resolve the adopted cut through `restore_cap_time`?
+  `CellLifecycle::adopt_moved` adopts the source end's root and position without a `RecordedCut`.
+  For a new target head at a positive position, `ScopedHeadRegisters::cut` falls back to `cold_root_time`; an ordinary root returns `root_publish.t_through`.
+  `FoldMeta::restored` preserves the old fold head, and `cut_root` publishes that fold's system time, which can be newer than the restore cap.
+  Moving a cold restore marker can therefore change the Heads time while terminal admission in the target pool still resolves the marker's cap.
 - answered: (design partner, 2026-12-05) The expected time at the committed Restored marker is the restore cap.
   `Timestamp::MIN` is absent, as at position zero.
   Park and cold restore publish the time from `ForkHistory::restore_cap_time` with the head, and terminal admission resolves the cut through the same function.
