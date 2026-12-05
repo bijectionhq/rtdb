@@ -32,6 +32,28 @@ fn fixture() -> (TestCell, Arc<MemoryStore>) {
 }
 
 #[tokio::test]
+async fn the_disposal_custody_gate_only_reads_the_disposed_origins_debt() {
+    let (cell, store) = fixture();
+    lineage_secrets::write_birth(store.as_ref(), DATABASE, DATABASE).await.unwrap();
+    lineage_secrets::write_birth(store.as_ref(), CHILD, DATABASE).await.unwrap();
+    lineage::record_child(store.as_ref(), DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    let founder = DATABASE.simple();
+    let parent_debt = Passthrough::collection(&format!("custody-due/{founder}/{founder}/{:032x}", 1)).unwrap();
+    let child_debt = Passthrough::collection(&format!("custody-due/{founder}/{}/{:032x}", CHILD.simple(), 1)).unwrap();
+    parent_debt.write(store.as_ref(), Bytes::from_static(b"bad format")).await.unwrap();
+
+    let reclamation = Reclamation::over(cell.storage());
+    reclamation.discharge_before_disposal(CHILD).await.unwrap();
+    assert_eq!(reclamation.discharge_before_disposal(DATABASE).await.unwrap_err().code, "rtdb/custody-due-format");
+    delete_missing_ok(store.as_ref(), parent_debt.key()).await.unwrap();
+
+    child_debt.write(store.as_ref(), Bytes::from_static(b"bad format")).await.unwrap();
+    reclamation.discharge_before_disposal(DATABASE).await.unwrap();
+    lineage::forget_child(store.as_ref(), DATABASE, CHILD).await.unwrap();
+    assert_eq!(reclamation.discharge_before_disposal(DATABASE).await.unwrap_err().code, "rtdb/custody-due-format");
+}
+
+#[tokio::test]
 async fn a_lost_head_fences_collection_before_the_release_marker() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;

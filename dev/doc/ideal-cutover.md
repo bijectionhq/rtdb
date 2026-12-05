@@ -338,6 +338,8 @@ A sharing fork records the parent root it opens in `lineage/<parent>/birth-roots
 The parent collector reads these individual references and can retire a reference once the child has published a root of its own.
 The periodic collection audit reads each database independently.
 Ordinary custody collection reads the database's own origin prefix for owed key destroys.
+Disposal and loss release use that origin prefix before removing any revocation evidence.
+The founder checks the remaining debt under the family prefix once its last child has unlinked and it can destroy the lineage key.
 
 
 ## Fork birth evidence

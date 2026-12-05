@@ -204,31 +204,27 @@ impl<'a> Reclamation<'a> {
         }
     }
 
-    /// Executes what `db_id`'s fork family owes that it can, as [`Self::discharge_custody_destroys`] does, then refuses
-    /// [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while a destroy it waits on is still owed,
-    /// and until then the disposal deletes nothing.
-    /// A disposal that leaves a member of the family live waits only on the destroys `db_id` originated, whose
-    /// revocations its own ledger, manifest and birth record explain; the last disposal of the family, which takes the
-    /// lineage key with it, waits on every one.
+    /// The origin's revocation evidence stays until its destroys have completed.
+    /// A founder with no remaining edges checks the family before its final sweep.
     async fn discharge_before_disposal(&self, db_id: Uuid) -> Result<()> {
-        match rtdb_keys::storage::crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
+        let store = self.storage.store().as_ref();
+        match lineage_secrets::lineage_of(store, db_id).await {
             Ok(lineage) => {
-                self.discharge_family_destroys(lineage).await?;
-                let origin = if self.ends_its_family(db_id).await? { None } else { Some(db_id) };
+                let origin = if lineage == db_id
+                    && lineage::lineage(store, db_id).await?.edges.is_empty()
+                    && lineage::children(store, db_id).await?.is_empty()
+                {
+                    self.discharge_family_destroys(lineage).await?;
+                    None
+                } else {
+                    self.discharge_destroys(rtdb_keys::storage::custody_due::owed_by(store, lineage, db_id).await?).await?;
+                    Some(db_id)
+                };
                 self.refuse_while_owed(db_id, lineage, origin).await
             }
             Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(()),
             Err(error) => Err(error),
         }
-    }
-
-    /// Whether every member of `db_id`'s lineage tree is disposed, so that its disposal may be the family's last.
-    async fn ends_its_family(&self, db_id: Uuid) -> Result<bool> {
-        let store = self.storage.store().as_ref();
-        for (member, _) in rtdb_keys::storage::crypt::lineage::tree(store, db_id).await? {
-            if !rtdb_keys::storage::disposal::disposed(store, member).await? { return Ok(false); }
-        }
-        Ok(true)
     }
 
     /// Refuses [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while the fork family `lineage`
@@ -899,8 +895,8 @@ impl Reclamation<'_> {
     ///
     /// - Refuses [`LOSS_SUCCESSOR_UNROOTED`] until the successor its `End` names has a registered root of its own.
     /// - Settles what it owes exactly as a disposal does first: refuses
-    ///   [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while its fork family owes a custody key
-    ///   destroy and [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION) while a predicate erase
+    ///   [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while it owes a custody key destroy
+    ///   and [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION) while a predicate erase
     ///   scoped to it is unresolved, each raising its incident within the deadline margin.
     /// - The release writes one retirement record at [`retirements::DISPOSED_AT`] (everything its roots reach, what its
     ///   log names beyond them, and its root objects), marks the database released and deregisters its roots, keeping
