@@ -476,7 +476,12 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
-- status (inherited floor in Heads and restore admissibility): todo
+- status (inherited floor in Heads and restore admissibility): claimed: codex-rtdb 2026-12-05T03:09:50+01:00
+- status (inherited floor evidence after pool adoption): blocked (the new register lacks the source birth evidence)
+- question: Where does a scoped Heads or Rewind get the original inherited proof after a pool move with an empty annex?
+  `adopt_moved` copies the recorded cut and raises the source annex floor, but the destination create initializes the birth bytes empty.
+  `HeadObservation::fork_birth` reads those bytes from the destination head, and the archive fallback in Heads and Rewind is limited to unscoped logs.
+  `checked_loss_basis` looks for the predecessor's lost End in the destination pool, while the move only adopts the successor.
 - proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal`.
   Require both awake and parked floor-based deletions to consume the `Versioned<Head>` returned by the completed annex CAS, or a linearizable read confirming that the floor already committed.
   Bind the deletion's database and cutoff to that observation's annex and keep the restore basis and evidence at the inclusive floor.

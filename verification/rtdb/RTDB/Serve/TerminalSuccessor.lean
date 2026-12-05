@@ -163,37 +163,49 @@ theorem no_batches_at_or_below_the_cut_returns_no_recorded_time (cut : Nat) (bat
 
 def optionalCap (minimum cap : Int) : Option Int := if cap = minimum then none else some cap
 
-def restoreCapTime (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int)) : Option Int :=
+inductive MarkerTime where
+  | unscoped (cap : Int)
+  | scoped (reported : Option Int)
+
+def restoreCapTime (minimum : Int) (cut : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int)) : Option Int :=
   match markers.find? (fun marker => decide (marker.1 = cut)) with
-  | some (_, cap) => optionalCap minimum cap
+  | some (_, .unscoped cap) => optionalCap minimum cap
+  | some (_, .scoped reported) => reported
   | none => lookupTime cut batches
 
 theorem a_restore_marker_uses_its_cap_instead_of_the_batch_predecessor
-    (minimum cap : Int) (cut : Nat) (markers batches : List (Nat × Int))
-    (marker : markers.find? (fun mark => decide (mark.1 = cut)) = some (cut, cap)) :
+    (minimum cap : Int) (cut : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int))
+    (marker : markers.find? (fun mark => decide (mark.1 = cut)) = some (cut, .unscoped cap)) :
     restoreCapTime minimum cut markers batches = optionalCap minimum cap := by
   simp [restoreCapTime, marker]
 
 theorem a_marker_without_a_cap_has_no_cut_time
-    (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int))
-    (marker : markers.find? (fun mark => decide (mark.1 = cut)) = some (cut, minimum)) :
+    (minimum : Int) (cut : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int))
+    (marker : markers.find? (fun mark => decide (mark.1 = cut)) = some (cut, .unscoped minimum)) :
     restoreCapTime minimum cut markers batches = none := by
   simp [restoreCapTime, marker, optionalCap]
 
-def parkedCut (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int)) : Cut :=
+theorem a_scoped_marker_uses_the_reported_option_even_when_absent
+    (minimum : Int) (cut : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int))
+    (reported : Option Int)
+    (marker : markers.find? (fun mark => decide (mark.1 = cut)) = some (cut, .scoped reported)) :
+    restoreCapTime minimum cut markers batches = reported := by
+  simp [restoreCapTime, marker]
+
+def parkedCut (minimum : Int) (cut : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int)) : Cut :=
   ⟨cut, if cut = 0 then none else restoreCapTime minimum cut markers batches⟩
 
 def exposeRestore (staged : Cut) (scopeTime : Option Int) : Option Cut :=
   if staged.time = scopeTime then some staged else none
 
 theorem a_parked_heads_cut_passes_the_terminal_time_check
-    (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int)) :
+    (minimum : Int) (cut : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int)) :
     expectedTime (parkedCut minimum cut markers batches).time
       (if cut = 0 then none else restoreCapTime minimum cut markers batches) = true := by
   simp [parkedCut, expectedTime]
 
 theorem an_exposed_restore_retains_the_checked_cap
-    (minimum : Int) (cut : Nat) (markers batches : List (Nat × Int))
+    (minimum : Int) (cut : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int))
     (scopeTime : Option Int) (visible : Cut)
     (exposed : exposeRestore (parkedCut minimum cut markers batches) scopeTime = some visible) :
     visible.position = cut ∧ visible.time = scopeTime ∧
@@ -214,7 +226,7 @@ def movedEndDigest (source : AdoptionCut) (position : Nat) : Option Nat :=
   if position ≠ 0 ∧ source.cut.position = position then source.frameDigest else none
 
 def prepareAdoption (source : AdoptionCut) (minimum : Int) (position : Nat)
-    (markers batches : List (Nat × Int)) : AdoptionCut :=
+    (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int)) : AdoptionCut :=
   ⟨source.database, parkedCut minimum position markers batches, movedEndDigest source position⟩
 
 def installAdoption (pending : AdoptionCut) (occupied : Bool) (database position : Nat) : Option AdoptionCut :=
@@ -231,7 +243,7 @@ theorem adoption_can_only_publish_the_requested_databases_cut (pending installed
   · simp [installAdoption, eligible] at adopted
 
 theorem an_adopted_heads_cut_passes_the_terminal_time_check (source installed : AdoptionCut)
-    (minimum : Int) (position : Nat) (markers batches : List (Nat × Int))
+    (minimum : Int) (position : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int))
     (adopted : installAdoption (prepareAdoption source minimum position markers batches)
       false source.database position = some installed) :
     expectedTime installed.cut.time (if position = 0 then none else restoreCapTime minimum position markers batches) = true := by
@@ -240,7 +252,7 @@ theorem an_adopted_heads_cut_passes_the_terminal_time_check (source installed : 
   exact a_parked_heads_cut_passes_the_terminal_time_check minimum position markers batches
 
 theorem an_adopted_positive_cut_keeps_the_moved_frames_digest (source installed : AdoptionCut)
-    (minimum : Int) (position : Nat) (markers batches : List (Nat × Int))
+    (minimum : Int) (position : Nat) (markers : List (Nat × MarkerTime)) (batches : List (Nat × Int))
     (positive : position ≠ 0) (same : source.cut.position = position)
     (adopted : installAdoption (prepareAdoption source minimum position markers batches)
       false source.database position = some installed) : installed.frameDigest = source.frameDigest := by

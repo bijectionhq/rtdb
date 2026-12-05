@@ -781,6 +781,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("a restore marker resolves its cap before the batch predecessor",
              "return Ok((restore.cap != Timestamp::MIN).then_some(restore.cap));", ""),
+            ("a restore marker resolves its cap before the batch predecessor",
+             "return Ok(scope.cut_time_micros.map(Timestamp));", ""),
             ("parking resolves and installs the time at the parked root cut",
              "let time = self.database.fork_history().restore_cap_time(through.0).await?;",
              "let time = Some(root.root_publish.t_through);"),
@@ -860,6 +862,27 @@ class ShellTests(unittest.TestCase):
              "if applied.is_some() || decision_already_durable {"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_inherited_rewind_uses_the_reported_floor_and_persisted_proof(self):
+        inherited_floor = "return Ok(RestorableFloor::default());\n        }\n        for restore in head.meta.lineage().restores() {"
+        for law, original, replacement in (
+            ("every successful head reports its floor", "restorable_floor: Some(floor),",
+             "restorable_floor: if matches!(&floor.evidence, Some(proto::restorable_floor::Evidence::ForkBirth(_) "
+             "| proto::restorable_floor::Evidence::DeclaredLoss(_))) { None } else { Some(floor) },"),
+            ("parking cannot raise the annex from inside the inherited prefix", inherited_floor,
+             inherited_floor.replace("return Ok(RestorableFloor::default());",
+                                     "position = head.meta.lineage().birth_edge().unwrap().predecessor.through.0.saturating_add(1);")),
+            ("rewind retirement is strictly below the observed floor", "if position < floor.position || restores.iter()",
+             "if position <= floor.position || restores.iter()"),
+            ("loss floor checks the named predecessor and its lost end", "lost.check_head(&head).map_err(log_anomaly)?;", ""),
+            ("the birth proof verifies the childs opening at its singleton batch", "if seal.last != genesis.base || seal.previous_last",
+             "if seal.last < genesis.base || seal.previous_last"),
+            ("restore replay checks cut proof and lineage before applying the fold",
+             "|| !matches_basis || !proof.authenticates(scope.database, *position, scope.cut_time_micros)", ""),
+            ("the saved proof and exact marker are checked before exposure",
+             "if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {", "if false {"),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (

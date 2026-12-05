@@ -52,6 +52,7 @@
 | H3/H5 sealed log frames, checked opening and puncture | `types/src/frame_header.rs`, `keys/src/{record_payload,keyrings,unit}.rs`, `writer/src/{record_protection,multi/cut_evidence}.rs`, `log/src/{db_log,db_log/commitment}.rs`, `tx/src/log_entry.rs`, `format/src/data.rs`, `erasure/src/passes/erasure/page_values.rs`, and the pinned Logkeeper and Keyhome code | `RTDB.Log.FrameCommitment`, `shells/frame-commitment.json` and `dependencies/logkeeper-frame-commitment.json` |
 | P29 kept receipts and original submit evidence | `writer/src/multi/{adapter_submit,cut_evidence}.rs`, `keys/src/storage/{receipt_seals,seal_archive}.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, and `cell/src/lifecycle.rs` | `RTDB.Serve.SealEvidence` original receipt position and persisted evidence laws and `shells/seal-evidence.json` |
 | P29 restorable floor and annex-bound reclamation | `log/src/{restorable_floor,database_log,scoped_head,head_feed}.rs`, `writer/src/{domain,multi/flush}.rs`, `erasure/src/passes/{collection,collection/root_objects}.rs`, `fold/src/placed_roots.rs`, `keys/src/storage/seal_archive.rs`, and `cell/src/head_evidence.rs` | `RTDB.Serve.RestorableFloor`, `shells/restorable-floor.json`, and `dependencies/logkeeper-restorable-floor.json` |
+| P29 inherited floor and FORMAT 141 rewind | `cell/src/{head_evidence,lifecycle/restore}.rs`, `adapter-server/src/{heads,protocol/validate}.rs`, `writer/src/multi/{fork,restore}.rs`, `types/src/{applied_cut,sealed_frame}.rs`, `tx/src/replay.rs`, `fold/src/meta/fold_meta/restore.rs`, and `format/src/db_log/wire.rs` | `RTDB.Serve.InheritedRestore`, `RTDB.Core.FoldMetaLaws`, and `shells/inherited-restore.json` |
 | P29 original and competing terminal recovery | `cell/src/lifecycle/terminal/order.rs` `settle_sealed`, `multi/src/control.rs`, and `adapter-server/src/protocol/anomaly.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | H6 parked fence provenance and terminal settlement | `cell/src/lifecycle/terminal/order.rs` `keep_seal` and `fence_matches`, `types/src/fence_backed.rs`, and the pinned Logkeeper `Checkpoint::verify_evidence`, `FenceCertificate::admits_for` and `law::fence_end` | `RTDB.Serve.SealEvidence` terminal recovery and trusted quorum laws, and `shells/seal-evidence.json` |
 | P29 clause (5) terminal and parked evidence | `adapter-server/src/protocol/{validate,seal_evidence}.rs`, `cell/src/lifecycle/terminal/order.rs` `terminal_evidence`, `store/src/directory/registers/terminal.rs`, and `rust/proto/rtdb.adapter.v1.proto` | `RTDB.Serve.SealEvidence` offline binding, Exact projection and retained-register replay; `shells/seal-evidence.json` |
@@ -283,6 +284,16 @@ Heads projects and verifies the floor from the same observation as the recorded 
 An annex-only CAS advances the version and preserves the writer epoch, cut, last seal and feed tail.
 A versioned seal inherits the annex from the head it replaces.
 
+P29 also binds successful Heads replies to the effective floor at the observed head.
+A positive committed annex uses the original Exact batch, and an empty annex uses the database's genesis or authenticated inherited cut.
+The floor admits its own cut and higher positions, while restore independently checks whether the requested position still survives.
+Parking leaves the annex at the inherited floor while the proposed position is in the inherited prefix.
+The child's Exact singleton birth opening authenticates the fork coordinates, and a declared-loss floor binds the surviving prefix to the predecessor's checked lost End.
+Rewind keeps the birth selection and the accumulated erasure state when it masks the child's later writes.
+FORMAT 141 encodes separate inherited proof arms in the Restored record.
+The writer verifies the Exact marker and reads back the matching saved proof before exposing the new head, and a retry returns that receipt.
+Availability of inherited proof after a pool move with an empty annex remains open in P29.
+
 H3/H5 binds the writer's salt-prefixed payload to separate digest and leaf domains and commits the encoded header with that leaf.
 The writer adapter constructs and seals one new payload per prepared frame.
 The checked reader verifies the public opening under the signed batch at its original segment and position, recomputes from the authenticated payload, and releases only plaintext consistent with the header.
@@ -305,7 +316,8 @@ An ended head in the local pool uses recovery, which returns `Gone` before `Begi
 Recovery can resume a matching pending decision, settle a competing pending decision against the head, or return the standing decision from Sealed or Dropped.
 The time equality law uses the option that storage returns.
 Park and cold restore resolve the time through the same fold lookup as terminal admission.
-At a committed restore marker that lookup uses its cap, mapping `Timestamp::MIN` to absence, and otherwise it uses the batch predecessor.
+At a scoped restore marker that lookup uses the reported time option, including absence, even when the fold uses a concrete cap to mask files.
+An unscoped marker maps `Timestamp::MIN` to absence, and other cuts use the batch predecessor.
 The head register binds the parked observation to the version and cut and carries the full time option through restore exposure to Heads.
 A moved End retains the source cut evidence when it ends at the same positive position.
 Pool adoption resolves the moved position through the same terminal cut-time lookup and pairs it with the source frame digest.
