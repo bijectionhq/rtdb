@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp, TxId, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, Timestamp, TxId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,38 +41,6 @@ pub struct FundedClockSlot {
     pub reading: Timestamp,
     pub issued: DecisionObservation,
     pub funded: bool,
-}
-
-#[async_trait::async_trait]
-pub trait DecisionClock: Send + Sync {
-    async fn observe(&self) -> Result<DecisionObservation>;
-
-    fn supports_funded_offers(&self) -> bool { false }
-
-    async fn funded_offers_for(&self, _database_id: [u8; 16]) -> bool { false }
-
-    fn funded_certificate(&self, _predecessor: Basis, _receiver: DecisionObservation) -> Option<[u8; 32]> { None }
-
-    /// The upper bound of a signed witness over a fresh challenge, drawn once a funded original is durable: its terminal
-    /// settles only if this precedes the log cutoff.
-    async fn durable_by(&self) -> Result<Timestamp> { Err(funding_unsupported()) }
-
-    /// An installed verifier supplies the original receiver certificate's cutoffs.
-    async fn authorize_offer(
-        &self, _predecessor: Basis, _receiver: DecisionObservation, _before: Timestamp,
-    ) -> Result<FundedCutoff> {
-        Err(funding_unsupported())
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct FundedCutoff {
-    pub decision_before: Timestamp,
-    pub db_log: TimedLogCutoff,
-}
-
-pub fn funding_unsupported() -> Anomaly {
-    Anomaly::unsupported("rtdb/decision-clock-offer", "The route has no certified DecisionClock offer authority")
 }
 
 pub fn invalid_observation() -> Anomaly {

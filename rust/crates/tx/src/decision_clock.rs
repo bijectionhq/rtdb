@@ -1,7 +1,35 @@
 //! The live receiver's independently ordered clock, separate from history time and source append time.
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp, TxId, rtdb_v1::Basis};
-use rtdb_format::decision_clock::{DecisionClock, DecisionObservation, FundedClockSlot, FundedCutoff, funding_unsupported, invalid_observation};
+use rtdb_format::decision_clock::{DecisionObservation, FundedClockSlot, invalid_observation};
+
+#[async_trait::async_trait]
+pub trait DecisionClock: Send + Sync {
+    async fn observe(&self) -> Result<DecisionObservation>;
+
+    async fn funded_offers_for(&self, database_id: [u8; 16]) -> bool;
+
+    fn funded_certificate(&self, predecessor: Basis, receiver: DecisionObservation) -> Option<[u8; 32]>;
+
+    /// The upper bound of a signed witness over a fresh challenge, drawn once a funded original is durable: its terminal
+    /// settles only if this precedes the log cutoff.
+    async fn durable_by(&self) -> Result<Timestamp>;
+
+    /// An installed verifier supplies the original receiver certificate's cutoffs.
+    async fn authorize_offer(
+        &self, predecessor: Basis, receiver: DecisionObservation, before: Timestamp,
+    ) -> Result<FundedCutoff>;
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FundedCutoff {
+    pub decision_before: Timestamp,
+    pub db_log: TimedLogCutoff,
+}
+
+pub fn funding_unsupported() -> Anomaly {
+    Anomaly::unsupported("rtdb/decision-clock-offer", "The route has no certified DecisionClock offer authority")
+}
 
 pub(crate) trait ObservationOrdering {
     fn covers(self, earlier: Self) -> bool;
@@ -113,8 +141,6 @@ impl DecisionClock for WitnessDecisionClock {
         let nonce = self.requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(self.signed(self.challenge(&[b"durable", &nonce.to_be_bytes()])).await?.upper)
     }
-
-    fn supports_funded_offers(&self) -> bool { true }
 
     async fn funded_offers_for(&self, database_id: [u8; 16]) -> bool { database_id == self.domain }
 

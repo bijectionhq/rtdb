@@ -5507,6 +5507,7 @@ dependencies = [
  "rtdb-pgwire",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-resolve",
  "rtdb-s3",
  "rtdb-search",
  "rtdb-session",

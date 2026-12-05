@@ -59,10 +59,15 @@ mod footprint;
 
 pub const IDEMPOTENCY_GUARD_RESULT: &str = "rtdb/idempotency-guard";
 
+#[async_trait]
+pub trait DecisionObserver: Send + Sync {
+    async fn observe(&self) -> Result<rtdb_format::decision_clock::DecisionObservation>;
+}
+
 #[derive(Clone)]
 pub struct ResolveContext {
     pub footprint_grants: FootprintGrantOptions,
-    pub decision_clock: Option<Arc<dyn rtdb_format::decision_clock::DecisionClock>>,
+    pub decision_clock: Option<Arc<dyn DecisionObserver>>,
     pub write_event_origins: bool,
     pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
     pub database: String,
@@ -922,7 +927,7 @@ mod tests {
     struct FixedDecisionClock(rtdb_format::decision_clock::DecisionObservation);
 
     #[async_trait]
-    impl rtdb_format::decision_clock::DecisionClock for FixedDecisionClock {
+    impl DecisionObserver for FixedDecisionClock {
         async fn observe(&self) -> Result<rtdb_format::decision_clock::DecisionObservation> { Ok(self.0) }
     }
 

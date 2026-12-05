@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
 use rtdb_fold::persisted::{ReadSet, prefetch};
-use rtdb_format::decision_clock::DecisionClock;
+use rtdb_tx::{DecisionClock, funding_unsupported};
 use rtdb_tx::{
     transact::{
         FundedDecisionInput, FundingCommand, FundingInput, Receipt, ScopedTransact, Transact, TransactPipeline,
@@ -74,7 +74,7 @@ impl Writes<'_> {
             return Err(rtdb_tx::transact::appointment_unavailable());
         }
         if !self.database.write_view().supports_funded_transact() || !clock.funded_offers_for(self.database.database_id()).await {
-            return Err(rtdb_format::decision_clock::funding_unsupported());
+            return Err(funding_unsupported());
         }
         self.database.erasure().require_armed_erasure()?;
         let mut held = self.database.write_view().admit(request)?;
@@ -168,9 +168,5 @@ impl WriteView<'_> {
 
     pub fn supports_funded_appointment(&self) -> bool {
         self.supports_funded_transact()
-    }
-
-    pub fn decision_clock(&self) -> Arc<dyn DecisionClock> {
-        Arc::clone(&self.database.write_state.decision_clock) as Arc<dyn DecisionClock>
     }
 }

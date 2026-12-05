@@ -66,6 +66,7 @@ rtdb-search.workspace = true
 tempfile.workspace = true
 rtdb-tx = { workspace = true, optional = true }
 rtdb-session.workspace = true
+rtdb-resolve.workspace = true
 rtdb-pgwire.workspace = true
 rtdb-types.workspace = true
 rtdb-tls.workspace = true

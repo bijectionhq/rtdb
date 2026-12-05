@@ -56,7 +56,7 @@ Persisted access runs through the lower-layer ports.
 
 **Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-reclaim`, `rtdb-tx`, `rtdb-writer`.
 
-**Owns.** Transaction admission, replay and the resolution port live in `rtdb-tx`.
+**Owns.** Transaction admission, replay, the resolution port and the funded decision clock live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance.
 `rtdb-reclaim` owns reachability and reclaim decisions, and `rtdb-erasure` carries out physical erasure, collection and custody retirement.
@@ -97,7 +97,7 @@ This is the function boundary recorded by `cut-query` in `73b329c932`.
 `rtdb-query` executes plans over captured snapshots and drives injected scan ports.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
 The search and vector plug-ins read their definition catalogs through fixed plans supplied by `rtdb-plan`.
-`rtdb-resolve` owns SQL submission checks and DML resolution over the transaction's captured read view.
+`rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.
 
 **Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL and XTQL syntax confined to binding and request resolution.
 Keep writer orchestration, lifecycle and provider implementations out of query execution.

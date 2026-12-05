@@ -1,7 +1,8 @@
 use super::*;
 use super::state::View;
 use crate::{decision_clock::ObservationOrdering, system_time::clock_slot_reading};
-use rtdb_format::decision_clock::{DecisionClock, DecisionObservation, funding_unsupported};
+use rtdb_format::decision_clock::DecisionObservation;
+use crate::decision_clock::{DecisionClock, funding_unsupported};
 use rtdb_types::TimedLogCutoff;
 
 pub(super) mod appointment;
