@@ -78,7 +78,7 @@ fn projected_partition_keys_release_unrelated_source_buffers() {
     let logical = rtdb_columnar::from_field(&field).unwrap();
     let selected = SelectedColumn::new(vec![Some((array, field, Some(logical), Some(custody)))], Arc::new(vec![(0, 1)]));
     let input = ColumnBatch::settled(vec![Column::Selected(selected)], 1, memory.reserve(1024).unwrap()).unwrap();
-    let keys = input.compact_group_keys(&[(0, 0)], &memory).unwrap();
+    let keys = crate::keys::compact_group_key_columns(&input, &[(0, 0)], None, &memory).unwrap();
     drop(input);
     assert!(memory.used_bytes() < 64 * 1024);
     assert!(matches!(keys.columns[0], Column::Arrow { .. }));
@@ -95,65 +95,10 @@ fn dense_partition_keys_release_an_attached_page_reservation() {
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![10, 20]))]).unwrap();
     let custody = memory.reserve(2 << 20).unwrap();
     let input = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::with_reservation(record, custody).unwrap()).unwrap();
-    let keys = input.compact_group_keys(&[(0, 1)], &memory).unwrap();
+    let keys = crate::keys::compact_group_key_columns(&input, &[(0, 1)], None, &memory).unwrap();
     drop(input);
     assert!(memory.used_bytes() < 64 * 1024);
     assert_eq!(keys.columns[0].value(0).unwrap(), Value::I64(20));
-}
-
-#[test]
-fn membership_build_key_reuses_an_independently_funded_column() {
-    let memory = MemoryBudget::new(1 << 20);
-    let mut source = ColumnBatch::settled(vec![Column::Values(vec![Value::I64(42); 2])], 2, memory.reserve(0).unwrap()).unwrap();
-    let array: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(10), None]));
-    let field = Arc::new(ArrowField::new("key", DataType::Int64, true));
-    let logical = LogicalType::Scalar(ScalarType::I64).maybe();
-    source.append_column(Column::Arrow { array: Arc::clone(&array), field, logical: Some(logical) },
-        memory.reserve(1024).unwrap(), &memory).unwrap();
-    let owner = Arc::downgrade(source.column_reservation(1));
-    let key = source.membership_build_key(1, &memory).unwrap();
-    drop(source);
-    let [Column::Arrow { array: retained, .. }] = key.columns.as_slice() else {
-        panic!("Expected one direct Arrow key");
-    };
-    assert!(Arc::ptr_eq(retained, &array));
-    assert!(owner.upgrade().is_some());
-    drop((key, array));
-    assert!(owner.upgrade().is_none());
-    assert_eq!(memory.used_bytes(), 0);
-}
-
-#[test]
-fn membership_build_key_detaches_wide_backing_and_keeps_nullable_date64() {
-    use arrow_array::{Date64Array, RecordBatch, StringArray};
-    use arrow_schema::Schema;
-
-    let memory = MemoryBudget::new(3 << 20);
-    let date = LogicalType::Scalar(ScalarType::DateMilli).maybe();
-    let schema = Arc::new(Schema::new(vec![
-        ArrowField::new("payload", DataType::Utf8, false),
-        rtdb_columnar::to_field("key", &date).unwrap(),
-    ]));
-    let record = RecordBatch::try_new(schema, vec![
-        Arc::new(StringArray::from(vec!["x".repeat(1 << 20), String::new()])),
-        Arc::new(Date64Array::from(vec![Some(86_400_000), None])),
-    ]).unwrap();
-    let source = rtdb_columnar::OwnedBatch::new(record, &memory).unwrap();
-    let owner = Arc::downgrade(source.reservation());
-    let batch = ColumnBatch::from_owned(source).unwrap();
-    let key = batch.membership_build_key(1, &memory).unwrap();
-    drop(batch);
-    assert!(owner.upgrade().is_none());
-    let [Column::Arrow { array, logical, .. }] = key.columns.as_slice() else {
-        panic!("Expected one direct Arrow key");
-    };
-    assert_eq!(array.data_type(), &DataType::Date64);
-    assert_eq!(logical.as_ref(), Some(&date));
-    assert_eq!(key.columns[0].value(0).unwrap(), Value::DateMilli(86_400_000));
-    assert_eq!(key.columns[0].value(1).unwrap(), Value::Null);
-    assert!(memory.used_bytes() < 64 * 1024);
-    drop(key);
-    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]

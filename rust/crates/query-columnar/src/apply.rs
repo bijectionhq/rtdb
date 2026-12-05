@@ -358,7 +358,7 @@ impl ColumnBatch {
             Some((fields, arrays)) => (fields.into(), arrays, None),
             None => {
                 Arc::get_mut(&mut reservation).expect("Apply owns its document reservation").shrink_to(base)?;
-                let projection = self.key_projection(positions, memory)?;
+                let projection = crate::gather::project_columns(self, positions, crate::gather::SelectionCustody::Copy, memory)?;
                 let output = emit(schema, memory, projection)?;
                 (output.batch().schema_ref().fields().clone(), output.batch().columns().to_vec(), Some(Arc::clone(output.reservation())))
             }

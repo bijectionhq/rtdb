@@ -28,7 +28,8 @@ use rtdb_plan::OwnedRow;
 use crate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_plan::EmissionMode;
-use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns};
+use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
+use rtdb_query_columnar::gather::{SelectionCustody, project_columns};
 use rtdb_query_columnar::ordered_keys::NativeKeyKind;
 use crate::{invalid, sort::{SortOptions, SortWork}};
 use rtdb_query_columnar::BatchWork;
@@ -662,7 +663,7 @@ impl CollectionVectors {
         if count == 0 { return Ok(()); }
         self.admit_positions(count, groups)?;
         let page = self.batches.len();
-        self.batches.push(batch.key_projection(&[position], context.memory())?);
+        self.batches.push(project_columns(batch, &[position], SelectionCustody::Copy, context.memory())?);
         for (row, group) in picks {
             self.push_position(group, page, row)?;
         }
@@ -942,7 +943,7 @@ impl CollectionOrder {
 
     fn page(&self, batch: &ColumnBatch, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool, context: &impl AggregateWork) -> Result<ColumnBatch> {
         let memory = context.memory();
-        let mut output = batch.key_projection(&self.positions, memory)?;
+        let mut output = project_columns(batch, &self.positions, SelectionCustody::Copy, memory)?;
         let bytes = batch.len.checked_mul(16).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid("aggregate-size", "Ordered list aggregate group vector overflow"))?;
         let reservation = memory.reserve(bytes)?;
@@ -1019,7 +1020,7 @@ impl CollectionOrder {
             }
             let arguments = match retained {
                 Some(arguments) => arguments,
-                None => batch.compact_group_key_columns(&rows, Some(&[0]), memory)?,
+                None => compact_group_key_columns(&batch, &rows, Some(&[0]), memory)?,
             };
             output.batches.push(arguments);
         }

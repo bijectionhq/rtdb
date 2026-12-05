@@ -3,7 +3,7 @@ use std::{ops::Range, sync::Arc};
 use arrow_schema::DataType;
 use rtdb_types::{LogicalType, MemoryBudget, MemoryReservation, Result};
 
-use crate::{Column, ColumnBatch, compact_arrow_rows, distinct_charges, flat_copy_bytes, invalid, scalar_layout, size_error};
+use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, invalid, scalar_layout, size_error};
 
 pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
     use std::mem::size_of;
@@ -71,4 +71,53 @@ pub fn gather_batch_spans(mut sources: Vec<Arc<ColumnBatch>>, spans: &[Range<usi
     let picks = spans.iter().cloned().enumerate().flat_map(|(index, span)| span.map(move |row| (index, row))).collect::<Vec<_>>();
     let positions = (0..width).collect::<Vec<_>>();
     ColumnBatch::take_rows(&sources, &picks, &positions, memory).map(Some)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SelectionCustody {
+    Copy,
+    Detach,
+}
+
+pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: SelectionCustody, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+    let base = positions.len().checked_mul(std::mem::size_of::<Column>())
+        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    let mut reservation = memory.reserve(base)?;
+    let mut columns = Vec::with_capacity(positions.len());
+    for &position in positions {
+        let column = &batch.columns[position];
+        let lease = Arc::get_mut(&mut reservation).expect("The projection owns its reservation");
+        if custody == SelectionCustody::Detach && let Column::Selected(selection) = column {
+            let layout = |source: usize| selection.sources[source].as_ref().map(|(_, field, logical, _)| (field, logical));
+            let first = selection.cells.get(0).and_then(|(source, _)| layout(source));
+            if selection.cells.iter().all(|(source, _)| layout(source) == first) {
+                let ((array, field, logical), _scratch) = selection.fragment_vector(0..batch.len, memory)?;
+                let detached = Column::Arrow { array, field, logical };
+                lease.grow_to(lease.bytes().checked_add(detached.retained_bytes()?).ok_or_else(size_error)?)?;
+                columns.push(detached);
+                continue;
+            }
+            let _boundaries = memory.reserve(batch.len)?;
+            let mut boundaries = vec![false; batch.len];
+            selection.fragment_boundaries(&mut boundaries);
+            let ends = boundaries.into_iter().enumerate().filter_map(|(index, boundary)| boundary.then_some(index))
+                .chain(std::iter::once(batch.len));
+            let mut sources = Vec::new();
+            let mut cells = Vec::with_capacity(batch.len);
+            let mut start = 0;
+            for end in ends {
+                let ((array, field, logical), charge) = selection.fragment_vector(start..end, memory)?;
+                cells.extend((0..end - start).map(|row| (sources.len(), row)));
+                sources.push(Some((array, field, logical, Some(charge))));
+                start = end;
+            }
+            let detached = Column::Selected(SelectedColumn::new(sources, Arc::new(cells)));
+            lease.grow_to(lease.bytes().checked_add(detached.retained_bytes()?).ok_or_else(size_error)?)?;
+            columns.push(detached);
+        } else {
+            lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
+            columns.push(column.duplicate());
+        }
+    }
+    ColumnBatch::settled(columns, batch.len, reservation)
 }

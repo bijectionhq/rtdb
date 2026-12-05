@@ -6,6 +6,9 @@ use crate::BatchWork;
 
 mod batch;
 mod equality;
+mod selection;
+
+pub use selection::compact_group_key_columns;
 
 pub use batch::{
     BatchKeyIndex, BloomKey, JoinHash, Key, KeyColumns, TypedKeys, borrowed_key_value,

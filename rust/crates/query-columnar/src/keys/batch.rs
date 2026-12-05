@@ -8,6 +8,8 @@ use rtdb_types::{AllocationScope, ListKind, LogicalType, MemoryBudget, MemoryRes
 
 use crate::{Column, ColumnBatch, FloatVector, ScalarColumn, ScalarKey, nonnull, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
+use super::selection::{compact_group_key_columns, select_keys};
+use crate::gather::{SelectionCustody, project_columns};
 use super::equality::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
 
 #[derive(Clone, Copy)]
@@ -1076,7 +1078,7 @@ impl BatchKeyIndex {
         let page = match *retained_source {
             Some((page, _)) => page,
             None => {
-                let source = batch.key_projection(&[column], context.memory())?;
+                let source = project_columns(batch, &[column], SelectionCustody::Copy, context.memory())?;
                 let page = self.push_page(source, projected);
                 *retained_source = Some((page, self.positions.rows.len()));
                 page
@@ -1104,7 +1106,7 @@ impl BatchKeyIndex {
             context.check_cancelled_at(index)?;
             picks.push((0, position.row));
         }
-        match source.select_keys(&picks, context.memory()) {
+        match select_keys(source, &picks, context.memory()) {
             Ok(keys) => {
                 *source = keys;
                 for (row, position) in positions.iter_mut().enumerate() {
@@ -1233,8 +1235,8 @@ impl BatchKeyIndex {
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
         Arc::get_mut(&mut scratch).expect("The grouping page owns its scratch").shrink_to(remaining)?;
         let compact = match (positions, self.hashing) {
-            (None, KeyHash::Set) => batch.select_keys(&picks, context.memory())?,
-            _ => batch.compact_group_key_columns(&picks, positions, context.memory())?,
+            (None, KeyHash::Set) => select_keys(&batch, &picks, context.memory())?,
+            _ => compact_group_key_columns(&batch, &picks, positions, context.memory())?,
         };
         hashes.truncate(picks.len());
         self.append(compact, projected, &hashes)
@@ -1907,7 +1909,7 @@ mod tests {
         let data = |array: &dyn Array| array.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ptr();
         let (source, _, _, _) = input.columns[0].arrow_cell(0).unwrap().unwrap();
         let ptr = data(source).wrapping_add(1);
-        let keys = input.select_keys(&[(0, 1), (0, 2)], &context.memory).unwrap();
+        let keys = select_keys(&input, &[(0, 1), (0, 2)], &context.memory).unwrap();
         drop(input);
         let (retained, _, _, _) = keys.columns[0].arrow_cell(0).unwrap().unwrap();
         assert_eq!(data(retained), ptr);
@@ -1926,7 +1928,7 @@ mod tests {
             vec![Some(large.as_str()), Some("a"), Some("b"), Some(large.as_str())],
             &context,
         ).slice(1, 2, &context.memory).unwrap();
-        let keys = input.select_keys(&[(0, 0), (0, 1)], &context.memory).unwrap();
+        let keys = select_keys(&input, &[(0, 0), (0, 1)], &context.memory).unwrap();
         drop(input);
         assert!(context.memory.used_bytes() < large.len());
         assert_eq!(keys.columns[0].value(0).unwrap(), Value::I64(1));

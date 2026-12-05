@@ -805,6 +805,31 @@ impl RankedGather<'_> {
     }
 }
 
+fn compact_ranked_projection(batch: &ColumnBatch, row: usize, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    const MAX_ROW_BYTES: usize = 64 * 1024;
+    let base = positions.len().saturating_mul(std::mem::size_of::<Column>()).saturating_add(256);
+    if base > MAX_ROW_BYTES { return Ok(None); }
+    let mut reservation = memory.reserve(base)?;
+    let lease = Arc::get_mut(&mut reservation).expect("A ranked projection owns its reservation");
+    let mut columns = Vec::with_capacity(positions.len());
+    for &position in positions {
+        let Some(Some((array, field, logical, offset))) = batch.columns[position].arrow_cell(row) else { return Ok(None); };
+        if !rtdb_query_columnar::flat(array.data_type()) { return Ok(None); }
+        let retained = lease.bytes();
+        let schema = field.size().saturating_add(logical.map_or(Ok(0), rtdb_types::LogicalType::retained_bytes)?);
+        let bound = rtdb_columnar::estimate_copy_cell_bytes(field, array, offset)?.saturating_mul(4)
+            .saturating_add(schema.saturating_mul(8)).saturating_add(4096);
+        if retained.saturating_add(bound) > MAX_ROW_BYTES { return Ok(None); }
+        lease.grow_to(retained + bound)?;
+        // A contiguous slice could keep the IPC allocation for the entire primary page alive.
+        let array = rtdb_columnar::copy_selected_cells(&[array], &[(0, offset)])?;
+        let bytes = retained.saturating_add(schema).saturating_add(array.get_array_memory_size());
+        lease.shrink_to(bytes)?;
+        columns.push(Column::Arrow { array, field: Arc::new(field.clone()), logical: logical.cloned() });
+    }
+    Ok(Some(ColumnBatch::sharing(columns, 1, reservation)))
+}
+
 fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> Result<Option<rtdb_query_scan::rank_cutoff::RankKey>> {
     use rtdb_query_scan::rank_cutoff::RankKey;
     use rtdb_columnar::EntityIdRef;
@@ -1113,7 +1138,7 @@ impl ScanVerifier<'_> {
             if !score.is_finite() || score < 0.0 { return Ok(None); }
             let projection = reuse.as_ref().and_then(|(memory, positions, columns)| {
                 row.location.persisted_page()?;
-                let batch = batch.compact_ranked_projection(position_in_batch, positions, memory).ok()??;
+                let batch = compact_ranked_projection(&batch, position_in_batch, positions, memory).ok()??;
                 Some(crate::ranking::VerifiedRankProjection { columns: Arc::clone(columns), batch })
             });
             verified.push(crate::VerifiedRankRow { key, row, projection });
