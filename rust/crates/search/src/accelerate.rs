@@ -54,7 +54,7 @@ fn match_conjuncts<'a>(scan: &'a rtdb_plan::Scan, expression: &'a Expr, found: &
                 found.push((column, &args[1], analyzer));
             }
         }
-        Expr::Column { id, .. } => if let Some(evaluated) = scan.matches.iter().find(|evaluated| evaluated.id == *id) {
+        Expr::Column { id, .. } => if let Some(evaluated) = scan.access.matches().iter().find(|evaluated| evaluated.id == *id) {
             found.push((&evaluated.column, &evaluated.query, evaluated.analyzer));
         },
         _ => {}
@@ -111,7 +111,7 @@ impl ScanAccelerator for SearchAccelerator {
     }
 
     async fn rank_source<'a>(&'a self, request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_scan::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
-        let Some(top) = request.scan.top_k.as_ref() else { return Ok(None); };
+        let Some(top) = request.scan.access.ranked() else { return Ok(None); };
         let Some(column) = request.scan.columns.iter().find(|field| field.id == top.column).map(|field| field.name.as_str()) else { return Ok(None); };
         let Some((matched_column, matching, definition)) = self.match_definition(&request).await? else { return Ok(None); };
         if matched_column != column { return Ok(None); }
@@ -157,7 +157,7 @@ impl ScanAccelerator for SearchAccelerator {
 
     async fn match_answers_prepared(&self, request: &ScanRequest<'_>, column: &str, query: &PreparedSearchQuery) -> Result<Option<MatchAnswers>> {
         if request.storage.prepaid_metadata_budget().is_some() { return Ok(None); }
-        if request.scan.top_k.is_some() && request.iid_scope().is_some_and(|iids| iids.len() <= 128) {
+        if request.scan.access.ranked().is_some() && request.iid_scope().is_some_and(|iids| iids.len() <= 128) {
             return Ok(None);
         }
         let Some(definition) = self.definition(request, column, query.query().analyzer()).await? else { return Ok(None) };
@@ -253,7 +253,7 @@ impl SearchAccelerator {
         let query = prepared.query();
         if query.terms().is_empty() { return Ok(Some(BTreeSet::new())); }
         if options.is_oracle { return Ok(None); }
-        if let Some(top_k) = &scan.top_k {
+        if let Some(top_k) = scan.access.ranked() {
             let ranked = scan.columns.iter().find(|field| field.id == top_k.column).is_some_and(|field| field.name == column);
             if ranked {
                 work.tried_ranking = true;

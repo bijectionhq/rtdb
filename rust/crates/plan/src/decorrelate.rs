@@ -79,14 +79,14 @@ impl Correlation<'_> {
 fn each_expression(relation: &Relation, f: &mut impl FnMut(&Expr)) {
     for expression in relation.expressions() { f(expression); }
     let RelationNode::Scan(scan) = relation.node() else { return };
-    for evaluated in &scan.matches { f(&evaluated.query); }
-    if let Some(top_k) = &scan.top_k {
+    for evaluated in scan.access.matches() { f(&evaluated.query); }
+    if let Some(top_k) = scan.access.ranked() {
         f(&top_k.query);
         f(&top_k.limit);
         if let Some(offset) = &top_k.offset { f(offset); }
         if let Some(corpus) = &top_k.corpus { for expression in corpus.iter() { f(expression); } }
     }
-    if let Some(ordered) = &scan.ordered_top_k {
+    if let Some(ordered) = scan.access.ordered() {
         for order in &ordered.order { f(&order.expr); }
         for residual in &ordered.residuals { f(residual); }
     }

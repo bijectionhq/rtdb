@@ -1542,7 +1542,7 @@ struct OrderedIndexReads(std::sync::Mutex<Vec<Option<usize>>>);
 impl rtdb_query::ScanAccelerator for OrderedIndexReads {
     async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<BTreeSet<rtdb_types::Iid>>> {
         if request.scan.table.name.table == TableRef::new("public", "orders") {
-            self.0.lock().unwrap().push(request.scan.iids.as_ref().map(BTreeSet::len));
+            self.0.lock().unwrap().push(request.scan.access.points().map(BTreeSet::len));
         }
         Ok(None)
     }

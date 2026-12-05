@@ -8,8 +8,8 @@ use crate::{
 
 /// The route chosen during lowering. Stored routes are opened against the execution's captured read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScanAccess {
-    Stored(StoredAccess),
+pub enum ScanRoute {
+    Stored,
     Catalog(CatalogAccess),
 }
 
@@ -17,28 +17,6 @@ pub enum ScanAccess {
 pub enum CatalogAccess {
     System,
     Inspection,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StoredAccess {
-    Direct(TableScan),
-    Ordered { fallback: TableScan },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableScan {
-    Adaptive,
-    Points,
-    Match,
-    RankedText,
-}
-
-impl StoredAccess {
-    pub fn fallback(self) -> TableScan {
-        match self {
-            Self::Direct(scan) | Self::Ordered { fallback: scan } => scan,
-        }
-    }
 }
 
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
@@ -50,7 +28,7 @@ pub struct PhysicalNode {
 
 #[derive(Debug)]
 enum Inputs {
-    Scan(ScanAccess),
+    Scan(ScanRoute),
     Leaf,
     Unary([Arc<PhysicalNode>; 1]),
     Binary([Arc<PhysicalNode>; 2]),
@@ -65,7 +43,7 @@ pub enum PhysicalOperator<'a> {
     List { expr: &'a Expr, element: &'a Field, page_rows: Option<NonZeroUsize> },
     ColumnTable { expr: &'a Expr, element: &'a Field },
     Ordinality { field: &'a Field, scope: OrdinalityScope },
-    Scan { scan: &'a Scan, access: ScanAccess },
+    Scan { scan: &'a Scan, route: ScanRoute, access: &'a crate::ScanAccess },
     Project { expressions: &'a Vec<NamedExpr> },
     Extend { expressions: &'a Vec<NamedExpr> },
     Rename { prefix: &'a str, expressions: &'a Vec<NamedExpr> },
@@ -87,7 +65,7 @@ pub enum PhysicalOperator<'a> {
 }
 
 impl PhysicalNode {
-    pub fn lower(relation: Arc<Relation>, scan_access: &impl Fn(&Scan) -> ScanAccess) -> Arc<Self> {
+    pub fn lower(relation: Arc<Relation>, scan_access: &impl Fn(&Scan) -> ScanRoute) -> Arc<Self> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
             let lower = |input: &Arc<Relation>| Self::lower(Arc::clone(input), scan_access);
             let inputs = match relation.node() {
@@ -120,7 +98,7 @@ impl PhysicalNode {
         match self.relation.node() {
             RelationNode::Scan(scan) => {
                 let Inputs::Scan(access) = &self.inputs else { unreachable!("scan access is selected during lowering") };
-                Op::Scan { scan, access: *access }
+                Op::Scan { scan, route: *access, access: &scan.access }
             }
             RelationNode::Values { rows } => Op::Values { rows },
             RelationNode::LiteralPages { pages } => Op::LiteralPages { pages },

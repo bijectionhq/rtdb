@@ -26,19 +26,109 @@ pub struct Scan {
     pub valid_time: TemporalFilter,
     pub system_time: TemporalFilter,
     pub clamp_valid_time: bool,
-    pub iids: Option<BTreeSet<Iid>>,
+    pub access: ScanAccess,
     #[serde(default)]
     pub predicates: Vec<Expr>,
-    /// Set when the scan's rows feed a bounded sort by `search_score(column, query)`; see fts.allium.
-    #[serde(default)]
-    pub top_k: Option<ScanTopK>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ordered_top_k: Option<OrderedTopK>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub nullness: BTreeSet<ColumnId>,
-    /// The MATCHes the scan evaluates itself, each projected as a boolean column of its own; see fts.allium.
-    #[serde(default)]
-    pub matches: Vec<ScanMatch>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ScanAccess {
+    Full { matches: Vec<ScanMatch> },
+    Points { iids: BTreeSet<Iid>, matches: Vec<ScanMatch> },
+    RankedText { scope: EntityScope, matches: Vec<ScanMatch>, top: ScanTopK },
+    Ordered(OrderedTopK),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum EntityScope {
+    All,
+    Points(BTreeSet<Iid>),
+}
+
+impl Default for ScanAccess {
+    fn default() -> Self { Self::Full { matches: Vec::new() } }
+}
+
+impl ScanAccess {
+    pub fn from_points(iids: Option<BTreeSet<Iid>>) -> Self {
+        match iids {
+            Some(iids) => Self::Points { iids, matches: Vec::new() },
+            None => Self::default(),
+        }
+    }
+
+    pub fn points(&self) -> Option<&BTreeSet<Iid>> {
+        match self {
+            Self::Points { iids, .. } | Self::RankedText { scope: EntityScope::Points(iids), .. } => Some(iids),
+            Self::Full { .. } | Self::RankedText { scope: EntityScope::All, .. } | Self::Ordered(_) => None,
+        }
+    }
+
+    pub fn restrict(&mut self, iids: BTreeSet<Iid>) {
+        match self {
+            Self::RankedText { scope, .. } => *scope = EntityScope::Points(iids),
+            Self::Points { iids: current, .. } => *current = iids,
+            Self::Full { matches } => *self = Self::Points { iids, matches: std::mem::take(matches) },
+            Self::Ordered(_) => *self = Self::Points { iids, matches: Vec::new() },
+        }
+    }
+
+    pub fn clear_points(&mut self) {
+        match self {
+            Self::RankedText { scope, .. } => *scope = EntityScope::All,
+            Self::Points { matches, .. } => *self = Self::Full { matches: std::mem::take(matches) },
+            Self::Full { .. } | Self::Ordered(_) => {}
+        }
+    }
+
+    pub fn unranked(&mut self) {
+        if let Self::RankedText { scope, matches, .. } = self {
+            let matches = std::mem::take(matches);
+            *self = match std::mem::replace(scope, EntityScope::All) {
+                EntityScope::All => Self::Full { matches },
+                EntityScope::Points(iids) => Self::Points { iids, matches },
+            };
+        } else if let Self::Ordered(_) = self {
+            *self = Self::default();
+        }
+    }
+
+    pub fn matches(&self) -> &[ScanMatch] {
+        match self {
+            Self::Full { matches } | Self::Points { matches, .. } | Self::RankedText { matches, .. } => matches,
+            Self::Ordered(_) => &[],
+        }
+    }
+
+    pub fn matches_mut(&mut self) -> Option<&mut Vec<ScanMatch>> {
+        match self {
+            Self::Full { matches } | Self::Points { matches, .. } | Self::RankedText { matches, .. } => Some(matches),
+            Self::Ordered(_) => None,
+        }
+    }
+
+    pub fn ranked(&self) -> Option<&ScanTopK> {
+        match self {
+            Self::RankedText { top, .. } => Some(top),
+            Self::Full { .. } | Self::Points { .. } | Self::Ordered(_) => None,
+        }
+    }
+
+    pub fn ordered(&self) -> Option<&OrderedTopK> {
+        match self {
+            Self::Ordered(top) => Some(top),
+            Self::Full { .. } | Self::Points { .. } | Self::RankedText { .. } => None,
+        }
+    }
+
+    pub fn is_plain(&self) -> bool {
+        match self {
+            Self::Full { matches } | Self::Points { matches, .. } => matches.is_empty(),
+            Self::RankedText { .. } | Self::Ordered(_) => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

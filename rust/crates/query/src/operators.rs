@@ -4,7 +4,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use async_trait::async_trait;
 use rtdb_expr::{is_true};
 use rtdb_types::numeric::integer;
-use rtdb_plan::{ApplyKind, CatalogAccess, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, ScanAccess, Schema, SetOperator, StoredAccess};
+use rtdb_plan::{ApplyKind, CatalogAccess, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, ScanAccess, Schema, SetOperator, ScanRoute};
 use rtdb_types::{LogicalType, Result, Value};
 
 use rtdb_query_operators::unnest::FilteredUnnestCounts;
@@ -56,7 +56,7 @@ fn build_batch_input_with_state(
         let reservation = if reserve_state && !matches!(physical.operator(), Op::Let { .. }) {
             Some(state_reservation(&runtime, &execution)?)
         } else { None };
-        let metadata_scan = matches!(physical.operator(), Op::Scan { access: ScanAccess::Catalog(_), .. });
+        let metadata_scan = matches!(physical.operator(), Op::Scan { route: ScanRoute::Catalog(_), .. });
         let Some((mut input, projected)) = build_batches_at(runtime, execution, pushdowns, output, count_join_rows, row_number_limit).await? else { return Ok(None); };
         if let Some(reservation) = reservation { input = rtdb_query_operators::expressions::retain_batch_state(input, reservation); }
         let input = if !already_in_operator && !metadata_scan {
@@ -96,24 +96,24 @@ async fn build_batches_at(
         Op::LiteralPages { .. } => {
             Ok(Some((Box::new(LiteralBatchCursor::new(Arc::clone(&physical), runtime.schema().len(), execution.expressions())), false)))
         }
-        Op::Scan { scan, access: ScanAccess::Stored(access) } => {
+        Op::Scan { scan, route: ScanRoute::Stored, .. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
             let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
             let batches: BoxBatchCursor = if let Some((needed, opener)) = execution.context.cell_opener(&scan.table.name) {
-                let opened = crate::cell_opener::open(scan, access, needed, opener, labels, execution.clone()).await?;
+                let opened = crate::cell_opener::open(scan, needed, opener, labels, execution.clone()).await?;
                 match filter {
                     Some(predicates) => Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(opened, predicates, execution.expressions())),
                     None => opened,
                 }
             } else if let Some((column, labels)) = labels {
-                let scoped = crate::label_scope::open(scan, access, &column, labels, execution.clone(), pushdowns).await?;
+                let scoped = crate::label_scope::open(scan, &column, labels, execution.clone(), pushdowns).await?;
                 match filter {
                     Some(predicates) => Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(scoped, predicates, execution.expressions())),
                     None => scoped,
                 }
             } else {
-                let cursor = crate::scan::ScanCursor::open(access, scan.clone(), execution.clone(), pushdowns).await?;
+                let cursor = crate::scan::ScanCursor::open(scan.clone(), execution.clone(), pushdowns).await?;
                 match filter {
                     Some(predicates) => cursor.filtered(predicates, execution)?,
                     None => Box::new(cursor),
@@ -121,7 +121,7 @@ async fn build_batches_at(
             };
             Ok(Some((batches,false)))
         }
-        Op::Scan { scan, access: ScanAccess::Catalog(access) } => {
+        Op::Scan { scan, route: ScanRoute::Catalog(access), .. } => {
             let batches = open_catalog_scan(scan, access, &runtime, execution).await?;
             Ok(Some((batches, false)))
         }
@@ -797,7 +797,7 @@ fn ordered_input(
     let mut build = Box::pin(async move {
         let execution = execution.in_operator();
         let input = match runtime.physical().operator() {
-            Op::Scan { scan, access: ScanAccess::Stored(StoredAccess::Ordered { .. }) } => {
+            Op::Scan { scan, route: ScanRoute::Stored, access: ScanAccess::Ordered(_) } => {
                 let Some(input) = crate::scan::ordered_input(scan, &execution, limit, offset, &projection).await? else { return Ok(None); };
                 input
             }
@@ -924,8 +924,7 @@ impl ApplyReuse {
         };
         loop {
             match dependent.node() {
-                RelationNode::Scan(scan) if persisted_table(&scan.table.name.table)
-                    && scan.matches.is_empty() && scan.top_k.is_none() && scan.ordered_top_k.is_none()
+                RelationNode::Scan(scan) if persisted_table(&scan.table.name.table) && scan.access.is_plain()
                     && matches!(scan.valid_time, TemporalFilter::Default | TemporalFilter::All)
                     && matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All) =>
                     return match (parameter, scan.predicates.as_slice()) {

@@ -61,7 +61,7 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
             for predicate in &scan.predicates {
                 rows = smaller_estimate(rows, filtered_rows(table, predicate, &mut |id| column_distinct(relation, id, statistics))?);
             }
-            Ok(if scan.iids.as_ref().is_some_and(BTreeSet::is_empty) { Some(0) } else { rows })
+            Ok(if scan.access.points().is_some_and(BTreeSet::is_empty) { Some(0) } else { rows })
         }
         RelationNode::Values { rows } => Ok(Some(rows.len() as u64)),
         RelationNode::LiteralPages { pages } =>
@@ -268,7 +268,7 @@ fn prepare_with(relation: Arc<Relation>, ids: &mut Ids, persisted: fn(&rtdb_type
 /// Inspection and system tables are not read by the scan that evaluates such columns, so their MATCHes stay predicates.
 /// Returns whether it added any.
 fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<bool> {
-    if !persisted(&scan.table.name.table) { return Ok(false); }
+    if !persisted(&scan.table.name.table) || scan.access.ordered().is_some() { return Ok(false); }
     let mut added = Vec::new();
     let mut failure = None;
     for predicate in &mut scan.predicates {
@@ -287,7 +287,9 @@ fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids, persisted: fn(&rtdb_t
     }
     if let Some(error) = failure { return Err(error); }
     let any = !added.is_empty();
-    for (field, evaluated) in added { scan.columns.push(field); scan.matches.push(evaluated); }
+    if let Some(matches) = scan.access.matches_mut() {
+        for (field, evaluated) in added { scan.columns.push(field); matches.push(evaluated); }
+    }
     Ok(any)
 }
 
@@ -405,7 +407,8 @@ fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr,
             let Some(first) = order.first() else { return Ok(None) };
             if residuals.iter().all(ordered_index_filter)
                 && order.iter().all(|key| matches!(&key.expr, Expr::Column { id, .. } if scan.columns.iter().any(|field| field.id == *id))) {
-                scan.ordered_top_k = Some(crate::OrderedTopK { order: order.to_vec(), residuals: residuals.to_vec(), distinct });
+                if !matches!(&scan.access, crate::ScanAccess::Full { matches } if matches.is_empty()) { return Ok(None); }
+                scan.access = crate::ScanAccess::Ordered(crate::OrderedTopK { order: order.to_vec(), residuals: residuals.to_vec(), distinct });
             } else {
                 if distinct || !residuals.is_empty() { return Ok(None); }
                 let Expr::Call { name, args, .. } = &first.expr else { return Ok(None) };
@@ -426,7 +429,7 @@ fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr,
                     || !matches!(query, Expr::Literal(_) | Expr::Parameter { .. })
                     || !scan.columns.iter().any(|field| field.id == *id) { return Ok(None); }
                 let name = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.as_str());
-                let evaluated: Vec<ColumnId> = scan.matches.iter()
+                let evaluated: Vec<ColumnId> = scan.access.matches().iter()
                     .filter(|evaluated| Some(evaluated.column.as_str()) == name && evaluated.analyzer == analyzer)
                     .map(|evaluated| evaluated.id).collect();
                 if !scan.predicates.iter().any(|predicate| has_match_on(predicate, *id, analyzer, &evaluated)) { return Ok(None); }
@@ -437,9 +440,16 @@ fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr,
                     },
                     _ => None,
                 };
-                scan.top_k = Some(crate::ScanTopK {
-                    column: *id, query: query.clone(), corpus, analyzer, limit: limit.clone(), offset: offset.cloned(), score: None, ascending_id,
-                });
+                let (scope, matches) = match scan.access {
+                    crate::ScanAccess::Full { matches } => (crate::EntityScope::All, matches),
+                    crate::ScanAccess::Points { iids, matches } => (crate::EntityScope::Points(iids), matches),
+                    crate::ScanAccess::RankedText { .. } | crate::ScanAccess::Ordered(_) => return Ok(None),
+                };
+                scan.access = crate::ScanAccess::RankedText {
+                    scope, matches, top: crate::ScanTopK {
+                        column: *id, query: query.clone(), corpus, analyzer, limit: limit.clone(), offset: offset.cloned(), score: None, ascending_id,
+                    },
+                };
             }
             return Ok(Some(Arc::new(Relation::scan(scan)?)));
         }
@@ -480,7 +490,7 @@ fn add_ranked_score(
     let (node, field) = match relation.node() {
         RelationNode::Scan(scan) => {
             let mut scan = scan.clone();
-            let Some(top_k) = &mut scan.top_k else { return Ok(None); };
+            let crate::ScanAccess::RankedText { top: top_k, .. } = &mut scan.access else { return Ok(None); };
             let Expr::Call { name, args, return_type } = expression else { return Ok(None); };
             if !name.eq_ignore_ascii_case("search_score")
                 || !matches!(args.as_slice(), [Expr::Column { id, .. }, query, ..] if *id == top_k.column && query == &top_k.query)
@@ -579,7 +589,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
             let mut columns = required.clone(); for predicate in &scan.predicates { columns.extend(predicate.referenced_columns()); }
             scan.columns.retain(|field| columns.contains(&field.id));
             scan.nullness.retain(|id| columns.contains(id));
-            scan.matches.retain(|evaluated| columns.contains(&evaluated.id));
+            if let Some(matches) = scan.access.matches_mut() { matches.retain(|evaluated| columns.contains(&evaluated.id)); }
             let scan = Arc::new(Relation::scan(scan)?);
             if evaluated { without_matches(scan) } else { Ok(scan) }
         }
@@ -684,7 +694,7 @@ fn scan_nullness(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<
 
 fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<(Arc<Relation>, BTreeSet<ColumnId>)> {
     match input.node() {
-        RelationNode::Scan(scan) if scan.matches.is_empty() && scan.top_k.is_none() && scan.ordered_top_k.is_none() => {
+        RelationNode::Scan(scan) if scan.access.is_plain() => {
             let mut scan = scan.clone();
             let predicate_values: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
             let mut lowered = BTreeSet::new();
@@ -1125,8 +1135,26 @@ mod tests {
         };
         Arc::new(Relation::scan(Scan {
             table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+            clamp_valid_time: false, access: crate::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
         }).unwrap())
+    }
+
+    #[test]
+    fn ordered_annotation_preserves_an_explicit_point_scope() {
+        let field = field(1);
+        let full = base_scan(vec![field.clone()]);
+        let RelationNode::Scan(scan) = full.node() else { unreachable!() };
+        let mut points = scan.clone();
+        let iid = rtdb_types::Iid([1; 16]);
+        points.access.restrict([iid].into());
+        let points = Arc::new(Relation::scan(points).unwrap());
+        let order = [crate::SortExpr { expr: field.expression(), descending: false, nulls_first: false }];
+        let limit = Expr::Literal(Value::I64(5));
+
+        let ordered = push_top_k(&full, &order, &limit, None, &[], false).unwrap().unwrap();
+        assert!(matches!(ordered.node(), RelationNode::Scan(scan) if scan.access.ordered().is_some()));
+        assert!(push_top_k(&points, &order, &limit, None, &[], false).unwrap().is_none());
+        assert!(matches!(points.node(), RelationNode::Scan(scan) if scan.access.points().unwrap().contains(&iid)));
     }
 
     fn equals(field: &Field, value: i64) -> Expr { Expr::binary(BinaryOp::Eq, field.expression(), Expr::Literal(Value::I64(value))) }
@@ -1395,7 +1423,7 @@ mod tests {
             let prepared = prepare(Arc::new(filtered.project(output).unwrap())).unwrap();
             let RelationNode::Project { input, .. } = prepared.node() else { panic!("Expected the projection") };
             let RelationNode::Scan(scan) = input.node() else { panic!("Expected the filter in the scan, not {:?}", input.node()) };
-            let [evaluated] = scan.matches.as_slice() else { panic!("Expected one evaluated match: {:?}", scan.matches) };
+            let [evaluated] = scan.access.matches() else { panic!("Expected one evaluated match: {:?}", scan.access.matches()) };
             assert_eq!((evaluated.column.as_str(), &evaluated.query), ("body", &Expr::Literal(Value::Utf8("overdue".into()))));
             assert!(evaluated.id.0 > 1 && projected.iter().all(|field| field.id.0 + 10 != evaluated.id.0), "a fresh column id");
             assert_eq!(scan.predicates, [Expr::unary(UnaryOp::Not, Expr::Column { id: evaluated.id, data_type: LogicalType::Scalar(ScalarType::Bool).maybe() })]);
@@ -1414,7 +1442,7 @@ mod tests {
         let input = Arc::new(base_scan(vec![body]).filter(matching.clone()).unwrap());
         let prepared = super::prepare(input, true, |_| false).unwrap();
         let RelationNode::Scan(scan) = prepared.node() else { panic!("Expected a scan") };
-        assert!(scan.matches.is_empty());
+        assert!(scan.access.matches().is_empty());
         assert_eq!(scan.predicates, [matching]);
     }
 

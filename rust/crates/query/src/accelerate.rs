@@ -46,7 +46,7 @@ impl<'a> ScanRequest<'a> {
     }
 
     pub fn iid_scope(&self) -> Option<IidScope<'a>> {
-        self.candidate_iids.map(IidScope::Arrow).or_else(|| self.scan.iids.as_ref().map(IidScope::Set))
+        self.candidate_iids.map(IidScope::Arrow).or_else(|| self.scan.access.points().map(IidScope::Set))
     }
 
     pub async fn ranked_prefix_len(&self, top: &rtdb_plan::ScanTopK) -> Option<usize> {

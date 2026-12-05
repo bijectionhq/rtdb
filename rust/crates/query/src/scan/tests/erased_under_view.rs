@@ -126,7 +126,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     assert!(unbounded.next_batch().await?.is_some());
     let as_scan = |iid: Iid| -> Result<Arc<Relation>> {
         let mut scan = scan.clone();
-        scan.iids = Some([iid].into());
+        scan.access.restrict([iid].into());
         Ok(Arc::new(Relation::scan(scan)?))
     };
     let left = as_scan(keys[0])?;
@@ -298,7 +298,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
 
     for selection in [TemporalFilter::Default, TemporalFilter::All] {
         let mut scan = scan.clone();
-        scan.iids = Some([events[0].iid, events[1].iid].into());
+        scan.access.restrict([events[0].iid, events[1].iid].into());
         scan.valid_time = selection.clone();
         scan.system_time = selection;
         let query = PreparedQuery::new(Arc::new(Relation::scan(scan)?))?;

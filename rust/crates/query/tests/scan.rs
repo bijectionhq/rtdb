@@ -739,7 +739,7 @@ async fn an_ordered_limit_over_a_governed_table_sorts_the_opened_cells() {
     let rtdb_plan::RelationNode::Scan(scan) = relation.node() else { unreachable!() };
     let order = vec![rtdb_plan::SortExpr { expr: scan.columns[0].expression(), descending: false, nulls_first: false }];
     let mut scan = scan.clone();
-    scan.ordered_top_k = Some(rtdb_plan::OrderedTopK { order: order.clone(), residuals: Vec::new(), distinct: false });
+    scan.access = rtdb_plan::ScanAccess::Ordered(rtdb_plan::OrderedTopK { order: order.clone(), residuals: Vec::new(), distinct: false });
     let input = Arc::new(Relation::scan(scan).unwrap());
     let relation = Arc::new(Relation::new(input.schema().clone(), rtdb_plan::RelationNode::SortLimit {
         input, order_by: order, offset: None, fetch: Some(Expr::Literal(Value::I64(2))),
@@ -765,7 +765,7 @@ fn system_scan(context: &QueryContext, table: &str, columns: &[&str]) -> Arc<Rel
         data_type: binding.columns[*column].clone(),
     }).collect();
     Arc::new(Relation::scan(Scan { table: binding, columns, valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
-        clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() }).unwrap())
+        clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), }).unwrap())
 }
 
 fn at(value: i64) -> TemporalFilter { TemporalFilter::At(Expr::Literal(timestamp(value))) }
@@ -785,7 +785,7 @@ fn scan(context: &QueryContext, columns: &[&str], valid_time: TemporalFilter, sy
         };
         Field { id: ColumnId(id as u32), name: (*name).into(), qualifier: None, qualified_only: false, unnamed: false, data_type }
     }).collect();
-    Arc::new(Relation::scan(Scan { table: binding, columns: fields, valid_time, system_time, clamp_valid_time: false, iids, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() }).unwrap())
+    Arc::new(Relation::scan(Scan { table: binding, columns: fields, valid_time, system_time, clamp_valid_time: false, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), }).unwrap())
 }
 async fn collect(relation: Arc<Relation>, context: Arc<QueryContext>) -> Result<Vec<Vec<Value>>> {
     collect_rows(PreparedQuery::new(relation)?.execute(context, vec![]).await?).await

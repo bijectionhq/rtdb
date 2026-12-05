@@ -153,7 +153,7 @@ mod tests {
         let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
         let iids = rtdb_testkit::keys::lineage_keys().table(&table.name.table);
         let scan = |predicate: Expr| Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, iids: None, predicates: vec![predicate], top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() };
+            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![predicate], nullness: Default::default(), };
         let equals = |value: Expr| Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value);
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) };
         let iid = |value: Value| iids.of(&value.entity_id().unwrap());
@@ -182,8 +182,8 @@ mod tests {
         let scan = |data_type: ScalarType, value: Expr| {
             let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(data_type) };
             Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-                clamp_valid_time: false, iids: None, predicates: vec![Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value)],
-                top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() }
+                clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value)],
+                nullness: Default::default(), }
         };
         let solo = iids.of(&EntityId::Keyword(rtdb_types::Keyword::from_name("solo")));
         let keyword = scan(ScalarType::Keyword, Expr::Literal(Value::Keyword(rtdb_types::Keyword::from_name("solo"))));

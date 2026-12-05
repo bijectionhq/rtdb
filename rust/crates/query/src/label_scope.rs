@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_types::MemoryBudget;
-use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan, StoredAccess, TableScan};
+use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
 use rtdb_types::{Anomaly, Result, TableRef, Value, rtdb_v1::LabelScope};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::context::Execution};
@@ -42,10 +42,10 @@ impl LabelFilter {
 
 /// Opens `scan` over a governed table, its label column read alongside the scan's own and dropped once the filter has used it.
 pub(crate) async fn open(
-    scan: &Scan, access: StoredAccess, column: &str, filter: Arc<LabelFilter>, execution: Execution,
+    scan: &Scan, column: &str, filter: Arc<LabelFilter>, execution: Execution,
     pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
 ) -> Result<BoxBatchCursor> {
-    if access.fallback() == TableScan::RankedText {
+    if scan.access.ranked().is_some() {
         return Err(Anomaly::unsupported("rtdb/label-scope-ranked", "A ranked scan of a label-governed table is not supported"));
     }
     if scan.table.columns.get(column).is_none() {
@@ -64,7 +64,7 @@ pub(crate) async fn open(
         }
     };
     let memory = Arc::clone(&execution.context.memory);
-    let input = crate::scan::ScanCursor::open(access, scoped, execution, pushdowns).await?;
+    let input = crate::scan::ScanCursor::open(scoped, execution, pushdowns).await?;
     Ok(Box::new(LabelScoped { input: Box::new(input), label_at, width, filter, memory }))
 }
 

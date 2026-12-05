@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use crate::{AggregateFunction, BinaryOp, CatalogAccess, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanAccess, Schema, StoredAccess, TableScan, UnaryOp,
+use crate::{AggregateFunction, BinaryOp, CatalogAccess, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanAccess, ScanRoute, Schema, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
 use rtdb_types::{AllocationScope, Keyword, LogicalType, Result, ScalarType, Value};
@@ -460,16 +460,16 @@ fn scan_names<'work>(fields: &[Field], work: &'work ExplainWork) -> Result<WorkV
     strings(work, result)
 }
 
-fn access_path(access: ScanAccess) -> &'static str {
-    match access {
-        ScanAccess::Catalog(CatalogAccess::System) => "system",
-        ScanAccess::Catalog(CatalogAccess::Inspection) => "inspection",
-        ScanAccess::Stored(StoredAccess::Ordered { .. }) => "ordered",
-        ScanAccess::Stored(StoredAccess::Direct(scan)) => match scan {
-            TableScan::Adaptive => "table-scan",
-            TableScan::Points => "points",
-            TableScan::Match => "match",
-            TableScan::RankedText => "ranked-text",
+fn access_path(route: ScanRoute, access: &ScanAccess) -> &'static str {
+    match route {
+        ScanRoute::Catalog(CatalogAccess::System) => "system",
+        ScanRoute::Catalog(CatalogAccess::Inspection) => "inspection",
+        ScanRoute::Stored => match access {
+            ScanAccess::Full { matches } if matches.is_empty() => "table-scan",
+            ScanAccess::Points { matches, .. } if matches.is_empty() => "points",
+            ScanAccess::Full { .. } | ScanAccess::Points { .. } => "match",
+            ScanAccess::RankedText { .. } => "ranked-text",
+            ScanAccess::Ordered(_) => "ordered",
         },
     }
 }
@@ -509,14 +509,14 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             }
             fields.finish()?
         }
-        Op::Scan { scan, access } => {
+        Op::Scan { scan, route, access } => {
             let mut columns = Columns::new(work);
             for field in &scan.columns { columns.insert(field.id, work.copy_text(&field.name)?)?; }
             let table = work.pieces(&[RenderPiece::Text(&scan.table.name.database), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.schema), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.table)])?;
             let names = scan_names(&scan.columns, work)?;
             let mut predicates = ScratchVec::new(work);
             for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
-            map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(access))?)?)])?
+            map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(route, access))?)?)])?
         }
         Op::Filter { predicate, .. } => map(work, [("predicate", text(expression(predicate)?)?)])?,
         Op::SortLimit { order_by, offset, fetch, .. } => {
@@ -1031,7 +1031,7 @@ mod rendering_tests {
         builder.finish().unwrap()
     }
     fn lower(relation: impl Into<Arc<Relation>>) -> Arc<PhysicalNode> {
-        PhysicalNode::lower(relation.into(), &|_| ScanAccess::Stored(StoredAccess::Direct(TableScan::Adaptive)))
+        PhysicalNode::lower(relation.into(), &|_| ScanRoute::Stored)
     }
 
     fn output(value: &Value) -> String {
@@ -1047,30 +1047,26 @@ mod rendering_tests {
             database: "xtdb".into(),
             table: rtdb_types::TableRef::new("public", "docs"),
         };
-        let scan = Arc::new(Relation::scan(crate::Scan {
+        let scan = crate::Scan {
             table: crate::TableBinding { name: table, oid: None, columns: Default::default() },
             columns: vec![],
             valid_time: crate::TemporalFilter::Default,
             system_time: crate::TemporalFilter::Default,
             clamp_valid_time: false,
-            iids: None,
+            access: ScanAccess::default(),
             predicates: vec![],
-            top_k: None,
-            ordered_top_k: None,
             nullness: Default::default(),
-            matches: vec![],
-        }).unwrap());
+        };
         let memory = MemoryBudget::new(1 << 20);
-        for (access, expected) in [
-            (ScanAccess::Stored(StoredAccess::Direct(TableScan::Adaptive)), "table-scan"),
-            (ScanAccess::Stored(StoredAccess::Direct(TableScan::Points)), "points"),
-            (ScanAccess::Stored(StoredAccess::Direct(TableScan::Match)), "match"),
-            (ScanAccess::Stored(StoredAccess::Direct(TableScan::RankedText)), "ranked-text"),
-            (ScanAccess::Stored(StoredAccess::Ordered { fallback: TableScan::Adaptive }), "ordered"),
-            (ScanAccess::Catalog(CatalogAccess::System), "system"),
-            (ScanAccess::Catalog(CatalogAccess::Inspection), "inspection"),
+        for (route, access, expected) in [
+            (ScanRoute::Stored, ScanAccess::default(), "table-scan"),
+            (ScanRoute::Stored, ScanAccess::from_points(Some(Default::default())), "points"),
+            (ScanRoute::Stored, ScanAccess::Ordered(crate::OrderedTopK { order: vec![], residuals: vec![], distinct: false }), "ordered"),
+            (ScanRoute::Catalog(CatalogAccess::System), ScanAccess::default(), "system"),
+            (ScanRoute::Catalog(CatalogAccess::Inspection), ScanAccess::default(), "inspection"),
         ] {
-            let node = PhysicalNode::lower(Arc::clone(&scan), &|_| access);
+            let scan = Arc::new(Relation::scan(crate::Scan { access, ..scan.clone() }).unwrap());
+            let node = PhysicalNode::lower(scan, &|_| route);
             let report = ExplainPlan::new(&node, &memory).unwrap();
             let Value::Struct(attributes) = &report.rows()[0][2] else { panic!("Expected scan attributes") };
             assert_eq!(attributes["access-path"], Value::Utf8(expected.into()));

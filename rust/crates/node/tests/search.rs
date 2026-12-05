@@ -896,7 +896,7 @@ struct FrontierProbe {
 #[async_trait]
 impl rtdb_query::ScanAccelerator for FrontierProbe {
     async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> {
-        if request.scan.top_k.is_some() { self.fallback.fetch_add(1, Ordering::Relaxed); }
+        if request.scan.access.ranked().is_some() { self.fallback.fetch_add(1, Ordering::Relaxed); }
         self.search.candidate_iids(request).await
     }
 

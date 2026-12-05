@@ -615,11 +615,9 @@ mod tests {
             valid_time: rtdb_plan::TemporalFilter::Default,
             system_time: rtdb_plan::TemporalFilter::Default,
             predicates: vec![],
-            iids: None,
+            access: rtdb_plan::ScanAccess::default(),
             clamp_valid_time: false,
-            top_k: None,
-            ordered_top_k: None, nullness: Default::default(),
-            matches: vec![],
+            nullness: Default::default(),
         }
     }
 

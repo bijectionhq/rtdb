@@ -25,8 +25,7 @@ pub fn index_definitions_relation(
         }).collect::<Result<Vec<_>>>()?;
     let scan = Arc::new(Relation::scan(Scan {
         table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-        clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None,
-        ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+        clamp_valid_time: false, access: crate::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
     })?);
     let field = |name: &str| scan.schema().resolve(&[Identifier::unquoted(name)]);
     let id = field("_id")?.expression();

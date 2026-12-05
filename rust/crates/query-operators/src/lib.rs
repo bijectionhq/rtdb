@@ -2,7 +2,7 @@ mod compiled;
 mod lower;
 mod runtime_schema;
 
-pub use lower::{lower, persisted_table, stored_access};
+pub use lower::{lower, persisted_table};
 pub use compiled::{Admission, CompiledQuery, Fact, OperatorTemplate, Operators, Predicates, Projections, StackedFilters};
 pub use runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 

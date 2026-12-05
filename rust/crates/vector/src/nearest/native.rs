@@ -173,9 +173,8 @@ impl NativeNearest<'_> {
         let relation = Relation::scan(Scan {
             table,
             columns,
-            iids: None,
+            access: rtdb_plan::ScanAccess::default(),
             predicates: Vec::new(),
-            matches: Vec::new(),
             valid_time: TemporalFilter::At(Expr::Literal(Value::Timestamp {
                 value: self.valid.0,
                 unit: TimeUnit::Microsecond,
@@ -183,8 +182,7 @@ impl NativeNearest<'_> {
             })),
             system_time: TemporalFilter::Default,
             clamp_valid_time: false,
-            top_k: None,
-            ordered_top_k: None, nullness: Default::default(),
+            nullness: Default::default(),
         })?;
         let context = Arc::clone(context).for_ranked_candidates(name, iids)?;
         PreparedQuery::new_in(Arc::new(relation), &context.memory)?

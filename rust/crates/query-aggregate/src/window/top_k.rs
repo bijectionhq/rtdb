@@ -9,7 +9,7 @@ use std::{
 use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
 use rtdb_types::MemoryReservation;
-use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, ScanAccess, Schema, SortExpr, StoredAccess, TableScan, WindowExpr, WindowFunction};
+use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, ScanRoute, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
@@ -151,8 +151,8 @@ fn replayable(mut input: &PhysicalNode) -> bool {
                 if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => input = &input.children()[0],
             PhysicalOperator::Scan {
                 scan,
-                access: ScanAccess::Stored(StoredAccess::Direct(TableScan::Adaptive | TableScan::Points)),
-            } => return scan.predicates.is_empty()
+                route: ScanRoute::Stored, access,
+            } => return access.is_plain() && scan.predicates.is_empty()
                 && scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions())
                     .all(|expr| matches!(expr, Expr::Literal(_))),
             PhysicalOperator::Values { rows } => return literal_rows(rows.iter().flatten()),

@@ -431,13 +431,13 @@ pub fn projects_archive_history(scan: &Scan) -> bool {
 
 fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String> {
     scan.columns.iter().map(|field| &field.name)
-        .chain(scan.matches.iter().map(|matched| &matched.column))
+        .chain(scan.access.matches().iter().map(|matched| &matched.column))
         .chain(ranking.iter().map(|rank| &rank.source)).cloned().collect()
 }
 
 impl<W: PartitionWork> PartitionScan<W> {
     pub fn can_filter_before_gather(&self) -> bool {
-        self.read.scan.matches.is_empty() && self.read.scan.top_k.is_none() && self.read.scan.ordered_top_k.is_none()
+        self.read.scan.access.is_plain()
             && !projects_archive_history(&self.read.scan)
             && !projects_retained_metadata(&self.read.scan)
             && !self.read.execution.admits_range_event_positions(&self.read.scan.table.name)
@@ -462,7 +462,7 @@ impl<W: PartitionWork> PartitionScan<W> {
     fn pruning(&self) -> PruningOptions {
         let iid = match &self.candidate_iids {
             Some(iids) if iids.len() == 1 => iids.iter().next(),
-            _ => self.read.scan.iids.as_ref().filter(|iids| iids.len() == 1).and_then(|iids| iids.first().copied()),
+            _ => self.read.scan.access.points().filter(|iids| iids.len() == 1).and_then(|iids| iids.first().copied()),
         };
         PruningOptions { bounds: self.read.bounds, projects_temporal_columns: self.read.scan.columns.iter().any(|field| matches!(field.name.as_str(), "_valid_from" | "_valid_to" | "_system_from" | "_system_to")),
             clamp_valid_time: self.read.scan.clamp_valid_time,
@@ -473,7 +473,7 @@ impl<W: PartitionWork> PartitionScan<W> {
     fn path_matches(&self, lower: Iid, upper: Iid) -> bool {
         if self.read.confined.is_some_and(|(first, last)| upper < first || last < lower) { return false; }
         if let Some(iids) = &self.candidate_iids { return iids.intersects(lower, upper); }
-        match &self.read.scan.iids {
+        match self.read.scan.access.points() {
             Some(iids) => iids.range(lower..=upper).next().is_some(),
             None => self.read.pushdowns.as_ref().is_none_or(|filters| filters.path_matches(&self.read.scan.columns, lower, upper, self.read.canonical_entity_iids)),
         }
@@ -481,7 +481,7 @@ impl<W: PartitionWork> PartitionScan<W> {
     pub async fn initialize(&mut self) -> Result<()> {
         self.read.execution.check_cancelled()?;
         if self.candidate_iids.as_ref().is_some_and(CandidateIids::is_empty)
-            || self.read.scan.iids.as_ref().is_some_and(BTreeSet::is_empty) || self.read.bounds.valid_time.is_empty() || self.read.bounds.system_time.is_empty() {
+            || self.read.scan.access.points().is_some_and(BTreeSet::is_empty) || self.read.bounds.valid_time.is_empty() || self.read.bounds.system_time.is_empty() {
             self.initialized = true;
             return Ok(());
         }
@@ -531,7 +531,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                 if leaf.is_empty() { return Ok(()); }
                 let (lower, upper) = path_range(leaf.path().as_slice())?;
                 if !self.path_matches(lower, upper) { return Ok(()); }
-                let rows = if let Some(iids) = self.read.scan.iids.as_ref()
+                let rows = if let Some(iids) = self.read.scan.access.points()
                     .filter(|iids| self.candidate_iids.is_none() && iids.len().saturating_mul(LOCATED_IID_FRACTION) < leaf.len())
                 {
                     // The merge drops rows of other IIDs, so the page never needs them located; a page left with no rows
@@ -684,7 +684,7 @@ impl<W: PartitionWork> PartitionScan<W> {
     }
 
     fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
-        if self.counts.rows_read == 0 || self.read.confined.is_some() || self.read.scan.iids.is_some()
+        if self.counts.rows_read == 0 || self.read.confined.is_some() || self.read.scan.access.points().is_some()
             || self.candidate_iids.is_some() || self.read.pushdowns.is_some()
         {
             return Ok(None);
@@ -764,7 +764,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                 let context = &self.read.execution;
                 let scan = &self.read.scan;
                 let columns = scan_put_columns(scan, &self.ranking);
-                let filter = filter.filter(|_| self.ranking.is_none() && scan.matches.is_empty());
+                let filter = filter.filter(|_| self.ranking.is_none() && scan.access.matches().is_empty());
                 let decoded = self.files.entries[*file].decode(RangePageRead {
                     page: *page_index, columns, filter, wire, memory: context.memory(),
                 }).await?;
@@ -953,7 +953,7 @@ impl<W: PartitionWork> PartitionScan<W> {
         let mut batches: Vec<Arc<IndexBatch>> = Vec::new();
         let mut file_pages = Vec::new();
         let mut handles: Vec<Vec<u32>> = vec![Vec::new(); active.len()];
-        let mut join_iids = if self.candidate_iids.is_none() && self.read.scan.iids.is_none() {
+        let mut join_iids = if self.candidate_iids.is_none() && self.read.scan.access.points().is_none() {
             self.read.pushdowns.as_ref().and_then(|filters| {
                 filters.sorted_iid_probe(&self.read.scan.columns, self.read.canonical_entity_iids, range_lower)
             })
@@ -978,7 +978,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             };
             if let Some(iids) = &self.candidate_iids {
                 if !iids.contains(head.header.iid) { continue; }
-            } else if let Some(iids) = &self.read.scan.iids {
+            } else if let Some(iids) = self.read.scan.access.points() {
                 if !iids.contains(&head.header.iid) { continue; }
             } else if let Some(probe) = &mut join_iids && !probe.matches(head.header.iid) {
                 if observe_join_iids { rejected_iids = rejected_iids.saturating_add(1); }
@@ -1187,7 +1187,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             (Some(answers), PageSource::File { file, page, .. }) => answers.file(self.files.entries[*file].key()).map(|matches| (matches, *page)),
             _ => None,
         };
-        resolved_match_column(&self.read.scan.matches[evaluated].column, query.as_deref(), rows, batches, self.read.execution.memory(), |_, row, query| {
+        resolved_match_column(&self.read.scan.access.matches()[evaluated].column, query.as_deref(), rows, batches, self.read.execution.memory(), |_, row, query| {
             page_answers.and_then(|(matches, page)| matches.value(page, row.source.1 as usize).ok())
                 .or_else(|| live_match(live.as_deref(), row, batches, query))
         })

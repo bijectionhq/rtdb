@@ -135,8 +135,10 @@ fn rewrite_scan(scan: &mut Scan, mut rewrite: impl FnMut(&mut Expr) -> Result<()
             _ => {}
         }
     }
-    for item in &mut scan.matches { rewrite(&mut item.query)?; }
-    if let Some(top_k) = &mut scan.top_k {
+    if let Some(matches) = scan.access.matches_mut() {
+        for item in matches { rewrite(&mut item.query)?; }
+    }
+    if let rtdb_plan::ScanAccess::RankedText { top: top_k, .. } = &mut scan.access {
         rewrite(&mut top_k.query)?;
         if let Some(corpus) = &mut top_k.corpus {
             for bound in corpus.iter_mut() { rewrite(bound)?; }
@@ -144,7 +146,7 @@ fn rewrite_scan(scan: &mut Scan, mut rewrite: impl FnMut(&mut Expr) -> Result<()
         rewrite(&mut top_k.limit)?;
         if let Some(offset) = &mut top_k.offset { rewrite(offset)?; }
     }
-    if let Some(top_k) = &mut scan.ordered_top_k {
+    if let rtdb_plan::ScanAccess::Ordered(top_k) = &mut scan.access {
         for order in &mut top_k.order { rewrite(&mut order.expr)?; }
         for residual in &mut top_k.residuals { rewrite(residual)?; }
     }

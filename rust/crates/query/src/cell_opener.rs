@@ -94,15 +94,15 @@ const UNSEALED: [&str; 5] = ["_iid", "_system_from", "_system_to", "_valid_from"
 /// and drops the rows they reject before opening; the operator's filter applies every predicate to the opened rows. An ordered top-k is not taken from the scan, so the sort above it sees
 /// every opened row.
 pub(crate) async fn open(
-    scan: &Scan, access: rtdb_plan::StoredAccess, needed: Vec<String>, opener: Arc<dyn CellOpener>, labels: Option<(String, Arc<LabelFilter>)>, execution: Execution,
+    scan: &Scan, needed: Vec<String>, opener: Arc<dyn CellOpener>, labels: Option<(String, Arc<LabelFilter>)>, execution: Execution,
 ) -> Result<BoxBatchCursor> {
-    if scan.top_k.is_some() || !scan.matches.is_empty() || scan.predicates.iter().any(has_match) {
+    if scan.access.ranked().is_some() || !scan.access.matches().is_empty() || scan.predicates.iter().any(has_match) {
         return Err(Anomaly::unsupported("rtdb/custody-scan-match",
             "MATCH cannot search a custody-sealed table: its search index holds no plaintext of sealed cells"));
     }
     let width = scan.columns.len();
     let mut source = scan.clone();
-    source.ordered_top_k = None;
+    source.access.unranked();
     let unsealed = source.columns.iter()
         .filter(|field| UNSEALED.contains(&field.name.as_str()) || needed.contains(&field.name))
         .map(|field| field.id).collect::<std::collections::BTreeSet<_>>();
@@ -116,10 +116,9 @@ pub(crate) async fn open(
     }
     let columns = source.columns.iter().map(|field| field.name.clone()).collect();
     let narrowing = rtdb_query_operators::Predicates::conjunction(Arc::new(Schema::new(source.columns.clone())?), &source.predicates);
-    let access = rtdb_plan::StoredAccess::Direct(access.fallback());
     let input: BoxBatchCursor = match labels {
-        Some((column, filter)) => crate::label_scope::open(&source, access, &column, filter, execution.clone(), None).await?,
-        None => Box::new(crate::scan::ScanCursor::open(access, source, execution.clone(), None).await?),
+        Some((column, filter)) => crate::label_scope::open(&source, &column, filter, execution.clone(), None).await?,
+        None => Box::new(crate::scan::ScanCursor::open(source, execution.clone(), None).await?),
     };
     let input = match narrowing {
         Some(predicates) => Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(input, &predicates, execution.expressions())),

@@ -107,7 +107,8 @@ impl ScanFragment {
     pub fn of(scan: &Scan, prefix: TriePrefix, basis: TransactionKey, origin: Option<FragmentOrigin>, mut bounds: TemporalBounds, timezone: &str) -> Self {
         // The reader filters by the predicates it would evaluate as the coordinator does; the coordinator filters its rows by all of them again.
         let predicates = scan.predicates.iter().filter(|predicate| portable(predicate)).cloned().collect();
-        let scan = Scan { predicates, iids: None, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, ..scan.clone() };
+        let mut scan = Scan { predicates, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, ..scan.clone() };
+        scan.access.clear_points();
         // The wire bounds are limited by the coordinator's admitted transaction head.
         let t_cut = basis.system_time;
         let upper = Timestamp(t_cut.0.saturating_add(1));
@@ -183,8 +184,7 @@ mod tests {
             table: TableBinding { name: QualifiedTable { database: "db".into(), table: TableRef::new("public", "docs") },
                 oid: None, columns: Default::default() },
             columns: Vec::new(), valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
-            clamp_valid_time: false, iids: None, predicates, top_k: None,
-            ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates, nullness: Default::default(),
         };
         ScanFragment::of(
             &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(1) },

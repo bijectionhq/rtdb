@@ -107,7 +107,7 @@ async fn exact(
         || request.iid_scope().is_some()
         || !request.bounds.system_time.is_point()
         || !request.bounds.valid_time.is_point()
-        || (request.scan.predicates.is_empty() && request.scan.ordered_top_k.is_none())
+        || (request.scan.predicates.is_empty() && request.scan.access.ordered().is_none())
     {
         return Ok(None);
     }
@@ -233,7 +233,7 @@ impl Range<Atom> {
         for predicate in &request.scan.predicates {
             collect_conjuncts(predicate, &mut conjuncts);
         }
-        if let Some(top) = &request.scan.ordered_top_k {
+        if let Some(top) = request.scan.access.ordered() {
             for predicate in &top.residuals {
                 collect_conjuncts(predicate, &mut conjuncts);
             }
@@ -516,7 +516,7 @@ fn order(
     fields: &[Option<&Field>],
     range: &Range,
 ) -> Option<(bool, Option<DistinctPrefix>)> {
-    let plan = request.scan.ordered_top_k.as_ref()?;
+    let plan = request.scan.access.ordered()?;
     let order = &plan.order;
     let equal = &fields[..range.prefix.len()];
     let mut suffix = order.iter().filter(|sort| {
@@ -668,8 +668,8 @@ async fn use_index(
 ) -> Result<Option<OrderedScan>> {
     let residuals = request
         .scan
-        .ordered_top_k
-        .as_ref()
+        .access
+        .ordered()
         .map_or(&[][..], |plan| plan.residuals.as_slice());
     let mut covered = true;
     let mut predicates = Vec::new();

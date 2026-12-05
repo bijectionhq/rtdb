@@ -60,7 +60,7 @@ impl<'a> TransactionReads<'a> {
             table, columns,
             valid_time: TemporalFilter::FromTo { from: Expr::Literal(time_value(valid.lower())), to: Expr::Literal(time_value(valid.upper())) },
             system_time: TemporalFilter::Default, clamp_valid_time: false,
-            iids: Some(iids), predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+            access: rtdb_plan::ScanAccess::from_points(Some(iids)), predicates: Vec::new(), nullness: Default::default(),
         })?;
         let query = PreparedQuery::new_in(Arc::new(scan), &context.memory)?;
         query.execute_columns(context, Vec::new()).await.map(Some)

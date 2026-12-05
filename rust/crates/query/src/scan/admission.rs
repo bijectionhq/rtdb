@@ -23,7 +23,7 @@ impl ScanAdmission {
         parameters: rtdb_expr::Parameters<'_>,
         restricted: bool,
     ) -> Result<Self> {
-        if restricted && scan.iids.is_some() {
+        if restricted && scan.access.points().is_some() {
             return Err(invalid("scan-iid-scope", "A ranked candidate scan already has a fixed IID scope"));
         }
         if !catalog.permits_table(&scan.table.name) {
@@ -32,7 +32,7 @@ impl ScanAdmission {
         let archive_history = projects_archive_history(&scan);
         if archive_history && (!catalog.admits_archive_history(&scan.table.name)
             || !matches!(&scan.system_time, TemporalFilter::All)
-            || !scan.matches.is_empty() || scan.top_k.is_some() || scan.ordered_top_k.is_some())
+            || !scan.access.is_plain())
         {
             return Err(invalid("archive-history", "An admitted archive relation with FOR ALL SYSTEM_TIME is required"));
         }
@@ -43,10 +43,12 @@ impl ScanAdmission {
             let metadata = scan.columns.iter().find(|field| field.name == "user_metadata").map(|field| field.id);
             scan.predicates.retain(|predicate| metadata.is_none_or(|id| !predicate.referenced_columns().contains(&id)));
         }
-        let fixed_iids = scan.iids.is_some() || restricted;
-        if !fixed_iids && let Some(snapshot) = partitions.first() {
-            scan.iids = snapshot.id_iids(&scan.table.name.table).ok()
-                .and_then(|iids| id_selection(&scan, &ScanParameters(parameters), &iids));
+        let fixed_iids = scan.access.points().is_some() || restricted;
+        if !fixed_iids && let Some(iids) = partitions.first()
+            .and_then(|snapshot| snapshot.id_iids(&scan.table.name.table).ok())
+            .and_then(|iids| id_selection(&scan, &ScanParameters(parameters), &iids))
+        {
+            scan.access.restrict(iids);
         }
         Ok(Self { scan, archive_history, virtual_metadata, fixed_iids })
     }

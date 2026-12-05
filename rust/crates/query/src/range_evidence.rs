@@ -46,8 +46,7 @@ pub(crate) async fn open_evidence_point(
     });
     let scan = Arc::new(Relation::scan(Scan {
         table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
-        iids: Some([locator].into()), predicates: Vec::new(), matches: Vec::new(), top_k: None,
-        ordered_top_k: None, nullness: Default::default(),
+        access: rtdb_plan::ScanAccess::from_points(Some([locator].into())), predicates: Vec::new(), nullness: Default::default(),
     })?);
     let query = PreparedQuery::new_in(scan, &context.memory)?;
     query.execute(context, Vec::new()).await.map(Some)
@@ -146,8 +145,8 @@ async fn open_private_catalog(
         }).collect();
     let scan = Arc::new(Relation::scan(Scan {
         table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-        clamp_valid_time: false, iids: iid.map(|iid| [iid].into()),
-        predicates: Vec::new(), matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
+        clamp_valid_time: false, access: rtdb_plan::ScanAccess::from_points(iid.map(|iid| [iid].into())),
+        predicates: Vec::new(), nullness: Default::default(),
     })?);
     let query = PreparedQuery::new_in(scan, &context.memory)?;
     query.execute(context, Vec::new()).await.map(Some)

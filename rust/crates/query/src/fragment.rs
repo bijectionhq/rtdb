@@ -57,7 +57,7 @@ async fn records_transaction(
     let iids = [snapshot.iids(&txs).of(&EntityId::Integer(basis.tx_id.0))].into();
     let scan = Scan {
         table, columns: vec![column], valid_time: TemporalFilter::All, system_time: TemporalFilter::Default, clamp_valid_time: false,
-        iids: Some(iids), predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+        access: rtdb_plan::ScanAccess::from_points(Some(iids)), predicates: Vec::new(), nullness: Default::default(),
     };
     let mut cursor = crate::scan::open_partition(snapshot.clone(), Arc::clone(storage), scan, execution.clone()).await?;
     while let Some(page) = Box::pin(cursor.next_batch()).await? {

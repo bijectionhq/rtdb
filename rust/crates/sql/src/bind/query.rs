@@ -774,7 +774,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     else { columns.push(field.clone()); }
                     output.push(field);
                 }
-                let relation = Arc::new(Relation::scan(Scan { table: binding, columns, valid_time, system_time, clamp_valid_time, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() })?);
+                let relation = Arc::new(Relation::scan(Scan { table: binding, columns, valid_time, system_time, clamp_valid_time, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), })?);
                 let relation = if purpose == TablePurpose::Query {
                     let prefix = self.expressions.ids.symbol(&qualifier)?;
                     rename_source(relation, prefix)?
