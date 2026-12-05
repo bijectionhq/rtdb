@@ -31,7 +31,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, PoolActs, mover::{AdapterOrigin, AdapterWriter}};
+use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs};
 use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
 use rtdb_adapter_server::lifecycle::PoolLifecycle;
 use rtdb_cell::edge::Edge;
@@ -345,7 +345,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
-    lifecycle_acts.install(&agent);
+    agent.bind_pool_acts(&lifecycle_acts);
     let expiry = cell_lifecycle;
     let expiry_member = rtdb_store::directory::NodeId::new(settings.identity.node().to_string());
     let expiry_cancel = cancellation.clone();

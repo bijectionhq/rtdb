@@ -1,34 +1,30 @@
-//! The node side of serving a database (IDEAL draft 4 §2, SPEC r4 §3): wake, failover, park, planned move, drain and
-//! the certificate's expiry standing, all through the head register.
-//!
 //! Wires the serving node to the cell lifecycle, whose head seals decide writer authority.
 
 pub mod admission;
 mod deadlines;
 mod disposal;
 mod member;
-
 pub mod mover;
 mod node_ports;
+pub mod pool_acts;
 pub mod residency;
 pub mod timer_host;
 
-use std::{sync::{Arc, OnceLock, Weak}, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_store::directory::{Db, Domain, NodeId as MemberNode, Pool};
+use rtdb_store::directory::{Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::Result;
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
-    decide::Outcome, lifecycle::{CellLifecycle, Options as CellOptions, Timing},
-    peer::{Answer, Dialer, NodeRef, Request},
+    lifecycle::{CellLifecycle, Options as CellOptions, Timing},
     registers::Registers,
-    seam::{Fut, LifecycleStorage},
+    seam::LifecycleStorage,
 };
 use rtdb_writer::JobDispatcher;
 
@@ -37,6 +33,7 @@ use disposal::DisposalRunner;
 use member::MemberPresence;
 use mover::Mover;
 use node_ports::{NodeSeat, NodeStorage};
+use pool_acts::PoolActs;
 use residency::{JOB_BACKSTOP, LocalAttachments, Residency};
 use timer_host::TimerHost;
 
@@ -54,8 +51,8 @@ pub struct AgentOptions {
     pub drain_per_second: u32,
     /// How often, before jitter, the node considers an audit of its storage domain's collection.
     pub collection_every: Duration,
-    /// The least time between a written database's job passes. A database plans at open and when a visit finds a new
-    /// root, and otherwise only [`JOB_BACKSTOP`] times this after its last pass.
+    /// The least time between job passes once a recovered or written attachment has a job root.
+    /// The planner retries after [`JOB_BACKSTOP`] intervals without a new root.
     pub job_every: Duration,
     /// How often the node runs its share of the pool's `due/` timers.
     pub timers_every: Duration,
@@ -101,60 +98,6 @@ pub struct Agent {
     timers: TimerHost,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
-}
-
-/// Executes lifecycle acts on this node and follows the current writer inside its pool.
-pub struct PoolActs {
-    agent: OnceLock<Weak<Agent>>,
-    dialer: Dialer,
-}
-
-impl PoolActs {
-    pub fn new(identity: &NodeIdentity, clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
-        Ok(Self {
-            agent: OnceLock::new(),
-            dialer: Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::new(clock))?,
-        })
-    }
-
-    pub fn install(&self, agent: &Arc<Agent>) { let _ = self.agent.set(Arc::downgrade(agent)); }
-
-    fn agent(&self, pool: &Pool) -> Result<Arc<Agent>> {
-        let agent = self.agent.get().and_then(Weak::upgrade)
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "The pool node is not serving yet"))?;
-        if agent.pool() != pool {
-            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", format!("This node cannot act in {pool}")));
-        }
-        Ok(agent)
-    }
-}
-
-impl crate::control::Acts for PoolActs {
-    fn act<'a>(&'a self, pool: &'a Pool, _db: Option<Db>, act: &'a crate::wire::Act) -> Fut<'a, crate::wire::Acted> {
-        Box::pin(async move {
-            let agent = self.agent(pool)?;
-            let mut answer = crate::wire::run(agent.cell(), act.clone()).await?;
-            for _ in 0..3 {
-                let Outcome::Redirect { writer } = answer.outcome.outcome()? else { return Ok(answer); };
-                let addr = agent.presence.node_of(writer).await.and_then(|member| member.addr)
-                    .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-unlisted", "The writing member has no address"))?;
-                let (reply, _, peer) = self.dialer.request(&addr, &Request::Act(act.clone())).await?;
-                if peer.scope.pool() != pool.as_str() || peer.key != writer {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-moving", "The writer address changed; retry"));
-                }
-                answer = match reply {
-                    Answer::Acted(answer) => answer,
-                    Answer::Refused { code, message } => return Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
-                    _ => return Err(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
-                };
-            }
-            Ok(answer)
-        })
-    }
-
-    fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>> {
-        Box::pin(async move { Ok(self.agent(pool)?.presence.node_of(writer).await) })
-    }
 }
 
 pub struct AgentParts {
@@ -220,10 +163,13 @@ impl Agent {
     pub fn pool(&self) -> &Pool { self.cell().pool() }
     pub fn exit(&self) -> CancellationToken { self.exit.clone() }
     pub fn cell(&self) -> &Arc<CellLifecycle> { self.residency.cell() }
-    pub fn residency(&self) -> &Arc<Residency> { &self.residency }
+    pub fn residency(&self) -> &Residency { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
-
     pub fn timers(&self) -> &TimerHost { &self.timers }
+
+    pub fn bind_pool_acts(&self, acts: &PoolActs) {
+        acts.install(self.cell(), &self.presence);
+    }
 
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(

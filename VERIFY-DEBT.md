@@ -1939,3 +1939,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): host background timers outside agent wiring` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib agent::timer_host`, `cargo test --locked -p rtdb-log --lib head_feed` and `cargo check --locked -p rtdb-e2e -p rtdb-multi --all-targets`.
 
 - `fix(log): wake feed watchers at their visible cut` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-log --lib summary_rollup_reopens_only_intervals_with_progress` and `cargo test --locked -p rtdb-cell --lib a_broker_stream_wakes_a_remote_database_without_waking_its_neighbour`.
+- `refactor(cell): bind pool acts to lifecycle and member presence` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib agent::pool_acts` and `cargo check --locked -p rtdb-multi --all-targets`.
