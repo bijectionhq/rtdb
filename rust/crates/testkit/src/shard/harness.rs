@@ -1033,7 +1033,7 @@ impl Harness {
         self.history.applied = self.processes.iter().filter(|process| process.alive && !process.fenced).map(|process| {
             let units = process.view.units_of(process.id).into_iter()
                 .filter(|unit| !process.pending.iter().any(|(pending, _)| overlaps(*pending, *unit))).collect();
-            Applied { shard: process.id, epoch: process.epoch, units, state: process.state.clone() }
+            Applied { shard: process.id, epoch: process.epoch, units, state: process.state.clone(), rows_only: false }
         }).collect();
         self.history.log = std::mem::take(&mut self.log);
         Run { history: self.history, plan, stalled }

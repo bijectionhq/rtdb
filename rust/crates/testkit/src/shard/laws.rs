@@ -80,6 +80,20 @@ pub fn serial(log: &[LogRecord], through: Option<Version>) -> Result<State, Viol
     Ok(state)
 }
 
+/// The placement the log's global records leave, applied in version order.
+pub fn placement(log: &[LogRecord]) -> Result<Placement, Violation> {
+    let mut places = Vec::new();
+    for record in log {
+        if let Body::Place { spans, owner } = &record.body { places.push((version(record)?, spans, *owner)); }
+    }
+    places.sort_by_key(|(at, ..)| *at);
+    let mut placement = Placement::single(0);
+    for (_, spans, owner) in places {
+        for span in spans { placement.assign(*span, owner); }
+    }
+    Ok(placement)
+}
+
 /// V1: unique versions, strictly increasing along each stream in log order, and strictly increasing times.
 pub fn v1_one_line(history: &History) -> Checked {
     let mut seen = BTreeMap::new();
@@ -287,7 +301,7 @@ pub fn l_serial(history: &History) -> Checked {
                 "shard {} (epoch {}) applied rows that differ from the serial fold, first at {differing:?}", applied.shard.0, applied.epoch,
             )));
         }
-        if expected.receipts != actual.receipts {
+        if !applied.rows_only && expected.receipts != actual.receipts {
             return Err(Violation::new("L-Serial", format!("shard {} holds receipts the serial fold does not", applied.shard.0)));
         }
     }

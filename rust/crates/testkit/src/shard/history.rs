@@ -122,6 +122,9 @@ pub struct Applied {
     pub epoch: u64,
     pub units: Vec<Unit>,
     pub state: State,
+    /// Whether only `state`'s rows were read: the runtime recorder reads a writer's rows through its head, not its
+    /// receipts, so L-Serial compares the rows alone.
+    pub rows_only: bool,
 }
 
 /// A whole run.

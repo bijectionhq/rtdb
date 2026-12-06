@@ -10,6 +10,8 @@
 //! - [`laws`] checks a recorded [`history::History`]: V1, V2 (strict serializability), V3, V5, V9 and L-Serial (the
 //!   applied state is the serial fold in version order). The checks read only the history, so they apply unchanged to
 //!   a history the runtime's `ShardWriter` records.
+//! - [`runtime`] records a history from the real stage-1 runtime (home over a log in memory and one `ShardWriter` per
+//!   shard) under the same fault plans, splits and merges, so the laws judge the runtime as they judge the model.
 //! - [`matrix`] runs one scenario at every shard count with random placements of the declared `PLACE BY` tables.
 //! - [`differential`] records N = 1 workloads and compares their frames, keyring unit names and root units against
 //!   golden fixtures captured from a build before the SHARD changes.
@@ -24,7 +26,10 @@ pub mod laws;
 pub mod matrix;
 pub mod placement;
 pub mod rng;
+pub mod runtime;
 pub mod workload;
 
+#[cfg(test)]
+mod runtime_tests;
 #[cfg(test)]
 mod tests;
