@@ -46,21 +46,22 @@ impl fmt::Display for Lsn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
 }
 
-/// A v1 basis token identifying a position within a database id.
+/// A v1 basis token: a version on the line of a database id (SHARD-v1 §11 F4). Its encodings keep the v1 names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename = "Basis")]
 pub struct WireBasis {
     database_id: [u8; 16],
-    position: u64,
+    #[serde(rename = "position")]
+    version: u64,
 }
 
 impl WireBasis {
     pub const WIDTH: usize = 24;
 
-    pub fn new(database_id: [u8; 16], position: u64) -> Self {
+    pub fn new(database_id: [u8; 16], version: u64) -> Self {
         Self {
             database_id,
-            position,
+            version,
         }
     }
 
@@ -68,21 +69,26 @@ impl WireBasis {
         self.database_id
     }
 
+    pub fn version(self) -> Version {
+        Version(self.version)
+    }
+
+    /// [`Self::version`] as a bare number, the form every basis took before versions were typed.
     pub fn position(self) -> u64 {
-        self.position
+        self.version
     }
 
     pub fn to_bytes(self) -> [u8; Self::WIDTH] {
         let mut bytes = [0; Self::WIDTH];
         bytes[..16].copy_from_slice(&self.database_id);
-        bytes[16..].copy_from_slice(&self.position.to_be_bytes());
+        bytes[16..].copy_from_slice(&self.version.to_be_bytes());
         bytes
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let (database_id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
-        let position = rest.try_into().map_err(|_| invalid_basis())?;
-        Ok(Self::new(*database_id, u64::from_be_bytes(position)))
+        let version = rest.try_into().map_err(|_| invalid_basis())?;
+        Ok(Self::new(*database_id, u64::from_be_bytes(version)))
     }
 }
 
@@ -213,6 +219,8 @@ mod tests {
         let expected = database_id.into_iter().chain(1..=8).collect::<Vec<_>>();
         assert_eq!(token.to_bytes().as_slice(), expected);
         assert_eq!(WireBasis::from_bytes(&expected).unwrap(), token);
+        assert_eq!(token.version(), super::Version(position));
+        assert_eq!(token.position(), position);
         assert!(WireBasis::from_bytes(&expected[..23]).is_err());
         assert_eq!(
             serde_json::to_value(token).unwrap(),

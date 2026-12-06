@@ -3910,7 +3910,8 @@
    "Rule.kind",
    "Rule.type",
    "SubjectMemberBody.key",
-   "Token.expiresOn"
+   "Token.expiresOn",
+   "WireBasis.position"
   ],
   "serde.rename": [
    "TaggedValidTime=ValidTime",
