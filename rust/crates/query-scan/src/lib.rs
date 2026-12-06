@@ -7,7 +7,7 @@ mod scan_tasks;
 
 pub use heap_key::{Head, OrderedHead};
 pub use scan_tasks::{PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
-pub use identity::{IdentityParameters, id_selection};
+pub use identity::{IdentityParameters, id_selection, row_selection};
 pub use page_metadata::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
 pub use projection::{gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text};
 

@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_query_scan::{CandidateIids, has_retained_metadata, id_selection, projects_archive_history, projects_retained_metadata};
+use rtdb_query_scan::{CandidateIids, has_retained_metadata, row_selection, projects_archive_history, projects_retained_metadata};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 use std::collections::BTreeSet;
 
@@ -48,8 +48,8 @@ impl<'a> ScanAdmission<'a> {
     pub(crate) fn inferred_iids(
         scan: &Scan, partitions: &[Snapshot], parameters: rtdb_expr::Parameters<'_>,
     ) -> Option<BTreeSet<Iid>> {
-        let iids = partitions.first()?.id_iids(&scan.table.name.table).ok()?;
-        id_selection(scan, &ScanParameters(parameters), &iids)
+        let rows = partitions.first()?.row_iids(&scan.table.name.table).ok()?;
+        row_selection(scan, &ScanParameters(parameters), &rows)
     }
 
     pub(crate) fn normalize(

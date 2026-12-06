@@ -4,7 +4,7 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{Expr, Scan};
-use {rtdb_value::{id::{EntityId, Iid}, value::Value}, rtdb_keys::lineage::TableIids};
+use {rtdb_value::{id::{EntityId, Iid}, value::Value}, rtdb_keys::lineage::{RowIids, TableIids}};
 
 /// A scan's borrowed parameter cells for narrowing an identity lookup.
 pub trait IdentityParameters {
@@ -16,7 +16,31 @@ pub trait IdentityParameters {
 /// `v` a literal or parameter of an ID type. `None` where some `v` can't be proven to name known IIDs — `_id = 7.0` still
 /// matches the integer ID 7 — so the scan reads every IID; the predicate itself is applied either way.
 pub fn id_selection(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized), table_iids: &TableIids) -> Option<std::collections::BTreeSet<Iid>> {
-    let id = scan.columns.iter().find(|field| field.name == "_id")?.id;
+    Some(selected_ids(scan, parameters, "_id")?.iter().map(|id| table_iids.of(id)).collect())
+}
+
+/// The IIDs a scan's predicates select in a table keyed as `rows` keys it (SHARD-v1 §7): [`id_selection`] at `Home`;
+/// for a table placed by id, the placed iid of each `_id` it selects; and for a table placed by another column, the
+/// iid of each `_id` the `_id` predicate selects at each locality value a predicate on the locality column selects
+/// alike. `None` where either can't be proven, so the scan reads every IID.
+pub fn row_selection(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized), rows: &RowIids) -> Option<BTreeSet<Iid>> {
+    if rows.class().is_home() { return id_selection(scan, parameters, rows.table_iids()); }
+    let ids = selected_ids(scan, parameters, "_id")?;
+    let Some(column) = rows.locality_column() else {
+        return ids.iter().map(|id| rows.of(id, None)).collect();
+    };
+    let localities = selected_ids(scan, parameters, column)?;
+    if ids.len().checked_mul(localities.len())? > SELECTION_LIMIT { return None; }
+    ids.iter().flat_map(|id| localities.iter().map(move |locality| rows.of(id, Some(locality)))).collect()
+}
+
+/// The most values one array parameter, or one placed selection's pairs of `_id` and locality value, narrows a scan to.
+const SELECTION_LIMIT: usize = 4096;
+
+/// The ids a predicate on the column `name` restricts it to: `name = v`, or an OR of such, with every `v` a literal or
+/// parameter of an ID type.
+fn selected_ids(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized), name: &str) -> Option<Vec<EntityId>> {
+    let id = scan.columns.iter().find(|field| field.name == name)?.id;
     let eid = |expr: &Expr| -> Option<EntityId> {
         if let Some(uuid) = uuid_constant(expr, parameters) { return Some(EntityId::Uuid(uuid)); }
         let value = match expr {
@@ -42,40 +66,39 @@ pub fn id_selection(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized)
     scan.predicates.iter().filter(|predicate| predicate.referenced_columns() == std::collections::BTreeSet::from([id])).find_map(|predicate| {
         let mut clauses = Vec::new();
         disjuncts(predicate, &mut clauses);
-        let mut iids = std::collections::BTreeSet::new();
+        let mut ids = Vec::new();
         for clause in clauses {
             if let Expr::Call { name, args, .. } = clause
                 && name.is(rtdb_plan::BuiltinFunction::IdEqAny)
                 && let [Expr::Column { id: column, .. }, Expr::Parameter { index, .. }] = args.as_slice()
                 && *column == id
             {
-                collect_array_iids(parameters, *index, table_iids, &mut iids)?;
+                collect_array_ids(parameters, *index, &mut ids)?;
                 continue;
             }
-            iids.insert(table_iids.of(&equality(clause)?));
+            ids.push(equality(clause)?);
         }
-        Some(iids)
+        Some(ids)
     })
 }
 
-fn collect_array_iids(parameters: &(impl IdentityParameters + ?Sized), index: usize, table_iids: &TableIids, iids: &mut BTreeSet<Iid>) -> Option<()> {
-    const LIMIT: usize = 4096;
+fn collect_array_ids(parameters: &(impl IdentityParameters + ?Sized), index: usize, ids: &mut Vec<EntityId>) -> Option<()> {
     if let Some(array) = parameters.arrow_cell(index) {
         if array.is_null().ok()? { return Some(()); }
         let cells = array.list()?;
-        if cells.len() > LIMIT { return None; }
+        if cells.len() > SELECTION_LIMIT { return None; }
         for cell in cells {
             let cell = cell.physical().ok()?;
-            if !cell.is_null().ok()? { iids.insert(table_iids.of(&arrow_parameter_id(cell)?)); }
+            if !cell.is_null().ok()? { ids.push(arrow_parameter_id(cell)?); }
         }
     } else {
         let parameter = parameters.known(index)?;
         if matches!(parameter, Value::Null | Value::Undefined) { return Some(()); }
         let Value::List(_) = parameter else { return None; };
         let values = parameter.list_view()?;
-        if values.len() > LIMIT { return None; }
+        if values.len() > SELECTION_LIMIT { return None; }
         for value in values.iter() {
-            if !matches!(value.as_ref(), Value::Null | Value::Undefined) { iids.insert(table_iids.of(&value.entity_id().ok()?)); }
+            if !matches!(value.as_ref(), Value::Null | Value::Undefined) { ids.push(value.entity_id().ok()?); }
         }
     }
     Some(())
@@ -200,5 +223,39 @@ mod tests {
         let selected = iids.of(&EntityId::Uuid(10u128.to_be_bytes()));
         assert_eq!(id_selection(&scan(ScalarType::Uuid, typed), &[] as &[Value], &iids), Some([selected].into()));
         assert_ne!(selected, Iid(10u128.to_be_bytes()), "a UUID is hashed like every other ID");
+    }
+
+    #[test]
+    fn a_placed_table_is_read_by_point_once_its_predicates_bind_the_id_and_the_locality_value() {
+        use rtdb_value::id::PlacementClass;
+        let keys = rtdb_testkit::keys::lineage_keys();
+        let table = rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "orders") }, None, Default::default());
+        let iids = keys.table(&table.name.table);
+        let field = |id: u32, name: &str, scalar: ScalarType| Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(scalar) };
+        let (id, customer) = (field(0, "_id", ScalarType::I64), field(1, "customer", ScalarType::Utf8));
+        let scan = |predicates: Vec<Expr>| Scan { table: table.clone(), columns: vec![id.clone(), customer.clone()], valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates, nullness: Default::default() };
+        let equals = |column: &Field, value: Value| Expr::binary(rtdb_plan::BinaryOp::Eq, column.expression(), Expr::Literal(value));
+        let by_id_and_customer = scan(vec![equals(&id, Value::I64(7)), equals(&customer, Value::Utf8("acme".into()))]);
+        let by_id = scan(vec![equals(&id, Value::I64(7))]);
+
+        let home = RowIids::new(iids.clone(), PlacementClass::Home);
+        assert_eq!(row_selection(&by_id, &[] as &[Value], &home), id_selection(&by_id, &[] as &[Value], &iids), "a home table selects as before");
+
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        let placed = RowIids::new(iids.clone(), class.clone());
+        let acme = keys.place_of(&class, &EntityId::String("acme".into()));
+        assert_eq!(row_selection(&by_id_and_customer, &[] as &[Value], &placed), Some([iids.at(acme, &EntityId::Integer(7))].into()));
+        assert_eq!(row_selection(&by_id, &[] as &[Value], &placed), None, "an _id alone does not name a placed row, so the scan reads every iid");
+        assert_eq!(row_selection(&scan(vec![equals(&customer, Value::Utf8("acme".into()))]), &[] as &[Value], &placed), None);
+        let either = Expr::binary(rtdb_plan::BinaryOp::Or, equals(&customer, Value::Utf8("acme".into())), equals(&customer, Value::Utf8("zeta".into())));
+        let zeta = keys.place_of(&class, &EntityId::String("zeta".into()));
+        assert_eq!(row_selection(&scan(vec![equals(&id, Value::I64(7)), either]), &[] as &[Value], &placed),
+            Some([iids.at(acme, &EntityId::Integer(7)), iids.at(zeta, &EntityId::Integer(7))].into()));
+
+        let by_id_class = PlacementClass::PlaceBy { column: "_id".into() };
+        let placed_by_id = RowIids::new(iids.clone(), by_id_class.clone());
+        let seven = EntityId::Integer(7);
+        assert_eq!(row_selection(&by_id, &[] as &[Value], &placed_by_id), Some([iids.at(keys.place_of(&by_id_class, &seven), &seven)].into()));
     }
 }

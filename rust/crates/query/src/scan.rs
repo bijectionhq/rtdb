@@ -11,7 +11,7 @@ use open::open_primary_partition;
 
 use rtdb_query_scan::basis::{ScanBasis, SystemBasis, bounds};
 use rtdb_query_scan::{CandidateIids, IidScope, OrderedBatches, OrderedCandidates, OrderedScan};
-use rtdb_query_scan::{PointPages, PointRead as PointEventRead, ScanPage, id_selection, Head, IdentityParameters, PageRange, ScanTaskPlan};
+use rtdb_query_scan::{PointPages, PointRead as PointEventRead, ScanPage, row_selection, Head, IdentityParameters, PageRange, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -159,8 +159,8 @@ impl IdentityParameters for ScanParameters<'_> {
 }
 
 pub(crate) fn catalog_id_selection(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Option<std::collections::BTreeSet<Iid>> {
-    let table_iids = context.catalog.database(&scan.table.name.database).ok()?.iids(&scan.table.name.table).ok()?;
-    id_selection(scan, &ScanParameters(parameters), &table_iids)
+    let rows = context.catalog.database(&scan.table.name.database).ok()?.row_iids(&scan.table.name.table).ok()?;
+    row_selection(scan, &ScanParameters(parameters), &rows)
 }
 
 pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Vec<rtdb_keys::claims::ClaimRegion> {

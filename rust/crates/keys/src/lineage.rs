@@ -225,6 +225,36 @@ impl TableIids {
     }
 }
 
+/// How the rows of one table are keyed (SHARD-v1 §7): a home table's row by its `_id` alone, a placed table's by its
+/// `_id` at the place of its locality value, which is the `_id` itself for a table placed by id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowIids {
+    iids: TableIids,
+    class: PlacementClass,
+}
+
+impl RowIids {
+    pub fn new(iids: TableIids, class: PlacementClass) -> Self { Self { iids, class } }
+
+    pub fn table_iids(&self) -> &TableIids { &self.iids }
+
+    pub fn class(&self) -> &PlacementClass { &self.class }
+
+    /// The column other than `_id` whose value places a row: `None` for a home table and for a table placed by id,
+    /// whose rows' iids follow from `_id` alone.
+    pub fn locality_column(&self) -> Option<&str> { self.class.column().filter(|column| *column != "_id") }
+
+    /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
+    /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
+    pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
+        match self.class.column() {
+            None => Some(self.iids.of(id)),
+            Some("_id") => Some(self.iids.at(self.iids.key.place_of(&self.class, id), id)),
+            Some(_) => locality.map(|locality| self.iids.at(self.iids.key.place_of(&self.class, locality), id)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod iid_tests {
     use super::*;
@@ -355,6 +385,28 @@ mod iid_tests {
         assert_eq!(keys.place_of(&orders, &customer), keys.place_of(&invoices, &customer));
         assert_ne!(keys.place_of(&orders, &customer), keys.place_of(&PlacementClass::PlaceBy { column: "customer".into() }, &customer),
             "an ungrouped placement is its own group");
+    }
+
+    #[test]
+    fn row_iids_key_a_row_by_its_id_and_the_locality_value_its_class_names() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let orders = keys.table(&TableRef::new("public", "orders"));
+        let (id, acme) = (EntityId::String("o-1".into()), EntityId::String("acme".into()));
+        let home = RowIids::new(orders.clone(), PlacementClass::Home);
+        assert_eq!(home.locality_column(), None);
+        assert_eq!(home.of(&id, None), Some(orders.of(&id)));
+        assert_eq!(home.of(&id, Some(&acme)), Some(orders.of(&id)), "a home table ignores a locality value");
+
+        let by_id = PlacementClass::PlaceBy { column: "_id".into() };
+        let placed_by_id = RowIids::new(orders.clone(), by_id.clone());
+        assert_eq!(placed_by_id.locality_column(), None, "a table placed by id is keyed by _id alone");
+        assert_eq!(placed_by_id.of(&id, None), Some(orders.at(keys.place_of(&by_id, &id), &id)));
+
+        let by_customer = PlacementClass::PlaceBy { column: "customer".into() };
+        let placed = RowIids::new(orders.clone(), by_customer.clone());
+        assert_eq!(placed.locality_column(), Some("customer"));
+        assert_eq!(placed.of(&id, None), None, "a row placed by another column needs its locality value");
+        assert_eq!(placed.of(&id, Some(&acme)).unwrap().to_string(), "15b7459a606b835a4b2f1f70871ce2b3");
     }
 
     #[test]

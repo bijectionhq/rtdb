@@ -119,6 +119,22 @@ impl Snapshot {
         Ok(self.iids(table))
     }
 
+    /// How `table`'s rows are found from the values a read binds: by `_id` at `Home`, and by `_id` and locality value
+    /// in a placed table (SHARD-v1 §7). Refuses the store key index as [`Self::id_iids`] does.
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::RowIids> {
+        if *table == crate::meta::store_rows::store_keys_table() {
+            return Err(Anomaly::fault("rtdb.index/store-keys-not-id-keyed", "The store key index is not keyed by its rows' _id"));
+        }
+        Ok(rtdb_keys::lineage::RowIids::new(self.iids(table), self.placement(table).clone()))
+    }
+
+    /// The iid `table` keys the row `id` under, whose put carries `document`: see [`crate::live::row_iid`].
+    pub fn row_iid(
+        &self, table: &TableRef, id: &rtdb_value::id::EntityId, document: Option<&StructFields<rtdb_value::value::Value>>,
+    ) -> Result<rtdb_value::id::Iid> {
+        crate::live::row_iid(self.lineage_keys(), table, self.placement(table), id, document)
+    }
+
     /// `table`'s placement class (SHARD-v1 §7): `Home` unless a committed write declared it placed.
     pub fn placement(&self, table: &TableRef) -> &rtdb_value::id::PlacementClass { self.visible.table_catalog.placement(table) }
 

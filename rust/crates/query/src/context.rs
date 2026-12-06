@@ -123,6 +123,14 @@ impl DatabaseSnapshot {
             .id_iids(table)
     }
 
+    /// How `table`'s rows are found from the `_id` and locality value a read binds (SHARD-v1 §7), which every partition
+    /// derives under the same lineage key and placement class.
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::RowIids> {
+        self.partitions.first()
+            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))?
+            .row_iids(table)
+    }
+
     /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
     pub fn stats_seed(&self) -> Result<rtdb_value::id::StatsSeed> {
         self.partitions.first().map(Snapshot::stats_seed)
