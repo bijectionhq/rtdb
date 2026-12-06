@@ -163,8 +163,8 @@ impl PublicationStores for CutPublications {
 /// One flush cut's upload, taken from the head at its `FlushCut` and run off the writer: the frozen rows, the catalog
 /// they publish against, the seed their meta blooms hash under, and the publications and memory the upload runs in.
 pub(crate) struct CutUpload {
-    /// The cut's tip: the position its root covers.
-    through: u64,
+    /// The cut's tip: the version its root covers, the root's `frontier`.
+    frontier: u64,
     frozen: FrozenLive,
     catalog: Arc<BoundedCatalog>,
     seed: StatsSeed,
@@ -177,20 +177,21 @@ pub(crate) struct CutUpload {
     gate: Option<Arc<tokio::sync::Semaphore>>,
 }
 
-/// The `Publish` records of the cut whose root covers `through`, with the keyrings their objects are sealed under.
+/// The `Publish` records of the cut whose root covers the version `frontier`, with the keyrings their objects are sealed
+/// under.
 pub(crate) struct UploadedCut {
-    pub(super) through: u64,
+    pub(super) frontier: u64,
     pub(super) publications: Vec<Record>,
     pub(super) keys: Vec<Arc<PublicationKeys>>,
 }
 
 impl CutUpload {
     pub(super) fn new(
-        through: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
+        frontier: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
         store: Arc<dyn ObjectStore>, database: uuid::Uuid,
     ) -> Self {
         Self {
-            through, frozen, catalog, seed, publications, memory, store, database,
+            frontier, frozen, catalog, seed, publications, memory, store, database,
             #[cfg(test)]
             gate: None,
         }
@@ -208,14 +209,14 @@ impl CutUpload {
         let publications = if self.frozen.is_empty() && self.frozen.batches().is_empty() {
             Vec::new()
         } else {
-            let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
+            let tx_through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
-            let records = flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?;
+            let records = flush_cut(&self.frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-            rtdb_unit_store::unrooted::record(self.store.as_ref(), self.database, self.through, &keys).await?;
+            rtdb_unit_store::unrooted::record(self.store.as_ref(), self.database, self.frontier, &keys).await?;
             records.into_iter().map(Record::Publish).collect()
         };
-        Ok(UploadedCut { through: self.through, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
+        Ok(UploadedCut { frontier: self.frontier, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
     }
 }
 
@@ -414,7 +415,7 @@ impl FlushWriter<'_> {
     /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
     pub(super) async fn finish_cut(&mut self, writer_epoch: WriterEpoch, uploaded: UploadedCut) -> Result<Option<Lsn>> {
-        let Some(cut) = self.database.state().cut.clone().filter(|cut| cut.through() == uploaded.through) else { return Ok(None) };
+        let Some(cut) = self.database.state().cut.clone().filter(|cut| cut.through() == uploaded.frontier) else { return Ok(None) };
         let uploaded = self.absorbing_later_erases(uploaded).await?;
         for keys in &uploaded.keys {
             keys.publish().await?;

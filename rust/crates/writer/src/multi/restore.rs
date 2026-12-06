@@ -650,7 +650,8 @@ impl ForkHistory<'_> {
         } else if at_birth {
             return Err(missing_restore_evidence());
         } else {
-            let evidence = self.database.write_view().cut_evidence(position, Some(log)).await?
+            let view = self.database.write_view();
+            let evidence = view.cut_evidence(view.cut_lsn(position)?, Some(log)).await?
                 .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable", "The committed restore cut's seal is pending"))?;
             Some(RestoreCutProof::Exact(restore_seal(evidence)?))
         };

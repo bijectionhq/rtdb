@@ -318,7 +318,8 @@ impl RetainedForkSeals for NodeStorage {
     fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_log::writer_seal::WriterSeal>> {
         Box::pin(async move {
             let storage = self.databases.storage();
-            let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, Lsn(position)).await?;
+            let at = crate::lifecycle::parent_cut_lsn(position)?;
+            let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at).await?;
             Ok(kept.map(|(_, seal)| seal))
         })
     }

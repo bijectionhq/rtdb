@@ -590,12 +590,12 @@ impl Committed {
                 .map_err(|refusal| Anomaly::fault("rtdb/replay-removed", format!("The catalog refused a removal: {:?}", refusal.0)))?,
             // A drop the root folded records its own position on each table it named that holds statistics.
             CatalogEvent::DropSketches(tables) => {
-                let at = Pos(self.stream.version(lsn)?.0);
+                let at = self.stream.version(lsn)?;
                 let registry = catalog.table_catalog();
                 tables.iter().all(|dropped| registry.table_of(dropped.oid).and_then(|table| registry.metadata(table))
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
-            _ => matches!(catalog.step(Pos(self.stream.version(lsn)?.0), event),
+            _ => matches!(catalog.step(self.stream.version(lsn)?, event),
                 Err(rtdb_fold_persisted::pages::CatalogRefusal(rtdb_fold_persisted::table_catalog::Decision::AlreadyApplied))),
         })
     }
@@ -631,7 +631,7 @@ impl Committed {
 
     /// Steps the catalog, whose touched tables `make_resident` already loaded.
     fn step_catalog(&mut self, lsn: Lsn, event: CatalogEvent) -> Result<()> {
-        let at = Pos(self.stream.version(lsn)?.0);
+        let at = self.stream.version(lsn)?;
         let stepped = self.transactions.head().step(at, &event)?;
         self.transactions.rebase(stepped)
     }

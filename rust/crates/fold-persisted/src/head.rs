@@ -227,7 +227,7 @@ impl HeadState {
     /// A publication with a tail moves the rows of `(lo, hi]` into files. The live index absorbs them only once every
     /// table holding live rows at or below `hi` has published that tail: a flush cut appends one `Publish` per table,
     /// and absorbing on the first would hide the other tables' rows until theirs is folded.
-    /// Live positions are log positions, so `hi` is the transaction the cut ends at.
+    /// The live index is keyed by version and a tail is a version range, so `hi` is the transaction the cut ends at.
     pub fn step(&self, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
         let catalog = self.with_staged_allocations()?.step(at, event)
             .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;

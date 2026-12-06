@@ -488,6 +488,8 @@ impl BoundedCatalog {
         decision
     }
 
+    /// Folds `e` at `at`, the version of the record carrying it under the database's stream map: what the catalog then
+    /// covers. Each check below compares versions: an erase's own (`accepts_erase_position`), and a table floor.
     pub fn step(&self, at: Pos, e: &CatalogEvent) -> std::result::Result<Self, CatalogRefusal> {
         let mut next = self.clone();
         next.root.at = at;

@@ -179,7 +179,7 @@ impl CellLifecycle {
         let header = exact.genesis.header();
         if exact.genesis != asked.genesis
             || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
-                if exact.holds(logkeeper_contract::Lsn(cut.position))
+                if exact.holds(super::parent_cut_lsn(cut.position)?)
                     && asked.verifies_batch(&header)
                     && exact.reseals(&asked))
         {
@@ -297,7 +297,7 @@ impl CellLifecycle {
     }
 
     async fn cut_seal_for(&self, db: Db, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
-        let at = logkeeper_contract::Lsn(position);
+        let at = super::parent_cut_lsn(position)?;
         if let Some((genesis, seal)) = self.db_log(db).seal_holding(at).await.map_err(rtdb_log::log_error)? {
             return Ok(Some(rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }));
         }

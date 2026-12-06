@@ -1163,6 +1163,38 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: SHARD-v1 §8 and §11 F1 (engine audit A7); `dev/doc/db.allium` root publication.
 - mutation-controls: pass the root's `through` with a nonzero offset (`frontier = through + d`, `d > 0`, a table flushed at `frontier`), which must be judged complete; compare `flushed ≤ through` under that offset, which must fail.
 
+## SHARD-v1 F1: `accepts_erase_position` compares versions
+
+- status: todo
+- files: `rust/crates/fold-core/src/catalog/publish_step.rs` (`accepts_erase_position`, spec `erase_position_matches`), caller `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::step`, the `Erase` and `Revoke` arms), `rust/crates/tx/src/replay.rs` (`step_catalog`, which steps at `stream.version(lsn)`), `verification/verus/fold/laws.rs`, `verification/rtdb/link/areas/catalog_publish/Equivalences.lean`.
+- obligation: the catalog folds each event at the version of its record under the stream map, so `catalog`, `applying` and `erase` are all versions and `applying == erase` holds exactly when the erase's catalog event folds at its own transaction record. State the spec over versions, and add the split-stream form the engine audit A40 names for when the catalog folds at log positions: `accepts_erase_position(catalog_folded: Lsn, applying: Lsn, erase: Version, erase_lsn: Lsn) = catalog_folded <= applying && applying == erase_lsn`, with `erase_lsn = stream.lsn(erase)`. Prove that with an aligned map (`version = lsn + d`) the two forms agree, and that with `d = 0` the existing proof is the instance.
+- maps-to: SHARD-v1 §11 F1 (engine audit A39, A40); `dev/doc/db.allium` erasure.
+- mutation-controls: an aligned map with `d > 0` where the erase's own record folds the event (must accept); the same event folded one record later (must refuse); compare `applying` (an Lsn) with `erase` (a Version) under `d > 0`, which must fail the split-stream form.
+
+## SHARD-v1 F1: `expected_readiness` reads the head as a version
+
+- status: todo
+- files: `rust/crates/fold-core/src/ready.rs` (`readiness`, spec `expected_readiness`), `verification/verus/fold/projections.rs`, `verification/rtdb/link/areas/fold/Equivalences.lean`.
+- obligation: `cut` is a reader's version and `head` is the log head, a log position (engine audit A49). Restate the spec with `head` replaced by the head's frontier, `stream.version(head)`, so `Regressed`, `Fresh` and `Replaying` compare versions only. The function has no production caller yet: whoever wires it passes `stream.version(head)`. Prove that with `d = 0` the existing statement is the instance.
+- maps-to: SHARD-v1 §4 and §11 F1 (engine audit A49).
+- mutation-controls: an aligned map with `d > 0` and `cut = version(head)` (must be `Fresh` when linearizable); pass the raw `head` under `d > 0`, which must give `Regressed` and so fail.
+
+## SHARD-v1 F1: `may_acknowledge` names one coordinate
+
+- status: todo
+- files: `rust/crates/fold-core/src/ack.rs` (`may_acknowledge`), `verification/verus/fold/laws.rs`, `verification/rtdb/link/areas/fold/Equivalences.lean`.
+- obligation: `at`, `durable_through` and `applied_through` must be the same kind of coordinate. Acknowledgement is of a record, so state them as log positions (`durable_through` is the log's durable Lsn), and add the version form a receipt reads, `may_acknowledge(stream.lsn(v)?, ..)`, which refuses a version with no record (`None`). The function has no production caller yet. Prove that with `d = 0` both forms equal the existing spec.
+- maps-to: SHARD-v1 §11 F1.
+- mutation-controls: a version below the map's offset (no record), which must refuse; mix a version `at` with an Lsn `durable_through` under `d > 0`, which must fail.
+
+## SHARD-v1 F1: `grant_aligned_is_reserve` (base case for the sequencer lane)
+
+- status: todo
+- files: `rust/crates/tx/src/replay.rs` (`StreamMap`, `check_aligned`, `own_lsn`), `rust/crates/writer/src/multi.rs` (`Writer::frame`, `Writer::took`), `rust/crates/writer/src/multi/pipeline.rs` (`Authority.next`, `plan`).
+- obligation: at N = 1 a version grant is the reservation of the next record: with an aligned map, the version `Writer::frame` takes is `stream.version(self.next)`, `took` advances `self.next` past `stream.own_lsn(terminal or position)`, and `check_aligned` holds for every frame. So a grant of `[v, v + k)` to the only shard equals reserving the records `[own_lsn(v), own_lsn(v) + k)`. This is the base case the grant allocation (engine audit A2, A3, A17) must reduce to; it does not exist yet, and the lane that adds grants proves this first.
+- maps-to: SHARD-v1 §6 and §11 F1, F2 (engine audit A1–A3, A17).
+- mutation-controls: a frame whose position is not `stream.version(self.next)` (must fail `check_aligned`); a grant that skips a version at N = 1 (must not equal a reservation).
+
 ## Placed rows are keyed alike by the decision and by staging
 
 - status: todo

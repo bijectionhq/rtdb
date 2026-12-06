@@ -6,7 +6,7 @@
 
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Lsn, Refusal};
+use logkeeper_contract::Refusal;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_tx::transact::{Receipt, Transact};
 use rtdb_tx::adapter_request::AdapterHandoff;
@@ -86,7 +86,7 @@ impl WriteView<'_> {
         let state = self.database.state();
         let at = state.stream.lsn(rtdb_value::position::Version(position)).ok_or_else(frame_unavailable)?;
         if at > state.head { return Err(frame_unavailable()); }
-        self.adapter_cut_evidence(at.0).await?.map(|(digest, _)| digest).ok_or_else(frame_unavailable)
+        self.cut_evidence(at, None).await?.map(|(digest, _)| digest).ok_or_else(frame_unavailable)
     }
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
@@ -103,15 +103,15 @@ impl WriteView<'_> {
         Ok(Some(WriterSeal { genesis, seal: Some(seal) }))
     }
 
-    /// The seal of the batch holding `position`, with the genesis needed to verify it after a drop.
+    /// The seal of the batch holding the cut at version `position`, with the genesis needed to verify it after a drop.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)); };
-        let at = Lsn(position);
+        let at = self.cut_lsn(position)?;
+        let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(at).await?.map(|(_, seal)| seal)); };
         if at > self.database.state().head {
             return Ok(None);
         }
         let stand = seat.stand();
-        let Some(holding) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)); };
+        let Some(holding) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(self.kept_cut(at).await?.map(|(_, seal)| seal)); };
         let sealed = |seal| Ok(Some(WriterSeal { genesis: holding.genesis.clone(), seal: Some(seal) }));
         let failed = |error| Err(rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)));
         match seat.writer.committed_seal_holding(at).await {
@@ -121,7 +121,7 @@ impl WriteView<'_> {
         }
         match seat.log.segments.seal_holding(holding, at).await {
             Ok(seal) => sealed(seal),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(self.kept_cut(at).await?.map(|(_, seal)| seal)),
             Err(error) => failed(error),
         }
     }

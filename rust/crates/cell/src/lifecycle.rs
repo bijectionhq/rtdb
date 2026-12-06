@@ -65,6 +65,12 @@ mod suspend;
 mod terminal;
 mod wake;
 
+/// The record a parent's cut at version `position` ends at. A parent's log is read here without opening the database,
+/// so without its stream map; until a split records one (SHARD-v1 §11 F2), every stream is aligned at offset zero.
+pub(crate) fn parent_cut_lsn(position: u64) -> Result<logkeeper_contract::Lsn> {
+    rtdb_tx::replay::StreamMap::NEVER_SPLIT.own_lsn(rtdb_value::position::Version(position))
+}
+
 /// A park as the suspension register reads it: the parked head, the exact seal of its cut, the digest of the frame
 /// there, `None` at position zero, and, for a suspended writer's park, the head from which it read every record up to
 /// the parked one and found each erasure.

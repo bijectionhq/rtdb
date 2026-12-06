@@ -221,7 +221,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = self\\.cut_segment\\(at\\)\\.await\\?\\s*&& let Some\\(seal\\) = Self::original_batch_seal\\(log, &segment, at\\)\\.await\\?\\s*\\{\\s*return Ok\\(Some\\(WriterSeal \\{ genesis: segment\\.genesis, seal: Some\\(seal\\) \\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(position\\)\\.await\\?\\.map\\(\\|\\(_, seal\\)\\| seal\\)\\)",
+        "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = self\\.cut_segment\\(at\\)\\.await\\?\\s*&& let Some\\(seal\\) = Self::original_batch_seal\\(log, &segment, at\\)\\.await\\?\\s*\\{\\s*return Ok\\(Some\\(WriterSeal \\{ genesis: segment\\.genesis, seal: Some\\(seal\\) \\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|\\(_, seal\\)\\| seal\\)\\)",
         "the pack lands before the segment key is released": "let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?let pack = archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, options\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;"
       }
     },

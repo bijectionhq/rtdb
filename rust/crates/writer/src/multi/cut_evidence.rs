@@ -23,20 +23,27 @@ impl WriteView<'_> {
     /// Reads a retained frame's stable digest and original seal.
     /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
-        self.cut_evidence(position, None).await
+        self.cut_evidence(self.cut_lsn(position)?, None).await
     }
 
-    pub(super) async fn cut_evidence(&self, position: u64, parked: Option<&DatabaseLog>) -> Result<Option<([u8; 32], WriterSeal)>> {
+    /// The record a cut at version `position` ends at, through the database's stream map: a seal and a frame are
+    /// held by log position (SHARD-v1 §11 F1).
+    pub(super) fn cut_lsn(&self, position: u64) -> Result<Lsn> {
+        self.database.state().stream.own_lsn(rtdb_value::position::Version(position))
+    }
+
+    /// The evidence of the cut ending at the record `at`.
+    pub(super) async fn cut_evidence(&self, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<([u8; 32], WriterSeal)>> {
         let state = self.database.state();
-        let at = Lsn(position);
         if (at < state.log_floor || self.database.db_log.seat().is_none())
-            && let Some(kept) = self.kept_cut(position).await?
+            && let Some(kept) = self.kept_cut(at).await?
         {
             return Ok(Some(kept));
         }
         if at > state.head {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
+        // Both are log positions: the predecessor root's `through`, and the record the cut ends at.
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0);
         let committed = at.0 > inherited_through;
         let holding = match (self.cut_segment(at).await?, parked) {
@@ -55,25 +62,26 @@ impl WriteView<'_> {
             }
         }
         // A drop can publish the pack while a read of its segment is in flight.
-        if let Some(kept) = self.kept_cut(position).await? {
+        if let Some(kept) = self.kept_cut(at).await? {
             return Ok(Some(kept));
         }
         if committed { return Ok(None); }
         // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
         Err(Anomaly::new(AnomalyCategory::NotFound, CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
-            .with_context("position", position.into()))
+            .with_context("position", at.0.into()))
     }
 
-    pub(super) async fn kept_cut(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
+    pub(super) async fn kept_cut(&self, at: Lsn) -> Result<Option<([u8; 32], WriterSeal)>> {
         let options = &self.database.options;
-        read_kept_cut(self.database.store.as_ref(), &options.domain, options.database, Lsn(position)).await
+        read_kept_cut(self.database.store.as_ref(), &options.domain, options.database, at).await
     }
 
-    /// The seal originally stored with the append. A re-sign can change the signed commit watermark.
+    /// The seal originally stored with the append of the cut at version `position`. A re-sign can change the signed
+    /// commit watermark.
     pub(super) async fn original_cut_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        let at = Lsn(position);
+        let at = self.cut_lsn(position)?;
         if at < self.database.state().log_floor
-            && let Some((_, seal)) = self.kept_cut(position).await?
+            && let Some((_, seal)) = self.kept_cut(at).await?
         {
             return Ok(Some(seal));
         }
@@ -82,7 +90,7 @@ impl WriteView<'_> {
         {
             return Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(seal) }));
         }
-        Ok(self.kept_cut(position).await?.map(|(_, seal)| seal))
+        Ok(self.kept_cut(at).await?.map(|(_, seal)| seal))
     }
 
     async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef)>> {
