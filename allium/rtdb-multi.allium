@@ -1339,7 +1339,9 @@ rule DisposeNativeApplication {
 -- A seal that loses to an annex-only CAS retries at the newer version and carries that annex forward.
 -- A pending restore remains private until its exposure CAS publishes its Restored evidence.
 -- Split ranges expose their immutable parent tail before either child begins. A watcher drains the parent through that tail before consuming either child.
--- A pool watch reads only the ranges intersecting its requested keys and the matching intervals of each keeper's feed.
+-- A pool watch reads intersecting feed shards and addresses each selected shard's ranked keeper owners.
+-- The cursor records its shard, issuing owner, generation and exclusive sequence.
+-- Owner fallback retries the same cursor. An expired position requires agreement by the live owners of that shard.
 -- A feed position samples the published tails of those head ranges and each keeper's current generation and sequence.
 -- A node reuses a versioned keeper membership observation across requests.
 -- A keeper whose hint expires leaves the source vector.

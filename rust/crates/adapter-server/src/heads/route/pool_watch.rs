@@ -1,14 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use logkeeper_contract::{
-    BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
+    AdvanceStream, BatchSeal, CheckpointEvidence, FeedKey, FeedKeyRange, KeeperId, OwnerCursor, Scope, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
     Versioned,
 };
 use prost::Message;
 
 use crate::protocol::seal_evidence::decode;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
+use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
 use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
 use rtdb_cell::grant_roots::GrantSource;
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
@@ -141,10 +141,8 @@ impl PoolWatch {
         grant.admit_capability(node, self.pool.as_str(), target, &self.clock).await.map_err(|error| refusal(&error))
     }
 
-    async fn keepers(&self, watch: &dyn KeeperWatch) -> Reply<BTreeSet<u128>> {
-        let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
-        Ok(watch.watch_keepers(now).await.map_err(|error| refusal(&error))?
-            .into_iter().map(|keeper| keeper.0).collect())
+    fn membership_time(&self) -> u64 {
+        u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default()
     }
 
     pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, mut request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
@@ -182,8 +180,7 @@ impl PoolWatch {
             let mut read_any = false;
             let mut full = false;
             loop {
-                let selection = database.map(|db| (db, changes.cursor(cursors, db.as_bytes())));
-                let mut sources = self.sources(node, &log, &ranges, &position, selection).await?;
+                let mut sources = self.sources(node, &log, &ranges, &position, database.is_some()).await?;
                 let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, cursors, &mut changes);
                 let drain = page::drain(&mut sources, position.next_source, &mut context, |context, entry| Box::pin(async move {
                     let (watch, node, log, grant, capability, ranges, database, cursors, changes) = context;
@@ -219,8 +216,8 @@ impl PoolWatch {
                         Some(Position::Head { shard, sequence, through }) => {
                             position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through, replay_base: None });
                         }
-                        Some(Position::Keeper { keeper, range, cursor }) => {
-                            position.keeper_streams.push(keeper_cursor(&Bytes::copy_from_slice(&keeper.to_be_bytes()), &range, &cursor));
+                        Some(Position::Keeper { range, cursor }) => {
+                            position.keeper_streams.push(keeper_cursor(&range, &cursor));
                         }
                         None => {}
                     }
@@ -255,61 +252,32 @@ impl PoolWatch {
 
     async fn sources(
         &self, node: &NodeHeads, log: &PoolWatchLog, ranges: &[FeedInterval], prior: &proto::PoolWatchPosition,
-        selection: Option<(uuid::Uuid, Option<&proto::PoolWatchDatabaseCursor>)>,
+        for_database: bool,
     ) -> Reply<Vec<PageSource>> {
-        let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
-        let heads = match selection {
-            Some(_) => log.heads_for_key(&ranges[0], &cursors, PER_SOURCE).await,
-            None => log.heads(ranges, &cursors, PER_SOURCE).await,
-        }.map_err(head_feed_refusal)?;
-        let watch = node.access.keeper_watch();
-        let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
-            let mut keepers = BTreeSet::new();
-            let address = rtdb_log::log_address::db_ref(log.scope(), db);
-            if let Some(cursor) = cursor && let Some(Head::Hot { genesis, .. }) = cursor_head(log, &address, cursor)? {
-                keepers.extend(genesis.members.iter().map(|member| member.keeper.0));
-            }
-            for change in heads.iter().flat_map(|page| &page.entries).filter(|change| change.db == address) {
-                if let Some(observed) = &change.head && let Head::Hot { genesis, .. } = &observed.head.value {
-                    if !log.verify_head(&address, observed) { return Err(incomplete()); }
-                    keepers.extend(genesis.members.iter().map(|member| member.keeper.0));
-                }
-            }
-            keepers
+        let cursors = prior.head_shards.iter()
+            .filter(|cursor| !for_database || rtdb_log::head_feed::valid_shard(&cursor.shard))
+            .map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
+        let heads = if for_database {
+            log.heads_for_key(&ranges[0], &cursors, PER_SOURCE).await
         } else {
-            match watch {
-                Some(watch) => self.keepers(watch).await?,
-                None => BTreeSet::new(),
-            }
-        };
+            log.heads(ranges, &cursors, PER_SOURCE).await
+        }.map_err(head_feed_refusal)?;
+        let queries = owner_queries(heads.iter().map(|page| page.shard.as_str()), ranges);
         let mut sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
-
-        if keepers.is_empty() { return Ok(sources); }
-        let watch = watch.ok_or_else(|| refusal(&keeper_refusal(logkeeper_contract::Refusal::Unreachable)))?;
-        let pages = stream::iter(keepers)
-            .map(|keeper| async move {
-                let id = Bytes::copy_from_slice(&keeper.to_be_bytes());
-                let intervals: Vec<_> = ranges.iter().map(|range| {
-                    let cursor = prior.keeper_streams.iter().filter(|cursor| cursor.keeper_id == id).filter_map(|cursor| {
-                        let covered = interval(cursor.interval.as_ref()?);
-                        (covered.covers(range)).then_some((covered, KeeperWatchCursor {
-                            generation: u128_of(&cursor.generation)?,
-                            sequence: cursor.sequence,
-                        }))
-                    }).max_by_key(|(_, cursor)| cursor.sequence);
-                    KeeperWatchInterval { range: range.clone(), cursor }
-                }).collect();
-                let pages = watch.watch_advances(log.scope(), PoolKeeperId(keeper), &intervals, PER_SOURCE)
+        let Some(watch) = node.access.keeper_watch() else { return Ok(sources) };
+        let now = self.membership_time();
+        let mut pages = stream::iter(queries)
+            .map(|(shard, range)| async move {
+                let stream = AdvanceStream { scope: log.scope().clone(), range: keeper_range(&shard)? };
+                let cursor = saved_owner(prior, &stream, &range);
+                let page = watch.watch_advances(&stream, cursor.as_ref(), &keeper_range(&range)?, PER_SOURCE, now)
                     .await.map_err(|error| match error {
-                        KeeperWatchError::Retired { interval, floor } => keeper_expired(&id, &interval, &floor),
-                        KeeperWatchError::Refused(error) => refusal(&keeper_refusal(error)),
+                        logkeeper_contract::Refusal::CursorExpired { floor } => keeper_expired(&range, &floor),
+                        error => refusal(&keeper_refusal(error)),
                     })?;
-                if pages.len() != intervals.len() { return Err(incomplete()); }
-                Ok(pages.into_iter().zip(intervals).map(|(page, interval)| {
-                    PageSource::keeper(keeper, interval.range, interval.cursor.map(|(_, cursor)| cursor), page, PER_SOURCE)
-                }).collect::<Vec<_>>())
-            }).buffered(IN_FLIGHT).collect::<Vec<Reply<Vec<PageSource>>>>().await;
-        for page in pages { sources.extend(page?); }
+                Ok::<_, Reason>(PageSource::keeper(range, cursor, page, PER_SOURCE))
+            }).buffered(IN_FLIGHT);
+        while let Some(page) = pages.next().await { sources.push(page?); }
         Ok(sources)
     }
 
@@ -637,9 +605,64 @@ fn interval(range: &proto::FeedKeyInterval) -> FeedInterval {
     FeedInterval { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) }
 }
 
-fn keeper_cursor(id: &Bytes, range: &FeedInterval, cursor: &KeeperWatchCursor) -> proto::KeeperFeedCursor {
+fn owner_queries<'a>(
+    shards: impl IntoIterator<Item = &'a str>, ranges: &[FeedInterval],
+) -> Vec<(FeedInterval, FeedInterval)> {
+    use rtdb_log::head_feed::{shard_interval, valid_shard};
+
+    let shards: BTreeSet<_> = shards.into_iter().filter(|shard| valid_shard(shard)).collect();
+    shards.iter()
+        .filter(|shard| !shards.contains(format!("{shard}0").as_str()) && !shards.contains(format!("{shard}1").as_str()))
+        .filter_map(|shard| shard_interval(shard))
+        .flat_map(|shard| ranges.iter().filter_map(move |range| {
+            let selected = shard.intersect(range)?;
+            Some((shard.clone(), selected))
+        }))
+        .collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+fn keeper_range(range: &FeedInterval) -> Reply<FeedKeyRange> {
+    let start = FeedKey::new(range.start.clone()).ok_or_else(incomplete)?;
+    let end = range.end.as_ref().map(|end| FeedKey::new(end.clone()).ok_or_else(incomplete)).transpose()?;
+    Ok(FeedKeyRange { start, end })
+}
+
+fn owner_cursor(scope: &Scope, cursor: &proto::KeeperFeedCursor) -> Option<OwnerCursor> {
+    let shard = keeper_range(&interval(cursor.shard.as_ref()?)).ok()?;
+    Some(OwnerCursor {
+        stream: AdvanceStream { scope: scope.clone(), range: shard },
+        owner: KeeperId(u128_of(&cursor.owner_id)?),
+        generation: u128_of(&cursor.generation)?,
+        seq: cursor.seq,
+    })
+}
+
+fn saved_owner(prior: &proto::PoolWatchPosition, stream: &AdvanceStream, range: &FeedInterval) -> Option<OwnerCursor> {
+    let mut best: Option<OwnerCursor> = None;
+    for wire in &prior.keeper_streams {
+        if !wire.interval.as_ref().is_some_and(|covered| interval(covered).covers(range)) {
+            continue;
+        }
+        let Some(cursor) = owner_cursor(&stream.scope, wire) else { continue };
+        if cursor.stream.range.covers(&stream.range)
+            && best.as_ref().is_none_or(|held| held.stream.range.covers(&cursor.stream.range))
+        {
+            best = Some(cursor);
+        }
+    }
+    best
+}
+
+fn keeper_cursor(range: &FeedInterval, cursor: &OwnerCursor) -> proto::KeeperFeedCursor {
+    let shard = &cursor.stream.range;
     proto::KeeperFeedCursor {
-        keeper_id: id.clone(), generation: Bytes::copy_from_slice(&cursor.generation.to_be_bytes()), sequence: cursor.sequence,
+        owner_id: Bytes::copy_from_slice(&cursor.owner.0.to_be_bytes()),
+        generation: Bytes::copy_from_slice(&cursor.generation.to_be_bytes()),
+        seq: cursor.seq,
+        shard: Some(proto::FeedKeyInterval {
+            start: shard.start.as_bytes().to_vec().into(),
+            end: shard.end.as_ref().map(|end| end.as_bytes().to_vec().into()),
+        }),
         interval: Some(proto::FeedKeyInterval { start: range.start.clone().into(), end: range.end.clone().map(Into::into) }),
     }
 }
@@ -656,9 +679,9 @@ fn head_feed_refusal(error: HeadFeedError) -> Reason {
     }
 }
 
-fn keeper_expired(id: &Bytes, interval: &FeedInterval, floor: &KeeperWatchCursor) -> Reason {
+fn keeper_expired(interval: &FeedInterval, floor: &OwnerCursor) -> Reason {
     Reason::CursorExpired(proto::refusal::CursorExpired {
-        keeper_feed_floor: Some(keeper_cursor(id, interval, floor)),
+        keeper_feed_floor: Some(keeper_cursor(interval, floor)),
         ..Default::default()
     })
 }
@@ -679,14 +702,50 @@ mod page_changes_tests {
     fn keeper_expiry_names_its_interval_and_exclusive_floor() {
         let id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
         let range = FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
-        let refusal = keeper_expired(&id, &range, &KeeperWatchCursor { generation: 9, sequence: 42 });
+        let scope = Scope {
+            cell: logkeeper_contract::CellId::new("cell").unwrap(),
+            pool: logkeeper_contract::PoolId::new("pool").unwrap(),
+        };
+        let stream = AdvanceStream { scope: scope.clone(), range: keeper_range(&range).unwrap() };
+        let cursor = OwnerCursor { stream, owner: KeeperId(7), generation: 9, seq: 42 };
+        let refusal = keeper_expired(&range, &cursor);
         let Reason::CursorExpired(expired) = refusal else { panic!("expected cursor expiry") };
         assert_eq!(expired.floor, None);
         let floor = expired.keeper_feed_floor.unwrap();
-        assert_eq!(floor.keeper_id, id);
-        assert_eq!(u128_of(&floor.generation), Some(9));
-        assert_eq!(floor.sequence, 42);
+        assert_eq!(floor.owner_id, id);
+        assert_eq!(owner_cursor(&scope, &floor), Some(cursor));
         assert_eq!(interval(floor.interval.as_ref().unwrap()), range);
+    }
+
+    #[test]
+    fn owner_queries_address_only_intersecting_leaves() {
+        let selection = FeedInterval { start: b"a".to_vec(), end: Some(b"aa".to_vec()) };
+        let queries = owner_queries(["61", "610", "611", "62"], std::slice::from_ref(&selection));
+        assert_eq!(queries, vec![
+            (FeedInterval { start: b"a".to_vec(), end: Some(b"a\0".to_vec()) },
+                FeedInterval { start: b"a".to_vec(), end: Some(b"a\0".to_vec()) }),
+            (FeedInterval { start: b"a\0".to_vec(), end: Some(b"b".to_vec()) },
+                FeedInterval { start: b"a\0".to_vec(), end: Some(b"aa".to_vec()) }),
+        ]);
+    }
+
+    #[test]
+    fn narrower_selection_sends_the_saved_parent_owner_and_position() {
+        let scope = Scope {
+            cell: logkeeper_contract::CellId::new("cell").unwrap(),
+            pool: logkeeper_contract::PoolId::new("pool").unwrap(),
+        };
+        let parent = FeedInterval::root(b'a');
+        let child = FeedInterval { start: b"aa".to_vec(), end: Some(b"az".to_vec()) };
+        let held = OwnerCursor {
+            owner: KeeperId(17), seq: 315, generation: 900,
+            stream: AdvanceStream { scope: scope.clone(), range: keeper_range(&parent).unwrap() },
+        };
+        let prior = proto::PoolWatchPosition {
+            keeper_streams: vec![keeper_cursor(&parent, &held)], ..Default::default()
+        };
+        let stream = AdvanceStream { scope, range: keeper_range(&child).unwrap() };
+        assert_eq!(saved_owner(&prior, &stream, &child), Some(held));
     }
 
     #[test]

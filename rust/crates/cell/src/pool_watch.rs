@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
+use logkeeper_contract::{AdvanceStream, BatchSeal, FeedKeyRange, OwnerCursor, DbRef, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 use rtdb_log::head_feed::{HeadReplayPage, HeadReplayPlan, HeadReplayPoint, HeadReplayTail, HeadSnapshotCursor, HeadSnapshotPage};
 pub use rtdb_log::scoped_head::HeadObservation;
@@ -11,14 +11,13 @@ use {rtdb_value::error::Result, rtdb_log::{feed_key::FeedInterval, writer_seal::
 
 #[async_trait::async_trait]
 pub trait KeeperWatch: Send + Sync {
-    async fn watch_keepers(&self, now: u64) -> Result<Vec<PoolKeeperId>>;
-
-    async fn watch_keeper_tail(&self, scope: &Scope, keeper: PoolKeeperId)
-        -> logkeeper_contract::ReadResult<KeeperWatchCursor>;
+    async fn watch_owner_tail(&self, stream: &AdvanceStream, now: u64)
+        -> logkeeper_contract::ReadResult<OwnerCursor>;
 
     async fn watch_advances(
-        &self, scope: &Scope, keeper: PoolKeeperId, intervals: &[KeeperWatchInterval], limit: usize,
-    ) -> std::result::Result<Vec<KeeperWatchPage>, KeeperWatchError>;
+        &self, stream: &AdvanceStream, cursor: Option<&OwnerCursor>, interval: &FeedKeyRange,
+        limit: usize, now: u64,
+    ) -> logkeeper_contract::ReadResult<KeeperWatchPage>;
 }
 
 pub struct PoolWatchLog {
@@ -211,17 +210,6 @@ pub enum WatchTime {
     Missing,
 }
 
-#[derive(Clone, Copy)]
-pub struct KeeperWatchCursor {
-    pub generation: u128,
-    pub sequence: u64,
-}
-
-pub struct KeeperWatchInterval {
-    pub range: FeedInterval,
-    pub cursor: Option<(FeedInterval, KeeperWatchCursor)>,
-}
-
 pub struct KeeperWatchEntry {
     pub sequence: u64,
     pub feed_key: bytes::Bytes,
@@ -232,15 +220,8 @@ pub struct KeeperWatchEntry {
 
 pub struct KeeperWatchPage {
     pub entries: Vec<KeeperWatchEntry>,
-    pub next: KeeperWatchCursor,
+    pub next: OwnerCursor,
 }
-
-pub enum KeeperWatchError {
-    Retired { interval: FeedInterval, floor: KeeperWatchCursor },
-    Refused(logkeeper_contract::Refusal),
-}
-
-pub use logkeeper_contract::KeeperId as PoolKeeperId;
 
 pub mod page;
 pub mod row_feed;
@@ -267,11 +248,14 @@ pub fn seal_step(
         });
     }
     if let Some((_, before)) = prior.filter(|(previous, _)| previous.id() == genesis.id()) {
+        // The same segment, end and commit is already reflected in the held cut.
         if seal.reseals(&before) {
             return Ok(if seal.commit > before.commit { SealStep::Advance } else { SealStep::Duplicate });
         }
-        if seal.last <= before.previous_last { return Ok(SealStep::Duplicate); }
         if seal.links_onto(&before) { return Ok(SealStep::Advance); }
+        if seal.last < before.previous_last || seal.last == before.previous_last && seal.chain == before.previous {
+            return Ok(SealStep::Duplicate);
+        }
         if seal.previous_last > before.last { return Ok(SealStep::Wait); }
         return Err(IncompleteHistory);
     }

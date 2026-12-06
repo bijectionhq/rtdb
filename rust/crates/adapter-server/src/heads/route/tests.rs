@@ -522,6 +522,11 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     };
     let mut entry = KeeperWatchEntry { sequence: 1, feed_key: genesis.feed_key.clone().into(), genesis, seal, encoded_bytes: 0 };
     assert_eq!(seal_step(&log, &cursor, &entry), Ok(SealStep::Advance));
+    let consumed = proto::PoolWatchDatabaseCursor {
+        last: Some(crate::protocol::seal_evidence::seal_evidence(&entry.genesis, Some(&seal), proto::SealKind::Covering)),
+        ..cursor.clone()
+    };
+    assert_eq!(seal_step(&log, &consumed, &entry), Ok(SealStep::Duplicate));
     entry.seal.chain[3] ^= 1;
     assert_eq!(seal_step(&log, &cursor, &entry), Err(Reason::IncompleteHistory(Empty {})));
     entry.seal = seal;
@@ -774,8 +779,8 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     assert!(empty.changes.is_empty());
     assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
     let keeper = proto::KeeperFeedCursor {
-        keeper_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]), sequence: 10,
-        interval: intervals.first().cloned(),
+        owner_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]), seq: 10,
+        interval: intervals.first().cloned(), shard: intervals.first().cloned(),
     };
     assert_eq!(backend.pool_head_replay(proto::PoolHeadReplayRequest { keeper_floor: Some(keeper), ..replay.clone() }).await,
         Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "rtdb.adapter/replay-keeper-floor".into() })));

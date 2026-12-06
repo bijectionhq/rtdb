@@ -4,7 +4,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_auth::{CapabilityAdmission, Clock as _, VerifiedWorkloadGrant};
 use rtdb_cell::pool_watch::{
-    ChangeKind, PoolKeeperId, PoolWatchLog,
+    ChangeKind, PoolWatchLog,
     page::{self, Applied, Drain, Entry, PageSource, Position},
     row_feed::{RowChangesOutcome, RowDelta, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor, matches_row_selections},
 };
@@ -132,22 +132,16 @@ impl PoolWatch {
         let heads = log.head_tails(ranges).await.map_err(head_feed_refusal)?;
         let mut keeper_streams = Vec::new();
         if let Some(watch) = node.access.keeper_watch() {
-            let scope = log.scope();
-            let keepers = stream::iter(self.keepers(watch).await?)
-                .map(|keeper| async move {
-                    let cursor = watch
-                        .watch_keeper_tail(scope, PoolKeeperId(keeper))
-                        .await
-                        .map_err(|error| refusal(&rtdb_cell::head_access::keeper_refusal(error)))?;
-                    Ok((Bytes::copy_from_slice(&keeper.to_be_bytes()), cursor))
-                })
-                .buffered(IN_FLIGHT)
-                .collect::<Vec<Reply<_>>>()
-                .await;
-            for keeper in keepers {
-                let (id, cursor) = keeper?;
-                keeper_streams.extend(ranges.iter().map(|range| keeper_cursor(&id, range, &cursor)));
-            }
+            let now = self.membership_time();
+            let queries = owner_queries(heads.iter().map(|tail| tail.shard.as_str()), ranges);
+            let mut owners = stream::iter(queries)
+                .map(|(shard, range)| async move {
+                    let stream = AdvanceStream { scope: log.scope().clone(), range: keeper_range(&shard)? };
+                    let cursor = watch.watch_owner_tail(&stream, now).await
+                        .map_err(|error| refusal(&keeper_refusal(error)))?;
+                    Ok::<_, Reason>(keeper_cursor(&range, &cursor))
+                }).buffered(IN_FLIGHT);
+            while let Some(cursor) = owners.next().await { keeper_streams.push(cursor?); }
         }
         Ok(proto::PoolWatchPosition {
             cell: node.access.cell().into(),
@@ -353,7 +347,7 @@ impl PoolWatch {
         let mut full = false;
 
         loop {
-            let mut sources = match self.sources(node, &log, &ranges, &position, None).await {
+            let mut sources = match self.sources(node, &log, &ranges, &position, false).await {
                 Ok(sources) => sources,
                 Err(Reason::CursorExpired(_)) => {
                     let baseline = self
@@ -531,12 +525,8 @@ impl PoolWatch {
                     Some(Position::Head { shard, sequence, through }) => {
                         position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through, replay_base: None });
                     }
-                    Some(Position::Keeper { keeper, range, cursor }) => {
-                        position.keeper_streams.push(keeper_cursor(
-                            &Bytes::copy_from_slice(&keeper.to_be_bytes()),
-                            &range,
-                            &cursor,
-                        ));
+                    Some(Position::Keeper { range, cursor }) => {
+                        position.keeper_streams.push(keeper_cursor(&range, &cursor));
                     }
                     None => {}
                 }

@@ -228,23 +228,44 @@ impl LogkeeperLogs {
 
 #[async_trait::async_trait]
 impl pool_watch::KeeperWatch for LogkeeperLogs {
-    async fn watch_keepers(&self, now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> {
-        self.hint_membership.live(&self.hint_registers, self.directory.discovery(), self.cell_id.as_str(), &self.zones, now).await
-    }
-
-    async fn watch_keeper_tail(&self, scope: &Scope, keeper: pool_watch::PoolKeeperId)
-        -> logkeeper_contract::ReadResult<pool_watch::KeeperWatchCursor>
+    async fn watch_owner_tail(&self, stream: &logkeeper_contract::AdvanceStream, now: u64)
+        -> logkeeper_contract::ReadResult<logkeeper_contract::OwnerCursor>
     {
-        let log = self.tier.log(&scope.pool).map_err(|_| logkeeper_contract::Refusal::Unreachable)?;
-        watch::keeper_tail(log.as_ref(), scope, keeper).await
+        use logkeeper_contract::{PoolFeed, Refusal};
+        let log = self.tier.log(&stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
+        let owners = self.advance_owners(stream, now).await.map_err(|_| Refusal::Unreachable)?;
+        log.advance_position(stream, &owners).await
     }
 
     async fn watch_advances(
-        &self, scope: &Scope, keeper: pool_watch::PoolKeeperId,
-        intervals: &[pool_watch::KeeperWatchInterval], limit: usize,
-    ) -> std::result::Result<Vec<pool_watch::KeeperWatchPage>, pool_watch::KeeperWatchError> {
-        let log = self.tier.log(&scope.pool).map_err(|_| pool_watch::KeeperWatchError::Refused(logkeeper_contract::Refusal::Unreachable))?;
-        watch::advances(log.as_ref(), scope, keeper, intervals, limit).await
+        &self, stream: &logkeeper_contract::AdvanceStream, cursor: Option<&logkeeper_contract::OwnerCursor>,
+        interval: &logkeeper_contract::FeedKeyRange, limit: usize, now: u64,
+    ) -> logkeeper_contract::ReadResult<pool_watch::KeeperWatchPage> {
+        use logkeeper_contract::{PoolFeed, Refusal};
+        let log = self.tier.log(&stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
+        let owners = self.advance_owners(stream, now).await.map_err(|_| Refusal::Unreachable)?;
+        let page = log.advances(stream, &owners, cursor, interval, limit).await?;
+        Ok(pool_watch::KeeperWatchPage {
+            entries: page.entries.into_iter().map(|entry| {
+                let evidence = entry.advance.evidence;
+                pool_watch::KeeperWatchEntry {
+                    encoded_bytes: evidence.genesis.bytes().len() + evidence.feed_key.as_bytes().len()
+                        + logkeeper_contract::BATCH_SEAL_BYTES,
+                    sequence: entry.seq, feed_key: evidence.feed_key.into(), genesis: evidence.genesis, seal: evidence.seal,
+                }
+            }).collect(),
+            next: page.next,
+        })
+    }
+}
+
+impl LogkeeperLogs {
+    async fn advance_owners(&self, stream: &logkeeper_contract::AdvanceStream, now: u64)
+        -> Result<Vec<logkeeper_contract::KeeperId>>
+    {
+        self.hint_membership.owners(
+            &self.hint_registers, self.directory.discovery(), self.cell_id.as_str(), &self.zones, now, stream,
+        ).await
     }
 }
 

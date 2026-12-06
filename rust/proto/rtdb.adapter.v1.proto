@@ -1263,11 +1263,15 @@ message HeadFeedCursor {
 }
 
 message KeeperFeedCursor {
-  bytes keeper_id = 1;
-  // The keeper's durable 16-byte feed generation. The sequence is scoped to the pool.
-  bytes generation = 2;
-  uint64 sequence = 3;
-  FeedKeyInterval interval = 4;
+  reserved 1 to 4;
+  reserved "keeper_id", "sequence";
+  // The issuing keeper and its durable stream generation.
+  bytes owner_id = 5;
+  bytes generation = 6;
+  uint64 seq = 7;
+  // The complete owner stream shard and the part covered by the watch.
+  FeedKeyInterval shard = 8;
+  FeedKeyInterval interval = 9;
 }
 
 message PoolWatchDatabaseCursor {

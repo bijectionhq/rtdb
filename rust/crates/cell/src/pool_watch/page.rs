@@ -1,10 +1,10 @@
 use std::collections::VecDeque;
 
 use bytes::Bytes;
-use logkeeper_contract::DbRef;
+use logkeeper_contract::{DbRef, OwnerCursor};
 use rtdb_log::feed_key::FeedInterval;
 
-use super::{HeadChange, HeadFeedPage, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchPage};
+use super::{HeadChange, HeadFeedPage, KeeperWatchEntry, KeeperWatchPage};
 
 pub enum Entry {
     Head(HeadChange),
@@ -31,12 +31,12 @@ impl Entry {
 
 pub enum Position {
     Head { shard: String, sequence: u64, through: u64 },
-    Keeper { keeper: u128, range: FeedInterval, cursor: KeeperWatchCursor },
+    Keeper { range: FeedInterval, cursor: OwnerCursor },
 }
 
 enum SourcePosition {
     Head { shard: String, sequence: u64, through: u64 },
-    Keeper { keeper: u128, range: FeedInterval, held: Option<KeeperWatchCursor>, complete: KeeperWatchCursor },
+    Keeper { range: FeedInterval, held: Option<OwnerCursor>, complete: OwnerCursor },
 }
 
 pub struct PageSource {
@@ -54,9 +54,9 @@ impl PageSource {
         }
     }
 
-    pub fn keeper(keeper: u128, range: FeedInterval, held: Option<KeeperWatchCursor>, page: KeeperWatchPage, limit: usize) -> Self {
+    pub fn keeper(range: FeedInterval, held: Option<OwnerCursor>, page: KeeperWatchPage, limit: usize) -> Self {
         Self {
-            position: SourcePosition::Keeper { keeper, range, held, complete: page.next },
+            position: SourcePosition::Keeper { range, held, complete: page.next },
             more: page.entries.len() == limit,
             entries: page.entries.into_iter().map(Entry::Seal).collect(),
         }
@@ -67,7 +67,7 @@ impl PageSource {
         match &mut self.position {
             SourcePosition::Head { sequence: cursor, .. } => *cursor = sequence,
             SourcePosition::Keeper { held, complete, .. } => {
-                *held = Some(if self.entries.is_empty() { *complete } else { KeeperWatchCursor { sequence, ..*complete } });
+                *held = Some(OwnerCursor { seq: sequence, ..complete.clone() });
             }
         }
     }
@@ -77,9 +77,9 @@ impl PageSource {
     pub fn position(self) -> Option<Position> {
         match self.position {
             SourcePosition::Head { shard, sequence, through } => Some(Position::Head { shard, sequence, through }),
-            SourcePosition::Keeper { keeper, range, held, complete } => {
+            SourcePosition::Keeper { range, held, complete } => {
                 let cursor = if self.entries.is_empty() { Some(complete) } else { held };
-                cursor.map(|cursor| Position::Keeper { keeper, range, cursor })
+                cursor.map(|cursor| Position::Keeper { range, cursor })
             }
         }
     }

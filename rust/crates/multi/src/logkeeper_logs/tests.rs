@@ -243,15 +243,23 @@ async fn pool_watch_membership_reuses_a_bucket_version_until_refresh_and_filters
         Arc::new(LogRegisters::new(store.clone(), &rtdb_testkit::TestHostClock)), CellId::new("cell").unwrap(), zones.names().to_vec(),
     ));
     let key = hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT);
+    let stream = logkeeper_contract::AdvanceStream {
+        scope: logkeeper_contract::Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
+        range: logkeeper_contract::FeedKeyRange::default(),
+    };
     let initial = BucketSummary::Leaf(BucketMembers { hints: vec![hint(1, "a", 9000), hint(2, "a", 70000)] });
     let tag = store.put_if(&key, initial.bytes(), rtdb_store::Condition::Absent).await.unwrap().applied().unwrap();
     let ids = membership.live(&store, &discovery, "cell", &zones, 0).await.unwrap();
     assert_eq!(ids, vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)]);
+    let ranked = membership.owners(&store, &discovery, "cell", &zones, 0, &stream).await.unwrap();
+    assert_eq!(ranked, stream.owners(&ids));
 
     let new = BucketSummary::Leaf(BucketMembers { hints: vec![hint(3, "a", 70000)] });
     store.put_if(&key, new.bytes(), rtdb_store::Condition::Matches(tag)).await.unwrap();
     let ids = membership.live(&store, &discovery, "cell", &zones, 9000).await.unwrap();
     assert_eq!(ids, vec![logkeeper_contract::KeeperId(2)]);
+    let ranked = membership.owners(&store, &discovery, "cell", &zones, 9000, &stream).await.unwrap();
+    assert_eq!(ranked, ids);
 
     let ids = membership.live(&store, &discovery, "cell", &zones, 10000).await.unwrap();
     assert_eq!(ids, vec![logkeeper_contract::KeeperId(3)]);

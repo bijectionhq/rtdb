@@ -821,6 +821,11 @@ pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Stat
     }
 }
 
+fn feed_covers(outer: &proto::FeedKeyInterval, inner: &proto::FeedKeyInterval) -> bool {
+    inner.start >= outer.start
+        && outer.end.as_ref().is_none_or(|end| inner.end.as_ref().is_some_and(|inner_end| inner_end <= end))
+}
+
 fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
@@ -832,11 +837,14 @@ fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Resul
             && cursor.replay_base.is_none_or(|base| base <= cursor.sequence && rtdb_log::head_feed::valid_shard(&cursor.shard)),
             "invalid adapter pool watch shard cursor")?;
     }
-    let mut keepers = BTreeSet::new();
+    let mut streams = BTreeSet::new();
     for cursor in &position.keeper_streams {
         let interval = cursor.interval.as_ref().ok_or_else(|| Status::invalid_argument("missing keeper feed interval"))?;
-        require(feed_interval(interval) && cursor.keeper_id.len() == 16 && cursor.generation.len() == 16
-            && keepers.insert((&cursor.keeper_id, &interval.start, &interval.end)), "invalid adapter pool watch keeper cursor")?;
+        let shard = cursor.shard.as_ref().ok_or_else(|| Status::invalid_argument("missing owner stream shard"))?;
+        require(feed_interval(interval) && feed_interval(shard) && feed_covers(shard, interval)
+            && position.intervals.iter().any(|selected| feed_covers(selected, interval))
+            && cursor.owner_id.len() == 16 && cursor.generation.len() == 16
+            && streams.insert((&interval.start, &interval.end)), "invalid adapter pool watch owner cursor")?;
     }
     Ok(())
 }
@@ -848,7 +856,7 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
     for position in request.after.iter().chain(std::iter::once(through)) {
         pool_watch_position(&request.pool, position)?;
         require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(interval)
-            && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref() == Some(interval))
+            && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref().is_some_and(|part| feed_covers(interval, part)))
             && position.row_selections.is_empty() && position.database_id.is_none()
             && position.row_databases.is_empty() && position.row_snapshot.is_none(),
             "replay requires positions for the exact pool head interval")?;
@@ -1758,5 +1766,33 @@ mod suspension_tests {
         assert!(matching_scope(Some(&placed_elsewhere), Some(&scope(5))).is_err());
         let empty = proto::ServingScope::placed(reference.clone(), "", "");
         assert!(matching_scope(Some(&empty), Some(&reference)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod owner_cursor_tests {
+    use super::*;
+    use prost::Message as _;
+
+    #[test]
+    fn retired_keeper_cursor_bytes_are_refused() {
+        let selection = proto::FeedKeyInterval { start: bytes::Bytes::from_static(b"a"), end: Some(bytes::Bytes::from_static(b"b")) };
+        let mut bytes = vec![0x0a, 16];
+        bytes.extend([1; 16]);
+        bytes.extend([0x12, 16]);
+        bytes.extend([2; 16]);
+        bytes.extend([0x18, 17, 0x22, selection.encoded_len() as u8]);
+        selection.encode(&mut bytes).unwrap();
+        let retired = proto::KeeperFeedCursor::decode(bytes.as_slice()).unwrap();
+        let mut position = proto::PoolWatchPosition {
+            cell: "cell".into(), pool: "pool".into(), intervals: vec![selection.clone()],
+            keeper_streams: vec![retired], ..Default::default()
+        };
+        assert!(pool_watch_position("pool", &position).is_err());
+        position.keeper_streams = vec![proto::KeeperFeedCursor {
+            owner_id: bytes::Bytes::from_static(&[1; 16]), generation: bytes::Bytes::from_static(&[2; 16]), seq: 17,
+            shard: Some(selection.clone()), interval: Some(selection),
+        }];
+        assert!(pool_watch_position("pool", &position).is_ok());
     }
 }

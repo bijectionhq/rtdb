@@ -198,6 +198,37 @@ fn upper_bound(shard: &str) -> Option<String> {
     u8::from_str_radix(&shard[..2], 16).ok()?.checked_add(1).map(|next| format!("{next:02x}"))
 }
 
+/// The exact byte-key interval of an active head-feed shard.
+pub fn shard_interval(shard: &str) -> Option<FeedInterval> {
+    fn boundary(path: &str) -> Option<Vec<u8>> {
+        let root = u8::from_str_radix(&path[..2], 16).ok()?;
+        if path.len() == 2 {
+            return Some(FeedInterval::root(root).start);
+        }
+        let mut key = vec![root];
+        for symbol in path.as_bytes()[2..].chunks(9) {
+            if symbol[0] == b'0' {
+                // Both the empty byte key and [0] precede the first suffix of root 00.
+                if key == [0] { key.clear(); }
+                break;
+            }
+            let byte = symbol[1..].iter().enumerate().fold(0, |byte, (bit, value)| {
+                byte | (u8::from(*value == b'1') << (7 - bit))
+            });
+            key.push(byte);
+        }
+        Some(key)
+    }
+
+    if !valid_shard(shard) {
+        return None;
+    }
+    let start = boundary(shard)?;
+    let end = match upper_bound(shard) { Some(end) => Some(boundary(&end)?), None => None };
+    let range = FeedInterval { start, end };
+    range.valid().then_some(range)
+}
+
 fn intersects(shard: &str, ranges: &[(String, Option<String>)]) -> bool {
     let end = upper_bound(shard);
     ranges.iter().any(|(start, limit)| {

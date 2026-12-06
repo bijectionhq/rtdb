@@ -2485,8 +2485,8 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
 
     let reason = proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired {
         keeper_feed_floor: Some(proto::KeeperFeedCursor {
-            keeper_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]),
-            interval: selection.intervals.into_iter().next(), sequence: 17,
+            owner_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]),
+            interval: selection.intervals.first().cloned(), shard: selection.intervals.first().cloned(), seq: 17,
         }),
         ..Default::default()
     });

@@ -1343,3 +1343,13 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: strict serializability of fresh reads at N > 1. (a) If a transaction T was acknowledged at version `w` before a fresh read R on shard `s` began, R's answer includes every frame of `s` with version below `w`: each was granted before T's grant (versions are taken in order), so its grant request was issued before R began (V2), and R waits for every request issued before its round to settle, after which the writer's head covers each committed frame (O-M1). (b) A grant on the wire when R begins (requested, granted at home, not yet seen by the shard) is waited for (O-B1). (c) Across shards, `v_r` is the maximum of the touched shards' heads after (a); R reads each shard at `v_r` only once it is complete through `v_r` (V5), and every frame at or below `v_r` is then applied by its writer, so R equals the serial fold of the history through `v_r` restricted to the touched places (E-FD1). (d) Only a writer whose `(shard, epoch)` and home epoch are current at the round answers (V9). (e) At N = 1 a read touches one shard, `fresh_across` is `fresh`, and with no request in flight nothing waits.
 - maps-to: SHARD-v1 §4, V2, V3, V5, V9, CONVERGENCE R2.2 O-M1, E-FD1, O-B1.
 - mutation-controls: count the read's requests before the round instead of after (a frame the round saw is then missing from the head); settle the guard before `acknowledge` (the M1 test then sees B's head below its pending version); skip `await_complete` in `fresh_across` (the B1 test then answers before B's grant commits); skip the epoch check in `stream_round` (a fenced writer then answers).
+
+### Audit-4 B4: a pool watch persists the issuing owner and its stream
+status: todo
+Obligation: Poll and position sampling address only owners of the intersecting head-feed leaves.
+A continuation keeps its issuing stream, owner, generation and exclusive sequence until an owner page is consumed.
+A parent cursor can address a child without interpreting the parent's numeric position in the child stream.
+Duplicate seal advances for the same segment, end and commit leave the database cut unchanged.
+The adapter rejects the retired per-keeper cursor shape.
+Code: `rust/crates/{adapter-server/src/heads/route/pool_watch.rs,cell/src/pool_watch/page.rs,multi/src/logkeeper_logs/watch.rs}`.
+Mutation controls: Broadcast to live keepers, drop the issuing owner during failover, persist the next owner cursor before consuming an entry, duplicate a consumed seal, or accept retired cursor fields.

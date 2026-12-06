@@ -1,12 +1,8 @@
-use std::time::Duration;
-
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::head_access::FeedSignal;
 
 use super::*;
 use crate::protocol::{PoolFeedSubscription, watch_bytes_refusal};
-
-const LIVENESS_RECHECK: Duration = Duration::from_secs(5);
 
 struct PoolFeedSubscriber {
     node: Arc<NodeHeads>,
@@ -54,10 +50,7 @@ impl PoolFeedSubscriber {
         let watch = self.node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         loop {
             if !self.catch_up {
-                tokio::select! {
-                    _ = self.signal.changed() => {}
-                    _ = tokio::time::sleep(LIVENESS_RECHECK) => {}
-                }
+                self.signal.changed().await;
             }
 
             let _read = self.memory.try_reserve(2 * CHANGE_BYTES).ok_or_else(watch_bytes_refusal)?;
