@@ -184,6 +184,13 @@ impl DatabaseLog {
                     }
                     observed = moved;
                 }
+                Ok(Sealed::Settled(head)) if crate::deadline::terminal_end(&head.value).is_some() && self.scoped_heads.is_some() => {
+                    let stored = self.head().await.map_err(|_| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
+                    if stored.version != head.version || stored.value != head.value {
+                        return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+                    }
+                    return Ok(Sealed::Settled(stored));
+                }
                 result => return result,
             }
         }
@@ -293,29 +300,7 @@ impl DatabaseLog {
     }
 
     pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<Option<SegmentRef>> {
-        let gone = |refusal: &Refusal| matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. });
-        let mut segment = match head {
-            Head::Hot { genesis, .. } => SegmentRef::new(genesis.clone()),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new((**last).clone()),
-            parked => {
-                let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
-                let header = checkpoint.genesis();
-                match self.segments.genesis(header.id(), &header.members).await {
-                    Ok(segment) => segment,
-                    Err(refusal) if gone(&refusal) => return Ok(None),
-                    Err(refusal) => return Err(refusal),
-                }
-            }
-        };
-        while at < segment.genesis.base {
-            segment = match self.segments.predecessor(&segment).await {
-                Ok(Some(older)) => older,
-                Ok(None) => return Ok(None),
-                Err(refusal) if gone(&refusal) => return Ok(None),
-                Err(refusal) => return Err(refusal),
-            };
-        }
-        Ok(Some(segment))
+        segment_holding_from(self.segments.as_ref(), head, at).await
     }
 
     /// Checks a head of this database as read ([`Head::check_basis`]), each checkpoint's evidence under the verifier.
@@ -323,6 +308,34 @@ impl DatabaseLog {
     pub fn check_head(&self, head: &Head) -> ReadResult<()> {
         head.check_basis(&self.db, self.verifier.as_ref(), None)
     }
+}
+
+pub(crate) async fn segment_holding_from(
+    segments: &dyn SegmentReads, head: &Head, at: Lsn,
+) -> ReadResult<Option<SegmentRef>> {
+    let gone = |refusal: &Refusal| matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. });
+    let mut segment = match head {
+        Head::Hot { genesis, .. } => SegmentRef::new(genesis.clone()),
+        Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new((**last).clone()),
+        parked => {
+            let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
+            let header = checkpoint.genesis();
+            match segments.genesis(header.id(), &header.members).await {
+                Ok(segment) => segment,
+                Err(refusal) if gone(&refusal) => return Ok(None),
+                Err(refusal) => return Err(refusal),
+            }
+        }
+    };
+    while at < segment.genesis.base {
+        segment = match segments.predecessor(&segment).await {
+            Ok(Some(older)) => older,
+            Ok(None) => return Ok(None),
+            Err(refusal) if gone(&refusal) => return Ok(None),
+            Err(refusal) => return Err(refusal),
+        };
+    }
+    Ok(Some(segment))
 }
 
 /// The `Hot` head a fork child wakes to continues its parent checkpoint `parent` capped at `cap`: the chain its genesis

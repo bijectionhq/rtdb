@@ -7,6 +7,8 @@ use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord
 use crate::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
 use uuid::Uuid;
 
+use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
+use crate::head_annex::HeadAnnex;
 use crate::head_feed::{ChangeKind, HeadFeed, PublicationId, RowDueNotice};
 use crate::restorable_floor::RestorableFloor;
 
@@ -241,14 +243,14 @@ pub(crate) type PublicationClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 pub struct ScopedHeadRegisters {
     store: Arc<dyn RegisterStore>,
-    source: OnceLock<(Weak<Log>, CutCodec)>,
+    source: OnceLock<(Weak<Log>, Option<CutCodec>)>,
     pub(crate) feed: Option<(Arc<HeadFeed>, PublicationClock)>,
 }
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn RegisterStore>) -> Self { Self { store, source: OnceLock::new(), feed: None } }
 
-    pub fn bind_log(&self, log: &Arc<Log>, codec: CutCodec) {
+    pub fn bind_log(&self, log: &Arc<Log>, codec: Option<CutCodec>) {
         let _ = self.source.set((Arc::downgrade(log), codec));
     }
 
@@ -594,6 +596,21 @@ fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEv
 }
 
 impl ScopedHeadRegisters {
+    async fn retire_row_deadlines(&self, next: &mut HeadRecord, current: &HeadRecord, through: Lsn) -> Result<(), RegisterError> {
+        let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+        let roots = match annex.row_deadline_append {
+            Some(append) if append.at() <= through => {
+                let log = self.source.get().and_then(|(log, _)| log.upgrade()).ok_or_else(malformed)?;
+                decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), annex).await.map_err(unreadable)?
+            }
+            _ => annex.row_deadlines,
+        };
+        annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
+        annex.row_deadline_append = None;
+        next.annex = annex.encode();
+        Ok(())
+    }
+
     async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>) -> Result<RecordedCut, RegisterError> {
         let at = next.head.recorded();
         let keeps_cut = matches!(next.head, Head::End {
@@ -606,7 +623,7 @@ impl ScopedHeadRegisters {
             }) && let Some(park) = park { return Ok(park); }
             if current.head.recorded() == at { return Ok(*cut); }
         }
-        let Some((log, codec)) = self.source.get() else { return Ok(RecordedCut::default()); };
+        let Some((log, Some(codec))) = self.source.get() else { return Ok(RecordedCut::default()); };
         match (&next.head, before) {
             (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
@@ -707,7 +724,7 @@ impl RegisterStore for ScopedHeadRegisters {
 
     fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
-            let next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
+            let mut next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
                 HeadSlot::Head(record) => record,
                 HeadSlot::RetiredUnborn(receipt) => {
                     if key != head_key(&receipt.child) || condition != Condition::Absent { return Err(malformed()); }
@@ -762,6 +779,13 @@ impl RegisterStore for ScopedHeadRegisters {
                 let event = fire.as_ref().map(|detail| (ChangeKind::RowDue, detail.as_slice()));
                 return self.write_head(&next, key, annex, condition, prior.as_deref(), event).await;
             }
+            let bytes = if let Some(through) = terminal_end(&next.head) {
+                let (current, ..) = before.as_ref().ok_or_else(malformed)?;
+                self.retire_row_deadlines(&mut next, current, through).await?;
+                Bytes::from(next.bytes())
+            } else {
+                bytes
+            };
             let cut = self.cut(&next, before.as_ref()).await?;
             if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
                 if let Some(pending) = PendingRestore::decode(prior) {

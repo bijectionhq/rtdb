@@ -193,7 +193,7 @@ impl Fixture {
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
-        scoped_heads.bind_log(&log, CutCodec { frame, root_time: |_| None });
+        scoped_heads.bind_log(&log, Some(CutCodec { frame, root_time: |_| None }));
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(

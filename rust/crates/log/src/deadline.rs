@@ -1,4 +1,4 @@
-use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Refusal, Versioned, WriteResult};
+use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Refusal, SegmentReads, Versioned, WriteResult};
 
 use crate::{DatabaseLog, head_annex::HeadAnnex, head_feed::RowDueNotice, scoped_head::ROW_DUE};
 
@@ -129,20 +129,37 @@ impl DatabaseLog {
     }
 
     async fn decided_row_deadline_roots(&self, head: &Head, annex: HeadAnnex) -> ReadResult<RowDeadlineRoots> {
-        let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
-        if matches!(head, Head::Cold(_) | Head::End { .. }) && head.recorded() < append.at {
-            return Ok(annex.row_deadlines);
-        }
-        let segment = self.segment_holding_from(head, append.at).await?.ok_or(Refusal::Busy)?;
-        let batch = self.segments.plain_batch(&segment, append.at).await?;
-        let path = batch.path(append.at).ok_or(Refusal::Corrupted)?;
-        let index = usize::try_from(path.index).map_err(|_| Refusal::Corrupted)?;
-        let commit = batch.commits.get(index).ok_or(Refusal::Corrupted)?;
-        if !batch.seal.verifies_plain_commitment(&segment.genesis.header(), append.at, commit, &path) {
-            return Err(Refusal::Corrupted);
-        }
-        Ok(if *commit == append.plain_commit { append.next } else { annex.row_deadlines })
+        let through = match head {
+            Head::Cold(_) | Head::End { .. } => Some(head.recorded()),
+            Head::Hot { .. } => None,
+        };
+        decided_row_deadline_roots(self.segments.as_ref(), head, through, annex).await
     }
+}
+
+pub(crate) fn terminal_end(head: &Head) -> Option<Lsn> {
+    match head {
+        Head::End { end, cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => Some(*end),
+        _ => None,
+    }
+}
+
+pub(crate) async fn decided_row_deadline_roots(
+    segments: &dyn SegmentReads, head: &Head, through: Option<Lsn>, annex: HeadAnnex,
+) -> ReadResult<RowDeadlineRoots> {
+    let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
+    if through.is_some_and(|end| end < append.at) {
+        return Ok(annex.row_deadlines);
+    }
+    let segment = crate::database_scope::segment_holding_from(segments, head, append.at).await?.ok_or(Refusal::Busy)?;
+    let batch = segments.plain_batch(&segment, append.at).await?;
+    let path = batch.path(append.at).ok_or(Refusal::Corrupted)?;
+    let index = usize::try_from(path.index).map_err(|_| Refusal::Corrupted)?;
+    let commit = batch.commits.get(index).ok_or(Refusal::Corrupted)?;
+    if !batch.seal.verifies_plain_commitment(&segment.genesis.header(), append.at, commit, &path) {
+        return Err(Refusal::Corrupted);
+    }
+    Ok(if *commit == append.plain_commit { append.next } else { annex.row_deadlines })
 }
 
 #[cfg(test)]

@@ -1834,7 +1834,9 @@ rule FireRowDeadlineSlot {
 }
 
 rule RetireRowDeadlineIndexes {
-    -- A terminal seal, including a split, retires the slot index and fixes the fired index at the terminal cut.
+    -- A terminal seal, including a split, removes the active slot root and records the frozen fired root in the same head CAS as the terminal cut.
+    -- The exact decision at or below the terminal cut resolves an interrupted row-deadline append before the seal drops its reservation.
+    -- Each split child's head begins with empty row-deadline indexes.
     when: TerminalSealCommitted(database, cut)
     ensures: RowDeadlineSlotsRetired(database) and RowDeadlineFiredIndexFrozen(database, cut)
 }

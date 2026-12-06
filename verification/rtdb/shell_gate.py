@@ -140,6 +140,19 @@ class ShellTests(unittest.TestCase):
             "        self.advance_summary(pool, shard, state.tail).await?;\n", ("",),
         )
 
+    def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
+        retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
+        self.check_rejected_replacements(
+            "row-deadline-head", "the seal clears active slots, freezes pending slots and removes the append reservation",
+            retire, (retire.replace("slots: None", "slots: roots.slots"), retire.replace("fired: roots.fired", "fired: None")),
+        )
+
+    def test_publishing_a_row_due_cannot_clear_the_pending_slot(self):
+        self.check_rejected_replacements(
+            "row-deadline-head", "firing replaces the armed slot with the same event still pending",
+            "*slot = Slot::FiredPending(fired);", ('self.0.remove(role);',),
+        )
+
     def test_pool_head_replay_cannot_drop_replaced_writer_transitions(self):
         selection = "if !interval.contains(entry.key) || matches!(entry.kind, ChangeKind::Due | ChangeKind::RowDue) { continue; }"
         self.check_rejected_replacements(

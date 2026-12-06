@@ -177,6 +177,9 @@ async fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publ
         Err(WriteError::Definite(Refusal::Ended { .. } | Refusal::HeadMoved { .. }))));
     let ended = log.head().await.unwrap();
     assert_eq!(RowDeadlineHead::from_head(&ended), Ok(RowDeadlineHead::Frozen { through: Lsn(0), fired: roots.fired }));
+    let retired = crate::head_annex::HeadAnnex::decode(&ended.annex).unwrap();
+    assert_eq!(retired.row_deadlines, RowDeadlineRoots { slots: None, fired: roots.fired });
+    assert_eq!(retired.row_deadline_append, None);
     assert!(matches!(log.compare_row_deadline_roots(ended, late).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
 }
 
@@ -212,7 +215,11 @@ async fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame()
         let sealed = log.seal(reserved.version, Next::End(Ending::Terminal {
             expected_end: Lsn(1), memo: Bytes::new(),
         })).await.unwrap().into_head();
+        assert_eq!(log.head().await.unwrap(), sealed);
         let fired = if actual == append.plain_commit() { after.fired } else { before.fired };
+        let annex = crate::head_annex::HeadAnnex::decode(&sealed.annex).unwrap();
+        assert_eq!(annex.row_deadlines, RowDeadlineRoots { slots: None, fired });
+        assert_eq!(annex.row_deadline_append, None);
         assert_eq!(log.read_row_deadline_head(&sealed).await, Ok(RowDeadlineHead::Frozen { through: Lsn(1), fired }));
     }
 }

@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(log): retire active row-deadline roots in the terminal seal` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log a_split_freezes_the_fired_root`, `cargo test --locked -p rtdb-log a_crash_after_append_recovers_only_the_roots`, `cargo test --locked -p rtdb-log the_head_annex_round_trips`, and `cargo test --locked -p rtdb-format format_185_predates_terminal_row_deadline_retirement`.
+
 - `feat(adapter): add row-prefix pool watch selection` (Wave 40 R2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log prefix_upper_bound`, `cargo test --locked -p rtdb-cell pool_watch::row_feed`, `cargo test --locked -p rtdb-adapter-server row_prefix_pool_watch`, `cargo test --locked -p rtdb-adapter-server watch_session_admits_cold_start_row_selection_pool_feed_and_enforces_cap`, `cargo test --locked -p rtdb-adapter-server append_envelope_capability_returns_the_admission_contract`, and `cargo test --locked -p rtdb-format format_176_predates_row_prefix_pool_watch`. Check `cargo check --locked -p rtdb-multi --all-targets`.
 
 - `feat(adapter): accept explicit terminal split sources` (round 14 R6, SC-SCALE-29). Built: no. From `rust/`, run `cargo test --locked -p rtdb-adapter-server --lib a_split`, `cargo test --locked -p rtdb-adapter-server --lib a_single_split_child_requires_a_positive_timed_source`, `cargo test --locked -p rtdb-cell --lib a_split_at_a_fence_only_cut`, `cargo test --locked -p rtdb-store --lib terminal_register`, `cargo test --locked -p rtdb-store --lib a_terminal_record_round_trips` and `cargo test --locked -p rtdb-format --lib format_172_predates_explicit_split_sources`.

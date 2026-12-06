@@ -183,7 +183,7 @@ impl LogTier {
             pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
-        if let Some(codec) = self.cut_codec { registers.bind_log(&client, codec); }
+        registers.bind_log(&client, self.cut_codec);
         pools.insert(pool.clone(), Arc::clone(&client));
         Ok((client, true))
     }

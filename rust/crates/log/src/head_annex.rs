@@ -4,7 +4,7 @@ use logkeeper_contract::Lsn;
 
 use crate::{deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
-const TAG: &[u8] = b"rtdb/head-annex/v2\0";
+const TAG: &[u8] = b"rtdb/head-annex/v3\0";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HeadAnnex {
@@ -106,6 +106,9 @@ mod tests {
         let mut floor_only = b"rtdb/restorable-floor/v1\0".to_vec();
         floor_only.extend_from_slice(&9u64.to_be_bytes());
         assert_eq!(HeadAnnex::decode(&floor_only), None);
+
+        let previous = [b"rtdb/head-annex/v2\0".as_slice(), &encoded[TAG.len()..]].concat();
+        assert_eq!(HeadAnnex::decode(&previous), None);
 
         let old_annex = [b"rtdb/head-annex/v1\0".as_slice(), &encoded[TAG.len()..TAG.len() + 83]].concat();
         assert_eq!(HeadAnnex::decode(&old_annex), None);
