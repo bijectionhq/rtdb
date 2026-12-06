@@ -230,6 +230,7 @@
    "rtdb.index/invalid-trie-catalog",
    "rtdb.index/no-missed-erase",
    "rtdb.index/overlay-order",
+   "rtdb.index/placed-not-id-keyed",
    "rtdb.index/read-admission",
    "rtdb.index/relation-frontier",
    "rtdb.index/revocation-taint",

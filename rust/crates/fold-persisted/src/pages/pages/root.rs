@@ -17,7 +17,7 @@ use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage,
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
-    corrupt, decode, encode, root_name, sha256, tables::{TableBody, TopTables},
+    corrupt, decode, decode_schema, encode, encode_schema, root_name, sha256, tables::{TableBody, TopTables},
 };
 use crate::pages::NoSuccessors;
 use crate::root_metadata::RootMetadata;
@@ -105,9 +105,10 @@ impl RootImage {
             names: self.schema_page.names.as_ref().clone(),
             next_oid: schema.next_oid().unwrap_or(u32::MAX),
             definitions: schema.definitions().map(|(key, held)| (key.clone(), held.clone())).collect(),
+            placements: schema.placements_by_oid(),
         };
-        let bytes = if page.tables.is_empty() && page.names.is_empty() && page.definitions.is_empty() { Bytes::new() }
-            else { encode(&page).expect("catalog pages are plain data and always encode") };
+        let bytes = if page.tables.is_empty() && page.names.is_empty() && page.definitions.is_empty() && page.placements.is_empty() { Bytes::new() }
+            else { encode_schema(&page).expect("catalog pages are plain data and always encode") };
         if bytes == self.schema_page.bytes { return false; }
         self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
         self.schema_page.bytes = bytes;
@@ -188,7 +189,7 @@ impl InstalledImage {
         let (schema_bytes, page) = match schema_ref {
             Some(reference) => {
                 let bytes = store.fetch(reference).await?;
-                let page: SchemaPage = decode(&bytes)?;
+                let page = decode_schema(&bytes)?;
                 (bytes, page)
             }
             None => (Bytes::new(), SchemaPage::default()),
@@ -228,7 +229,8 @@ impl InstalledImage {
         if by_oid.len() != entries.len() {
             return Err(corrupt("The schema page names one table oid twice"));
         }
-        let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?;
+        let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?
+            .with_recorded_placements(page.placements)?;
         let tables = TopTables::from_wire(top.tables, &by_oid)?;
         let mut sketches = BTreeMap::new();
         for sketch in top.sketches {

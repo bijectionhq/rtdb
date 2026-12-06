@@ -2,7 +2,7 @@ use {rtdb_value::ordered::StructFields, rtdb_format::relation_types::{absent_typ
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PLACEMENT_IMMUTABLE, PlacementClass, TableRef}};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +88,9 @@ pub struct TableCatalog {
     definitions: BTreeMap<DefinitionKey, HeldDefinition>,
     /// `definitions` keyed by ordinal, so an artefact row resolves its definition without a scan.
     by_ordinal: imbl::OrdMap<u32, DefinitionKey>,
+    /// The placement class of each table declared placed (SHARD-v1 §7); every other table is at `Home`.
+    /// A class never changes once the table holds one, so neither a drop nor a fork takes it away.
+    placements: BTreeMap<TableRef, PlacementClass>,
 }
 
 /// A definition version as its catalog row names it: the scope of its catalog (its schema, `xt` or an owner's), the
@@ -150,7 +153,39 @@ impl TableCatalog {
         if tables.keys().any(|table| !entries.contains_key(table)) {
             return Err(invalid("Table statistics name a table the registry does not hold"));
         }
-        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new(), by_ordinal: imbl::OrdMap::new() })
+        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new(), by_ordinal: imbl::OrdMap::new(), placements: BTreeMap::new() })
+    }
+    /// This registry holding the placement classes a schema page recorded, by table oid.
+    pub fn with_recorded_placements(mut self, placements: impl IntoIterator<Item = (u32, PlacementClass)>) -> Result<Self> {
+        for (oid, class) in placements {
+            let table = self.table_of(oid).cloned().ok_or_else(|| invalid(format!("A placement names table oid {oid}, which the registry does not hold")))?;
+            if class.is_home() { return Err(invalid("A schema page records a home placement")); }
+            if self.placements.insert(table, class).is_some() { return Err(invalid("A schema page places one table twice")); }
+        }
+        Ok(self)
+    }
+
+    /// `table`'s placement class: `Home` unless it was declared placed.
+    pub fn placement(&self, table: &TableRef) -> &PlacementClass {
+        static HOME: PlacementClass = PlacementClass::Home;
+        self.placements.get(table).unwrap_or(&HOME)
+    }
+
+    /// Every placed table's class, by its oid, as a schema page records them.
+    pub fn placements_by_oid(&self) -> Vec<(u32, PlacementClass)> {
+        self.placements.iter().filter_map(|(table, class)| Some((self.entries.get(table)?.oid, class.clone()))).collect()
+    }
+
+    /// This registry with `table` placed by `class`. Refuses [`PLACEMENT_IMMUTABLE`] where the table holds another class;
+    /// the writer refused that change before it staged the write, so a fold meeting it is reading another history.
+    pub fn with_placement(&self, table: &TableRef, class: &PlacementClass) -> Result<Self> {
+        if class.is_home() || self.placements.get(table) == Some(class) { return Ok(self.clone()); }
+        if self.placements.contains_key(table) {
+            return Err(Anomaly::incorrect(PLACEMENT_IMMUTABLE, format!("Table {table} is already placed by another class")));
+        }
+        let mut next = self.clone();
+        next.placements.insert(table.clone(), class.clone());
+        Ok(next)
     }
     /// This registry with its allocator at least at `next_oid`, the high-water mark a schema page recorded.
     pub fn with_next_oid(mut self, next_oid: u32) -> Self {
@@ -275,6 +310,9 @@ impl TableCatalog {
                 Some(mine) => { mine.ended = mine.ended.or(held.ended); }
                 None => next.hold_definition(key.clone(), held.clone())?,
             }
+        }
+        for (table, class) in &allocated.placements {
+            next = next.with_placement(table, class)?;
         }
         Ok(next)
     }

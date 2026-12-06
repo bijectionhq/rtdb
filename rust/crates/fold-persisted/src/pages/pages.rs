@@ -743,6 +743,11 @@ struct SchemaPage {
     /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
     /// it names the definitions by their rows' `_id`s.
     definitions: Vec<(crate::table_catalog::DefinitionKey, crate::table_catalog::HeldDefinition)>,
+    /// The placement class of each placed table by its oid (SHARD-v1 §7); every table it leaves out is at `Home`.
+    /// [`encode_schema`] writes it after the page only where a table is placed, so a page that places none keeps the
+    /// bytes it had before placement classes.
+    #[serde(skip)]
+    placements: Vec<(u32, rtdb_value::id::PlacementClass)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -871,6 +876,29 @@ fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
 
 fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
     bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))
+}
+
+/// A schema page's bytes: the page, then its placements only where it places a table.
+fn encode_schema(page: &SchemaPage) -> Result<Bytes> {
+    let mut bytes = bincode::serialize(page).map_err(|error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string()))?;
+    if !page.placements.is_empty() {
+        bincode::serialize_into(&mut bytes, &page.placements)
+            .map_err(|error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string()))?;
+    }
+    Ok(Bytes::from(bytes))
+}
+
+/// The schema page [`encode_schema`] wrote: a page that ends after its definitions places no table.
+fn decode_schema(bytes: &[u8]) -> Result<SchemaPage> {
+    let mut rest = bytes;
+    let mut page: SchemaPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    if !rest.is_empty() {
+        page.placements = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        if !rest.is_empty() || page.placements.is_empty() {
+            return Err(corrupt("A schema page's placements are malformed"));
+        }
+    }
+    Ok(page)
 }
 
 fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
@@ -1618,6 +1646,35 @@ mod tests {
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let refused = catalog.step(Pos(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
         assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(output(100).name)));
+    }
+
+    #[test]
+    fn a_schema_page_that_places_no_table_keeps_its_bytes() {
+        let page = SchemaPage { tables: Vec::new(), names: vec![1, 2, 3], next_oid: 9, definitions: Vec::new(), placements: Vec::new() };
+        assert_eq!(encode_schema(&page).unwrap(), encode(&page).unwrap());
+        assert!(decode_schema(&encode(&page).unwrap()).unwrap().placements.is_empty());
+        let class = rtdb_value::id::PlacementClass::Group { name: "accounts".into(), column: "customer".into() };
+        let placed = SchemaPage { placements: vec![(oid(&table()), class.clone())], ..page };
+        let bytes = encode_schema(&placed).unwrap();
+        assert!(bytes.starts_with(&encode(&placed).unwrap()), "the placements follow the page");
+        assert_eq!(decode_schema(&bytes).unwrap().placements, vec![(oid(&table()), class)]);
+        let mut trailing = bytes.to_vec();
+        trailing.push(0);
+        assert!(decode_schema(&trailing).is_err(), "nothing follows the placements");
+    }
+
+    #[tokio::test]
+    async fn a_reopened_catalog_keeps_each_table_s_placement_class() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+        let placed = registry().with_placement(&table(), &class).unwrap();
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), Arc::clone(&cache));
+        let first = empty.with_allocations_of(&placed).unwrap().step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&first, &empty, &store).await;
+        let reopened = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
+        assert_eq!(reopened.table_catalog().placement(&table()), &class);
+        assert!(reopened.table_catalog().placement(&TableRef::new("public", "other")).is_home());
     }
 
     #[tokio::test]

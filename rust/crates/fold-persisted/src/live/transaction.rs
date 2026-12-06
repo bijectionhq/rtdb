@@ -14,7 +14,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, PlacementClass, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
     rtdb_keys::lineage::TableIids,
 };
 
@@ -27,6 +27,8 @@ use rtdb_format::relation_types::{declare_column_types, merge_column_types};
 struct PendingTable {
     declared: StructFields<LogicalType>,
     sql_declarations: StructFields<LogicalType>,
+    /// The placement class this transaction declares for the table; `Home` declares none.
+    placement: PlacementClass,
     events: Vec<StoredEvent>,
     batches: Vec<PendingBatch>,
     reservations: Vec<Arc<MemoryReservation>>,
@@ -152,6 +154,8 @@ pub trait TransactionBase: Clone {
     fn tx_basis(&self) -> Option<TransactionKey>;
     fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys;
     fn contains_table(&self, table: &TableRef) -> bool;
+    /// `table`'s placement class in this base: `Home` unless a committed write declared it placed.
+    fn placement(&self, _table: &TableRef) -> PlacementClass { PlacementClass::Home }
     fn with_transaction_segments(
         &self, key: TransactionKey, segments: &BTreeMap<TableRef, Arc<LiveTable>>,
     ) -> Result<Self>;
@@ -182,6 +186,32 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     /// The iid this transaction stores `id` under in `table`.
     pub fn entity_iid(&self, table: &TableRef, id: EntityIdRef<'_>) -> Iid { id.iid_in(&self.iids(table)) }
+
+    /// `table`'s placement class: the one this transaction declares, else its base's.
+    pub fn placement(&self, table: &TableRef) -> PlacementClass {
+        match self.tables.get(table) {
+            Some(pending) if !pending.placement.is_home() => pending.placement.clone(),
+            _ => self.base.placement(table),
+        }
+    }
+
+    /// Declares `table` placed by `class`, which staging carries to the table catalog. Refuses [`PLACEMENT_IMMUTABLE`]
+    /// where the table holds another placement class; the caller refuses placing a table that holds rows at `Home`.
+    pub fn declare_placement(&mut self, table: TableRef, class: PlacementClass) -> Result<()> {
+        class.validate()?;
+        let held = self.placement(&table);
+        if held == class { return Ok(()); }
+        if !held.is_home() || class.is_home() {
+            return Err(Anomaly::incorrect(PLACEMENT_IMMUTABLE, format!("Table {table} keeps the placement class it was declared with")));
+        }
+        self.tables.entry(table).or_default().placement = class;
+        Ok(())
+    }
+
+    /// The iid this transaction keys `id` under in `table`, whose put carries `document`: see [`row_iid`].
+    pub fn row_iid(&self, table: &TableRef, id: &EntityId, document: Option<&StructFields<Value>>) -> Result<Iid> {
+        row_iid(self.base.lineage_keys(), table, &self.placement(table), id, document)
+    }
 
 
 
@@ -240,15 +270,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
 
     fn put_with_id(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval, id: EntityId) -> Result<()> {
-        let iid = self.iids(&table).of(&id);
+        let iid = self.row_iid(&table, &id, Some(&document))?;
         self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }
     pub fn delete(&mut self, table: TableRef, id: &EntityId, valid_time: Interval) -> Result<()> {
-        let iid = self.iids(&table).of(id);
+        let iid = self.row_iid(&table, id, None)?;
         self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
     }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
-        let iid = self.iids(&table).of(id);
+        let iid = self.row_iid(&table, id, None)?;
         self.erase_iid(&table, iid)
     }
     pub fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
@@ -475,7 +505,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let tables = self.tables.iter().map(|(table, pending)| {
             let batch = Some(pending.copy_since(WritePosition::default(), &self.budget)?);
             Ok((table.clone(), TableWrite::new(pending.declared.clone(), batch)
-                .with_declarations(pending.sql_declarations.clone())))
+                .with_declarations(pending.sql_declarations.clone()).with_placement(pending.placement.clone())))
         }).collect::<Result<_>>()?;
         StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)
     }
@@ -514,6 +544,27 @@ impl TransactionBase for TestBase {
         next.segments.extend(segments.clone());
         Ok(next)
     }
+}
+
+/// The iid a row of `table`, placed by `class`, is keyed under (SHARD-v1 §7): its 16-byte iid at `Home`, otherwise
+/// its place, taken from its locality value, then twelve bytes of its entity digest. A row placed by `_id` takes its
+/// locality value from `id`; any other row from its put's `document`.
+/// Refuses [`PLACEMENT_LOCALITY`] for a delete or erase by id of a table placed by another column, which names no
+/// locality value, and for a put whose locality value is absent, null or of a type no id takes.
+pub fn row_iid(
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<Iid> {
+    let Some(column) = class.column() else { return Ok(keys.table(table).of(id)); };
+    let locality = if column == "_id" {
+        id.clone()
+    } else {
+        let missing = || Anomaly::incorrect(PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}"));
+        let value = document.and_then(|document| document.get(column))
+            .filter(|value| !matches!(value, Value::Null | Value::Undefined)).ok_or_else(missing)?;
+        value.owned_entity_id().map_err(|_| Anomaly::incorrect(PLACEMENT_LOCALITY,
+            format!("The locality column {column} of {table} holds a value no id takes")))?
+    };
+    Ok(keys.table(table).at(keys.place_of(class, &locality), id))
 }
 
 #[cfg(test)]
@@ -646,6 +697,61 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
     assert!(transaction.tables.is_empty());
     assert_eq!(budget.used_bytes(), 0);
     transaction.append_to(&table, event).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
+    let memory = MemoryBudget::new(1 << 20);
+    let orders = TableRef::new("public", "orders");
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let class = PlacementClass::PlaceBy { column: "customer".into() };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
+    let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
+    let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
+    let id = EntityId::String("o-1".into());
+    let order = StructFields::from([("_id".into(), Value::Utf8("o-1".into())), ("customer".into(), Value::Utf8("acme".into()))]);
+
+    transaction.declare_placement(orders.clone(), class.clone()).unwrap();
+    assert_eq!(transaction.declare_placement(orders.clone(), class.clone()), Ok(()), "redeclaring the class it holds changes nothing");
+    let other = PlacementClass::PlaceBy { column: "region".into() };
+    assert_eq!(transaction.declare_placement(orders.clone(), other).unwrap_err().code, PLACEMENT_IMMUTABLE);
+    transaction.put(orders.clone(), order, valid).unwrap();
+    let unplaced = StructFields::from([("_id".into(), Value::Utf8("o-2".into()))]);
+    assert_eq!(transaction.put(orders.clone(), unplaced, valid).unwrap_err().code, PLACEMENT_LOCALITY);
+    assert_eq!(transaction.delete(orders.clone(), &id, valid).unwrap_err().code, PLACEMENT_LOCALITY,
+        "a delete by id alone names no locality value");
+
+    let staged = transaction.stage().unwrap();
+    let write = &staged.tables()[&orders];
+    assert_eq!(write.placement(), &class);
+    let place = keys.place_of(&class, &EntityId::String("acme".into()));
+    assert_eq!(write.batch().unwrap().view().read_event(0).unwrap().iid, keys.table(&orders).at(place, &id));
+    let registered = staged.register_tables(&crate::table_catalog::TableCatalog::default()).unwrap();
+    assert_eq!(registered.placement(&orders), &class);
+    assert_eq!(registered.placement(&TableRef::new("public", "docs")), &PlacementClass::Home);
+}
+
+#[cfg(test)]
+#[test]
+fn a_table_placed_by_id_keys_deletes_by_id_and_a_home_table_keeps_its_iids() {
+    let memory = MemoryBudget::new(1 << 20);
+    let (docs, people) = (TableRef::new("public", "docs"), TableRef::new("public", "people"));
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
+    let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
+    let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
+    let id = EntityId::Integer(5);
+    transaction.declare_placement(people.clone(), class.clone()).unwrap();
+    transaction.delete(people.clone(), &id, valid).unwrap();
+    transaction.delete(docs.clone(), &id, valid).unwrap();
+
+    let staged = transaction.stage().unwrap();
+    let iid = |table: &TableRef| staged.tables()[table].batch().unwrap().view().read_event(0).unwrap().iid;
+    assert_eq!(iid(&people), keys.table(&people).at(keys.place_of(&class, &id), &id));
+    assert_eq!(iid(&docs), keys.table(&docs).of(&id), "an undeclared table keeps its 16-byte iid");
+    assert_eq!(staged.tables()[&docs].placement(), &PlacementClass::Home);
 }
 
 #[cfg(test)]

@@ -687,12 +687,20 @@ pub struct TableWrite {
     column_types: StructFields<LogicalType>,
     declared_columns: StructFields<LogicalType>,
     batch: Option<Arc<IndexBatch>>,
+    /// The placement class this write declares for its table (SHARD-v1 §7); `Home` declares none.
+    placement: rtdb_value::id::PlacementClass,
 }
 impl TableWrite {
     pub fn new(column_types: StructFields<LogicalType>, batch: Option<Arc<IndexBatch>>) -> Self {
         let column_types = match &batch { Some(batch) => declare_column_types(batch.put_types(), &column_types), None => column_types };
-        Self { column_types, declared_columns: StructFields::new(), batch }
+        Self { column_types, declared_columns: StructFields::new(), batch, placement: rtdb_value::id::PlacementClass::Home }
     }
+    /// This write declaring its table placed by `placement`, which registering it folds into the table catalog.
+    pub fn with_placement(mut self, placement: rtdb_value::id::PlacementClass) -> Self {
+        self.placement = placement;
+        self
+    }
+    pub fn placement(&self) -> &rtdb_value::id::PlacementClass { &self.placement }
     pub fn with_declarations(mut self, declared_columns: StructFields<LogicalType>) -> Self {
         if !declared_columns.is_empty() { self.column_types = declare_column_types(&self.column_types, &declared_columns); }
         self.declared_columns = declared_columns;
@@ -755,13 +763,19 @@ impl StagedWrite {
     /// wherever it is applied. Writes are applied in commit order, so two resolved against one base never share one.
     /// Its definition rows' events end the versions their rows held before, in the same pass.
     pub fn register_tables(&self, catalog: &crate::table_catalog::TableCatalog) -> Result<crate::table_catalog::TableCatalog> {
-        catalog.with_definition_events(&self.definitions)?
-            .with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())
+        let mut next = catalog.with_definition_events(&self.definitions)?
+            .with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())?;
+        for (table, write) in &self.tables {
+            next = next.with_placement(table, write.placement())?;
+        }
+        Ok(next)
     }
 
-    /// Whether applying this batch may change `catalog`'s oids or definitions.
+    /// Whether applying this batch may change `catalog`'s oids, definitions or placements.
     pub fn registers_tables(&self, catalog: &crate::table_catalog::TableCatalog) -> bool {
-        !self.renewed.is_empty() || !self.definitions.is_empty() || self.tables.keys().any(|table| catalog.entry(table).is_none())
+        !self.renewed.is_empty() || !self.definitions.is_empty()
+            || self.tables.iter().any(|(table, write)| catalog.entry(table).is_none()
+                || (!write.placement().is_home() && catalog.placement(table) != write.placement()))
     }
 
     pub fn predecessor(&self) -> Option<TransactionKey> { self.predecessor }

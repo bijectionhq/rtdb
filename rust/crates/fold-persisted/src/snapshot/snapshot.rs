@@ -107,13 +107,20 @@ impl Snapshot {
     pub fn iids(&self, table: &TableRef) -> TableIids { self.visible.lineage_keys.table(table) }
 
     /// The iids `table`'s rows are found under by their `_id`.
-    /// Refuses [`crate::meta::store_rows::store_keys_table`], whose rows carry the store table's iids.
+    /// Refuses [`crate::meta::store_rows::store_keys_table`], whose rows carry the store table's iids, and a placed
+    /// table, whose rows' iids take their place from a locality value the `_id` does not name.
     pub fn id_iids(&self, table: &TableRef) -> Result<TableIids> {
         if *table == crate::meta::store_rows::store_keys_table() {
             return Err(Anomaly::fault("rtdb.index/store-keys-not-id-keyed", "The store key index is not keyed by its rows' _id"));
         }
+        if !self.placement(table).is_home() {
+            return Err(Anomaly::incorrect("rtdb.index/placed-not-id-keyed", "A placed table's rows are not keyed by their _id alone"));
+        }
         Ok(self.iids(table))
     }
+
+    /// `table`'s placement class (SHARD-v1 §7): `Home` unless a committed write declared it placed.
+    pub fn placement(&self, table: &TableRef) -> &rtdb_value::id::PlacementClass { self.visible.table_catalog.placement(table) }
 
     /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
     /// reads as absent, unflushed rows included.
@@ -431,6 +438,7 @@ impl TransactionBase for Snapshot {
     fn tx_basis(&self) -> Option<TransactionKey> { self.tx_basis() }
     fn lineage_keys(&self) -> &LineageKeys { self.lineage_keys() }
     fn contains_table(&self, table: &TableRef) -> bool { self.contains_table(table) }
+    fn placement(&self, table: &TableRef) -> rtdb_value::id::PlacementClass { self.placement(table).clone() }
 
     fn with_transaction_segments(
         &self, key: TransactionKey, segments: &BTreeMap<TableRef, Arc<LiveTable>>,
