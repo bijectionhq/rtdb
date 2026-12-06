@@ -240,6 +240,8 @@ python3 -I -B tools/crate-graph/root_entrypoints.py || failed=1
 python3 -I -B tools/registers-iam/check.py || failed=1
 
 python3 -I -B dev/lint-proto-schema.py || failed=1
+# Parallel lanes can take the same next free field number in different places without a textual conflict.
+python3 -I -B dev/lint-proto-numbers.py || failed=1
 
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1
