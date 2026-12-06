@@ -1162,3 +1162,11 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: `image_complete` compares versions only: `last_write ≤ flushed ≤ frontier`, where `frontier` is the root's version and never its log position `through`. Type the Lean `imageComplete` bound as a version, and prove `announce_image_covers_prefix` with the history filtered by version. In aligned mode `frontier = through + d`, and with `d = 0` the existing theorem is the instance.
 - maps-to: SHARD-v1 §8 and §11 F1 (engine audit A7); `dev/doc/db.allium` root publication.
 - mutation-controls: pass the root's `through` with a nonzero offset (`frontier = through + d`, `d > 0`, a table flushed at `frontier`), which must be judged complete; compare `flushed ≤ through` under that offset, which must fail.
+
+## Placed rows are keyed alike by the decision and by staging
+
+- status: todo
+- files: `rust/crates/tx/src/transact/candidate.rs` (`key_placed`, `place`), `rust/crates/tx/src/transact/db_writer.rs` (`Effect::Place`, `Reads::entity_iid`, the `stage_over` arm), `rust/crates/fold-persisted/src/live/transaction.rs` (`row_iid`, `declare_placement`), and the `ordered_effect_composition` and `ordinary_store_selection` Lean bindings.
+- obligation: for every placed table, the iid the decision reads a row under (`Reads::entity_iid` after `key_placed`) equals the iid `stage_over` writes it under (`TransactionBuffer::row_iid`), given the same placement class and cells; an `Effect::Place` precedes every row effect of its table in a record; and at N = 1 with no `Effect::Place`, both reduce to `TableIids::of`, so every existing effect stages exactly as before.
+- maps-to: SHARD-v1 §7 (iid row) and §11 F5.
+- mutation-controls: key the decision's read at the home iid of a placed row, stage a put before the record's `Effect::Place`, or let a delete by `_id` alone of a table placed by another column stage.

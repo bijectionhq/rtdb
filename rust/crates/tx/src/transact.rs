@@ -599,6 +599,9 @@ pub enum Declaration {
     Erasable,
     /// Removes the table's ordered or ranked index of that name.
     DropIndex(String),
+    /// Fixes the table's placement class (SHARD-v1 §7): only a table that holds no definition and no row yet may be
+    /// placed, and a class once held never changes.
+    Place(rtdb_value::id::PlacementClass),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -752,13 +755,13 @@ impl ResolvedTransact {
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_) | Effect::StoreReading(_)
-            | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. } => None,
+            | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. } => None,
         }).collect()
     }
 
     /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_)))
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_) | Effect::Place { .. }))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
@@ -770,6 +773,7 @@ impl ResolvedTransact {
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::StoreSize { .. } | Effect::CountGroup { .. }
             | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
             Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,
+            Effect::Place { .. } => true,
         })
     }
 

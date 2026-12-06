@@ -7,7 +7,7 @@
 //! [`super::Resolved::NeedReads`] for the writer to prefetch and re-run.
 
 use rtdb_fold_persisted::snapshot::Snapshot;
-use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
@@ -26,7 +26,7 @@ use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value},
     rtdb_keys::lineage::LineageKeys,
     rtdb_budget::memory::MemoryBudget,
     rtdb_format::protected_row::WRITTEN_BASIS_COLUMN,
@@ -128,13 +128,45 @@ pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
 pub(crate) struct Reads<'a> {
     set: &'a ReadSet,
     lineage_keys: LineageKeys,
+    /// The head's table catalog, whose placement classes say where an entity's row is keyed.
+    catalog: Arc<TableCatalog>,
+    /// The iid of each placed row the decision keyed from its locality value, by table and `_id`.
+    placed: RefCell<BTreeMap<(TableRef, EntityId), Iid>>,
     misses: RefCell<BTreeSet<ReadKey>>,
 }
 
 impl<'a> Reads<'a> {
     /// `head` is the head `set` was prefetched for, whose database keys every point read.
     pub(crate) fn new(set: &'a ReadSet, head: &HeadState) -> Self {
-        Self { set, lineage_keys: head.snapshot.lineage_keys().clone(), misses: RefCell::default() }
+        Self {
+            set, lineage_keys: head.snapshot.lineage_keys().clone(), catalog: Arc::clone(head.snapshot.shared_table_catalog()),
+            placed: RefCell::default(), misses: RefCell::default(),
+        }
+    }
+
+    /// Records that the decision keys `id`'s row of placed `table` at `iid`. Refuses [`PLACEMENT_LOCALITY`] for a
+    /// second iid: one decision writes one `_id` of a table at one place.
+    pub(crate) fn note_placed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> Result<()> {
+        let mut placed = self.placed.borrow_mut();
+        match placed.get(&(table.clone(), id.clone())) {
+            Some(held) if *held != iid => Err(Anomaly::incorrect(PLACEMENT_LOCALITY,
+                format!("One transaction writes one _id of {table} at two locality values"))),
+            Some(_) => Ok(()),
+            None => { placed.insert((table.clone(), id.clone()), iid); Ok(()) }
+        }
+    }
+
+    /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it.
+    pub(crate) fn placed_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
+        self.placed.borrow().get(&(table.clone(), id.clone())).copied()
+    }
+
+    /// The iid `id`'s row of `table` is read under: the one the decision keyed it at, else its iid at `Home`, or at
+    /// the place `_id` gives a table placed by id. Refuses [`PLACEMENT_LOCALITY`] for another placed table's row the
+    /// decision has not keyed, whose locality value it does not know.
+    pub(crate) fn entity_iid(&self, table: &TableRef, id: &EntityId) -> Result<Iid> {
+        if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }
+        rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, self.catalog.placement(table), id, None)
     }
 
     fn held(&self, key: ReadKey) -> Result<()> {
@@ -150,7 +182,7 @@ impl<'a> Reads<'a> {
 
     /// Every version of one entity, newest first.
     pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        self.history_iid(table, self.lineage_keys.table(table).of(id))
+        self.history_iid(table, self.entity_iid(table, id)?)
     }
 
     pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
@@ -159,7 +191,7 @@ impl<'a> Reads<'a> {
 
     /// [`Self::history`] without the versions `erasures` hide, each judged by its system time and event ordinal.
     pub(crate) fn unmasked_history(&self, table: &TableRef, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
-        let events = StoreReads::point(self, table, self.lineage_keys.table(table).of(id))?;
+        let events = StoreReads::point(self, table, self.entity_iid(table, id)?)?;
         Ok(events.iter()
             .filter(|event| matches!(event.operation, StoredOperation::Erase)
                 || !erasures.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time))
@@ -244,6 +276,8 @@ pub enum Effect {
     EraseIid { table: TableRef, iid: Iid },
     /// An erase that removes no row here and owes a ledger entry naming `table` for the databases forked from this one.
     EraseScope { table: TableRef },
+    /// Fixes `table`'s placement class, which the record's later puts key their rows by (SHARD-v1 §7).
+    Place { table: TableRef, placement: rtdb_value::id::PlacementClass },
 }
 
 impl Effect {
@@ -252,7 +286,7 @@ impl Effect {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
             Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_)
-            | Self::StoreSize { .. } | Self::CountGroup { .. } => None,
+            | Self::StoreSize { .. } | Self::CountGroup { .. } | Self::Place { .. } => None,
         }
     }
 
@@ -275,7 +309,7 @@ impl Effect {
     fn written_table(&self) -> Option<&TableRef> {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. } => Some(table),
-            Self::Meta(FoldMetaEffect::Define { table, .. }) => Some(table),
+            Self::Meta(FoldMetaEffect::Define { table, .. }) | Self::Place { table, .. } => Some(table),
             Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
             | Self::CountGroup { .. } => None,
         }
@@ -379,6 +413,10 @@ fn stage_over(
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }
                 if count.is_empty() { buffer.delete(table, &group.id(), Interval::ALL)?; } else { buffer.put_byte_key(table, count.cells(group), Interval::ALL)?; }
+            }
+            Effect::Place { table, placement } => {
+                buffer.declare_table(table.clone(), std::iter::empty::<String>())?;
+                buffer.declare_placement(table.clone(), placement.clone())?;
             }
             Effect::Meta(change) => {
                 if let FoldMetaEffect::Define { table, definition } = change {

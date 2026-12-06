@@ -58,6 +58,9 @@ pub fn session_ops(
             }
             continue;
         }
+        if !write.placement().is_home() {
+            ops.push(Op::Declare { table: table.clone(), change: Declaration::Place(write.placement().clone()) });
+        }
         if !write.declared_columns().is_empty() {
             ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(write.declared_columns().clone()) });
         }
@@ -213,6 +216,29 @@ mod tests {
         assert_eq!(rows[0].valid, Some(ValidTime::new(ValidTimeBound::TransactionMicros(0), ValidTimeBound::Instant(Timestamp(5_000))).unwrap()));
         assert_eq!(ids, &vec![EntityId::Integer(2)]);
         assert_eq!(*deleted, ValidTime::Literal(Interval::new(Timestamp(10), Timestamp::MAX).unwrap()));
+    }
+
+    #[test]
+    fn a_placed_declaration_precedes_the_schema_and_the_rows_it_keys() {
+        let now = Timestamp(1_000);
+        let orders = TableRef::new("public", "orders");
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+        let mut buffer = buffer(now);
+        buffer.declare_table(orders.clone(), ["_id".to_owned(), "customer".to_owned()]).unwrap();
+        buffer.record_sql_declaration(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)]).unwrap();
+        buffer.declare_placement(orders.clone(), class.clone()).unwrap();
+        let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
+        buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
+        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), |_| None).unwrap();
+        let [Op::Declare { change: Declaration::Place(placed), .. }, Op::Declare { change: Declaration::Schema(_), .. }, Op::Put { rows, .. }] = ops.as_slice()
+        else { panic!("{ops:?}") };
+        assert_eq!(placed, &class);
+        assert_eq!(rows[0].id, EntityId::Integer(1));
+
+        let mut home = self::buffer(now);
+        home.put(docs(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
+        let ops = session_ops(&home.stage().unwrap(), &BTreeMap::new(), |_| None).unwrap();
+        assert!(matches!(ops.as_slice(), [Op::Put { .. }]), "an undeclared table declares no placement: {ops:?}");
     }
 
     #[test]

@@ -34,6 +34,8 @@ pub(super) struct Candidate<'a> {
     sizes: BTreeMap<rtdb_fold_persisted::store::sizes::SizeBucket, rtdb_fold_persisted::store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
     counts: BTreeMap<rtdb_fold_persisted::meta::CountedGroup, rtdb_fold_persisted::meta::GroupCount>,
+    /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
+    placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
     /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head
     /// does not hold yet, assigned as the arm first names it.
     /// Staging the record assigns the oids it folds; these only keep the arm's own checks consistent.
@@ -96,8 +98,49 @@ impl<'a> Candidate<'a> {
             view, meta: view.meta().advance(cut)?, cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), sizes: BTreeMap::new(), counts: BTreeMap::new(),
-            provisional: None,
+            placements: BTreeMap::new(), provisional: None,
         })
+    }
+
+    /// `table`'s placement class: the one this arm declared, else the head's.
+    fn placement(&self, table: &TableRef) -> rtdb_value::id::PlacementClass {
+        self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot.placement(table).clone())
+    }
+
+    /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
+    /// every read and write of the row in this decision names that iid. A row of a home table needs nothing.
+    /// Refuses [`rtdb_value::id::PLACEMENT_LOCALITY`] for a delete or erase by id alone of a table placed by another
+    /// column: its effect names the row by `_id`, from which staging cannot take the row's place.
+    fn key_placed(&self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<()> {
+        let class = self.placement(table);
+        if class.is_home() { return Ok(()); }
+        if cells.is_none() && !class.placed_by_id() {
+            return Err(Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+                format!("A delete or erase of {table} by _id alone names no locality value")));
+        }
+        let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot.lineage_keys(), table, &class, id, cells)?;
+        self.view.reads.note_placed(table, id, iid)
+    }
+
+    /// Fixes `table`'s placement class. The class it holds already changes nothing; any other change is refused
+    /// [`rtdb_value::id::PLACEMENT_IMMUTABLE`], as is placing a table that holds a definition or a row from before this
+    /// transaction, or one this transaction wrote first.
+    fn place(&mut self, table: &TableRef, class: &rtdb_value::id::PlacementClass) -> Result<()> {
+        class.validate()?;
+        let held = self.placement(table);
+        if held == *class { return Ok(()); }
+        let immutable = |message: String| Anomaly::incorrect(rtdb_value::id::PLACEMENT_IMMUTABLE, message);
+        if !held.is_home() || class.is_home() {
+            return Err(immutable(format!("Table {table} keeps the placement class it was declared with")));
+        }
+        if self.view.meta().definition(table, self.view.meta().head().basis).is_some()
+            || self.touched.contains(table) || !self.entities(table)?.is_empty()
+        {
+            return Err(immutable(format!("Table {table} already holds rows or a definition at home, and its class is immutable")));
+        }
+        self.placements.insert(table.clone(), class.clone());
+        self.effects.push(Effect::Place { table: table.clone(), placement: class.clone() });
+        Ok(())
     }
 
     pub(super) fn into_effects(mut self) -> Vec<Effect> {
@@ -146,6 +189,7 @@ impl<'a> Candidate<'a> {
                     let definition = self.write_definition(table)?;
                     for row in rows {
                         let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
+                        self.key_placed(table, &row.id, Some(&cells))?;
                         if *if_absent && self.present(table, &row.id, valid)? {
                             return Err(conflict("rtdb/already-present", "The put overlaps an existing row"));
                         }
@@ -162,6 +206,7 @@ impl<'a> Candidate<'a> {
                     }
                     let valid = effective_valid(*valid, cut.system_time)?;
                     for id in ids {
+                        self.key_placed(table, id, None)?;
                         self.authorize_write(table, id, valid, &definition, None)?;
                         self.write(table, id.clone(), valid, None)?;
                     }
@@ -169,6 +214,7 @@ impl<'a> Candidate<'a> {
                 Op::Erase { table, ids, .. } => {
                     let definition = self.erase_definition(table)?;
                     for id in ids {
+                        self.key_placed(table, id, None)?;
                         if let Some(visibility) = &definition.visibility {
                             let labels = self.history(table, id)?.iter()
                                 .filter_map(|version| visibility.label(version.cells.as_ref()?))
@@ -186,6 +232,11 @@ impl<'a> Candidate<'a> {
                 Op::EraseScope { table, .. } => {
                     self.erase_definition(table)?;
                     self.effects.push(Effect::EraseScope { table: table.clone() });
+                }
+                Op::Declare { table, change: Declaration::Place(class) } => {
+                    self.require_unrestricted()?;
+                    validate_table(table)?;
+                    self.place(table, class)?;
                 }
                 Op::Declare { table, change } => {
                     self.require_unrestricted()?;
@@ -264,6 +315,7 @@ impl<'a> Candidate<'a> {
         self.require_unrestricted()?;
         let definition = self.write_definition(table)?;
         let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
+        self.key_placed(table, &row.id, Some(&cells))?;
         let (Some(group), Some(payload), Some(commitments)) = (row.custody_group, &row.custody_payload, placement.commitments) else {
             return Err(Anomaly::incorrect("rtdb/custody-placement", "Custody placement requires a sealed carrier and its commitments"));
         };
@@ -636,6 +688,7 @@ impl<'a> Candidate<'a> {
                     return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-index", "The table has no index of that name"));
                 }
             }
+            Declaration::Place(_) => return Err(Anomaly::fault("rtdb/placement-declaration", "A placement is fixed apart from the table's definition")),
             Declaration::SingleLabelPerTx => {
                 if definition.visibility.is_none() {
                     return Err(Anomaly::incorrect("rtdb/visibility-declaration", "The table requires a visibility column"));

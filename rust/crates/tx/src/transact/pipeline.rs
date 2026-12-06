@@ -973,6 +973,88 @@ mod reclaim_tests {
         assert!(matches!(pipeline.acknowledge(3).unwrap().as_slice(), [Receipt { outcome: Outcome::Then, .. }]));
     }
 
+    fn orders() -> TableRef { TableRef::new("public", "orders") }
+
+    fn order(id: u32, customer: Option<&str>) -> Row {
+        Row {
+            id: EntityId::Integer(id.into()), valid: None, custody_group: None, protected_columns: Vec::new(), custody_payload: None,
+            cells: customer.map(|customer| StructFields::from([("customer".into(), Cell::Value(Value::Utf8(customer.into())))])).unwrap_or_default(),
+        }
+    }
+
+    /// The code a request is refused with, whether its decision fails or it appends a refusal.
+    async fn refusal(pipeline: &mut TransactPipeline, store: &Arc<dyn ObjectStore>, frame: Frame, request: &Transact) -> String {
+        match decide_at(pipeline, store, frame, request).await {
+            Err(error) => error.code,
+            Ok(Decision::Append { position, .. }) => match pipeline.acknowledge(position).unwrap().as_slice() {
+                [Receipt { outcome: Outcome::Refused { error }, .. }] => error.code.clone(),
+                other => panic!("the request was not refused: {other:?}"),
+            },
+            Ok(_) => panic!("the request was not decided"),
+        }
+    }
+
+    async fn committed(pipeline: &mut TransactPipeline, store: &Arc<dyn ObjectStore>, frame: Frame, request: &Transact) {
+        let Decision::Append { position, .. } = decide_at(pipeline, store, frame, request).await.unwrap() else { panic!("no append") };
+        assert!(matches!(pipeline.acknowledge(position).unwrap().as_slice(), [Receipt { outcome: Outcome::Then, .. }]));
+    }
+
+    #[tokio::test]
+    async fn a_placed_table_keys_its_rows_by_their_locality_value_and_keeps_its_class() {
+        use rtdb_value::id::{PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, PlacementClass};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        let place = |key: u8, class: PlacementClass| transact(&[key; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class) }]);
+        let put = |key: u8, row: Row| transact(&[key; 16], vec![Op::Put { table: orders(), rows: vec![row], if_absent: true }]);
+
+        committed(&mut pipeline, &store, Frame::at(1), &place(1, class.clone())).await;
+        committed(&mut pipeline, &store, Frame::at(2), &put(2, order(1, Some("acme")))).await;
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &put(3, order(1, Some("acme")))).await, "rtdb/already-present",
+            "the decision reads the placed row back under its placed iid");
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(4), &place(4, PlacementClass::PlaceBy { column: "region".into() })).await,
+            PLACEMENT_IMMUTABLE);
+        committed(&mut pipeline, &store, Frame::at(5), &place(5, class.clone())).await;
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(6), &put(6, order(2, None))).await, PLACEMENT_LOCALITY);
+        let delete = transact(&[7; 16], vec![Op::Delete { table: orders(), ids: vec![EntityId::Integer(1)], valid: None }]);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(7), &delete).await, PLACEMENT_LOCALITY);
+
+        let head = pipeline.read_head(&delete).unwrap();
+        assert_eq!(head.snapshot.placement(&orders()), &class);
+        assert!(head.snapshot.placement(&seats()).is_home());
+        let keys = head.snapshot.lineage_keys();
+        let iid = keys.table(&orders()).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
+        assert_ne!(iid, keys.table(&orders()).of(&EntityId::Integer(1)));
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let point = BTreeSet::from([ReadKey::Point { table: orders(), iid }]);
+        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &point, head.cut(), &mut admission).await.unwrap();
+        let events = rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &orders(), iid).unwrap();
+        assert!(matches!(events, [event] if matches!(event.operation, rtdb_format::data::StoredOperation::Put(_))), "{events:?}");
+    }
+
+    #[tokio::test]
+    async fn a_home_table_that_holds_rows_keeps_its_class() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: false }])).await;
+        let place = transact(&[2; 16], vec![Op::Declare {
+            table: seats(), change: Declaration::Place(rtdb_value::id::PlacementClass::PlaceBy { column: "room".into() }),
+        }]);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(2), &place).await, rtdb_value::id::PLACEMENT_IMMUTABLE);
+        let placed_after_a_write = transact(&[3; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(1, Some("acme"))], if_absent: false },
+            Op::Declare { table: orders(), change: Declaration::Place(rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }) },
+        ]);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &placed_after_a_write).await, rtdb_value::id::PLACEMENT_IMMUTABLE);
+        let head = pipeline.read_head(&place).unwrap();
+        assert!(head.snapshot.placement(&seats()).is_home());
+        assert!(head.snapshot.placement(&orders()).is_home());
+        let keys = head.snapshot.lineage_keys();
+        assert!(head.snapshot.id_iids(&seats()).is_ok_and(|iids| iids == keys.table(&seats())), "a home table keeps its 16-byte iids");
+    }
+
     #[test]
     fn a_timed_frame_reserves_the_position_after_its_own() {
         assert_eq!(Frame::timed(7).unwrap(), Frame { position: 7, terminal: Some(8) });
