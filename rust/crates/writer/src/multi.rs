@@ -136,6 +136,10 @@ pub struct MultiOptions {
     pub domain_storage: crate::domain::DomainStorage,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
+    /// The number of shards the database runs, home included (SHARD-v1 §0). At 1, the default, its writer is today's and
+    /// no shard runtime is built; above 1, [`MultiDatabase::shard_runtime`] hands the seated log to home, which appends
+    /// every shard's frames (stage 1).
+    pub shards: std::num::NonZeroU32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

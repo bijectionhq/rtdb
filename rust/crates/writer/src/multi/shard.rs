@@ -11,6 +11,9 @@
 //!   first ([`merge_for_park`]). A fork is taken from every shard's root and born at one shard ([`roots_for_fork`],
 //!   [`child_catalog`]), and a restore is home's global `Restored` ([`restore`]).
 //!
+//! - [`ShardRuntime`] is the runtime of a database configured with more than one shard (`MultiOptions::shards`):
+//!   `MultiDatabase::shard_runtime` hands its seated log to home over a [`SegmentHomeLog`].
+//!
 //! At N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
@@ -20,6 +23,7 @@ mod home;
 mod home_log;
 mod park;
 mod port;
+mod runtime;
 mod topology;
 mod writer;
 #[cfg(test)]
@@ -35,6 +39,7 @@ pub use port::{
 };
 pub use flush::ShardFlush;
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
+pub use runtime::ShardRuntime;
 pub use park::{merge_for_park, wake_stream};
 pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, fail_over, give_back, merge_into_home, retire,

@@ -430,6 +430,7 @@ impl DomainStorage {
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,
             erase_inflight: self.options.erase_inflight,
+            shards: std::num::NonZeroU32::MIN,
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(crate::record_protection::LogRecordProtection {
             keys: self.log_record_keys(db_id, founder), registers: self.directory_registers.clone(),

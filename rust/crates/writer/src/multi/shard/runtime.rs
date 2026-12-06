@@ -1,0 +1,90 @@
+//! The stage-1 shard runtime of a database whose node is configured with more than one shard (SHARD-v1 §0, §3):
+//! [`MultiDatabase::shard_runtime`] hands the seated writer's log to [`Home`], which appends for every shard from then
+//! on. A database of one shard (`MultiOptions::shards` = 1, the default) builds none and runs today's writer.
+
+use std::{num::NonZeroU32, sync::Arc};
+
+use rtdb_fold_persisted::table_catalog::UnpublishedBudget;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_keys::claims::ClaimVerifier;
+use rtdb_tx::{replay::FoldScope, transact::TransactState};
+use rtdb_unit_store::{cache::BufferPool, crypt::tokens::VerifiedClaims};
+use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
+
+use super::super::{MultiDatabase, Role};
+use super::{Home, HomeLog, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts};
+
+/// Home over the database's seated log, home's own shard writer, and what every other shard's writer is built from.
+pub struct ShardRuntime {
+    pub home: Arc<Home>,
+    pub log: Arc<SegmentHomeLog>,
+    /// Shard 0's writer: home's own places, its rows and every operation only home runs.
+    pub home_writer: ShardWriter,
+    shards: NonZeroU32,
+    buffers: Arc<BufferPool>,
+    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+}
+
+impl ShardRuntime {
+    /// The number of shards the database is configured with, home included.
+    pub fn shards(&self) -> NonZeroU32 { self.shards }
+
+    /// What the writer of `shard` under `epoch` is built from, over `durable` (its state at its newest root) and its own
+    /// `unpublished` budget. A shard number at or above the configured count is refused.
+    pub fn writer_parts(
+        &self, shard: ShardId, epoch: u64, durable: TransactState, unpublished: Arc<UnpublishedBudget>, globals_through: Version,
+    ) -> Result<ShardWriterParts> {
+        if shard == ShardId::HOME || shard.0 >= self.shards.get() {
+            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, format!(
+                "Shard {} is not one of the {} shards the database is configured with, other than home", shard.0, self.shards,
+            )));
+        }
+        Ok(ShardWriterParts {
+            shard, epoch, home_epoch: self.home.home_epoch(), durable, unpublished,
+            buffers: Arc::clone(&self.buffers),
+            port: Arc::clone(&self.home) as Arc<dyn ShardPort>,
+            claims: no_claims(),
+            clock: Arc::clone(&self.clock),
+            globals_through,
+        })
+    }
+}
+
+/// A stage-1 shard writer verifies no request claims: a request that needs one is refused, as an unverified claim is.
+fn no_claims() -> Arc<dyn ClaimVerifier> { Arc::new(VerifiedClaims::default()) }
+
+impl MultiDatabase {
+    /// Hands this seated writer's log to the stage-1 shard runtime (SHARD-v1 §0, stage 1): home appends every shard's
+    /// frames from its acknowledged head on, its own shard writer takes over its state, and this database's own pipeline
+    /// appends nothing more. Its replay reads the log as home's multiplexed log from then on, folding home's stream.
+    /// Called while no group is in flight. A database configured with one shard is refused
+    /// [`SHARD_UNSUPPORTED`]: at N = 1 the writer stays today's.
+    pub fn shard_runtime(&mut self) -> Result<ShardRuntime> {
+        let shards = self.options.shards;
+        if shards.get() == 1 {
+            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));
+        }
+        let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
+        let (head, stream) = (self.state().head, self.state().stream);
+        let last = stream.version(head)?;
+        let durable = self.durable_transactions().clone();
+        let meta = durable.head().meta.as_ref().clone();
+        let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, Arc::clone(&self.clock), head)?);
+        let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, last, meta);
+        let home_writer = ShardWriter::new(ShardWriterParts {
+            shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,
+            unpublished: Arc::clone(&self.write_state.unpublished),
+            buffers: Arc::clone(&self.buffers),
+            port: Arc::clone(&home) as Arc<dyn ShardPort>,
+            claims: no_claims(),
+            clock: Arc::clone(&self.clock),
+            globals_through: last,
+        })?;
+        // From here home is the one appender of the log.
+        self.write_state.writer = None;
+        if let Some(state) = self.seat.health.ready_mut() {
+            state.read_multiplexed(FoldScope::Home);
+        }
+        Ok(ShardRuntime { home, log, home_writer, shards, buffers: Arc::clone(&self.buffers), clock: Arc::clone(&self.clock) })
+    }
+}

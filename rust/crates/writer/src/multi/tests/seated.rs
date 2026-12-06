@@ -2020,3 +2020,34 @@ async fn home_appends_the_shard_streams_to_its_seated_log_in_arrival_order() {
     assert!(coordinates.offset < 0, "shard 1's frame landed after home's later version");
     assert_eq!(frames[1].1.stream, FrameStream::Home);
 }
+
+#[tokio::test]
+async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_home_its_log() {
+    use crate::multi::shard::{SHARD_UNSUPPORTED, TOPOLOGY_INVALID};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    assert_eq!(writer.shard_runtime().err().map(|error| error.code), Some(SHARD_UNSUPPORTED.to_owned()));
+    assert!(matches!(writer.role(), crate::multi::Role::Writer(_)), "N = 1 keeps today's writer");
+
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let head = writer.state().head;
+    let runtime = writer.shard_runtime().unwrap();
+    assert_eq!(writer.role(), crate::multi::Role::Follower, "home is the one appender now");
+    assert_eq!(runtime.shards().get(), 2);
+    let placed = runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
+        .await.unwrap();
+    assert_eq!(placed.lsn, Lsn(head.0 + 1));
+    assert_eq!(writer.db_log.head().await.unwrap(), placed.lsn);
+    let head_state = runtime.home_writer.head().clone();
+    let durable = || rtdb_tx::transact::TransactState::new(head_state.clone(), Arc::clone(&writer.options.memory));
+    let unpublished = Arc::clone(&writer.write_state.unpublished);
+    assert!(runtime.writer_parts(ShardId(1), 1, durable(), Arc::clone(&unpublished), placed.through).is_ok());
+    for refused in [ShardId::HOME, ShardId(2)] {
+        assert_eq!(runtime.writer_parts(refused, 1, durable(), Arc::clone(&unpublished), placed.through).err().map(|error| error.code),
+            Some(TOPOLOGY_INVALID.to_owned()));
+    }
+}
