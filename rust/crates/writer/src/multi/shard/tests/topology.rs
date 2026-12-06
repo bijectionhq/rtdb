@@ -216,3 +216,33 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     let map = wake_stream(&last.coordinates).unwrap();
     assert_eq!(i64::try_from(map.offset()).unwrap(), last.coordinates.offset, "a wake reads d from the last frame");
 }
+
+#[tokio::test]
+async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the_ring() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut old = database.writer(ShardId(1), 1).await;
+    ok(old.transact(&[delete(b"a", ONE)]).await);
+    let stranded = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    assert!(!database.home.complete_through(ShardId(1), stranded));
+
+    let nodes: Vec<String> = ["n1", "n2", "n3", "n4"].map(String::from).to_vec();
+    let database_id = uuid::Uuid::from_u128(5);
+    let failed = successor_node(database_id, ShardId(1), &nodes, "").unwrap().clone();
+    let over = fail_over(&database.home, database_id, ShardId(1), &nodes, &failed).await.unwrap();
+    assert_eq!((over.shard, over.epoch), (ShardId(1), 2));
+    let node = over.node.clone().unwrap();
+    assert_ne!(node, failed, "the successor runs on another node");
+    let mut reversed = nodes.clone();
+    reversed.reverse();
+    assert_eq!(successor_node(database_id, ShardId(1), &reversed, &failed), Some(&node), "the ring chooses, not the list's order");
+    assert!(database.home.complete_through(ShardId(1), stranded), "the fence voids the old epoch's unwritten versions (V5)");
+
+    let refused = old.transact(&[delete(b"b", ONE)]).await;
+    assert!(is_stale(refused[0].as_ref().unwrap_err()), "the fenced writer's work is refused for good");
+    assert!(old.fenced());
+    let mut successor = database.writer(ShardId(1), over.epoch).await;
+    ok(successor.transact(&[delete(b"b", ONE)]).await);
+    assert_eq!(fail_over(&database.home, database_id, ShardId::HOME, &nodes, &node).await.unwrap_err().code,
+        rtdb_fold_persisted::meta::PLACEMENT_INVALID, "home's own failover is the database's, not a shard's");
+}

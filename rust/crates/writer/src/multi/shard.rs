@@ -34,8 +34,8 @@ pub use port::{
 pub use flush::ShardFlush;
 pub use park::{merge_for_park, wake_stream};
 pub use topology::{
-    GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, give_back, merge_into_home, retire, split, stream_shard,
-    take_back,
+    FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, fail_over, give_back, merge_into_home, retire,
+    split, stream_shard, successor_node, take_back,
 };
 pub use writer::{SHARD_TAIL_BELOW_HEAD, ShardWriter, ShardWriterParts};
 

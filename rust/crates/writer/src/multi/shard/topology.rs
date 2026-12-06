@@ -10,6 +10,9 @@
 //! B's tail and re-admit B's live files as its own in a catalog-only `Publish`, and [`retire`] ends B and drops it from
 //! the root of roots.
 //!
+//! A dead shard writer is failed over with home's unilateral `Place` of its places to itself under the next epoch
+//! ([`fail_over`], through [`Home::fence`]), and its successor runs on the node the pool ring ranks first for it.
+//!
 //! At N = 1 nothing here runs: no `Place` and no `Adopted` is written.
 
 use std::sync::Arc;
@@ -235,6 +238,31 @@ pub async fn merge_into_home(
     };
     let ended = retire(giver, home_writer)?;
     Ok(Merged { handoff, adopted, ended })
+}
+
+/// The node of `nodes`, the pool ring, that runs `shard`'s successor writer after a failover (SHARD-v1 §9, stage 1):
+/// the first by rendezvous rank of `database ‖ shard` other than `failed`, so every node that reads the same ring
+/// chooses the same one, whatever order it lists the ring in. `None` when no other node is on the ring.
+pub fn successor_node<'a>(database: uuid::Uuid, shard: ShardId, nodes: &'a [String], failed: &str) -> Option<&'a String> {
+    let key = format!("{database}/{}", shard.0);
+    rtdb_value::affinity::rank(&key, nodes, |node| node.as_str()).into_iter().find(|node| node.as_str() != failed)
+}
+
+/// A shard writer failed over: its new epoch, and the node its successor runs on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedOver {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub node: Option<String>,
+}
+
+/// Fails over `shard`, whose writer on `failed` died (SHARD-v1 §9, stage 1): home appends the unilateral
+/// `Place{places -> (shard, epoch + 1)}` that fences the old epoch ([`Home::fence`], V9), whose unwritten versions are
+/// holes from then on, and the successor's node is chosen on the ring ([`successor_node`]). The successor opens a
+/// [`ShardWriter`] under the new epoch, which takes over the shard's committed frames from home.
+pub async fn fail_over(home: &Arc<Home>, database: uuid::Uuid, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver> {
+    let epoch = home.fence(shard).await?;
+    Ok(FailedOver { shard, epoch, node: successor_node(database, shard, nodes, failed).cloned() })
 }
 
 /// Home's global records in `(after, through]`: the frames of its stream that gate the grants of other shards (V6).
