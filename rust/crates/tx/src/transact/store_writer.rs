@@ -195,7 +195,7 @@ pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<
     let tx = ResolvedTransact {
         fingerprint, receipt: receipt(cut, outcome), effects: vec![Effect::Meta(effect)], before: None,
         receipt_namespace: namespace, admitted_at: now, workload: None, workload_digest: None,
-        request: Some(canonical_request), timed_store: None, adapter_frame: None,
+        request: Some(canonical_request), timed_store: None, adapter_frame: None, receipt_elsewhere: false,
     };
     Ok(decide::Decision::Append { position, tx, cut })
 }

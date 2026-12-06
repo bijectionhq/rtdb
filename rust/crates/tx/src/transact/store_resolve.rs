@@ -349,7 +349,7 @@ pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: 
             fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects,
             before: timed_store.map(|timing| timing.before),
             receipt_namespace: None, admitted_at: sample, workload: None, workload_digest: None,
-            request: Some(canonical_request), timed_store, adapter_frame: None,
+            request: Some(canonical_request), timed_store, adapter_frame: None, receipt_elsewhere: false,
         },
         cut,
     };

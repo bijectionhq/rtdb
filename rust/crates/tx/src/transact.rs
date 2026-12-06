@@ -810,6 +810,10 @@ pub struct ResolvedTransact {
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     #[serde(skip)]
     adapter_frame: Option<Vec<u8>>,
+    /// Whether its receipt row lies at a place the applying shard does not own, so applying it writes no receipt row
+    /// (SHARD-v1 §9 step 2): set only by [`ResolvedTransact::retaining_places`]; false in every record a log holds.
+    #[serde(skip)]
+    receipt_elsewhere: bool,
 }
 
 impl ResolvedTransact {
@@ -831,8 +835,10 @@ impl ResolvedTransact {
     /// effect whose row lies at a place `owns` holds, every definition and placement class, which every shard applies,
     /// and the Store and erase-scope effects only where `owns` holds `Home`, where every Store and the erase ledger
     /// are. A row's place is its iid's prefix for a placed table and `Home` otherwise, its class read from `head`, or
-    /// from the transaction's own `Place` effect where it declares one. A transaction whose rows all lie in `owns` is
-    /// unchanged.
+    /// from the transaction's own `Place` effect where it declares one. Its receipt row moves with its anchor place:
+    /// applied only where `owns` holds [`ResolvedTransact::anchor`], so a home-anchored receipt stays with home's
+    /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
+    /// `owns` is unchanged.
     pub fn retaining_places(&self, head: &HeadState, owns: impl Fn(Place) -> bool) -> Result<Self> {
         let keys = head.snapshot.lineage_keys();
         let mut declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = BTreeMap::new();
@@ -865,8 +871,12 @@ impl ResolvedTransact {
                 declared.insert(table.clone(), placement.clone());
             }
         }
-        Ok(Self { effects, ..self.clone() })
+        let receipt_elsewhere = self.receipt_elsewhere || !owns(self.anchor());
+        Ok(Self { effects, receipt_elsewhere, ..self.clone() })
     }
+
+    /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.
+    pub fn receipt_elsewhere(&self) -> bool { self.receipt_elsewhere }
 
     /// The rows its puts and deletes write; a put without an `_id` is refused.
     pub fn written_rows(&self) -> Result<BTreeSet<(TableRef, EntityId)>> {

@@ -313,7 +313,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         tx: ResolvedTransact {
             fingerprint: *batch.fingerprint(), receipt, effects, before: None, receipt_namespace: None, admitted_at: now,
             workload: None, workload_digest: None, request: Some(canonical_request), timed_store: None,
-            adapter_frame: Some(frame),
+            adapter_frame: Some(frame), receipt_elsewhere: false,
         },
         cut,
     })
@@ -484,7 +484,7 @@ mod tests {
             },
             effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120),
             workload: None, workload_digest: None, request: Some(request.canonical_request().unwrap()), timed_store: None,
-            adapter_frame: Some(frame),
+            adapter_frame: Some(frame), receipt_elsewhere: false,
         }
     }
 

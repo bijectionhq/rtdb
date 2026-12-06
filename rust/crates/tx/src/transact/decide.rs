@@ -271,7 +271,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
     let mut tx = ResolvedTransact {
         fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, workload: family,
-        workload_digest, request: Some(canonical_request), timed_store: None, adapter_frame: None,
+        workload_digest, request: Some(canonical_request), timed_store: None, adapter_frame: None, receipt_elsewhere: false,
     };
     if funded_terminal {
         // The original stays pending until its terminal settles its durability against the log cutoff.

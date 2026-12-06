@@ -434,8 +434,9 @@ impl TransactState {
         check_publication(&self.head.meta, self.cut(), &receipt, tx, &effects)?;
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let stored = StoredReceipt::of(receipt.clone(), tx);
-        let row = stored.row(tx.receipt_namespace)?;
-        let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory, tx.adapter_frame.is_some())?;
+        // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
+        let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
+        let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), row, &self.memory, tx.adapter_frame.is_some())?;
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
@@ -443,7 +444,7 @@ impl TransactState {
             meta,
         };
         self.taint(taints, owed)?;
-        if receipt.erasure == Some(Erasure::Pending) {
+        if receipt.erasure == Some(Erasure::Pending) && !tx.receipt_elsewhere() {
             self.pending_erasure = Some(PendingErasure {
                 key: TxKey { namespace: tx.receipt_namespace, key: receipt.key.clone() }, receipt: stored,
             });

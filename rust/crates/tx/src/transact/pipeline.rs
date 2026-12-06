@@ -1098,6 +1098,40 @@ mod reclaim_tests {
             "a home table's row lies at Home");
         assert_eq!(puts(&tx.retaining_places(&head, |place: Place| !place.is_home()).unwrap()), vec![orders()],
             "a placed row lies at its locality value's place");
+        assert!(!tx.receipt_elsewhere(), "a record as the log holds it writes its receipt");
+        assert!(!tx.retaining_places(&head, |place: Place| place.is_home()).unwrap().receipt_elsewhere(),
+            "a home-anchored receipt stays with home's owner");
+        assert!(tx.retaining_places(&head, |place: Place| !place.is_home()).unwrap().receipt_elsewhere(),
+            "a receiver of only placed places writes no home-anchored receipt");
+    }
+
+    #[tokio::test]
+    async fn a_receipt_anchored_at_a_moved_place_moves_with_the_handoff() {
+        use rtdb_value::id::{Place, PlacementClass};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        committed(&mut pipeline, &store, Frame::at(Version(1)),
+            &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
+        let probe = transact(&[2; 16], Vec::new());
+        let acme = pipeline.read_head(&probe).unwrap().snapshot.lineage_keys().place_of(&class, &EntityId::String("acme".into()));
+        assert!(!acme.is_home(), "a placed class puts acme at a place");
+        let anchored = Transact {
+            anchor: acme,
+            ..transact(&[2; 16], vec![Op::Put { table: orders(), rows: vec![order(1, Some("acme"))], if_absent: false }])
+        };
+        let head = pipeline.read_head(&anchored).unwrap();
+        let Decision::Append { record, .. } = decide_at(&mut pipeline, &store, Frame::at(Version(2)), &anchored).await.unwrap() else {
+            panic!("the transaction appends");
+        };
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("a resolved transaction") };
+        assert_eq!(tx.anchor(), acme);
+        let receiver = tx.retaining_places(&head, |place: Place| place == acme).unwrap();
+        assert!(!receiver.receipt_elsewhere(), "the receipt moves with its anchor place");
+        assert_eq!(receiver.effects().len(), tx.effects().len());
+        let giver = tx.retaining_places(&head, |place: Place| place.is_home()).unwrap();
+        assert!(giver.receipt_elsewhere(), "the giver keeping only Home writes no receipt anchored at the moved place");
+        assert!(!giver.effects().iter().any(|effect| matches!(effect, Effect::Put { .. })));
     }
 
     #[tokio::test]
