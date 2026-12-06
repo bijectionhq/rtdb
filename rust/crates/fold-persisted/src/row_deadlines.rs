@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::cow_page::{PageAddress, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::{RowDeadlineRoots, row::{FiredPending, Slots}};
-use rtdb_store::{Condition, directory::{Db, Pool, RegisterObjects, registers::{decode_at, encode_at}}};
+use rtdb_store::{Condition, directory::{Db, Pool, RegisterObjects, obligations::RowDeadlineTimer, registers::{decode_at, encode_at}}};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -78,11 +78,15 @@ impl DeadlinePages<'_> {
 
     async fn root(&self, root: Option<[u8; 32]>) -> Result<Option<RootRef>> {
         let Some(expected) = root.map(PageDigest) else { return Ok(None) };
+        Ok(Some(self.root_at(expected).await?.0))
+    }
+
+    async fn root_at(&self, expected: PageDigest) -> Result<(RootRef, Bytes)> {
         let bytes = self.get(&self.key(expected, "roots")).await?;
         if digest(&bytes) != expected { return Err(invalid("The deadline index root differs from its address")); }
         let root = RootRef::decode(&bytes)?;
         if root.address != PageAddress::Digest { return Err(invalid("The deadline index root must be addressed by digest")); }
-        Ok(Some(root))
+        Ok((root, bytes))
     }
 }
 
@@ -110,6 +114,53 @@ impl<'a> RowDeadlineIndex<'a> {
     pub fn new(objects: &'a RegisterObjects, memory: &'a Arc<MemoryBudget>, pool: &Pool, database: Db) -> Self {
         let prefix = format!("due/{pool}/row-deadlines/{database}");
         Self { pages: DeadlinePages { objects, prefix }, memory }
+    }
+
+    pub async fn copy_from(&self, source: &Self, roots: RowDeadlineRoots) -> Result<()> {
+        for root in [roots.slots, roots.fired].into_iter().flatten() {
+            let root = PageDigest(root);
+            let (reference, root_bytes) = source.pages.root_at(root).await?;
+            for page in cow_tree::reachable(&source.pages, &reference).await? {
+                let bytes = source.pages.get(&source.pages.key(page, "pages")).await?;
+                if digest(&bytes) != page {
+                    return Err(invalid("The deadline index page differs from its address"));
+                }
+                self.pages.put(page, bytes).await?;
+            }
+            self.pages.create(&self.pages.key(root, "roots"), root_bytes).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn visit_armed<F>(
+        &self, roots: RowDeadlineRoots, mut visit: impl FnMut(RowDeadlineTimer) -> F + Send,
+    ) -> Result<()>
+    where
+        F: Future<Output = Result<()>> + Send,
+    {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(()) };
+        let mut start = Vec::new();
+        loop {
+            const PAGE: usize = 32;
+            let mut rows = Vec::new();
+            cow_tree::visit(&self.pages, &root, start..vec![u8::MAX], &|_| true, self.memory, |row| {
+                rows.push(row);
+                Ok(rows.len() < PAGE)
+            }).await?;
+            let complete = rows.len() < PAGE;
+            start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
+            for row in rows {
+                let address: RowAddress = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
+                let slots: Slots = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                for (role, armed) in slots.armed() {
+                    visit(RowDeadlineTimer {
+                        table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
+                        at_millis: armed.at_millis, event_id: armed.event_id,
+                    }).await?;
+                }
+            }
+            if complete { return Ok(()); }
+        }
     }
 
     pub async fn slots(&self, roots: RowDeadlineRoots, row: &RowAddress) -> Result<Slots> {

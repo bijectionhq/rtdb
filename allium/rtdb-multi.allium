@@ -1865,6 +1865,18 @@ rule RetireRowDeadlineIndexes {
     ensures: RowDeadlineSlotsRetired(database) and RowDeadlineFiredIndexFrozen(database, cut)
 }
 
+rule MoveRowDeadlineIndexes {
+    -- The source move seal fixes both deadline roots and fences source firing at that head version.
+    -- Adoption copies the immutable pages for both roots and arms a destination due invitation for each Armed slot.
+    -- Each invitation keeps its row address, deadline and event identity.
+    -- The fired index keeps its original firing order and timestamps.
+    -- The destination head CAS installs both roots and activates the staged invitations.
+    -- A destination shard that reaches an invitation before adoption keeps it eligible for retry.
+    -- A source shard on a moved head settles its invitation once the destination head is at or beyond the adopted version.
+    when: MovedDatabaseAdopted(database, from, to)
+    ensures: RowDeadlineIndexesAdopted(database, to) and RowDeadlineInvitationsTransferred(database, from, to)
+}
+
 rule UpstreamAdvanceWakesParkedSource {
     -- Before parking, the writer registers the folded cursor against the new head version.
     -- Each shard of the versioned stream index has a ring-ranked owner that observes its upstreams while they have waiters.

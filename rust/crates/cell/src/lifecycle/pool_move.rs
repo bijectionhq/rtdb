@@ -2,7 +2,7 @@ use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_store::directory::{Db, Pool};
 use crate::registers::due::{DueKind, DueMarker};
 use crate::registers::name::NameRecord;
-use rtdb_log::{log_error, restorable_floor::RestorableFloor, scoped_head::RecordedCut, write_error};
+use rtdb_log::{deadline::RowDeadlineHead, log_error, restorable_floor::RestorableFloor, scoped_head::RecordedCut, write_error};
 use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -79,6 +79,12 @@ impl CellLifecycle {
             let through = moved.cut.through.0;
             let time = if through == 0 { None } else { self.storage.parked.cold_cut_time(db, through).await? };
             let cut = RecordedCut::adopted(time, old.cut.frame_digest);
+            let RowDeadlineHead::Moving(roots) = RowDeadlineHead::from_head(&old.head).map_err(log_error)? else {
+                return Err(log_error(Refusal::InvalidBasis));
+            };
+            if roots != Default::default() && log.scoped_heads.is_none() {
+                return Err(log_error(Refusal::Unreachable));
+            }
             let origin = if log.scoped_heads.is_some() {
                 let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
                 if floor.position > 0 {
@@ -95,6 +101,9 @@ impl CellLifecycle {
                 }
                 self.storage.birth.birth_origin(db).await?
             } else { None };
+            crate::timers::row_deadlines::stage_move(
+                &self.registers, from, &self.options.pool, db, roots, self.options.node.as_str(),
+            ).await?;
             match log.adopt_moved(moved, &old, cut, origin).await {
                 Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
                 // The create-only put may have landed: a head there now is this adoption's, or a repeat's.

@@ -1,7 +1,7 @@
-use logkeeper_contract::{Head, Refusal, WriteError};
+use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-use rtdb_log::{PoolLog, WitnessSource, deadline::RowDeadlineHead, head_feed::RowDueNotice, signed_time::KeeperWitness};
+use rtdb_log::{DatabaseLog, PoolLog, WitnessSource, deadline::{RowDeadlineHead, RowDeadlineRoots}, head_feed::RowDueNotice, signed_time::KeeperWitness};
 use rtdb_store::directory::{Db, Pool, obligations::RowDeadlineTimer};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
@@ -10,6 +10,17 @@ use crate::registers::{Registers, due::DueMarker};
 pub(super) async fn arm(registers: &Registers, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
     let payload = serde_json::to_string(row).map_err(|error| invalid(error.to_string()))?;
     registers.timers().arm_named(&DueMarker::of_row_deadline(pool.clone(), db, row), armed_by, Some(&payload)).await
+}
+
+pub(crate) async fn stage_move(
+    registers: &Registers, from: &Pool, to: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
+) -> Result<()> {
+    let memory = MemoryBudget::new(1 << 20);
+    let objects = registers.shared().objects();
+    let source = RowDeadlineIndex::new(objects, &memory, from, db);
+    let destination = RowDeadlineIndex::new(objects, &memory, to, db);
+    destination.copy_from(&source, roots).await?;
+    destination.visit_armed(roots, |row| async move { arm(registers, to, db, &row, armed_by).await }).await
 }
 
 pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
@@ -21,25 +32,25 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
         return Err(invalid("The row deadline payload does not match the marker"));
     }
     let log = logs.database(db.0);
-    let mut observed = match log.head().await {
-        Ok(head) => head,
-        Err(Refusal::NotFound) => return Ok(true),
-        Err(error) => return Err(rtdb_log::log_error(error)),
-    };
-    log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-    if matches!(observed.value, Head::End { .. }) { return Ok(true); }
+    // Adoption stages invitations before it publishes the destination head.
+    let mut observed = log.head().await.map_err(|error| {
+        rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })
+    })?;
 
     let memory = MemoryBudget::new(1 << 20);
     let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &marker.pool, db);
     let row = RowAddress { table: due.table, row_key: due.row_key };
-    let now = KeeperWitness::new(&log).bounded_time().await?.lower.0.div_euclid(1_000);
-    if now < due.at_millis {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-early",
-            "The witnessed lower bound has not reached the row deadline"));
-    }
 
     for _ in 0..8 {
-        if matches!(observed.value, Head::End { .. }) { return Ok(true); }
+        log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
+        match &observed.value {
+            Head::End { cause: EndCause::Moved { to }, .. } => {
+                let destination = DbRef { cell: log.db.cell.clone(), pool: to.0.clone(), db: to.1 };
+                return settle_moved_invitation(&log, &destination, observed.version).await;
+            }
+            Head::End { .. } => return Ok(true),
+            Head::Cold(_) | Head::Hot { .. } => {}
+        }
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
             Ok(_) => return Ok(true),
@@ -54,6 +65,11 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
+        let now = KeeperWitness::new(&log).bounded_time().await?.lower.0.div_euclid(1_000);
+        if now < due.at_millis {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-early",
+                "The witnessed lower bound has not reached the row deadline"));
+        }
         let Some((next, fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
             return Ok(true);
         };
@@ -66,6 +82,15 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
         }
     }
     Err(rtdb_log::log_error(Refusal::Busy))
+}
+
+async fn settle_moved_invitation(log: &DatabaseLog, destination: &DbRef, moved: logkeeper_contract::HeadVersion) -> Result<bool> {
+    let heads = log.scoped_heads.as_ref().ok_or_else(|| rtdb_log::log_error(Refusal::Unreachable))?;
+    match heads.read(destination).await {
+        Ok(adopted) if adopted.head.version > moved => Ok(true),
+        Ok(_) | Err(Refusal::NotFound) => Err(rtdb_log::log_error(Refusal::Busy)),
+        Err(error) => Err(rtdb_log::log_error(error)),
+    }
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::fault("rtdb.cell/row-deadline-timer", message) }
@@ -93,6 +118,7 @@ mod tests {
     struct FireStore {
         inner: LogRegisters,
         fail_publication: Arc<AtomicBool>,
+        fail_adoption: Option<(String, Arc<AtomicBool>)>,
     }
 
     type RegisterResult<T> = std::result::Result<T, RegisterError>;
@@ -102,7 +128,9 @@ mod tests {
             self.inner.get(key)
         }
         fn put<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, RegisterResult<Tag>> {
-            if key.starts_with("headfeed/") && self.fail_publication.load(Ordering::SeqCst) {
+            if (key.starts_with("headfeed/") && self.fail_publication.load(Ordering::SeqCst))
+                || self.fail_adoption.as_ref().is_some_and(|(head, fail)| head == key && fail.load(Ordering::SeqCst))
+            {
                 return Box::pin(async { Err(RegisterError::Ambiguous) });
             }
             self.inner.put(key, value, condition)
@@ -134,6 +162,7 @@ mod tests {
             let raw = Arc::new(FireStore {
                 inner: LogRegisters::new(registers.shared().objects().clone(), &TestHostClock),
                 fail_publication: fail_publication.clone(),
+                fail_adoption: None,
             });
             let tier = LogTier::new(
                 keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
@@ -198,5 +227,155 @@ mod tests {
         let mut frozen = Vec::new();
         index.visit_fired(fired, None, |row| { frozen.push(row); Ok(true) }).await.unwrap();
         assert_eq!(frozen, pending);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_event() {
+        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
+        use rtdb_log::{feed_key::FeedInterval, head_feed::ChangeKind};
+        use rtdb_store::directory::Cell;
+        use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
+        use rtdb_tx::adapter_request::{Key, Op, Submit};
+        use rtdb_value::timestamp::Timestamp;
+
+        use crate::{PoolLogs, decide::Outcome, head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
+            lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing}};
+
+        struct MoveLogs(BTreeMap<Pool, PoolLog>);
+        impl PoolLogs for MoveLogs {
+            fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
+        }
+
+        let objects = Arc::new(MemoryStore::default());
+        let cell = TestCell::over(objects.clone(), Arc::new(|| Timestamp(100)), Arc::new(rtdb_testkit::placed::FixedWitnesses {
+            lower: Timestamp(0), upper: Timestamp(1),
+        }));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let (from, to) = (Pool::new("pool"), Pool::new("destination"));
+        let cell_id = CellId::new("cell").unwrap();
+        let db = Db(Uuid::from_u128(17));
+        let scope = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
+        let fail_adoption = Arc::new(AtomicBool::new(true));
+        let dest_key = logkeeper::head_key(&rtdb_log::log_address::db_ref(&scope(&to), db.0));
+        let raw = Arc::new(FireStore {
+            inner: LogRegisters::new(registers.shared().objects().clone(), &TestHostClock),
+            fail_publication: Arc::new(AtomicBool::new(false)),
+            fail_adoption: Some((dest_key, fail_adoption.clone())),
+        });
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let open = |pool: &Pool| {
+            let scope = scope(pool);
+            let tier = LogTier::new(
+                keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
+                Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+                keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+            ).unwrap().with_head_feed(feed.clone(), || 1_000);
+            let handle = tier.log(&scope.pool).unwrap();
+            let log = PoolLog::new(handle.clone(), keepers.identities(), None, scope).with_scoped_heads(tier.scoped_heads());
+            (handle, log)
+        };
+        let (writer_log, from_log) = open(&from);
+        let (_, to_log) = open(&to);
+        let logs = Arc::new(MoveLogs(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
+        let ports = Arc::new(FakeStorage::default());
+        let lifecycle = |pool: &Pool| CellLifecycle::new(
+            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            ports.lifecycle_ports(), Options {
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                me: [1; 32], timing: Timing::default(),
+            }, &TestHostClock,
+        ).unwrap();
+        let (source, destination) = (lifecycle(&from), lifecycle(&to));
+        let (from_runner, to_runner) = (source.due_timers(8), destination.due_timers(8));
+        let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
+
+        let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+        put_birth_root(objects.as_ref(), db.0, &cold).await.unwrap();
+        from_db.create(cold.root).await.unwrap();
+        let mut writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
+        writer.writes().adapter_submit(epoch, [4; 32], Submit {
+            database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
+            anchor: None, retry_key: vec![9; 16], requested: Timestamp(100), guards: vec![], alternative: None,
+            ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
+        }).await.unwrap();
+        let cold = writer.seat_lifecycle().park_cold().await.unwrap();
+        let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+        drop(writer);
+
+        let timer = |role: &str, at_millis, id| RowDeadlineTimer {
+            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_millis, event_id: Uuid::from_u128(id),
+        };
+        let ready = timer("ready", 0, 18);
+        let armed = timer("armed", 20, 19);
+        let mut slots = Slots::default();
+        for timer in [&ready, &armed] {
+            slots.edit(&timer.role, Edit::Set { at_millis: timer.at_millis }, || timer.event_id).unwrap();
+            arm(&registers, &from, db, timer, "test").await.unwrap();
+        }
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &cell.memory, &from, db);
+        let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
+        from_db.compare_row_deadline_roots(parked, roots).await.unwrap();
+        let timers = registers.timers();
+        from_runner.fire(&DueMarker::of_row_deadline(from.clone(), db, &ready), 0).await.unwrap();
+        let head = from_db.head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
+        let mut earlier = Vec::new();
+        index.visit_fired(roots.fired, None, |row| { earlier.push(row); Ok(true) }).await.unwrap();
+        assert_eq!(earlier.len(), 1);
+        assert_eq!(earlier[0].slot.armed.event_id, ready.event_id);
+
+        assert_eq!(source.move_db_out(db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
+        assert!(destination.adopt_moved("orders", &from, db).await.is_err());
+        assert_eq!(to_db.head().await.unwrap_err(), Refusal::NotFound);
+        let original = DueMarker::of_row_deadline(from.clone(), db, &armed);
+        let staged = DueMarker::of_row_deadline(to.clone(), db, &armed);
+        assert!(timers.due(&to, &staged.prefix(), armed.at_millis, 8).await.unwrap().iter().any(|work| work.marker == staged));
+        assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &ready)).await.unwrap());
+
+        tokio::time::advance(Duration::from_millis(100)).await;
+        let now = 100;
+        assert!(from_runner.fire(&original, now).await.is_err());
+        assert!(to_runner.fire(&staged, now).await.is_err());
+        assert!(timers.armed(&original).await.unwrap());
+        assert!(timers.armed(&staged).await.unwrap());
+
+        fail_adoption.store(false, Ordering::SeqCst);
+        assert_eq!(destination.adopt_moved("orders", &from, db).await.unwrap(), Outcome::Done);
+        let heads = HeadAccess::new(registers.clone(), logs, None, None, Cell::new("cell"));
+        let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
+        let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
+            PendingRowSelection { table: None, start: b"", end: None }, None, 4);
+        let pending_before = pending().await.ok().expect("expected the adopted database's Exact pending page");
+        assert!(!pending_before.terminal);
+        assert!(pending_before.seal.is_some());
+        assert_eq!(pending_before.rows, earlier);
+
+        let (old_fire, new_fire) = tokio::join!(from_runner.fire(&original, now), to_runner.fire(&staged, now));
+        old_fire.unwrap();
+        new_fire.unwrap();
+        assert!(!timers.armed(&original).await.unwrap());
+        assert!(!timers.armed(&staged).await.unwrap());
+        let fired_head = to_db.head().await.unwrap();
+        destination.adopt_moved("orders", &from, db).await.unwrap();
+        to_runner.fire(&staged, now).await.unwrap();
+        assert_eq!(to_db.head().await.unwrap(), fired_head);
+        let after = pending().await.ok().expect("expected both pending dues");
+        assert_eq!(after.rows.len(), 2);
+        assert_eq!(after.rows[0], earlier[0]);
+        assert_eq!(after.rows[1].slot.armed.event_id, armed.event_id);
+        assert_eq!(after.rows[1].slot.armed.at_millis, armed.at_millis);
+        assert!(after.rows[1].slot.fired_at_millis >= armed.at_millis);
+
+        for (pool, event_id) in [(&from, ready.event_id), (&to, armed.event_id)] {
+            let range = FeedInterval::root(db.0.as_bytes()[0]);
+            let events = feed.pages(&scope(pool), &[range], &BTreeMap::new(), 32).await.unwrap();
+            let due: Vec<_> = events.iter().flat_map(|page| &page.entries).filter(|entry| entry.kind == ChangeKind::RowDue)
+                .map(|entry| RowDueNotice::decode(&entry.detail).unwrap().event_id).collect();
+            assert_eq!(due, vec![event_id]);
+        }
     }
 }

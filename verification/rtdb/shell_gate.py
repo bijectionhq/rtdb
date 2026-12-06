@@ -153,6 +153,35 @@ class ShellTests(unittest.TestCase):
             "*slot = Slot::FiredPending(fired);", ('self.0.remove(role);',),
         )
 
+    def test_pool_adoption_cannot_drop_the_active_slot_or_fired_index(self):
+        self.check_rejected_replacements(
+            "row-deadline-move", "the moved head preserves both committed deadline roots",
+            "Head::End { cause: EndCause::Moved { .. }, .. } => Self::Moving(roots),",
+            ("Head::End { cause: EndCause::Moved { .. }, .. } => Self::Gone,",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-move", "the copy walks the pages of the slot and fired roots",
+            "[roots.slots, roots.fired].into_iter().flatten()",
+            ("[roots.fired].into_iter().flatten()", "[roots.slots].into_iter().flatten()"),
+        )
+
+    def test_pool_move_cannot_fire_in_the_source_pool_after_the_move_fence(self):
+        self.check_rejected_replacements(
+            "row-deadline-move", "the source moved head can only settle against its named destination",
+            "return settle_moved_invitation(&log, &destination, observed.version).await;",
+            ("let _ = settle_moved_invitation(&log, &destination, observed.version).await;",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-move", "retiring a source invitation waits for an adopted destination version",
+            "Ok(_) | Err(Refusal::NotFound) => Err(rtdb_log::log_error(Refusal::Busy)),",
+            ("Ok(_) | Err(Refusal::NotFound) => Ok(true),",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-move", "destination work before the head exists remains eligible for retry",
+            "rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })",
+            ("rtdb_log::log_error(error)",),
+        )
+
     def test_pool_head_replay_cannot_drop_replaced_writer_transitions(self):
         selection = "if !interval.contains(entry.key) || matches!(entry.kind, ChangeKind::Due | ChangeKind::RowDue) { continue; }"
         self.check_rejected_replacements(

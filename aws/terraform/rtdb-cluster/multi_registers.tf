@@ -42,6 +42,7 @@
 # An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches the sharded `head/<pool>/<hh>/<db>` (r4 Q8).
 # Readers (r4 §5.2): nodes read every pool's heads, names and fork attachments, plus the cell's named records, for authorized adapter lookups.
 # Nodes read their own pool's members, aliases, timers and domain, the cell's routes and keeper hints.
+# A destination node reads the source pool's immutable row-deadline pages during adoption.
 # Control and ingress discover published pools and bootstrap gossip from their member advertisements.
 # Workers bootstrap gossip from their own pool's member advertisements.
 #
@@ -105,7 +106,7 @@ locals {
   multi_register_grants = { for key, unit in local.multi_units : key => (
     unit.role == "node" ? {
       read = concat(
-        flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/v2/", "due/${pool}/by-db/", "fork-disposition/${pool}/"]]),
+        flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/v2/", "due/${pool}/by-db/", "due/${pool}/row-deadlines/", "fork-disposition/${pool}/"]]),
         [for kind in ["member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "fork-retry-watermark", "headfeed", "headfeed-state", "headfeed-current", "headfeed-pending", "headfeed-summary"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_named_prefix, "retry/${unit.pool}/v4/", "fork-retry-watermark/${unit.pool}/", "grant-roots/${unit.pool}/"],
         local.multi_node_cas_prefixes,

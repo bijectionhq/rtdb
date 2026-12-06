@@ -56,6 +56,13 @@ pub struct Slots(BTreeMap<String, Slot>);
 impl Slots {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
+    pub fn armed(&self) -> impl Iterator<Item = (&str, Armed)> {
+        self.0.iter().filter_map(|(role, slot)| match slot {
+            Slot::Armed(armed) => Some((role.as_str(), *armed)),
+            Slot::FiredPending(_) => None,
+        })
+    }
+
     pub fn pending(&self) -> impl Iterator<Item = (&str, FiredPending)> {
         self.0.iter().filter_map(|(role, slot)| match slot {
             Slot::Armed(_) => None,

@@ -36,7 +36,7 @@ use super::agent::timer_host::record_timer_failure;
 use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
 use rtdb_identity::Clock as _;
 
-mod row_deadlines;
+pub(crate) mod row_deadlines;
 mod scheduler;
 
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is

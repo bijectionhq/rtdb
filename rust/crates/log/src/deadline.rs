@@ -37,6 +37,7 @@ impl RowDeadlineAppend {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowDeadlineHead {
     Open(RowDeadlineRoots),
+    Moving(RowDeadlineRoots),
     Frozen { through: Lsn, fired: Option<Digest32> },
     Gone,
 }
@@ -52,6 +53,7 @@ impl RowDeadlineHead {
         match head {
             Head::End { end, cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } =>
                 Self::Frozen { through: *end, fired: roots.fired },
+            Head::End { cause: EndCause::Moved { .. }, .. } => Self::Moving(roots),
             Head::End { .. } => Self::Gone,
             Head::Hot { .. } | Head::Cold(_) => Self::Open(roots),
         }
