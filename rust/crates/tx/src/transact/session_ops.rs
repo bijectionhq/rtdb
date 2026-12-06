@@ -13,7 +13,7 @@ use {
     rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
 };
 
-use super::{Cell, Declaration, IndexDefinition, Op, RankedIndexDefinition, RankedIndexKind, Row};
+use super::{Cell, Declaration, IndexDefinition, Op, PlacedEntity, RankedIndexDefinition, RankedIndexKind, Row};
 
 /// The entities whose deletes or erases `staged` names by iid alone, by table: the caller names them by id.
 /// An entity the same write puts is named by its document.
@@ -35,8 +35,11 @@ pub fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTree
 /// [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
 /// A put to an `xt` index catalog stands for that index's declaration, and a delete from one for dropping the index from
 /// the table `index_table` names.
+/// An erase of an entity `localities` holds a locality value for, a row of a table placed by another column (SHARD-v1
+/// §7), names it by `_id` and that value in an [`Op::ErasePlaced`], so the writer erases it at its place.
 pub fn session_ops(
-    staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, index_table: impl Fn(&str) -> Option<TableRef>,
+    staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
+    index_table: impl Fn(&str) -> Option<TableRef>,
 ) -> Result<Vec<Op>> {
     let resolved_at = staged.tx_key().system_time;
     let mut ops = Vec::new();
@@ -87,9 +90,18 @@ pub fn session_ops(
                 }
                 StoredOperation::Erase => {
                     let id = id_of(&event.iid)?;
-                    match ops.last_mut() {
-                        Some(Op::Erase { table: last, ids, permit_digest: None }) if last == table => ids.push(id),
-                        _ => ops.push(Op::Erase { table: table.clone(), ids: vec![id], permit_digest: None }),
+                    match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
+                        Some(locality) => {
+                            let row = PlacedEntity { id, locality };
+                            match ops.last_mut() {
+                                Some(Op::ErasePlaced { table: last, rows, permit_digest: None }) if last == table => rows.push(row),
+                                _ => ops.push(Op::ErasePlaced { table: table.clone(), rows: vec![row], permit_digest: None }),
+                            }
+                        }
+                        None => match ops.last_mut() {
+                            Some(Op::Erase { table: last, ids, permit_digest: None }) if last == table => ids.push(id),
+                            _ => ops.push(Op::Erase { table: table.clone(), ids: vec![id], permit_digest: None }),
+                        },
                     }
                 }
                 StoredOperation::Redacted => {
@@ -209,7 +221,7 @@ mod tests {
         let two = rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(2));
         assert_eq!(unnamed, BTreeMap::from([(docs(), BTreeSet::from([two]))]), "the deleted entity is named by iid alone");
         let ids = BTreeMap::from([(docs(), BTreeMap::from([(two, EntityId::Integer(2))]))]);
-        let ops = session_ops(&staged, &ids, |_| None).unwrap();
+        let ops = session_ops(&staged, &ids, &BTreeMap::new(), |_| None).unwrap();
         let [Op::Put { rows, .. }, Op::Delete { ids, valid: Some(deleted), .. }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!(rows[0].id, EntityId::Integer(1));
         assert!(!rows[0].cells.contains_key("_id"));
@@ -229,7 +241,7 @@ mod tests {
         buffer.declare_placement(orders.clone(), class.clone()).unwrap();
         let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
         buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), |_| None).unwrap();
+        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new(), |_| None).unwrap();
         let [Op::Declare { change: Declaration::Place(placed), .. }, Op::Declare { change: Declaration::Schema(_), .. }, Op::Put { rows, .. }] = ops.as_slice()
         else { panic!("{ops:?}") };
         assert_eq!(placed, &class);
@@ -237,8 +249,32 @@ mod tests {
 
         let mut home = self::buffer(now);
         home.put(docs(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&home.stage().unwrap(), &BTreeMap::new(), |_| None).unwrap();
+        let ops = session_ops(&home.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new(), |_| None).unwrap();
         assert!(matches!(ops.as_slice(), [Op::Put { .. }]), "an undeclared table declares no placement: {ops:?}");
+    }
+
+    #[test]
+    fn an_erase_of_a_placed_row_names_its_locality_value_and_a_home_erase_its_id() {
+        let now = Timestamp(1_000);
+        let orders = TableRef::new("public", "orders");
+        let keys = rtdb_testkit::keys::lineage_keys();
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+        let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
+        let mut buffer = buffer(now);
+        buffer.erase_iid(&orders, placed).unwrap();
+        buffer.erase(docs(), &EntityId::Integer(2)).unwrap();
+        let staged = buffer.stage().unwrap();
+        let home = keys.table(&docs()).of(&EntityId::Integer(2));
+        assert_eq!(unnamed_entities(&staged).unwrap(), BTreeMap::from([(orders.clone(), BTreeSet::from([placed])), (docs(), BTreeSet::from([home]))]));
+        let ids = BTreeMap::from([
+            (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
+        ]);
+        let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
+        let ops = session_ops(&staged, &ids, &localities, |_| None).unwrap();
+        assert!(ops.iter().any(|op| matches!(op, Op::ErasePlaced { table, rows, permit_digest: None }
+            if *table == orders && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
+        assert!(ops.iter().any(|op| matches!(op, Op::Erase { table, ids, permit_digest: None } if *table == docs() && ids == &[EntityId::Integer(2)])),
+            "a home table's erase names its id: {ops:?}");
     }
 
     #[test]
@@ -251,7 +287,7 @@ mod tests {
             ("table_name".into(), Value::Utf8("docs".into())), ("columns".into(), Value::list(vec![Value::Utf8("body".into())])),
             ("analyzer".into(), Value::Utf8("simple".into())), ("history".into(), Value::Bool(true)), ("version".into(), Value::I64(0)),
         ]), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), |_| None).unwrap();
+        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new(), |_| None).unwrap();
         let [Op::Declare { table, change: Declaration::RankedIndex { name, definition } }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
         assert_eq!(definition, &RankedIndexDefinition { columns: vec!["body".into()], kind: RankedIndexKind::Search { analyzer: "simple".into(), history: true } });
@@ -263,9 +299,9 @@ mod tests {
         let iid = rtdb_testkit::keys::lineage_keys().table(&catalog).of(&EntityId::String("body_text".into()));
         assert_eq!(unnamed, BTreeMap::from([(catalog.clone(), BTreeSet::from([iid]))]));
         let ids = BTreeMap::from([(catalog, BTreeMap::from([(iid, EntityId::String("body_text".into()))]))]);
-        let ops = session_ops(&dropping, &ids, |name| (name == "body_text").then(docs)).unwrap();
+        let ops = session_ops(&dropping, &ids, &BTreeMap::new(), |name| (name == "body_text").then(docs)).unwrap();
         let [Op::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
-        assert_eq!(session_ops(&dropping, &ids, |_| None).unwrap_err().code, "xtdb/index-not-found");
+        assert_eq!(session_ops(&dropping, &ids, &BTreeMap::new(), |_| None).unwrap_err().code, "xtdb/index-not-found");
     }
 }

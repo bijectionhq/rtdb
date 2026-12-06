@@ -33,6 +33,30 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
 }
 
 #[tokio::test]
+async fn an_adapter_erase_of_a_placed_table_finds_its_row_by_id_and_erases_it_at_its_place() {
+    use rtdb_tx::adapter_erase::{EraseKey, EraseReach::IssuerAndDescendants, EraseRows, EraseSelector};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let class = rtdb_value::id::PlacementClass::PlaceBy { column: "text".into() };
+    writer.apply_transaction(&request(1, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Place(class) })).await.unwrap();
+    writer.apply_transaction(&put(2, 1, "acme")).await.unwrap();
+    writer.apply_transaction(&put(3, 2, "zeta")).await.unwrap();
+    writer.apply_transaction(&erasable(4)).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 2);
+
+    let erase = |key: u8, id: i64| EraseRows { selector: EraseSelector::Keys(vec![EraseKey::Id(EntityId::Integer(id))]), ..adapter_erase(key, IssuerAndDescendants) };
+    let erased = writer.erase_rows(erase(9, 1)).await.unwrap();
+    assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "the scan found the placed row its _id names");
+    assert_eq!(visible_docs(&writer).await, 1, "the erase removed the row at the place of its locality value");
+    assert_eq!(writer.erase_rows(erase(9, 1)).await.unwrap(), erased, "a retry answers the first erase");
+
+    let unheld = writer.erase_rows(erase(10, 7)).await.unwrap();
+    assert_eq!((unheld.resolved, unheld.unmatched.len()), (0, 1), "an _id the placed table does not hold names nothing");
+    assert_eq!(visible_docs(&writer).await, 1);
+}
+
+#[tokio::test]
 async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
     use rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();

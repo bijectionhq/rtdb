@@ -26,6 +26,10 @@
 //! above. A retry that finds no receipt erases only once it can tell that no attempt committed: none answered, and the
 //! log holds every record since the first attempt with none under its key. Otherwise it is refused [`KEY_EXPIRED`], so
 //! an erase never commits twice.
+//! A table placed by a column other than `_id` keys each row at the place of its locality value (SHARD-v1 §7), which an
+//! id alone does not name: its keys and predicates resolve by a scan of the rows it holds, the selection records the
+//! iids they are held under, and the erase names each row by its id and locality value, so a keys erase there erases
+//! only the rows this database holds.
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::collections::BTreeSet;
@@ -36,10 +40,11 @@ use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_reclaim::erase::receipt::{armed_deadline, open_deadline};
 use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_tx::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
-use rtdb_tx::transact::{Op, Transact, Window};
+use rtdb_tx::transact::{Op, PlacedEntity, Transact, Window};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, UNKNOWN_TABLE}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis},
+    std::collections::BTreeMap,
     rtdb_fold_persisted::erase_predicate::ErasePredicate,
 };
 
@@ -104,6 +109,9 @@ impl AdapterErase<'_> {
         self.require_erase_backlog().await?;
         self.record_selector(&key, &table, &selector).await?;
         let iids = head.snapshot.lineage_keys().table(&table);
+        // A table placed by a column other than `_id` keys each row at the place of its locality value (SHARD-v1 §7),
+        // so its rows are found by a scan, recorded by the iids they are held under, and erased with that value.
+        let placed = head.snapshot.placement(&table).column().filter(|column| *column != "_id").map(str::to_owned);
         let (requested, predicate): (Vec<EraseKey>, Option<ErasePredicate>) = match &selector {
             EraseSelector::Keys(keys) => (keys.clone(), None),
             EraseSelector::Predicate(predicate) => (Vec::new(), Some(predicate.clone())),
@@ -113,11 +121,11 @@ impl AdapterErase<'_> {
             None => {
                 let cut = head.cut();
                 let (ids, unmatched) = match selector {
-                    EraseSelector::Keys(keys) => self.ids_of(&table, &keys).await?,
-                    EraseSelector::Predicate(predicate) => (self.keys_in(&table, &predicate).await?, Vec::new()),
+                    EraseSelector::Keys(keys) => self.ids_of(&table, &keys, placed.as_deref()).await?,
+                    EraseSelector::Predicate(predicate) => (self.keys_in(&table, &predicate, placed.as_deref()).await?, Vec::new()),
                 };
                 let selection = Selection {
-                    resolved: ids.iter().map(|id| iids.of(id)).collect(),
+                    resolved: ids.iter().map(|(iid, (id, _))| if placed.is_some() { *iid } else { iids.of(id) }).collect(),
                     unmatched: unmatched.iter().map(|key| key_iid(&iids, key)).collect(),
                     basis: cut.basis,
                     system_time: cut.system_time,
@@ -133,7 +141,8 @@ impl AdapterErase<'_> {
         }
         let resolved = selection.resolved.len() as u64;
         let by_keys = !requested.is_empty();
-        let scope_only = resolved == 0 && !by_keys;
+        // A keys erase of a placed table names no row it does not hold, so one that holds none erases nothing here.
+        let scope_only = resolved == 0 && (!by_keys || placed.is_some());
         if scope_only && !self.has_fork_child().await? {
             let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
             return Ok(ErasedRows {
@@ -151,12 +160,20 @@ impl AdapterErase<'_> {
                 self.record_attempt(&key).await?;
                 let op = match ids {
                     _ if scope_only => Op::EraseScope { table, permit_digest: Some(permit_digest) },
-                    _ if by_keys => Op::Erase {
+                    _ if by_keys && placed.is_none() => Op::Erase {
                         table, ids: requested.iter().flat_map(named_ids).collect::<BTreeSet<_>>().into_iter().collect(),
                         permit_digest: Some(permit_digest),
                     },
-                    Some(ids) => Op::Erase { table, ids, permit_digest: Some(permit_digest) },
-                    None => Op::Erase { ids: self.ids_at(&table, &selection.resolved).await?, table, permit_digest: Some(permit_digest) },
+                    ids => {
+                        let ids = match ids {
+                            Some(ids) => ids,
+                            None => self.ids_at(&table, &selection.resolved, placed.as_deref()).await?,
+                        };
+                        match placed {
+                            None => Op::Erase { table, ids: ids.into_values().map(|(id, _)| id).collect(), permit_digest: Some(permit_digest) },
+                            Some(_) => Op::ErasePlaced { rows: placed_rows(&table, ids)?, table, permit_digest: Some(permit_digest) },
+                        }
+                    }
                 };
                 if let Some(predicate) = &predicate {
                     self.db.erasure().seal_predicate(&key, predicate).await?;
@@ -354,42 +371,88 @@ impl AdapterErase<'_> {
         }
     }
 
-    /// What `keys` name in `table`: the ids of the entities this database holds under them, put at any system or valid
-    /// time, deleted ones and those only a historical file holds included, and the keys under which it holds none.
+    /// What `keys` name in `table`: the entities this database holds under them, by the iid each is held under, put at
+    /// any system or valid time, deleted ones and those only a historical file holds included, and the keys under which
+    /// it holds none, in request order.
     /// An adapter key names the entities whose binary or string id it spells; a typed id names its own entity.
-    async fn ids_of(&self, table: &TableRef, keys: &[EraseKey]) -> Result<(Vec<EntityId>, Vec<EraseKey>)> {
+    /// A table placed by the column `placed` keys its rows by their locality value as well, so they are found by a
+    /// scan of every `_id` it holds, each with its locality value; any other table's by a point read of each id's iid.
+    async fn ids_of(&self, table: &TableRef, keys: &[EraseKey], placed: Option<&str>) -> Result<(Located, Vec<EraseKey>)> {
         let head = self.db.head();
         let iids = head.snapshot.lineage_keys().table(table);
-        let points: BTreeSet<Iid> = keys.iter().flat_map(named_ids).map(|id| iids.of(&id)).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_fold_persisted::persisted::entities_ever(&head, &self.site.buffers, table, None, &points, &mut admission).await?;
+        let held = match placed {
+            None => {
+                let points: BTreeSet<Iid> = keys.iter().flat_map(named_ids).map(|id| iids.of(&id)).collect();
+                rtdb_fold_persisted::persisted::located_entities_ever(&head, &self.site.buffers, table, None, None, &points, &mut admission).await?
+            }
+            Some(column) => {
+                let named: BTreeSet<EntityId> = keys.iter().flat_map(named_ids).collect();
+                let matches = |id: &EntityId| named.contains(id);
+                rtdb_fold_persisted::persisted::located_entities_ever(
+                    &head, &self.site.buffers, table, Some(column), Some(&matches), &BTreeSet::new(), &mut admission,
+                ).await?
+            }
+        };
+        let held_ids: BTreeSet<&EntityId> = held.values().map(|(id, _)| id).collect();
         let unmatched = keys.iter()
-            .filter(|key| !named_ids(key).iter().any(|id| held.contains_key(&iids.of(id))))
+            .filter(|key| !named_ids(key).iter().any(|id| match placed {
+                None => held.contains_key(&iids.of(id)),
+                Some(_) => held_ids.contains(id),
+            }))
             .cloned().collect();
-        Ok((held.into_values().collect(), unmatched))
+        Ok((held, unmatched))
     }
 
-    /// The ids of the entities `iids` name in `table`, read from the rows they were put with: a retry recovers what its
-    /// first attempt resolved without the record holding an id.
-    async fn ids_at(&self, table: &TableRef, iids: &BTreeSet<Iid>) -> Result<Vec<EntityId>> {
+    /// The entities `iids` name in `table`, read from the rows they were put with, each with its value of the column
+    /// `placed` where its table is placed by one: a retry recovers what its first attempt resolved without the record
+    /// holding an id.
+    async fn ids_at(&self, table: &TableRef, iids: &BTreeSet<Iid>, placed: Option<&str>) -> Result<Located> {
         let head = self.db.head();
         let reads: BTreeSet<ReadKey> = iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
         let read = rtdb_fold_persisted::persisted::prefetch(&head, &self.site.buffers, &reads, head.cut(), &mut admission).await?;
-        iids.iter().map(|iid| entity_id(read.point(table, *iid)?)).collect()
+        iids.iter().map(|iid| Ok((*iid, located_entity(read.point(table, *iid)?, placed)?))).collect()
     }
 
-    /// The entities `predicate` holds: each whose `_id` it matches in some version at or below the latest cut, at any
-    /// system or valid time, deleted ones and those only a historical file holds included.
-    async fn keys_in(&self, table: &TableRef, predicate: &ErasePredicate) -> Result<Vec<EntityId>> {
+    /// The entities `predicate` holds, by the iid each is held under: each whose `_id` it matches in some version at or
+    /// below the latest cut, at any system or valid time, deleted ones and those only a historical file holds included,
+    /// each with its value of the column `placed` where its table is placed by one.
+    async fn keys_in(&self, table: &TableRef, predicate: &ErasePredicate, placed: Option<&str>) -> Result<Located> {
         let head = self.db.head();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_fold_persisted::persisted::entities_ever(&head, &self.site.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
-        Ok(held.into_values().collect())
+        let matches = |id: &EntityId| predicate.matches(id);
+        rtdb_fold_persisted::persisted::located_entities_ever(
+            &head, &self.site.buffers, table, placed, Some(&matches), &BTreeSet::new(), &mut admission,
+        ).await
     }
+}
+
+/// The entities an erase resolved to, by the iid each is held under, each with its locality value where its table is
+/// placed by a column other than `_id`.
+type Located = BTreeMap<Iid, (EntityId, Option<EntityId>)>;
+
+/// The rows of a table placed by a column other than `_id` that `located` names, each with the locality value that
+/// places it, which every put to such a table carries.
+fn placed_rows(table: &TableRef, located: Located) -> Result<Vec<PlacedEntity>> {
+    located.into_values().map(|(id, locality)| {
+        let locality = locality.ok_or_else(|| Anomaly::fault(rtdb_value::id::PLACEMENT_LOCALITY,
+            format!("A held row of {table} has no locality value")))?;
+        Ok(PlacedEntity { id, locality })
+    }).collect()
+}
+
+/// The entity an entity's `events` put, with its value of the column `placed` where one is asked for.
+fn located_entity(events: &[rtdb_format::data::StoredEvent], placed: Option<&str>) -> Result<(EntityId, Option<EntityId>)> {
+    let id = entity_id(events)?;
+    let locality = placed.and_then(|column| events.iter().find_map(|event| match &event.operation {
+        StoredOperation::Put(cells) => cells.get(column)?.owned_entity_id().ok(),
+        _ => None,
+    }));
+    Ok((id, locality))
 }
 
 /// The id an entity's `events` put it under, of whatever type: the keyed iid an erase derives is of that id, so a

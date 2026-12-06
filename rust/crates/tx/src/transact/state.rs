@@ -273,7 +273,7 @@ impl TransactState {
     /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
     /// request passes its authority: its receipt lives in the admitted namespace.
     pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
-        read_keys(&self.head.meta, self.head.snapshot.lineage_keys(), request, authority)
+        read_keys(&self.head.meta, &self.head.snapshot, request, authority)
     }
 
     pub fn resolve(
@@ -669,10 +669,17 @@ pub(super) fn resolve(
 
 /// The keys every decision of `request` reads before it can say anything: its receipt, the rows
 /// its guards and writes name, and the tables its whole-table predicates scan.
+/// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
+/// value the request does not name is left to the decision, which refuses it or asks for the read it keyed.
 pub(super) fn read_keys(
-    meta: &FoldMeta, lineage_keys: &rtdb_keys::lineage::LineageKeys, request: &Transact, authority: Option<ScopedTransact<'_>>,
+    meta: &FoldMeta, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &Transact, authority: Option<ScopedTransact<'_>>,
 ) -> BTreeSet<ReadKey> {
+    let lineage_keys = snapshot.lineage_keys();
     let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);
+    let rows = |table: &TableRef| rtdb_keys::lineage::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
+    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
+        rows(table).of(id, locality).map(|iid| ReadKey::Point { table: table.clone(), iid })
+    };
     let mut keys = BTreeSet::new();
     let namespace = request.receipt_namespace(authority.map(|authority| authority.receipt_namespace));
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
@@ -694,12 +701,23 @@ pub(super) fn read_keys(
     }
     for op in request.ops.iter().chain(&request.otherwise) {
         match op {
-            Op::Put { table, rows, .. } => {
-                keys.extend(rows.iter().map(|row| point(table, &row.id)));
+            Op::Put { table, rows: put, .. } => {
+                let column = rows(table).locality_column().map(str::to_owned);
+                keys.extend(put.iter().filter_map(|row| {
+                    let locality = column.as_deref().and_then(|column| match row.cells.get(column) {
+                        Some(Cell::Value(value)) => value.owned_entity_id().ok(),
+                        _ => None,
+                    });
+                    written(table, &row.id, locality.as_ref())
+                }));
                 constrained(meta, table, &mut keys);
             }
             Op::Delete { table, ids, .. } | Op::Erase { table, ids, .. } => {
-                keys.extend(ids.iter().map(|id| point(table, id)));
+                keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
+                constrained(meta, table, &mut keys);
+            }
+            Op::ErasePlaced { table, rows: erased, .. } => {
+                keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
                 constrained(meta, table, &mut keys);
             }
             Op::EraseIids { table, iids } => {

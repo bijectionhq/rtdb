@@ -133,9 +133,11 @@ impl SourceIngest<'_> {
         }
         let head = self.database.head();
         let erased = self.database.ledger_reads.current();
+        // A row of a placed table is keyed, and so erased, at the place of its locality value (SHARD-v1 §7). A put that
+        // names no usable locality value is filtered here and refused by the writer.
         let filtered = admitted.iter().any(|(phase, row, replayed)| match &row.write {
-            SourceWrite::Put { table, id, .. } => *phase == SourcePhase::Snapshot || *replayed
-                || erased.table(table).and_then(|iids| iids.t_e(head.snapshot.iids(table).of(id))).is_some(),
+            SourceWrite::Put { table, id, doc, .. } => *phase == SourcePhase::Snapshot || *replayed
+                || head.snapshot.row_iid(table, id, Some(doc)).map_or(true, |iid| erased.table(table).and_then(|iids| iids.t_e(iid)).is_some()),
             SourceWrite::Delete { .. } => false,
         });
         let erases = if filtered { self.lineage_erases().await? } else { Vec::new() };
@@ -144,7 +146,7 @@ impl SourceIngest<'_> {
         for (phase, IngestRow { position, write }, replayed) in admitted {
             writes.push(match write {
                 SourceWrite::Put { table, id, doc, valid_from, valid_to } => {
-                    let iid = head.snapshot.iids(&table).of(&id);
+                    let iid = head.snapshot.row_iid(&table, &id, Some(&doc))?;
                     let removed_by: Vec<&LineageErase> = erases.iter().filter(|erase| erase.removed(&table, &id, iid)).collect();
                     let key = (table.clone(), iid);
                     let skip = match phase {

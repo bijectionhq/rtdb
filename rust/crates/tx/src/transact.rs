@@ -233,14 +233,14 @@ impl Transact {
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.ops.iter().filter_map(|op| match op {
             Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::EraseIids { table, .. }
-            | Op::Declare { table, .. } | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
+            | Op::ErasePlaced { table, .. } | Op::Declare { table, .. } | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
             _ => None,
         }).chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.keys().map(|key| key.table.clone())))
             .collect()
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))
+        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::ErasePlaced { .. }))
     }
 
     /// Whether every operation, either branch, is erasure: an erase, or a custody group's revocation, which owes the
@@ -248,7 +248,7 @@ impl Transact {
     pub fn erasure_only(&self) -> bool {
         !self.ops.is_empty()
             && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op,
-                Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))
+                Op::ErasePlaced { .. } | Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))
     }
 
     pub fn is_response_release(&self) -> bool {
@@ -498,6 +498,20 @@ pub enum Op {
     /// The writer's stop of the database's external source ([`Transact::unbind_source`]).
     #[serde(deserialize_with = "reject_native_operation")]
     UnbindSource,
+    /// Erases rows of a table placed by a column other than `_id`, each named by its `_id` and the locality value that
+    /// places it (SHARD-v1 §7), as [`Op::Erase`] erases a home table's rows by `_id`. `permit_digest` is as there.
+    ErasePlaced {
+        table: TableRef,
+        rows: Vec<PlacedEntity>,
+        permit_digest: Option<[u8; 32]>,
+    },
+}
+
+/// A row of a placed table named by its `_id` and the locality value whose place keys it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PlacedEntity {
+    pub id: EntityId,
+    pub locality: EntityId,
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {

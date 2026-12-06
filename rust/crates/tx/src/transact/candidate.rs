@@ -122,6 +122,22 @@ impl<'a> Candidate<'a> {
         self.view.reads.note_placed(table, id, iid)
     }
 
+    /// Keys the erase of `id`'s row of `table` (SHARD-v1 §7). A row of a table placed by another column is keyed at the
+    /// place of `locality`, the locality value its [`Op::ErasePlaced`] names; without one it is keyed only where an
+    /// earlier write of this decision keyed it, and otherwise refused [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home
+    /// table's row, and one of a table placed by id, are keyed as [`Self::key_placed`] keys them.
+    fn key_placed_erase(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
+        let class = self.placement(table);
+        if class.column().is_none_or(|column| column == "_id") { return self.key_placed(table, id, None); }
+        let keys = self.view.head.snapshot.lineage_keys();
+        match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
+            Some(iid) => self.view.reads.note_placed(table, id, iid),
+            None if self.view.reads.placed_iid(table, id).is_some() => Ok(()),
+            None => Err(Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+                format!("An erase of {table} by _id alone names no locality value"))),
+        }
+    }
+
     /// Fixes `table`'s placement class. The class it holds already changes nothing; any other change is refused
     /// [`rtdb_value::id::PLACEMENT_IMMUTABLE`], as is placing a table that holds a definition or a row from before this
     /// transaction, or one this transaction wrote first.
@@ -214,14 +230,15 @@ impl<'a> Candidate<'a> {
                 Op::Erase { table, ids, .. } => {
                     let definition = self.erase_definition(table)?;
                     for id in ids {
-                        self.key_placed(table, id, None)?;
-                        if let Some(visibility) = &definition.visibility {
-                            let labels = self.history(table, id)?.iter()
-                                .filter_map(|version| visibility.label(version.cells.as_ref()?))
-                                .map(<[u8]>::to_vec).collect();
-                            self.authorize_labels(&definition, labels)?;
-                        }
-                        self.erase(table, id)?;
+                        self.key_placed_erase(table, id, None)?;
+                        self.erase_entity(table, id, &definition)?;
+                    }
+                }
+                Op::ErasePlaced { table, rows, .. } => {
+                    let definition = self.erase_definition(table)?;
+                    for row in rows {
+                        self.key_placed_erase(table, &row.id, Some(&row.locality))?;
+                        self.erase_entity(table, &row.id, &definition)?;
                     }
                 }
                 Op::EraseIids { table, iids } => {
@@ -423,12 +440,29 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
+    /// Erases `id`'s row of `table`, keyed already, once its visibility labels authorize it.
+    fn erase_entity(&mut self, table: &TableRef, id: &EntityId, definition: &BranchTable) -> Result<()> {
+        if let Some(visibility) = &definition.visibility {
+            let labels = self.history(table, id)?.iter()
+                .filter_map(|version| visibility.label(version.cells.as_ref()?))
+                .map(<[u8]>::to_vec).collect();
+            self.authorize_labels(definition, labels)?;
+        }
+        self.erase(table, id)
+    }
+
+    /// Erases `id`'s row of `table`. A row of a table placed by another column is erased by the iid the decision keyed
+    /// it at, since staging cannot take its place from `_id` alone; every other row by its `_id`.
     fn erase(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
         self.remember(table, id)?;
         let own = self.own(table, id);
         own.erased = true;
         own.versions.clear();
-        self.effects.push(Effect::Erase { table: table.clone(), id: id.clone() });
+        let effect = match self.placement(table).column() {
+            Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), iid: self.view.reads.entity_iid(table, id)? },
+            _ => Effect::Erase { table: table.clone(), id: id.clone() },
+        };
+        self.effects.push(effect);
         self.touched.insert(table.clone());
         if *table == store_table() { self.erase_store_key(self.view.head.snapshot.iids(table).of(id)); }
         Ok(())
@@ -452,7 +486,12 @@ impl<'a> Candidate<'a> {
                 None
             };
             match id {
-                Some(id) => self.erase(table, &id)?,
+                Some(id) => {
+                    if self.placement(table).column().is_some_and(|column| column != "_id") {
+                        self.view.reads.note_placed(table, &id, *iid)?;
+                    }
+                    self.erase(table, &id)?
+                }
                 None => {
                     self.effects.push(Effect::EraseIid { table: table.clone(), iid: *iid });
                     self.touched.insert(table.clone());

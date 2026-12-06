@@ -90,18 +90,26 @@ impl WriteBatch for WriterBatch {
         let staged = self.buffer.ok_or_else(failed)?.stage()?;
         let storage = &self.resolve.context.storage;
         let memory = &self.resolve.context.memory;
-        let mut ids = BTreeMap::new();
+        let (mut ids, mut localities) = (BTreeMap::new(), BTreeMap::new());
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
             let mut admission = Admission::read(memory)?;
             let found = rtdb_fold_persisted::persisted::entities_ever(base.head(), storage, &table, None, &iids, &mut admission).await?;
+            // A row of a table placed by another column is erased at the place its locality value gives it (SHARD-v1 §7).
+            if let Some(column) = base.snapshot().row_iids(&table).ok().and_then(|rows| rows.locality_column().map(str::to_owned)) {
+                let located = rtdb_fold_persisted::persisted::located_entities_ever(
+                    base.head(), storage, &table, Some(column.as_str()), None, &iids, &mut admission,
+                ).await?;
+                localities.insert(table.clone(), located.into_iter()
+                    .filter_map(|(iid, (_, locality))| Some((iid, locality?))).collect::<BTreeMap<_, _>>());
+            }
             ids.insert(table, found);
         }
         let meta = &base.head().meta;
         let index_tables: BTreeMap<&str, &TableRef> = meta.tables(meta.head().basis)
             .flat_map(|(table, definition)| definition.indexes.keys().chain(definition.ranked_indexes.keys()).map(move |name| (name.as_str(), table)))
             .collect();
-        let ops = session_ops(&staged, &ids, |name| index_tables.get(name).map(|table| (*table).clone()))?;
+        let ops = session_ops(&staged, &ids, &localities, |name| index_tables.get(name).map(|table| (*table).clone()))?;
         let evidence = ClaimEvidence {
             scope: claim_scope(base.cut().basis),
             footprint: reads.footprint(),

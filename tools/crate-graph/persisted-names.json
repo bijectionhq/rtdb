@@ -4667,6 +4667,7 @@
    "Op::DropBranch",
    "Op::Erase",
    "Op::EraseIids",
+   "Op::ErasePlaced",
    "Op::EraseScope",
    "Op::Fork",
    "Op::LandCustodyBranch",

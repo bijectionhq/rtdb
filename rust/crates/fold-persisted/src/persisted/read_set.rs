@@ -277,6 +277,53 @@ pub async fn entities_ever(
     Ok(found)
 }
 
+/// The entities of `table` whose `_id` `matches` holds, or that one of `iids` names, as [`entities_ever`] finds them,
+/// each with its value of the `locality` column as the put that named it holds it: the locality value of a row of a
+/// table placed by that column (SHARD-v1 §7). `None` where no `locality` is asked for, or where that put holds it null,
+/// absent or of a type no id takes.
+pub async fn located_entities_ever(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, locality: Option<&str>,
+    matches: Option<&(dyn Fn(&EntityId) -> bool + Sync)>, iids: &BTreeSet<Iid>, admission: &mut Admission,
+) -> Result<BTreeMap<Iid, (EntityId, Option<EntityId>)>> {
+    let named = BTreeSet::from([table.clone()]);
+    let missing = head.unresident(&named);
+    let resident;
+    let head = if missing.is_empty() { head } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = Reader::history(head, storage, Arc::clone(admission.reservation_mut().budget()))?;
+    let mut charge = Charge { admission, bytes: 0 };
+    let mut found = BTreeMap::<Iid, (EntityId, Option<EntityId>)>::new();
+    let columns: Vec<String> = std::iter::once("_id".to_owned()).chain(locality.map(str::to_owned)).collect();
+    let located = |cells: &StructFields<Value>| locality.and_then(|column| cells.get(column)?.owned_entity_id().ok());
+    if let Some(matches) = matches {
+        reader.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(columns.as_slice()), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            if found.contains_key(&event.iid) { return Ok(()); }
+            let id = id.owned_entity_id()?;
+            if matches(&id) {
+                charge.event(&event)?;
+                found.insert(event.iid, (id, located(cells)));
+            }
+            Ok(())
+        }).await?;
+    }
+    for iid in iids {
+        reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(columns.as_slice()), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            if !found.contains_key(&event.iid) {
+                charge.event(&event)?;
+                found.insert(event.iid, (id.owned_entity_id()?, located(cells)));
+            }
+            Ok(())
+        }).await?;
+    }
+    Ok(found)
+}
+
 /// The physical population a complete scan of `table` at `at` reads, from the catalog alone: every version of every
 /// file and live segment the read sees, whatever its bounds, page limit or continuation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

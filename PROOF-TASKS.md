@@ -1238,3 +1238,11 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the keyring unit name, which is the unit's AEAD associated data, is injective over `(database, stream, version, ordinal)` and does not depend on the frame's Lsn. Seal, open and puncture of one frame name the same unit, computed from the signed header's coordinates and the frame's position (`version = lsn + offset`). A fork birth's staged filter and its birth record share the unit at `FrameAddress::birth(at)`. The shell laws were re-pointed mechanically and their labels still say "position": restate them by address.
 - maps-to: SHARD-v1 §3 step 4 and §11 F3; engine audit A54; CONVERGENCE M-R6.
 - mutation-controls: name the unit by `at.0` again (must fail the address law); drop the stream or the ordinal from the name (two frames at one version share a unit, must fail injectivity); open at an address that ignores the offset under `offset > 0` (must refuse).
+
+## A placed row is erased at its place
+
+- status: todo
+- files: `rust/crates/tx/src/transact/candidate.rs` (`key_placed_erase`, `erase`, `erase_iids`, the `Op::Erase` and `Op::ErasePlaced` arms), `rust/crates/tx/src/transact/db_writer.rs` (`Reads::note_placed`, `Reads::entity_iid`, the `Effect::EraseIid` arm of `stage_over`), `rust/crates/tx/src/transact/session_ops.rs` (`session_ops`), `rust/crates/keys/src/lineage.rs` (`RowIids::of`), and the `ordered_effect_composition` Lean binding.
+- obligation: for every row of a table placed by a column other than `_id`, the iid an erase stages (`Effect::EraseIid`) is the iid its put staged (`TransactionBuffer::row_iid` over the put's cells), whether the erase names the row's locality value (`Op::ErasePlaced`) or follows a put of the same request (`Op::Erase` after `key_placed`); an erase by `_id` alone of such a row that no earlier write of the decision keyed is refused `rtdb.place/locality`; and a home table's or a table placed by id's erase still stages `Effect::Erase`, so at N = 1 every erase stages exactly as before.
+- maps-to: SHARD-v1 §7 (iid row) and §11 F5.
+- mutation-controls: stage a placed erase as `Effect::Erase` by `_id`, key `Op::ErasePlaced` at the home iid of its `_id`, or let an `Op::Erase` by `_id` alone of an unkeyed placed row stage.

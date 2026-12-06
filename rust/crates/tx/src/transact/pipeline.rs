@@ -266,7 +266,7 @@ impl TransactPipeline {
 
     /// The first-round keys of `request`; see [`TransactState::read_keys`].
     pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
-        state::read_keys(&self.meta, self.durable.head().snapshot.lineage_keys(), request, authority)
+        state::read_keys(&self.meta, &self.durable.head().snapshot, request, authority)
     }
 
     /// The durable head under this pipeline's lineage erasures, the root every decision reads through the read law.
@@ -458,9 +458,14 @@ impl TransactPipeline {
             Err(keys) => return Ok((Decision::NeedReads(keys.clone()), Decision::NeedReads(keys))),
         };
         let TransactionRecord::Tx(written) = prepared.record() else { return Err(timed_store_refused()); };
-        let effect_reads = state::read_keys(&durable.meta, durable.snapshot.lineage_keys(), effect, None);
-        if written.effects.iter().filter_map(Effect::row_key)
-            .any(|(table, id)| effect_reads.contains(&db_writer::point(durable.snapshot.lineage_keys(), table, &id))
+        let effect_reads = state::read_keys(&durable.meta, &durable.snapshot, effect, None);
+        let written_point = |written: &Effect, table: &TableRef, id: &EntityId| {
+            let cells = match written { Effect::Put { cells, .. } => Some(cells), _ => None };
+            let iid = durable.snapshot.row_iid(table, id, cells).unwrap_or_else(|_| durable.snapshot.iids(table).of(id));
+            rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid }
+        };
+        if written.effects.iter().filter_map(|written| Some((written, written.row_key()?)))
+            .any(|(written, (table, id))| effect_reads.contains(&written_point(written, table, &id))
                 || effect.guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range, .. }
                     if *table == store_table() && matches!(&id, EntityId::Binary(key) if range.contains(key)))))
         {
@@ -1072,6 +1077,48 @@ mod reclaim_tests {
         assert!(head.snapshot.placement(&orders()).is_home());
         let keys = head.snapshot.lineage_keys();
         assert!(head.snapshot.id_iids(&seats()).is_ok_and(|iids| iids == keys.table(&seats())), "a home table keeps its 16-byte iids");
+    }
+
+    #[tokio::test]
+    async fn an_erase_of_a_placed_row_names_its_locality_value_and_removes_the_row() {
+        use rtdb_value::id::{PLACEMENT_LOCALITY, PlacementClass};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        let accepted = |receipts: &[Receipt]| assert!(!receipts.iter().any(|receipt| matches!(receipt.outcome, Outcome::Refused { .. })), "{receipts:?}");
+        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
+        committed(&mut pipeline, &store, Frame::at(2), &transact(&[2; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(1, Some("acme")), order(2, Some("zeta"))], if_absent: false },
+        ])).await;
+        let by_id = transact(&[3; 16], vec![Op::Erase { table: orders(), ids: vec![EntityId::Integer(1)], permit_digest: None }]);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &by_id).await, PLACEMENT_LOCALITY, "an _id alone names no place");
+
+        let placed = transact(&[4; 16], vec![Op::ErasePlaced {
+            table: orders(), rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }], permit_digest: None,
+        }]);
+        let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(4), &placed).await.unwrap() else { panic!("no append") };
+        accepted(&pipeline.acknowledge(position).unwrap());
+        let put_then_erase = transact(&[5; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(3, Some("acme"))], if_absent: false },
+            Op::Erase { table: orders(), ids: vec![EntityId::Integer(3)], permit_digest: None },
+        ]);
+        let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(5), &put_then_erase).await.unwrap() else { panic!("no append") };
+        accepted(&pipeline.acknowledge(position).unwrap());
+
+        let head = pipeline.read_head(&put_then_erase).unwrap();
+        let keys = head.snapshot.lineage_keys();
+        let at = |id: i64, customer: &str| keys.table(&orders()).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(id));
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let points = [at(1, "acme"), at(2, "zeta"), at(3, "acme")];
+        let keys_read = points.iter().map(|iid| ReadKey::Point { table: orders(), iid: *iid }).collect::<BTreeSet<_>>();
+        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys_read, head.cut(), &mut admission).await.unwrap();
+        let puts = |iid| rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &orders(), iid).unwrap().iter()
+            .filter(|event| matches!(event.operation, rtdb_format::data::StoredOperation::Put(_))).count();
+        assert_eq!(puts(at(1, "acme")), 0, "the erase removed the placed row at its place");
+        assert_eq!(puts(at(2, "zeta")), 1, "a row at another place stays");
+        assert_eq!(puts(at(3, "acme")), 0, "an erase by _id after a put of the same request erases the row the put placed");
     }
 
     #[test]
