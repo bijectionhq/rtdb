@@ -264,3 +264,145 @@ fn key_parsing_accepts_only_canonical_paths() {
         assert!(key.parse::<ObjectId>().is_err(), "{key}");
     }
 }
+
+fn shard_records() -> Vec<shard::ShardRecord> {
+    use shard::{AdoptedTail, Hold, HoldKey, HoldRange, PlaceRange, Share, ShardId, ShardOutcome, ShardRecord};
+    vec![
+        ShardRecord::Slot {
+            slot: 9, transaction: [1; 32], coordinator: ShardId(2), coordinator_epoch: 3,
+            hold: Hold {
+                keys: vec![HoldKey { table_oid: 4, iid: [5; 16] }],
+                ranges: vec![HoldRange { table_oid: 4, start: [0; 16], end: Some([6; 16]) }, HoldRange { table_oid: 7, start: [8; 16], end: None }],
+            },
+        },
+        ShardRecord::Settle {
+            slot: 9, transaction: [1; 32], outcome: ShardOutcome::Committed,
+            shares: vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }, Share { shard: ShardId(2), payload: vec![3] }],
+        },
+        ShardRecord::Apply { slot: 9, share: vec![3] },
+        ShardRecord::Void { slot: 9 },
+        ShardRecord::Place {
+            places: vec![PlaceRange::Home, PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+                PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
+            shard: ShardId(2), epoch: 4,
+        },
+        ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), tail: AdoptedTail::Reference { first: 5, last: 10 } },
+        ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12) },
+        ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
+        ShardRecord::VersionLease { through_version: u64::MAX, through_micros: 150 },
+    ]
+}
+
+#[test]
+fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
+    use shard::{AdoptedTail, ShardId, ShardOutcome, ShardRecord};
+    let mut records = shard_records();
+    records.push(ShardRecord::Settle { slot: 9, transaction: [1; 32], outcome: ShardOutcome::Refused, shares: vec![] });
+    records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
+    let fields = [43u32, 44, 45, 46, 47, 48, 49, 50, 51, 44, 48];
+    assert_eq!(records.len(), fields.len());
+    for (field, record) in fields.into_iter().zip(records) {
+        let record = Record::Shard(record);
+        let encoded = record.encode().unwrap();
+        let mut key = Vec::new();
+        prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut key);
+        assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], &key[..], "{record:?}");
+        assert_eq!(Record::decode(&encoded).unwrap(), record);
+    }
+}
+
+#[test]
+fn malformed_shard_records_are_refused() {
+    use shard::{AdoptedTail, Hold, HoldRange, PlaceRange, ShardId, ShardOutcome, ShardRecord};
+    let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code;
+    let code = "rtdb.format/invalid-log-envelope";
+    assert_eq!(refused(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 1 }), code);
+    assert_eq!(refused(ShardRecord::Place {
+        places: vec![PlaceRange::Prefixes { start: [2, 0, 0, 0], end: Some([1, 0, 0, 0]) }], shard: ShardId(1), epoch: 1,
+    }), code);
+    assert_eq!(refused(ShardRecord::Slot {
+        slot: 1, transaction: [0; 32], coordinator: ShardId::HOME, coordinator_epoch: 1,
+        hold: Hold { keys: vec![], ranges: vec![HoldRange { table_oid: 1, start: [1; 16], end: Some([1; 16]) }] },
+    }), code);
+    assert_eq!(refused(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 1 } }), code);
+
+    // A settle's outcome other than committed (1) or refused (2), and a transaction not of 32 bytes.
+    let mut settle = Vec::new();
+    prost::encoding::uint64::encode(1, &1, &mut settle);
+    prost::encoding::bytes::encode(2, &vec![0u8; 32], &mut settle);
+    prost::encoding::uint32::encode(3, &3, &mut settle);
+    let mut bytes = RECORD_HEADER.to_vec();
+    prost::encoding::bytes::encode(44, &settle, &mut bytes);
+    assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
+    let mut short = Vec::new();
+    prost::encoding::bytes::encode(2, &vec![0u8; 31], &mut short);
+    prost::encoding::uint32::encode(3, &1, &mut short);
+    let mut bytes = RECORD_HEADER.to_vec();
+    prost::encoding::bytes::encode(44, &short, &mut bytes);
+    assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
+    // A slot without its hold.
+    let mut slot = Vec::new();
+    prost::encoding::bytes::encode(2, &vec![0u8; 32], &mut slot);
+    let mut bytes = RECORD_HEADER.to_vec();
+    prost::encoding::bytes::encode(43, &slot, &mut bytes);
+    assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
+    assert!(Record::decode(&Record::Shard(ShardRecord::Settle {
+        slot: 1, transaction: [0; 32], outcome: ShardOutcome::Refused, shares: vec![],
+    }).encode().unwrap()).is_ok());
+}
+
+#[test]
+fn every_shard_record_is_refused_with_its_typed_code() {
+    for record in shard_records() {
+        let refusal = record.unsupported();
+        assert_eq!(refusal.code, shard::SHARD_RECORD_UNSUPPORTED, "{record:?}");
+        assert_eq!(refusal.category, rtdb_value::error::AnomalyCategory::Unsupported, "{record:?}");
+        assert!(refusal.message.as_deref().is_some_and(|message| message.contains(record.name())), "{refusal:?}");
+    }
+}
+
+#[test]
+fn a_records_scope_is_derived_from_its_kind() {
+    use shard::{RecordScope::{Global, Stream}, ShardRecord};
+    let manifest = object(ObjectKind::Manifest);
+    let since = Basis::new([0xab; 16], 8);
+    let cases = [
+        (Record::Tx { payload: vec![], objects: vec![] }, Stream),
+        (Record::publish(&publication(), files()).unwrap(), Stream),
+        (Record::RootPublish(root_publish()), Stream),
+        (Record::Removed { names: vec![name(1)] }, Stream),
+        (Record::FlushCut { tx_lsn: 1, seal: [0; BATCH_SEAL_BYTES] }, Stream),
+        (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
+        (Record::Settle { tx_lsn: 1 }, Stream),
+        (Record::Refuse { tx_lsn: 1 }, Stream),
+        (Record::StorePurgeFloor { since, keep_from: 1 }, Stream),
+        (Record::StorePurgeReclaim { since, keep_from: 1, clock: StorePurgeClock { census_micros: 0, lower_bound_micros: 0 } }, Stream),
+        (Record::Beacon, Stream),
+        (Record::Pin(Pin { id: Uuid::from_u128(1), manifest, until: None }), Global),
+        (Record::Unpin { id: Uuid::from_u128(1) }, Global),
+        (Record::HistoryPin { name: "n".into(), time: 1, expires: 2, after: None }, Global),
+        (Record::HistoryPinReleased { name: "n".into() }, Global),
+        (Record::HistoryWindow { micros: 1 }, Global),
+        (Record::Commissioned, Global),
+        (Record::Fork { child: Uuid::from_u128(2), at: 1, root: [0; 32] }, Global),
+        (Record::ForkReleased { child: Uuid::from_u128(2) }, Global),
+        (Record::Forked { parent: Uuid::from_u128(2), at: 1, root: [0; 32], cap: None, filter: None }, Global),
+        (Record::ForkMaterialized { at: 1 }, Global),
+        (Record::Restored { cap: 1, position: 1, at: 2, root: [0; 32], kept: None, scope_change: None }, Global),
+        (Record::FormatFloor { version: 2 }, Global),
+        (Record::EraseRecorded { at: 1, ledger_at: 1, masked_through: 1 }, Global),
+        (Record::Punctured { issuer: Uuid::from_u128(3), erase: 1 }, Global),
+    ];
+    for (record, scope) in cases {
+        assert_eq!(record.scope(), scope, "{record:?}");
+    }
+    for record in shard_records() {
+        let scope = match &record {
+            ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
+            | ShardRecord::VersionLease { .. } => Global,
+            ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }
+            | ShardRecord::Adopted { .. } => Stream,
+        };
+        assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");
+    }
+}

@@ -153,6 +153,8 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
         Record::Commissioned | Record::Beacon => false,
+        // A database of one stream never appends one, so its masking class is never asked for.
+        Record::Shard(record) => return Err(record.unsupported()),
     })
 }
 
@@ -201,6 +203,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
+        Record::Shard(record) => return Err(record.unsupported()),
     })
 }
 
@@ -265,6 +268,16 @@ mod tests {
         assert!(masking(&settle, Some(&[Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })][..])).unwrap());
         assert_eq!(masking(&settle, None).unwrap_err().code, "rtdb/log-settle-unclassified");
         assert!(!masking(&Record::Refuse { tx_lsn: 1 }, None).unwrap());
+    }
+
+    #[test]
+    fn a_reserved_shard_record_is_refused_before_any_frame_is_classified() {
+        use rtdb_format::log_record::shard::{SHARD_RECORD_UNSUPPORTED, ShardRecord};
+        for record in [ShardRecord::Void { slot: 3 }, ShardRecord::VersionLease { through_version: 9, through_micros: 1 }] {
+            let record = Record::Shard(record);
+            assert_eq!(masking(&record, None).unwrap_err().code, SHARD_RECORD_UNSUPPORTED, "{record:?}");
+            assert_eq!(commits_beyond_erasure(&record).unwrap_err().code, SHARD_RECORD_UNSUPPORTED, "{record:?}");
+        }
     }
 
     #[test]

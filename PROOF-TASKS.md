@@ -1145,3 +1145,12 @@ No prover runs until the final pass: a written task names its checker command in
   Prove the eligibility read uses the original state, headroom and the forward crossing use the evolving state, and replay recovers the ordered outcomes of the original committed frame.
 - maps-to: `dev/doc/tx.allium` adapter submission and retry sentences.
 - mutation-controls: compute headroom in signed 64-bit arithmetic, check eligibility from the evolving state, omit zero results, make a downward crossing emit a put, or recompute results at the retry head.
+
+## Reserved shard records are refused before replay folds them
+
+- status: todo
+- files: `rust/crates/tx/src/replay.rs` (`Committed::apply`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`), `rust/crates/writer/src/multi/pipeline.rs` (`append_group`, `reserve_control`), and the `multi-replay` and `suspension` shells.
+- obligation: show that `apply` returns the `rtdb.format/shard-record-unsupported` refusal for every `Record::Shard` before it folds the entry's witnesses or changes any replay state, and that no append path reserves a position for one.
+  At N = 1 every other record folds exactly as before.
+- maps-to: SHARD-v1 §11 F9 ("replay and fold refuse each reserved kind at N = 1").
+- mutation-controls: fold the header witness before the refusal, reserve the position before refusing in `append_group`, or classify a shard record as non-masking instead of refusing it.

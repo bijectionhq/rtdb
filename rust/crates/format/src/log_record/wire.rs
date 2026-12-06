@@ -7,11 +7,13 @@ use super::{ObjectKind, invalid, require_kind};
 use crate::fork_filter::WireForkFilter;
 use crate::log::proto;
 
+mod shard;
+
 #[derive(Message)]
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51")]
     kind: Option<Kind>,
 }
 
@@ -67,6 +69,25 @@ enum Kind {
     SketchesDropped(SketchesDropped),
     #[prost(message, tag = "39")]
     Punctured(Punctured),
+    // The record kinds SHARD-v1 reserves for a database of more than one stream.
+    #[prost(message, tag = "43")]
+    Slot(shard::Slot),
+    #[prost(message, tag = "44")]
+    ShardSettle(shard::ShardSettle),
+    #[prost(message, tag = "45")]
+    Apply(shard::Apply),
+    #[prost(message, tag = "46")]
+    Void(shard::Void),
+    #[prost(message, tag = "47")]
+    Place(shard::Place),
+    #[prost(message, tag = "48")]
+    Adopted(shard::Adopted),
+    #[prost(message, tag = "49")]
+    Prepare(shard::ShardDatabase),
+    #[prost(message, tag = "50")]
+    Stream(shard::ShardDatabase),
+    #[prost(message, tag = "51")]
+    VersionLease(shard::VersionLease),
 }
 
 #[derive(Message)]
@@ -426,6 +447,7 @@ impl TryFrom<&super::Record> for Record {
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
             }),
+            Shard(record) => shard::encode(record),
         };
         Ok(Self { kind: Some(kind) })
     }
@@ -534,6 +556,15 @@ impl TryFrom<Record> for super::Record {
                         tables: dropped.tables.into_iter().map(|table| crate::catalog::entry::DroppedSketches { oid: table.oid, through: table.through }).collect(),
                     }
                 }
+                Kind::Slot(slot) => Self::Shard(shard::slot(slot)?),
+                Kind::ShardSettle(settle) => Self::Shard(shard::settle(settle)?),
+                Kind::Apply(apply) => Self::Shard(shard::apply(apply)),
+                Kind::Void(void) => Self::Shard(shard::void(void)),
+                Kind::Place(place) => Self::Shard(shard::placed(place)?),
+                Kind::Adopted(adopted) => Self::Shard(shard::adopted(adopted)?),
+                Kind::Prepare(prepare) => Self::Shard(shard::prepare(prepare)?),
+                Kind::Stream(stream) => Self::Shard(shard::stream(stream)?),
+                Kind::VersionLease(lease) => Self::Shard(shard::lease(lease)),
             },
         )
     }

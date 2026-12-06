@@ -640,6 +640,10 @@ impl Committed {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
+        // Refused before its header's witness folds, so a refused record leaves the replay as it was.
+        if let Record::Shard(record) = &entry.record {
+            return Err(record.unsupported());
+        }
         for rtdb_log::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
@@ -746,6 +750,7 @@ impl Committed {
                     self.transactions.fold_control(FoldMetaEffect::ReleasePin { name: name.clone() })?;
                 }
             }
+            Record::Shard(record) => return Err(record.unsupported()),
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
             // It folds nothing: its masking class alone is what it carries.

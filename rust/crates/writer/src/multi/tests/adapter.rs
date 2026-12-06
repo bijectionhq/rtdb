@@ -509,6 +509,20 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
 }
 
 #[tokio::test]
+async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_serving() {
+    use rtdb_format::log_record::{Record, shard::{SHARD_RECORD_UNSUPPORTED, ShardRecord}};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writer_epoch = writer.authority().unwrap();
+    for record in [ShardRecord::Void { slot: 1 }, ShardRecord::VersionLease { through_version: 9, through_micros: 1 }] {
+        let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Shard(record)]).await.unwrap_err();
+        assert_eq!(refused.code, SHARD_RECORD_UNSUPPORTED);
+    }
+    writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_submit_and_a_read_at_its_cut_get_the_exact_seal_of_its_batch_while_the_tip_seal_covers_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

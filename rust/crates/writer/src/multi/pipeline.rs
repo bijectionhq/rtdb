@@ -2296,6 +2296,10 @@ impl Writes<'_> {
 
     fn reserve_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Append> {
         self.database.authority()?;
+        // Refused before a position is reserved for it: a database of one stream writes no reserved shard record.
+        if let Record::Shard(record) = &record {
+            return Err(record.unsupported());
+        }
         let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
         Ok(Append {
             at,
@@ -2325,6 +2329,9 @@ impl Writes<'_> {
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: WriterEpoch, records: Vec<Record>) -> Result<Lsn> {
+        if let Some(Record::Shard(record)) = records.iter().find(|record| matches!(record, Record::Shard(_))) {
+            return Err(record.unsupported());
+        }
         let mut writes = Vec::with_capacity(records.len());
         for record in records {
             writes.push(self.reserve_control(writer_epoch, record)?);

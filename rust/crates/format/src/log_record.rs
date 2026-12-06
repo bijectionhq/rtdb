@@ -7,6 +7,7 @@ use rtdb_columnar::object_keys::{ObjectId, ObjectKind};
 
 use prost::Message;
 use crate::log_record::restore::RestoreScopeChange;
+use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::lineage::ForkFilter;
 use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_budget::kernel};
 use uuid::Uuid;
@@ -168,6 +169,9 @@ pub enum Record {
     SketchesDropped {
         tables: Vec<DroppedSketches>,
     },
+    /// A record kind reserved for a database of more than one stream, which a database of one stream never writes and
+    /// refuses to replay.
+    Shard(ShardRecord),
 }
 
 /// The bytes of a [`Record::FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ previous_last ‖ previous ‖ chain ‖ commit ‖
@@ -189,6 +193,25 @@ impl Record {
 
     pub fn permits_fresh_restore(&self) -> bool {
         matches!(self, Self::Commissioned)
+    }
+
+    /// Where the record's state lives once a database has more than one stream, derived from its kind alone: a
+    /// keyed row or a definition every shard reads is global, and everything else belongs to its stream (SHARD-v1 §7).
+    pub fn scope(&self) -> RecordScope {
+        match self {
+            // Rows, their catalog, their stores' purges and their writer's own terminals and beacons belong to the
+            // stream that owns the rows.
+            Self::Tx { .. } | Self::Publish(_) | Self::RootPublish(_) | Self::Removed { .. } | Self::FlushCut { .. }
+            | Self::SketchesDropped { .. } | Self::Settle { .. } | Self::Refuse { .. } | Self::StorePurgeFloor { .. }
+            | Self::StorePurgeReclaim { .. } | Self::Beacon => RecordScope::Stream,
+            // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
+            // ledger and masking are database-wide.
+            Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
+            | Self::HistoryWindow { .. } | Self::Commissioned | Self::Fork { .. } | Self::ForkReleased { .. }
+            | Self::Forked { .. } | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
+            | Self::EraseRecorded { .. } | Self::Punctured { .. } => RecordScope::Global,
+            Self::Shard(record) => record.scope(),
+        }
     }
 }
 
@@ -235,3 +258,5 @@ mod tests;
 mod fuzz;
 
 pub mod restore;
+
+pub mod shard;
