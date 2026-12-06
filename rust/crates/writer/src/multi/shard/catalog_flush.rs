@@ -18,7 +18,7 @@ use rtdb_budget::{kernel::RootPublish, memory::MemoryBudget};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::{PlaceRange, ShardId}}};
 use rtdb_fold_persisted::{
     head::HeadState,
-    pages::{BoundedCatalog, CatalogEvent, FoldImage, ShardRoot, shard_catalog_id},
+    pages::{BoundedCatalog, CatalogEvent, FoldImage, ShardRoot, catalog_id},
 };
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_fold_persisted::meta::FoldMetaView as _;
@@ -31,6 +31,8 @@ use super::{Home, ShardFlush, ShardWriter};
 
 /// The stage-1 flush of every shard of one database into its own catalog.
 pub struct CatalogFlush {
+    /// The database: each shard's catalog id is derived from it and the shard's number.
+    database: uuid::Uuid,
     home: Arc<Home>,
     publications: Publications,
     memory: Arc<MemoryBudget>,
@@ -62,10 +64,10 @@ struct Written {
 }
 
 impl CatalogFlush {
-    /// The flush of `home`'s database, sealing each publication under a keyring of `publications`, the flush and the
-    /// files charging `memory`. `roots` are the shards' newest root images where the runtime opened from them.
-    pub(crate) fn new(home: Arc<Home>, publications: Publications, memory: Arc<MemoryBudget>) -> Self {
-        Self { home, publications, memory, roots: Mutex::new(BTreeMap::new()) }
+    /// The flush of `database`, whose home is `home`, sealing each publication under a keyring of `publications`, the
+    /// flush and the files charging `memory`.
+    pub(crate) fn new(database: uuid::Uuid, home: Arc<Home>, publications: Publications, memory: Arc<MemoryBudget>) -> Self {
+        Self { database, home, publications, memory, roots: Mutex::new(BTreeMap::new()) }
     }
 
     /// Records `image` as `shard`'s newest root image: the base of its next root's page delta.
@@ -120,7 +122,8 @@ impl CatalogFlush {
             return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "A shard that owns no place has no root to publish"));
         }
         let head = writer.head().clone();
-        let id = shard_catalog_id(head.catalog.database_id(), shard);
+        // Derived from the database's id, so a shard's next flush, over a catalog already under its id, keeps it.
+        let id = catalog_id(self.database, shard);
         let catalog = if head.catalog.database_id() == id { head.catalog.as_ref().clone() } else { head.catalog.with_catalog_id(id) };
         let catalog = catalog.with_places(Some(places.clone()))?;
         let head = HeadState { catalog: Arc::new(catalog), ..head };

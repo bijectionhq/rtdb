@@ -2,7 +2,7 @@
 //! [`MultiDatabase::shard_runtime`] hands the seated writer's log to [`Home`], which appends for every shard from then
 //! on. A database of one shard (`MultiOptions::shards` = 1, the default) builds none and runs today's writer.
 
-use std::{num::NonZeroU32, sync::Arc};
+use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 
 use rtdb_fold_persisted::table_catalog::UnpublishedBudget;
 use rtdb_format::log_record::shard::ShardId;
@@ -20,6 +20,13 @@ pub struct ShardRuntime {
     pub log: Arc<SegmentHomeLog>,
     /// Shard 0's writer: home's own places, its rows and every operation only home runs.
     pub home_writer: ShardWriter,
+    factory: ShardFactory,
+}
+
+/// What the writers of the shards other than home are built from: home's port, the buffer pool and the clock they
+/// share, and the configured number of shards.
+pub(crate) struct ShardFactory {
+    home: Arc<Home>,
     shards: NonZeroU32,
     buffers: Arc<BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
@@ -27,11 +34,28 @@ pub struct ShardRuntime {
 
 impl ShardRuntime {
     /// The number of shards the database is configured with, home included.
-    pub fn shards(&self) -> NonZeroU32 { self.shards }
+    pub fn shards(&self) -> NonZeroU32 { self.factory.shards }
 
     /// What the writer of `shard` under `epoch` is built from, over `durable` (its state at its newest root) and its own
     /// `unpublished` budget. A shard number at or above the configured count is refused.
     pub fn writer_parts(
+        &self, shard: ShardId, epoch: u64, durable: TransactState, unpublished: Arc<UnpublishedBudget>, globals_through: Version,
+    ) -> Result<ShardWriterParts> {
+        self.factory.writer_parts(shard, epoch, durable, unpublished, globals_through)
+    }
+
+    /// The runtime taken apart: home, its log, home's writer, and what the other shards' writers are built from.
+    pub(crate) fn into_parts(self) -> (Arc<Home>, Arc<SegmentHomeLog>, ShardWriter, ShardFactory) {
+        (self.home, self.log, self.home_writer, self.factory)
+    }
+}
+
+impl ShardFactory {
+    /// The number of shards the database is configured with, home included.
+    pub(crate) fn shards(&self) -> NonZeroU32 { self.shards }
+
+    /// See [`ShardRuntime::writer_parts`].
+    pub(crate) fn writer_parts(
         &self, shard: ShardId, epoch: u64, durable: TransactState, unpublished: Arc<UnpublishedBudget>, globals_through: Version,
     ) -> Result<ShardWriterParts> {
         if shard == ShardId::HOME || shard.0 >= self.shards.get() {
@@ -59,6 +83,9 @@ impl MultiDatabase {
     /// appends nothing more. Its replay reads the log as home's multiplexed log from then on, folding home's stream.
     /// Called while no group is in flight. A database configured with one shard is refused
     /// [`SHARD_UNSUPPORTED`]: at N = 1 the writer stays today's.
+    ///
+    /// A log replayed as home's multiplexed log already (the wake of a database that ran shards) resumes each stream
+    /// after the last version replay found on it, and home's sequencer after the newest of them.
     pub fn shard_runtime(&mut self) -> Result<ShardRuntime> {
         let shards = self.options.shards;
         if shards.get() == 1 {
@@ -66,11 +93,20 @@ impl MultiDatabase {
         }
         let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
         let (head, stream) = (self.state().head, self.state().stream);
-        let last = stream.version(head)?;
+        let streams: BTreeMap<ShardId, Version> = if self.state().multiplexed() {
+            // A stream's ordinal is its shard's number, home's 0 (`FrameStream::ordinal`).
+            self.state().streams.heads().map(|(ordinal, version)| (ShardId(ordinal), version)).collect()
+        } else {
+            BTreeMap::new()
+        };
+        let last = match streams.values().copied().max() {
+            Some(last) => last,
+            None => stream.version(head)?,
+        };
         let durable = self.durable_transactions().clone();
         let meta = durable.head().meta.as_ref().clone();
         let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, Arc::clone(&self.clock), head)?);
-        let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, last, meta);
+        let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, last, meta, streams);
         let home_writer = ShardWriter::new(ShardWriterParts {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,
             unpublished: Arc::clone(&self.write_state.unpublished),
@@ -85,6 +121,7 @@ impl MultiDatabase {
         if let Some(state) = self.seat.health.ready_mut() {
             state.read_multiplexed(FoldScope::Home);
         }
-        Ok(ShardRuntime { home, log, home_writer, shards, buffers: Arc::clone(&self.buffers), clock: Arc::clone(&self.clock) })
+        let factory = ShardFactory { home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock: Arc::clone(&self.clock) };
+        Ok(ShardRuntime { home, log, home_writer, factory })
     }
 }

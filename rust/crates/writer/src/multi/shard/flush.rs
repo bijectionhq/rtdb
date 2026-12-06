@@ -145,6 +145,9 @@ impl TrimGate {
     /// does not list.
     pub fn rooted_at(&self, shard: ShardId, through: Lsn) { self.lock().rooted(shard, through); }
 
+    /// The shards whose own frames above their roots exceed `U`, which flush before more is admitted.
+    pub fn must_flush(&self) -> Vec<ShardId> { self.lock().must_flush() }
+
     /// Flushes every writer in `writers` whose own frames above its root exceed `U`, through its applied version, and
     /// records each new root; returns them. Then home's log may be trimmed below [`TrimLedger::trim`].
     pub async fn enforce(&self, flush: &dyn ShardFlush, writers: &mut [ShardWriter]) -> Result<Vec<ShardRoot>> {

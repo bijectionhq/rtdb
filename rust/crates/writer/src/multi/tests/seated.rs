@@ -2170,7 +2170,8 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
     let home_written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
 
-    let flush = CatalogFlush::new(Arc::clone(&runtime.home), writer.flush_read().publications(), Arc::clone(&writer.options.memory));
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+        Arc::clone(&writer.options.memory));
     let root = flush.flush(&mut one, Version(written)).await.unwrap();
     assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
     assert_eq!(root.root.name.database_id, rtdb_fold_persisted::pages::catalog_id(writer.options.database, ShardId(1)),
@@ -2198,4 +2199,120 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     };
     assert_eq!(shard.transactions.head().cut().basis.position(), written);
     assert_eq!(shard.transactions.head().catalog.database_id(), root.root.name.database_id);
+}
+
+
+/// `put(key, id, text)` anchored at `anchor`, so a database of shards routes it to the shard that owns `anchor`.
+fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
+    rtdb_tx::transact::Transact { anchor, ..put(key, id, text) }
+}
+
+/// The range shard 1 takes in the tests below.
+fn shard_one_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
+    vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+}
+
+#[tokio::test]
+async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_shard() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    assert!(writer.sharded().is_none(), "N = 1 runs no shard runtime");
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    assert_eq!(writer.role(), crate::multi::Role::Follower, "home appends for every shard");
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    assert!(writer.sharded().unwrap().shards().contains(&ShardId(1)));
+
+    let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap();
+    assert!(placed.basis.position() > 0 && homed.basis.position() > 0);
+    let one = writer.sharded().unwrap().writer(ShardId(1)).unwrap().applied_through();
+    assert_eq!(one.0, placed.basis.position(), "the write anchored in shard 1's range ran on shard 1");
+
+    let published = writer.shard_flush().await.unwrap().unwrap();
+    assert_eq!(writer.db_log.head().await.unwrap(), published, "home's RootPublish is the log's last record");
+    let roots = writer.sharded().unwrap().roots();
+    assert_eq!(roots.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
+    assert_eq!(roots[0].frontier, one, "shard 1's root covers its last write");
+
+    // A park merges shard 1 into home, hands the log back to today's writer and parks at one shard.
+    writer.park_shards().await.unwrap();
+    assert!(writer.sharded().is_none());
+    assert!(matches!(writer.role(), crate::multi::Role::Writer(_)), "today's writer took the log back");
+    assert_eq!(super::visible_docs(&writer).await, 2, "home holds both shards' rows after the merge");
+
+    writer.options.shards = std::num::NonZeroU32::new(1).unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let woken = wake(&cell, &handle, sealed).await;
+    assert!(woken.sharded().is_none(), "the wake is at N = 1");
+    assert_eq!(super::visible_docs(&woken).await, 2);
+}
+
+#[tokio::test]
+async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let moved = Place::At([0x60, 0, 0, 0]);
+    for key in 0..8 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "before the split", moved)).await.unwrap();
+    }
+    let before = writer.sharded().unwrap().writer(ShardId::HOME).unwrap().applied_through();
+    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    assert!(handoff.place > before, "the Place follows every write home took for the moved places");
+    for key in 8..16 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "after the split", moved)).await.unwrap();
+        writer.shard_transact(&placed_put(100 + key, i64::from(100 + key), "home's own", Place::Home)).await.unwrap();
+    }
+    let sharded = writer.sharded().unwrap();
+    assert_eq!(sharded.home().route(moved).shard, ShardId(1));
+    let receiver = sharded.writer(ShardId(1)).unwrap();
+    assert!(receiver.adopted(handoff.place), "the receiver adopted the giver's tail through the Place");
+    assert!(receiver.applied_through() > handoff.place, "the moved places' writes after the Place ran on the receiver");
+    assert!(receiver.head().catalog.places().is_some());
+    assert_eq!(sharded.roots().iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)],
+        "home's root of roots lists the receiver's first root");
+    assert_eq!(writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.err().map(|error| error.code),
+        Some(crate::multi::shard::TOPOLOGY_INVALID.to_owned()), "a shard that runs a writer takes no second split");
+}
+
+#[tokio::test]
+async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard_from_its_root() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    first.start_shards().await.unwrap();
+    first.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let written = first.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
+    first.shard_flush().await.unwrap();
+    let listed = first.sharded().unwrap().roots();
+
+    let won = reseal(&cell, &mut first).await;
+    let mut second = writer_database(&cell).await;
+    second.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    let sharded = second.sharded().expect("a wake at N = 2 runs the shard runtime");
+    assert_eq!(sharded.roots(), listed, "the runtime opened from the root of roots home's root lists");
+    let one = sharded.writer(ShardId(1)).expect("shard 1 opens from its listed root");
+    assert_eq!(one.applied_through().0, written);
+    assert_eq!(sharded.home().route(Place::At([0x50, 0, 0, 0])).shard, ShardId(1), "the placement map replays from home's stream");
+    let next = second.shard_transact(&placed_put(2, 2, "after the wake", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    assert!(next.basis.position() > written, "shard 1 resumes above its stream's last version");
 }

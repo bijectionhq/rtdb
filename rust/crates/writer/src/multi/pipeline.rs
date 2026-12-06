@@ -803,6 +803,38 @@ async fn run(
             }
             _ => {}
         }
+        // A database of more than one shard routes its writes to the shard writers, and flushes and parks through them
+        // (SHARD-v1 §3, §8); at N = 1 no runtime is running and every command takes today's path.
+        let command = if database.sharded.is_some() {
+            match command {
+                Command::Transact(work) => {
+                    let result = Box::pin(database.shard_transact(&work.request)).await;
+                    status.publish(&database);
+                    let _ = work.reply.send(result);
+                    continue;
+                }
+                Command::ServingSubmit { reply, .. } => {
+                    let _ = reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
+                        "A database of shards admits no granted serving write in stage 1")));
+                    continue;
+                }
+                Command::Flush(reply) => {
+                    let result = Box::pin(database.shard_flush()).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                    continue;
+                }
+                Command::Park(reply) => {
+                    let result = Box::pin(database.park_shards()).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                    continue;
+                }
+                command => command,
+            }
+        } else {
+            command
+        };
         match command {
             Command::Transact(work) if work.batchable() => {
                 Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;

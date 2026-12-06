@@ -273,6 +273,8 @@ pub struct MultiDatabase {
     applied: tokio::sync::watch::Sender<u64>,
     on_progress: Option<Box<dyn Fn() + Send + Sync>>,
     reader_leases: store_hold::ReaderLeases,
+    /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
+    sharded: Option<Box<shard::Sharded>>,
 }
 
 impl MultiDatabase {
@@ -321,6 +323,7 @@ impl MultiDatabase {
             applied: tokio::sync::watch::channel(0).0,
             on_progress: None,
             reader_leases: store_hold::ReaderLeases::default(),
+            sharded: None,
         })
     }
 

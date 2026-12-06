@@ -453,7 +453,7 @@ pub(super) fn stream_record(record: &Record) -> Result<Option<TransactionRecord>
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a
 /// branch. Home owns all of it.
-fn home_only(request: &Transact) -> bool {
+pub(super) fn home_only(request: &Transact) -> bool {
     request.ops.iter().chain(&request.otherwise).any(|op| {
         !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Erase { .. } | Op::ErasePlaced { .. } | Op::EraseIids { .. })
     })
