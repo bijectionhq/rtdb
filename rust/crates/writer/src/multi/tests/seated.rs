@@ -2061,6 +2061,84 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     }
 }
 
+rtdb_testkit::shard_matrix! {
+    /// A seated database of N shards hands its log to home, whose shard writers write the places a random placement
+    /// gives them concurrently; the seated log from the handover on, read back as the N-shard testkit's history
+    /// (`rtdb_testkit::shard::runtime::frame_record`), keeps V1, V9, V3, V4, V2 and the serial fold's answers. At N = 1
+    /// no shard runtime is built and the writer stays today's.
+    async fn a_seated_database_of_n_shards_keeps_the_laws_over_its_multiplexed_log(topology) {
+        use futures::StreamExt as _;
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_testkit::shard::{history::{Ack, History}, laws, rng::{Rng, component}, runtime as recorder, workload::Shape};
+        use rtdb_tx::log_entry::RecordLog as _;
+        use rtdb_value::position::Version;
+
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let mut writer = wake(&cell, &handle, cold).await;
+        if topology.is_base_case() {
+            assert_eq!(writer.shard_runtime().err().map(|error| error.code), Some(crate::multi::shard::SHARD_UNSUPPORTED.to_owned()));
+            assert!(matches!(writer.role(), crate::multi::Role::Writer(_)), "N = 1 keeps today's writer");
+            return;
+        }
+        writer.options.shards = std::num::NonZeroU32::new(topology.shards).unwrap();
+        let handover = writer.state().head;
+        let mut runtime = writer.shard_runtime().unwrap();
+        let home_epoch = runtime.home.home_epoch();
+        let declared = runtime.home_writer.transact(&[recorder::declare_orders()]).await.remove(0).unwrap();
+        let declared = Version(declared.basis.position());
+        for &(span, owner) in topology.placement(home_epoch.0).spans() {
+            if owner.shard != ShardId::HOME { runtime.home.place(vec![span.range()], owner.shard, owner.epoch).await.unwrap(); }
+        }
+        let seed = runtime.home_writer.head().clone();
+        let mut shards = std::collections::BTreeMap::new();
+        for shard in (1..topology.shards).map(ShardId) {
+            let durable = rtdb_tx::transact::TransactState::new(seed.clone(), Arc::clone(&writer.options.memory));
+            let unpublished = rtdb_fold_persisted::table_catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+            let parts = runtime.writer_parts(shard, 1, durable, unpublished, declared).unwrap();
+            shards.insert(shard, crate::multi::shard::ShardWriter::open(parts).await.unwrap());
+        }
+
+        let shape = Shape { transactions: 24, localities: 6, rows: 3, max_ops: 1 };
+        let writes = recorder::workload(shape, &mut Rng::of(topology.seed, component::WORKLOAD));
+        let txns: Vec<_> = writes.iter().map(recorder::Write::txn).collect();
+        let mut queues: std::collections::BTreeMap<ShardId, Vec<recorder::Write>> = Default::default();
+        let mut history = History { shards: topology.shards, seals: vec![(Lsn(handover.0 + 1), home_epoch.0)], ..History::default() };
+        for (step, write) in writes.iter().enumerate() {
+            queues.entry(runtime.home.route(write.key().place).shard).or_default().push(*write);
+            history.submitted.insert(write.txn, step as u64);
+        }
+        let answered_at = writes.len() as u64;
+        let home_queue = queues.remove(&ShardId::HOME).unwrap_or_default();
+        let home_writer = &mut runtime.home_writer;
+        let mut jobs = vec![(home_writer, home_queue)];
+        jobs.extend(shards.iter_mut().filter_map(|(shard, writer)| queues.remove(shard).map(|queue| (writer, queue))));
+        let answered = futures::future::join_all(jobs.into_iter().map(|(writer, queue)| async move {
+            let requests: Vec<rtdb_tx::transact::Transact> = queue.iter().map(recorder::Write::request).collect();
+            let replies = writer.transact(&requests).await;
+            (queue, replies)
+        })).await;
+        for (queue, replies) in answered {
+            for (write, reply) in queue.into_iter().zip(replies) {
+                let receipt = reply.unwrap_or_else(|error| panic!("{topology:?}: transaction {} failed: {error}", write.txn.0));
+                let results = write.answer(&receipt).unwrap();
+                history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step: answered_at });
+            }
+        }
+
+        let end = writer.db_log.head().await.unwrap();
+        let mut records = writer.db_log.records(Lsn(handover.0 + 1)..=end);
+        while let Some(record) = records.next().await {
+            let Ok((at, bytes)) = record else { panic!("home's appended frames are retained") };
+            let entry = writer.db_log.decode(at, &bytes).unwrap();
+            history.log.push(recorder::frame_record(at, entry.coordinates, &entry.record, &history.seals, &txns, answered_at).unwrap());
+        }
+        assert_eq!(history.acks.len(), writes.len(), "{topology:?}: every write was answered");
+        laws::check(&history).unwrap_or_else(|violation| panic!("{topology:?}: {violation}"));
+    }
+}
+
 /// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
 fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
     use rtdb_value::id::{EntityId, TableRef};

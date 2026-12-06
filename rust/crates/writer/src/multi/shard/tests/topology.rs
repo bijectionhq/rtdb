@@ -395,3 +395,84 @@ async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_pas
     assert_eq!(ledger.above(), 0);
     ok(two.transact(&[delete(b"b", TWO)]).await);
 }
+
+/// A shard writer under `epoch` over `head`, a state that already applied the global records through `globals`.
+async fn writer_over(database: &Database, shard: ShardId, epoch: u64, head: HeadState, globals: Version) -> ShardWriter {
+    ShardWriter::open(ShardWriterParts {
+        durable: TransactState::new(head, MemoryBudget::new(1 << 24)), globals_through: globals, ..parts(database, shard, epoch)
+    }).await.unwrap()
+}
+
+rtdb_testkit::shard_matrix! {
+    /// N shards write the places a random placement gives them through one home log, concurrently; above N = 1 one
+    /// shard fails over between two halves of the work, its fenced writer is refused for good and its successor
+    /// carries on. The log, read back as the N-shard testkit's history (`rtdb_testkit::shard::runtime::frame_record`),
+    /// keeps V1, V9, V3, V4, V2 and the serial fold's answers; at N = 1 it is today's.
+    async fn n_shards_write_their_own_places_through_one_home_log_and_a_successor_carries_on(topology) {
+        use rtdb_testkit::shard::{history::{Ack, History}, laws, rng::{Rng, component}, runtime, workload::Shape};
+
+        let database = Database::new();
+        let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+        let declared = Version(ok(home.transact(&[runtime::declare_orders()]).await));
+        let seed = home.head().clone();
+        for &(span, owner) in topology.placement(HOME_EPOCH.0).spans() {
+            if owner.shard != ShardId::HOME { database.home.place(vec![span.range()], owner.shard, owner.epoch).await.unwrap(); }
+        }
+        let mut writers = std::collections::BTreeMap::from([(ShardId::HOME, home)]);
+        for shard in (1..topology.shards).map(ShardId) {
+            writers.insert(shard, writer_over(&database, shard, 1, seed.clone(), declared).await);
+        }
+
+        let shape = Shape { transactions: 32, localities: 6, rows: 3, max_ops: 1 };
+        let writes = runtime::workload(shape, &mut Rng::of(topology.seed, component::WORKLOAD));
+        let txns: Vec<_> = writes.iter().map(runtime::Write::txn).collect();
+        let mut history = History {
+            shards: topology.shards, seals: vec![(logkeeper_contract::Lsn(1), HOME_EPOCH.0)], ..History::default()
+        };
+        let mut step = 0u64;
+        for (index, half) in writes.chunks(writes.len().div_ceil(2)).enumerate() {
+            let mut queues: std::collections::BTreeMap<ShardId, Vec<runtime::Write>> = Default::default();
+            for write in half {
+                queues.entry(database.home.route(write.key().place).shard).or_default().push(*write);
+                history.submitted.insert(write.txn, step);
+                step += 1;
+            }
+            let batches: Vec<_> = writers.iter_mut().filter_map(|(shard, writer)| queues.remove(shard).map(|queue| (writer, queue))).collect();
+            let answered = futures::future::join_all(batches.into_iter().map(|(writer, queue)| async move {
+                let requests: Vec<Transact> = queue.iter().map(runtime::Write::request).collect();
+                let replies = writer.transact(&requests).await;
+                (queue, replies)
+            })).await;
+            for (queue, replies) in answered {
+                for (write, reply) in queue.into_iter().zip(replies) {
+                    let receipt = reply.unwrap_or_else(|error| panic!("{topology:?}: transaction {} failed: {error}", write.txn.0));
+                    let results = write.answer(&receipt).unwrap();
+                    history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step });
+                }
+            }
+            step += 1;
+
+            // Above N = 1, shard 1 fails over between the halves: its writer is fenced and its successor runs on.
+            if index == 0 && topology.shards > 1 {
+                let nodes: Vec<String> = ["n1", "n2", "n3"].map(String::from).to_vec();
+                let over = fail_over(&database.home, uuid::Uuid::from_u128(11), ShardId(1), &nodes, "n1").await.unwrap();
+                let mut old = writers.remove(&ShardId(1)).unwrap();
+                let globals = old.globals_through();
+                if let Some(late) = writes.iter().find(|write| database.home.route(write.key().place).shard == ShardId(1)) {
+                    let refused = old.transact(&[late.request()]).await;
+                    assert!(is_stale(refused[0].as_ref().unwrap_err()), "{topology:?}: the fenced writer's work is refused for good");
+                }
+                writers.insert(ShardId(1), writer_over(&database, ShardId(1), over.epoch, old.head().clone(), globals).await);
+            }
+        }
+
+        for (lsn, frame) in database.log.frames() {
+            history.log.push(runtime::frame_record(lsn, frame.coordinates, &frame.record, &history.seals, &txns, step).unwrap());
+        }
+        assert_eq!(history.acks.len(), writes.len(), "{topology:?}: every write was answered");
+        laws::check(&history).unwrap_or_else(|violation| panic!("{topology:?}: {violation}"));
+        if topology.is_base_case() {
+            laws::n1_is_today(&history).unwrap();
+        }
+    }
+}
