@@ -2019,6 +2019,15 @@ async fn home_appends_the_shard_streams_to_its_seated_log_in_arrival_order() {
     assert_eq!(coordinates.version(at).unwrap(), slow);
     assert!(coordinates.offset < 0, "shard 1's frame landed after home's later version");
     assert_eq!(frames[1].1.stream, FrameStream::Home);
+
+    // Each stream's tail is read from the seated log where its frames lie, in version order.
+    use crate::multi::shard::StreamTail as _;
+    let one = home_log.tail(ShardId(1), Version(0), fast).await.unwrap();
+    assert_eq!(one.iter().map(|frame| (frame.version, frame.lsn)).collect::<Vec<_>>(), vec![(slow, last.lsn)]);
+    let own = home_log.tail(ShardId::HOME, placed.through, fast).await.unwrap();
+    assert_eq!(own.iter().map(|frame| (frame.version, frame.lsn)).collect::<Vec<_>>(), vec![(fast, first.lsn)],
+        "the bounds are on versions, and home's Place lies at or below the lower one");
+    assert!(home_log.tail(ShardId(1), slow, fast).await.unwrap().is_empty());
 }
 
 #[tokio::test]

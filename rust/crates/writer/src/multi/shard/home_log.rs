@@ -5,12 +5,15 @@
 use std::sync::{Arc, Mutex};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_log::segment_log::{Entry, Epoch, SegmentLog, log_error, next, segment_log_error};
+use rtdb_log::segment_log::{Entry, Epoch, Retained, SegmentLog, log_error, next, segment_log_error};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
+
+use super::port::CommittedFrame;
+use super::{StreamTail, stream_shard};
 
 /// A frame as home appends it: its coordinates on the version line, and its record.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +98,29 @@ impl HomeLog for SegmentHomeLog {
             .ok_or_else(rtdb_log::no_writer)?;
         let seal = seat.writer.committed_seal(last).await.map_err(|error| segment_log_error(log_error(error)))?;
         Ok(seal.chain)
+    }
+}
+
+/// A stream's frames read from the seated log where they lie (SHARD-v1 §4, stage-1 tailing): the retained log, decoded
+/// frame by frame, keeping the frames of `shard` whose versions fall in `(after, through]`. A stream's frames are in
+/// version order along the log (V1), so the tail is too. Trim keeps every shard's replay start (§8), so the frames above
+/// a shard's root are retained.
+#[async_trait::async_trait]
+impl StreamTail for SegmentHomeLog {
+    async fn tail(&self, shard: ShardId, after: Version, through: Version) -> Result<Vec<CommittedFrame>> {
+        let end = self.db_log.head().await.map_err(segment_log_error)?;
+        let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
+        let mut tail = Vec::new();
+        for Retained { at, entry, .. } in retained {
+            if stream_shard(entry.coordinates.stream) != shard {
+                continue;
+            }
+            let version = entry.coordinates.version(at)?;
+            if after < version && version <= through {
+                tail.push(CommittedFrame { version, lsn: at, record: entry.record });
+            }
+        }
+        Ok(tail)
     }
 }
 
