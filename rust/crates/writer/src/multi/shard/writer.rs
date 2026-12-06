@@ -4,7 +4,9 @@
 //!
 //! The writer runs one batch at a time to its acknowledgement, so a refused batch withdraws only its own decisions. A
 //! [`SHARD_STALE`](super::SHARD_STALE) refusal re-admits the batch after catching up on what home forwards, unless the
-//! catch-up shows this writer's epoch fenced, in which case the refusal is final.
+//! catch-up shows this writer's epoch fenced, in which case the refusal is final. A submission whose outcome the writer
+//! did not learn may have landed: the writer catches up on what home holds of its stream before it decides its next
+//! batch, and home keeps the submission's versions outstanding until that batch's frame lands above them (V5).
 //!
 //! In stage 1 a shard other than home runs only row work (puts, deletes and erases of rows) for places it owns. Work for
 //! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](super::SHARD_MOVED).
@@ -87,6 +89,10 @@ pub struct ShardWriter {
     /// The version and log position of the last frame of this shard's own stream it has applied or appended: where a
     /// root of its state resumes its replay (SHARD-v1 §8).
     last_frame: Option<(Version, logkeeper_contract::Lsn)>,
+    /// Whether the last submission's outcome is unknown: it may have landed or not, so the writer takes what home holds
+    /// of its stream before it decides again. Home keeps its versions outstanding until this shard's next frame lands
+    /// above them, or a fence (V5).
+    uncertain: bool,
 }
 
 /// One request of a batch, admitted and granted.
@@ -110,6 +116,7 @@ impl ShardWriter {
             shard, epoch, home_epoch,
             pipeline: TransactPipeline::new(durable, BATCH)?,
             unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
+            uncertain: false,
         })
     }
 
@@ -158,6 +165,8 @@ impl ShardWriter {
         self.pipeline.withdraw();
         let applied = Version(self.pipeline.durable().cut().basis.position());
         let forwarded = self.port.forwarded(self.shard, applied, self.globals_through).await?;
+        // Whatever the last submission's outcome, this writer now takes what home appended of it.
+        self.uncertain = false;
         let mut globals = forwarded.globals.into_iter().peekable();
         for frame in forwarded.frames {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
@@ -199,6 +208,8 @@ impl ShardWriter {
                 Ok(replies) => return replies,
                 Err(error) => {
                     self.pipeline.withdraw();
+                    // Anything but home's definite refusal leaves the outcome unknown.
+                    self.uncertain |= !is_stale(&error);
                     let retry = is_stale(&error) && readmissions < READMISSIONS && match self.catch_up().await {
                         Ok(()) => !self.fenced(),
                         Err(_) => false,
@@ -216,6 +227,9 @@ impl ShardWriter {
     /// grant ships, decides each at its grant, submits the frames and acknowledges them. A refusal of the grant or of
     /// the submission fails the whole attempt, and nothing it decided is kept.
     async fn attempt(&mut self, requests: &[Transact]) -> Result<Vec<Result<Receipt>>> {
+        if self.uncertain {
+            self.catch_up().await?;
+        }
         let mut planned: Vec<Option<Planned>> = requests.iter().map(|_| None).collect();
         let mut admitted = Vec::new();
         for (index, request) in requests.iter().enumerate() {
@@ -280,6 +294,46 @@ impl ShardWriter {
                     .unwrap_or_else(|| Anomaly::fault("rtdb/missing-receipt", "The committed transaction did not produce a receipt"))),
             None => Err(Anomaly::fault("rtdb/transaction-order", "Every request of a batch is planned")),
         }).collect()
+    }
+
+    /// Closes the holes a submission whose outcome this writer did not learn leaves (V5, SHARD-v1 §9 step 4): catches
+    /// up on what home holds of its stream, then appends a marker frame at a fresh grant, above every version it was
+    /// granted, so home's completeness and a handoff waiting on this shard go on without its next batch. Does nothing
+    /// while no outcome is unknown.
+    pub async fn close_holes(&mut self) -> Result<()> {
+        if !self.uncertain {
+            return Ok(());
+        }
+        self.catch_up().await?;
+        let floor = (self.clock)();
+        let ask = GrantAsk {
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
+            applied_through: Version(self.pipeline.durable().cut().basis.position()),
+            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), lead: None, framed: false, global: false }],
+        };
+        let _requested = self.progress.request();
+        let granted = self.port.grant(ask).await?;
+        for global in &granted.globals {
+            self.apply_global(global)?;
+        }
+        let grant = granted.grants.first().copied()
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
+        self.check_grant(&grant)?;
+        let batch = FrameBatch {
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
+            frames: vec![ShardFrame { version: grant.version, record: Record::Beacon }], released: Vec::new(),
+        };
+        match self.port.submit(batch).await {
+            Ok(Some(bound)) => {
+                self.note_frame(bound.through, bound.lsn);
+                Ok(())
+            }
+            Ok(None) => Err(Anomaly::fault("rtdb/transaction-order", "Home appended no marker frame")),
+            Err(error) => {
+                self.uncertain |= !is_stale(&error);
+                Err(error)
+            }
+        }
     }
 
     /// The terminal of the timed write whose original was appended at `version`, decided by `upper`, the keepers'

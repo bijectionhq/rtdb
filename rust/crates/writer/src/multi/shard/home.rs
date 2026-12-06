@@ -26,6 +26,10 @@
 //! V9: a grant or a frame whose `(shard, epoch)` is not the placement map's current one, or whose home epoch is not
 //! home's, is refused [`SHARD_STALE`](super::SHARD_STALE). A shard's failover is a unilateral `Place` that bumps its
 //! epoch ([`Home::fence`]); the old epoch's unwritten versions are holes that need no record.
+//!
+//! V5: a batch home refuses releases its versions at once, so `last_grant` and completeness go on past them. A
+//! submission whose outcome its shard did not learn keeps its versions outstanding until the shard's next frame lands
+//! above them, or a fence.
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex}};
 
@@ -95,6 +99,17 @@ impl HomeState {
             self.begun.remove(&version);
         }
         self.begun.len() != begun
+    }
+
+    /// Records that `shard`'s stream holds a frame at `version`: that version is written, and every lower version the
+    /// shard was granted and left unwritten is a hole, since home appends a stream's frames only above its last (V1).
+    /// A submission whose outcome its shard did not learn keeps its versions outstanding until then, or until a fence.
+    /// Returns whether a begun record of home's left, so that a deferred submission may go on.
+    fn passed(&mut self, shard: ShardId, version: Version) -> bool {
+        let Some(outstanding) = self.outstanding.get_mut(&shard) else { return false };
+        let above = outstanding.split_off(&Version(version.0.saturating_add(1)));
+        let holes = std::mem::replace(outstanding, above);
+        shard == ShardId::HOME && self.settle_home(holes.into_iter().filter(|hole| *hole < version))
     }
 
     /// Moves every deferred submission back to the head of the queue, to be checked again by the next group.
@@ -304,6 +319,14 @@ impl Home {
                     outstanding.remove(version);
                 }
             }
+            if appended.is_ok() {
+                // No begun record is in flight while the group holds the log, so none resumes here.
+                let armed = state.armed.len();
+                state.passed(ShardId::HOME, last);
+                if state.armed.len() != armed {
+                    self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                }
+            }
             match appended {
                 Ok((HomeAppended { seal, upper }, records, value)) => {
                     for ((version, lsn), record) in slots.iter().zip(records) {
@@ -442,8 +465,16 @@ impl Home {
                 let settled = match verdict {
                     Ok(settled) => settled,
                     Err(error) => {
+                        // A refusal is definite: nothing of the batch is appended, now or later, so its versions are
+                        // holes at once and `last_grant` and completeness (V5) go on past them.
+                        let refused: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
+                        if let Some(outstanding) = state.outstanding.get_mut(&batch.shard) {
+                            for version in &refused {
+                                outstanding.remove(version);
+                            }
+                        }
                         if batch.shard == ShardId::HOME {
-                            resumed |= state.settle_home(batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()));
+                            resumed |= state.settle_home(refused);
                         }
                         drop(reply.send(Err(error)));
                         continue;
@@ -524,14 +555,13 @@ impl Home {
         let mut committed_globals = false;
         {
             let mut state = self.lock();
+            let armed_before = state.armed.len();
             for (offset, (version, index, record, _)) in frames.into_iter().enumerate() {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
                 state.streams.insert(shard, version);
-                if let Some(outstanding) = state.outstanding.get_mut(&shard) {
-                    outstanding.remove(&version);
-                }
+                resumed |= state.passed(shard, version);
                 if shard == ShardId::HOME {
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
@@ -551,6 +581,8 @@ impl Home {
                 state.forwarded.entry(shard).or_default().push(CommittedFrame { version, lsn, record });
                 bounds[index] = Some(Bound { lsn, seal, through: version, upper });
             }
+            // A hole of home's below one of its frames that may have held a global record opens the gate too.
+            committed_globals |= state.armed.len() != armed_before;
         }
         if committed_globals {
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));

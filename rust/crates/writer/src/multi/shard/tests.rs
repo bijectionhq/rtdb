@@ -430,3 +430,87 @@ async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
     let replies = home.transact(&[claiming(b"b", Place::Home)]).await;
     assert!(replies[0].as_ref().err().is_none_or(|error| error.code != SHARD_CROSS_SHARD), "{:?}", replies[0]);
 }
+
+#[tokio::test]
+async fn a_refused_batch_releases_its_versions_at_once() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let granted = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    assert!(!database.home.complete_through(ShardId(1), granted), "a granted version is outstanding until written or released");
+
+    let stale = FrameBatch {
+        shard: ShardId(1), epoch: 1, home_epoch: Epoch(HOME_EPOCH.0 - 1), released: Vec::new(),
+        frames: vec![ShardFrame { version: granted, record: Record::Beacon }],
+    };
+    assert!(is_stale(&database.home.submit(stale).await.unwrap_err()));
+    assert!(database.home.complete_through(ShardId(1), granted), "a refused batch's versions are holes at once (V5)");
+    assert!(database.home.completeness(ShardId(1), granted).await.unwrap());
+}
+
+/// A port that loses the first submission carrying frames before it reaches home: its outcome is unknown to the shard.
+struct LoseFirst {
+    home: Arc<Home>,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl ShardPort for LoseFirst {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        if !batch.frames.is_empty() && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(Anomaly::fault("rtdb.shard-test/lost", "The submission was lost on the way"));
+        }
+        self.home.submit(batch).await
+    }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.home.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+        self.home.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+}
+
+#[tokio::test]
+async fn a_lost_submission_keeps_its_versions_until_the_shard_s_next_frame() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let port = Arc::new(LoseFirst { home: Arc::clone(&database.home), armed: std::sync::atomic::AtomicBool::new(true) });
+    let mut one = database.writer_on(ShardId(1), 1, port).await;
+    let lost = one.transact(&[delete(b"a", ONE)]).await;
+    assert_eq!(lost[0].as_ref().unwrap_err().code, "rtdb.shard-test/lost");
+    assert!(!database.home.complete_through(ShardId(1), Version(u64::MAX)),
+        "the lost submission may still land: its versions stay outstanding");
+
+    let next = one.transact(&[delete(b"b", ONE)]).await;
+    let written = version(&next[0]);
+    assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)),
+        "the shard's next frame lands above the lost versions, which are holes from then on");
+    assert_eq!(one.head().cut().basis.position(), written, "the writer caught up before deciding its next batch");
+    assert_eq!(database.home.stream_head(ShardId(1)), Some(Version(written)));
+}
+
+#[tokio::test]
+async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let port = Arc::new(LoseFirst { home: Arc::clone(&database.home), armed: std::sync::atomic::AtomicBool::new(true) });
+    let mut one = database.writer_on(ShardId(1), 1, port).await;
+    assert!(one.transact(&[delete(b"a", ONE)]).await[0].is_err());
+    assert!(!database.home.complete_through(ShardId(1), Version(u64::MAX)));
+
+    one.close_holes().await.unwrap();
+    assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)), "the marker frame lands above the lost versions");
+    let (lsn, frame) = database.log.frames().last().cloned().unwrap();
+    assert!(matches!(frame.record, Record::Beacon));
+    assert!(matches!(frame.coordinates.stream, FrameStream::Shard { shard, epoch: 1, .. } if shard.get() == 1));
+    assert_eq!(one.last_frame(), Some((frame.version(lsn).unwrap(), lsn)));
+
+    let frames = database.log.frames().len();
+    one.close_holes().await.unwrap();
+    assert_eq!(database.log.frames().len(), frames, "with no outcome unknown there is no hole to close");
+}

@@ -15,14 +15,12 @@
 //!   new shard that adopts the giver's tail ([`split`], [`adopt`]), and a merge of a shard back into home
 //!   ([`give_back`], [`take_back`], [`retire`]).
 //!
-//! Three things the runtime leaves to its caller are done here, and each is a gap the final pass should judge:
+//! A submission whose outcome the shard did not learn is retransmitted at once, or held back until its stream has
+//! moved past it, when home must refuse it; either way the writer closes the holes it left with a marker frame
+//! ([`ShardWriter::close_holes`]), as home keeps its versions outstanding until the shard's next frame (V5).
 //!
-//! - A submission whose outcome the shard did not learn is voided: the recorder releases its versions at home and
-//!   catches the writer up before its next batch, as the harness's shard resolves an unanswered batch. Nothing in
-//!   `ShardWriter` releases them, so its completeness waits on them until a fence, and a refused shard batch keeps its
-//!   versions outstanding too.
-//! - A reseated home starts its times from the clock, not above the log's last time (§9 "Home dies"):
-//!   `Home::resuming` takes the log's last version but no time, so the recorder raises the shared clock above it.
+//! One thing the runtime leaves to its caller is done here, a gap the final pass should judge:
+//!
 //! - A merge of a shard that never flushed is legal only while home's head lies below the giver's tail and the giver
 //!   holds no adopted rows, since this process has no `ShardFlush`. The recorder merges only such shards; a merge
 //!   that needs a flush is left to a seated database.
@@ -250,7 +248,7 @@ pub enum Loss {
 
 /// A shard writer's port to home with a transport that can lose one submission when armed: the frames before home,
 /// or the acknowledgement after it. Either way the writer is answered [`LOST`], an outcome it does not know, and the
-/// lost batch is kept for the recorder to retransmit and void.
+/// lost batch is kept for the recorder to retransmit, at once or once its stream has moved past it.
 pub struct Link {
     home: Arc<Home>,
     armed: Mutex<Option<Loss>>,
@@ -444,6 +442,9 @@ struct Runtime {
     pending: Vec<Pending>,
     /// Writers of fenced epochs that still run.
     zombies: Vec<ShardWriter>,
+    /// Lost submissions held back until home must refuse them: their stream has moved past them, or their epochs are
+    /// no longer current.
+    late: Vec<FrameBatch>,
     queues: BTreeMap<ShardId, VecDeque<TxnId>>,
     writes: Vec<Write>,
     txns: Vec<Txn>,
@@ -473,7 +474,7 @@ impl Runtime {
         let seed_head = empty_head(&store);
         let mut runtime = Self {
             config, home, log, store, buffers, clock: Arc::new(AtomicI64::new(1_000_000)), step: AtomicU64::new(0), seed_head,
-            seed_globals: Version(0), slots: BTreeMap::new(), pending: Vec::new(), zombies: Vec::new(), queues: BTreeMap::new(),
+            seed_globals: Version(0), slots: BTreeMap::new(), pending: Vec::new(), zombies: Vec::new(), late: Vec::new(), queues: BTreeMap::new(),
             acked: vec![false; writes.len()], writes, txns, submitted: 0, stamps: Vec::new(),
             history: History { shards: config.shards, seals: vec![(Lsn(1), HOME_EPOCH.0)], ..History::default() },
             problems: Vec::new(), rng: Rng::of(config.seed, component::SCHEDULE), round: 0, settling: false,
@@ -635,10 +636,25 @@ impl Runtime {
         }
     }
 
-    /// Each submission a link lost is retransmitted before or after the recorder voids its versions at home, then its
-    /// writer catches up: retransmitted first it may land, so the writer learns it by catching up; after the void it is
-    /// refused `Stale` and appends nothing.
+    /// Each submission a link lost is retransmitted at once, so it may land, or held back until home must refuse it;
+    /// then its writer closes the holes it left with a marker frame, catching up first, so it learns a landed batch
+    /// before it decides again. A held-back submission is retransmitted once its stream has moved past it or its epochs
+    /// are no longer current, and must append nothing.
     async fn recover(&mut self) {
+        for batch in std::mem::take(&mut self.late) {
+            let last = batch.frames.last().map_or(Version(0), |frame| frame.version);
+            let passed = self.home.stream_head(batch.shard).is_some_and(|head| head > last);
+            let fenced = batch.home_epoch != self.home.home_epoch()
+                || (batch.shard != ShardId::HOME && self.home.placement().epoch(batch.shard) != Some(batch.epoch));
+            if !passed && !fenced {
+                self.late.push(batch);
+                continue;
+            }
+            if let Ok(Some(bound)) = self.home.submit(batch.clone()).await {
+                self.problem(format!("shard {}'s held-back batch at version {} landed at {} after its stream moved past it",
+                    batch.shard.0, last.0, bound.lsn.0));
+            }
+        }
         let shards: Vec<ShardId> = self.slots.keys().copied().collect();
         for shard in shards {
             let lost = match self.slots.get(&shard) {
@@ -648,23 +664,17 @@ impl Runtime {
             if lost.is_empty() { continue; }
             for (loss, batch) in lost {
                 let early = self.rng.chance(500);
-                let void = FrameBatch {
-                    shard: batch.shard, epoch: batch.epoch, home_epoch: batch.home_epoch, frames: Vec::new(),
-                    released: batch.frames.iter().map(|frame| frame.version).collect(),
-                };
                 let first = batch.frames.first().map_or(0, |frame| frame.version.0);
-                if early { drop(self.home.submit(batch.clone()).await); }
-                drop(self.home.submit(void).await);
-                if !early { drop(self.home.submit(batch).await); }
-                self.note(format!("shard {} lost {loss:?} of the batch at version {first}; retransmitted {}", shard.0,
-                    if early { "before its void" } else { "after its void" }));
+                if early { drop(self.home.submit(batch).await); } else { self.late.push(batch); }
+                self.note(format!("shard {} lost {loss:?} of the batch at version {first}; {}", shard.0,
+                    if early { "retransmitted at once" } else { "held back until its stream moves past it" }));
             }
-            let caught_up = match self.slots.get_mut(&shard) {
-                Some(slot) => slot.writer.catch_up().await,
+            let closed = match self.slots.get_mut(&shard) {
+                Some(slot) => slot.writer.close_holes().await,
                 None => Ok(()),
             };
-            if let Err(error) = caught_up {
-                if !is_stale(&error) { self.problem(format!("shard {} did not catch up after a loss: {error}", shard.0)); }
+            if let Err(error) = closed {
+                if !is_stale(&error) { self.problem(format!("shard {} did not close the holes of a loss: {error}", shard.0)); }
             }
         }
     }
