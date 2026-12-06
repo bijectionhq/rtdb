@@ -180,6 +180,43 @@ async fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publ
     assert!(matches!(log.compare_row_deadline_roots(ended, late).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
+    use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}};
+    use logkeeper_contract::{Ending, Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), None, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads());
+
+    for (db, actual) in [(7, [3; 32]), (8, [4; 32])] {
+        let log = logs.database(uuid::Uuid::from_u128(db));
+        let born = log.create(Bytes::from_static(b"root")).await.unwrap();
+        let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+            panic!("expected a writer");
+        };
+        let before = RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) };
+        let head = log.compare_row_deadline_roots(head, before).await.unwrap();
+        let after = RowDeadlineRoots::default();
+        let append = RowDeadlineAppend::new(Lsn(1), [3; 32], after).unwrap();
+        let reserved = log.reserve_row_deadline_append(head, append).await.unwrap();
+        assert_eq!(RowDeadlineHead::from_head(&reserved), Err(Refusal::Busy));
+        assert!(matches!(log.compare_row_deadline_roots(reserved.clone(), before).await,
+            Err(WriteError::Definite(Refusal::Busy))));
+
+        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"row write"), actual)]).await.unwrap();
+        drop(writer);
+        let sealed = log.seal(reserved.version, Next::End(Ending::Terminal {
+            expected_end: Lsn(1), memo: Bytes::new(),
+        })).await.unwrap().into_head();
+        let fired = if actual == append.plain_commit() { after.fired } else { before.fired };
+        assert_eq!(log.read_row_deadline_head(&sealed).await, Ok(RowDeadlineHead::Frozen { through: Lsn(1), fired }));
+    }
+}
+
 fn now_ms() -> u64 {
     u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap()
 }

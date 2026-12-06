@@ -651,6 +651,7 @@ The register of formats:
 | 179 | The head annex carries the restorable floor and row-deadline index roots. The annex decoder refuses the floor-only encoding. During cutover, re-encode each nonempty annex with its existing floor and absent index roots. |
 | 180 | The row-deadline index stores version 1 slot and fired entries in immutable pages under `due/<pool>/row-deadlines/<db>`. The fired index uses `(fired_at_millis, event_id)` order. |
 | 181 | Log frame headers are version 3 (SHARD-v1 F2). The kind byte flags the frame's coordinates: its version's offset from its log position, its shard stream with the shard and home epochs, and its ordinal at its version. Each is present only when it differs from its N = 1 value, so a database that never split writes none. A terminal names its original by version. Readers refuse format 180 stores and version 2 headers. Adapter frame evidence carries the version 3 header, so upgrade adapter clients and nodes together. |
+| 182 | The version 2 head annex can reserve candidate row-deadline roots against a log position and its signed frame commitment. Readers refuse version 1 annexes. Re-encode nonempty annexes with their current floor and index roots and no reservation. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

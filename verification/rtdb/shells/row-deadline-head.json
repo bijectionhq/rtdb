@@ -5,7 +5,8 @@
       "require": {
         "terminal and split heads expose the frozen fired index": "Head::End \\{ end, cause: EndCause::Terminal \\{ \\.\\. \\} \\| EndCause::Split \\{ \\.\\. \\}, \\.\\. \\} =>\\s+Self::Frozen \\{ through: \\*end, fired: roots\\.fired \\}",
         "only an open head exposes the active slot index": "Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(_\\) => Self::Open\\(roots\\)",
-        "the observed head version fences publication against a seal": "if matches!\\(observed\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s+return Err\\(Refusal::Ended \\{ current: Box::new\\(observed\\) \\}\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?self\\.heads\\.set_annex\\(\\&self\\.db, observed\\.version, annex\\.encode\\(\\)\\)\\.await"
+        "the observed head version fences publication against a seal": "if matches!\\(observed\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s+return Err\\(Refusal::Ended \\{ current: Box::new\\(observed\\) \\}\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?self\\.heads\\.set_annex\\(\\&self\\.db, observed\\.version, annex\\.encode\\(\\)\\)\\.await",
+        "settling a row append verifies the exact frame commitment before selecting new roots": "if !batch\\.seal\\.verifies_plain_commitment\\(\\&segment\\.genesis\\.header\\(\\), append\\.at, commit, \\&path\\) \\{\\s+return Err\\(Refusal::Corrupted\\);\\s+\\}\\s+Ok\\(if \\*commit == append\\.plain_commit \\{ append\\.next \\} else \\{ annex\\.row_deadlines \\}\\)"
       }
     },
     {

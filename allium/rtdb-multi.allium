@@ -1814,6 +1814,10 @@ rule NamedDeadlineFires {
 rule PublishRowDeadlineIndexRoots {
     -- The open head names the durable row-deadline slot and fired indexes in one version with the restorable floor.
     -- The fired index orders fired slots by witnessed firing time and event identity.
+    -- A row append reserves candidate roots at its log position with its plaintext commitment before sending the frame.
+    -- A reservation fences concurrent fires until the exact log decision can be read.
+    -- The signed commitment at that position selects the candidate roots when it matches, and the previous roots when a different frame committed there.
+    -- A terminal cut below the reserved position fixes the previous roots.
     when: RowDeadlineIndexRootsPublished(database, observed_head, roots)
     requires: CurrentOpenHead(database, observed_head)
     ensures: RowDeadlineIndexRootsPublishedAtNextHead(database, roots)

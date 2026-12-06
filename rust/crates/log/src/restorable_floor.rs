@@ -52,6 +52,9 @@ impl DatabaseLog {
                 return Err(Refusal::InvalidBasis.into());
             }
             let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+            if annex.row_deadline_append.is_some_and(|append| append.at().0 <= floor.position) {
+                return Err(Refusal::Busy.into());
+            }
             annex.floor = floor;
             match self.heads.set_annex(&self.db, head.version, annex.encode()).await {
                 Ok(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
