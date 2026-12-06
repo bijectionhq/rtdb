@@ -2321,9 +2321,10 @@ impl Writes<'_> {
     fn reserve_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Append> {
         self.database.authority()?;
         // Refused before a position is reserved for it: a database of one stream writes no reserved shard record but
-        // home's `Place`, which a split or a shard's failover appends (SHARD-v1 §9).
+        // home's `Place`, which a split or a shard's failover appends, and the `Adopted` home appends when a shard
+        // merges into it (SHARD-v1 §8, §9).
         if let Record::Shard(record) = &record
-            && !matches!(record, ShardRecord::Place { .. })
+            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
         {
             return Err(record.unsupported());
         }
@@ -2358,7 +2359,7 @@ impl Writes<'_> {
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: WriterEpoch, records: Vec<Record>) -> Result<Lsn> {
         if let Some(Record::Shard(record)) = records.iter()
-            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. })))
+            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })))
         {
             return Err(record.unsupported());
         }

@@ -203,6 +203,38 @@ impl HeadState {
         Ok(Self { snapshot, catalog, meta })
     }
 
+    /// This head after a merge's catalog-only `Publish` at `at` (SHARD-v1 §8 step 3): every live file of each table of
+    /// `giver`, the head of the shard merging into this one, re-admitted as this catalog's own with `first` unchanged
+    /// ([`BoundedCatalog::readmit`]). A table of which the giver holds no live file is skipped, and so is one already
+    /// re-admitted, so a replayed merge changes nothing. The fold metadata and the live index stay this head's: the
+    /// giver's unflushed tail comes over as its `Adopted` frames, never through these files.
+    pub async fn readmitted(&self, at: Pos, giver: &HeadState) -> Result<Self> {
+        let tables: Vec<TableRef> = giver.catalog.tables()
+            .filter(|table| giver.catalog.flushed(table).is_some() && giver.catalog.retirement(table).is_none())
+            .cloned().collect();
+        if tables.is_empty() { return Ok(self.clone()); }
+        let own = self.make_resident(&tables).await?;
+        let given = giver.make_resident(&tables).await?;
+        let mut catalog = own.catalog.as_ref().clone();
+        for table in &tables {
+            catalog = match catalog.readmit(at, table, &given.catalog) {
+                Ok(next) => next,
+                Err(CatalogRefusal(crate::table_catalog::Decision::Empty | crate::table_catalog::Decision::AlreadyApplied)) => continue,
+                Err(CatalogRefusal(decision)) => return Err(Anomaly::fault("rtdb.shard/readmit",
+                    format!("The catalog refused to re-admit a merged shard's files: {decision:?}"))),
+            };
+        }
+        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
+        for table in catalog.tables() {
+            if catalog.retirement(table).is_some() { continue; }
+            if let Some(tries) = catalog.resident_tries(table) {
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &own.meta)?, own.meta.head().system_time)?;
+            }
+        }
+        let snapshot = own.snapshot.clone().with_trie_catalog(Arc::new(view));
+        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&own.meta) })
+    }
+
     /// The tables whose leaves `step` needs resident to fold `event`.
     pub fn touched_tables(&self, event: &CatalogEvent) -> Vec<TableRef> {
         match event {

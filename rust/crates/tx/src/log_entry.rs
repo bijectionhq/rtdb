@@ -166,8 +166,9 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
         Record::Commissioned | Record::Beacon => false,
-        // A placement moves who writes a place, never a version a cut reads.
-        Record::Shard(ShardRecord::Place { .. }) => false,
+        // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
+        // the log, and hides none of them.
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
         // A database of one stream never appends one, so its masking class is never asked for.
         Record::Shard(record) => return Err(record.unsupported()),
     })
@@ -219,7 +220,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
-        Record::Shard(ShardRecord::Place { .. }) => true,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(record) => return Err(record.unsupported()),
     })
 }
@@ -332,6 +333,15 @@ mod tests {
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1 });
         assert!(!masking(&place, None).unwrap());
         assert!(commits_beyond_erasure(&place).unwrap());
+    }
+
+    #[test]
+    fn an_adopted_tail_is_classified_unmasking_committing_beyond_erasure_and_gating_no_grant() {
+        use rtdb_format::log_record::shard::{AdoptedTail, ShardId};
+        let adopted = Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 3 } });
+        assert!(!masking(&adopted, None).unwrap());
+        assert!(commits_beyond_erasure(&adopted).unwrap());
+        assert!(!gates_shard_grants(&adopted, None).unwrap());
     }
 
     #[test]

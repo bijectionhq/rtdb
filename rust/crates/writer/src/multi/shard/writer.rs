@@ -11,7 +11,7 @@
 //! funded writes are refused [`SHARD_UNSUPPORTED`](super::SHARD_UNSUPPORTED): their terminal record and witness belong to
 //! the appender (§5) and are built later.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_fold_persisted::{
@@ -27,6 +27,10 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 
 use super::super::pipeline::{FEATURES, log_record, resolve_rounds};
+mod adoption;
+
+pub use adoption::SHARD_TAIL_BELOW_HEAD;
+
 use super::port::{
     Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale, moved, stale,
 };
@@ -68,6 +72,8 @@ pub struct ShardWriter {
     claims: Arc<dyn ClaimVerifier>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     globals_through: Version,
+    /// The versions of the `Place` records whose tails this shard has adopted: an `Adopted` is keyed by its `Place`.
+    adopted: BTreeSet<u64>,
 }
 
 /// One request of a batch, admitted and granted.
@@ -89,7 +95,7 @@ impl ShardWriter {
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline: TransactPipeline::new(durable, BATCH)?,
-            unpublished, buffers, port, claims, clock, globals_through,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(),
         })
     }
 
@@ -127,6 +133,9 @@ impl ShardWriter {
         for frame in forwarded.frames {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
                 self.apply_global(&global)?;
+            }
+            if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
+                self.adopted.insert(*place);
             }
             let Record::Tx { payload, .. } = &frame.record else { continue };
             self.pipeline.durable_mut().apply(frame.version.0, TransactionRecord::decode(payload)?)?;

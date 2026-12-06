@@ -774,9 +774,10 @@ impl Committed {
             return Err(invalid("The log records are out of order"));
         }
         // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
-        // into the placement map, which a database of one shard never writes (SHARD-v1 §9).
+        // into the placement map and an `Adopted` names a tail already in the log, neither of which a database of one
+        // shard ever writes (SHARD-v1 §8, §9).
         if let Record::Shard(record) = &entry.record
-            && !matches!(record, ShardRecord::Place { .. })
+            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
         {
             return Err(record.unsupported());
         }
@@ -898,6 +899,9 @@ impl Committed {
                     self.transactions.fold_control(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, at))?;
                 }
             }
+            // The adopted frames are in the log already, read where they lie by the replay of the stream that adopted
+            // them; the record itself folds nothing into this stream's state.
+            Record::Shard(ShardRecord::Adopted { .. }) => {}
             Record::Shard(record) => return Err(record.unsupported()),
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}

@@ -13,6 +13,7 @@
 mod home;
 mod home_log;
 mod port;
+mod topology;
 mod writer;
 #[cfg(test)]
 mod tests;
@@ -25,7 +26,8 @@ pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale,
 };
-pub use writer::{ShardWriter, ShardWriterParts};
+pub use topology::{GIVER_INCOMPLETE, Handoff, StreamTail, TOPOLOGY_INVALID, adopt, split, stream_shard};
+pub use writer::{SHARD_TAIL_BELOW_HEAD, ShardWriter, ShardWriterParts};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::meta::FoldMeta;

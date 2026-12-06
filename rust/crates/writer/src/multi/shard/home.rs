@@ -220,8 +220,19 @@ impl Home {
         };
         let next = epoch.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A shard's epoch is exhausted"))?;
         let places = places.iter().map(place_range).collect();
-        self.place(places, shard, next).await?;
+        let fenced = self.place(places, shard, next).await?;
+        // Every version granted to the old epoch is below the fence, since the gate held the shard's grants while the
+        // `Place` was in flight: each is a hole now, which completeness no longer waits for (V5).
+        if let Some(outstanding) = self.lock().outstanding.get_mut(&shard) {
+            outstanding.retain(|version| *version > fenced.through);
+        }
         Ok(next)
+    }
+
+    /// Whether `shard` is complete through `v` (V5): no version at or below `v` it was granted is still unwritten and
+    /// unreleased, so every frame it will write at or below `v` is in home's log.
+    pub fn complete_through(&self, shard: ShardId, v: Version) -> bool {
+        !self.lock().outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=v).next().is_some())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HomeState> {

@@ -1,0 +1,123 @@
+//! A shard writer's side of the stage-1 topology (SHARD-v1 §8, §9, V8): taking over another stream's tail, appending
+//! the `Adopted` record once per `Place`, re-admitting a merging shard's files, and ending.
+
+use std::sync::Arc;
+
+use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
+use rtdb_fold_persisted::{head::HeadState, pages::BoundedCatalog};
+use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version};
+
+use super::ShardWriter;
+use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};
+
+/// The code of the refusal of a tail holding a transaction at or below the adopting shard's head. The shard's live
+/// index is keyed by version and only grows at its head, so the giver flushes that tail into its own catalog first,
+/// and the merge re-admits it as files.
+pub const SHARD_TAIL_BELOW_HEAD: &str = "rtdb.shard/tail-below-head";
+
+impl ShardWriter {
+    /// Whether this shard has adopted the tail the `Place` at `place` moved to it.
+    pub fn adopted(&self, place: Version) -> bool { self.adopted.contains(&place.0) }
+
+    /// The highest version of the line this shard's state has applied.
+    pub fn applied_through(&self) -> Version { Version(self.pipeline.durable().cut().basis.position()) }
+
+    /// The highest global record this shard has applied.
+    pub fn globals_through(&self) -> Version { self.globals_through }
+
+    /// Takes over `frames`, committed frames of another stream in version order, and `globals`, home's global records
+    /// over the same versions, interleaved by version, through `through` (SHARD-v1 §9 step 2). A frame's transaction is
+    /// applied whole, and a `Place` among the frames folds as the global record it is. Every global record at or
+    /// below `through` is then applied, since the tail carries each one. Refuses [`SHARD_TAIL_BELOW_HEAD`], applying
+    /// nothing, when a transaction lies at or below this shard's head.
+    pub(crate) fn apply_tail(&mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, through: Version) -> Result<()> {
+        let applied = self.applied_through();
+        if frames.iter().any(|frame| frame.version <= applied && matches!(frame.record, Record::Tx { .. })) {
+            return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_TAIL_BELOW_HEAD,
+                "The adopted tail holds a transaction at or below this shard's head; flush the giver and merge again"));
+        }
+        self.pipeline.withdraw();
+        let mut globals = globals.into_iter().peekable();
+        for frame in frames {
+            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+                self.apply_global(&global)?;
+            }
+            match &frame.record {
+                Record::Tx { payload, .. } => {
+                    self.pipeline.durable_mut().apply(frame.version.0, TransactionRecord::decode(payload)?)?;
+                }
+                Record::Shard(ShardRecord::Place { .. }) => {
+                    self.apply_global(&GlobalRecord { version: frame.version, record: frame.record.clone() })?;
+                }
+                _ => {}
+            }
+        }
+        for global in globals {
+            self.apply_global(&global)?;
+        }
+        self.globals_through = self.globals_through.max(through);
+        self.pipeline.withdraw();
+        self.settle_live();
+        Ok(())
+    }
+
+    /// Appends `Adopted{place, from, root, tail}` at a version home grants this shard (SHARD-v1 §8 step 2, §9 step 5),
+    /// unless this shard has adopted the `Place` at `place` already: the record is idempotent, keyed by `place`, and a
+    /// second call appends nothing and answers `None`.
+    pub(crate) async fn append_adopted(
+        &mut self, place: Version, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail,
+    ) -> Result<Option<Bound>> {
+        if self.adopted(place) {
+            return Ok(None);
+        }
+        let floor = (self.clock)();
+        let ask = GrantAsk {
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
+            applied_through: self.applied_through(),
+            asks: vec![Ask { floor, time: TimeReq::Observed(floor.0), framed: false, global: false }],
+        };
+        let granted = self.port.grant(ask).await?;
+        for global in &granted.globals {
+            self.apply_global(global)?;
+        }
+        let grant = granted.grants.first().copied()
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
+        self.check_grant(&grant)?;
+        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });
+        let batch = FrameBatch {
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
+            frames: vec![ShardFrame { version: grant.version, record }], released: Vec::new(),
+        };
+        let bound = self.port.submit(batch).await?;
+        if bound.is_some() {
+            self.adopted.insert(place.0);
+        }
+        Ok(bound)
+    }
+
+    /// Re-admits every live file of `giver`, the head of the shard merging into this one, as this catalog's own at `at`
+    /// (SHARD-v1 §8 step 3): the merge's catalog-only `Publish`.
+    pub(crate) async fn readmit(&mut self, at: Version, giver: &HeadState) -> Result<()> {
+        let head = self.pipeline.durable().head().readmitted(at, giver).await?;
+        self.rebase(head)
+    }
+
+    /// This shard's head over `catalog`, which records the same cut: home's catalog after the root of roots changed.
+    pub(crate) fn rebase_catalog(&mut self, catalog: BoundedCatalog) -> Result<()> {
+        let head = HeadState { catalog: Arc::new(catalog), ..self.pipeline.durable().head().clone() };
+        self.rebase(head)
+    }
+
+    fn rebase(&mut self, head: HeadState) -> Result<()> {
+        self.pipeline.withdraw();
+        self.pipeline.durable_mut().rebase(head)?;
+        self.pipeline.withdraw();
+        self.settle_live();
+        Ok(())
+    }
+
+    /// Ends this shard once it has merged into another (SHARD-v1 §8 step 4): its writer stops, and its state is handed
+    /// back for disposal. In stage 1 its frames stay in home's log, read where they lie.
+    pub fn end(self) -> TransactState { self.pipeline.into_durable() }
+}

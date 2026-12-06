@@ -17,6 +17,8 @@ use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, posi
 
 use super::*;
 
+mod topology;
+
 const HOME_EPOCH: Epoch = Epoch(7);
 
 struct NoClaims;
