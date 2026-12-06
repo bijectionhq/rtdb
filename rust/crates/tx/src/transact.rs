@@ -70,7 +70,7 @@ use crate::transaction_api::workload::Family as WorkloadFamily;
 pub use address_close::{ClosureRoute, EpochCloseRetirementRequest, EpochPredecessorRoster, EpochRetirementProfile, FactCloseFollowup, FactClosePolicy, FactCloseRetirementRequest, LogicalFactId, NativeClosureCoverage, OriginalClosureRequest, OriginalEpochClose, OriginalFactClose, OriginalNativeReadiness, StoreAddressClose, StoreClose, StoreFactClose};
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, custody_writer_matches, custody_writer_read_key};
-pub use pipeline::{Decision, Frame, Terminal, TransactPipeline, TxKey};
+pub use pipeline::{Decision, Frame, GrantedTime, Terminal, TransactPipeline, TxKey};
 pub use funding::{FundedReceipt, FundingCommand, FundingInput, funding_invalid};
 pub use funding::appointment::{AppointmentCommand, appointment_invalid, appointment_unavailable};
 use funding::{FundingDecision, resolve_funding};

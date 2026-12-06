@@ -25,6 +25,12 @@ impl FundingInput {
             _ => None,
         }
     }
+
+    /// The receiver time a managed appointment observed, below which its decision takes no system time: one floor of
+    /// the decision's grant (SHARD-v1 §3 step 2). `None` for every other funding input.
+    pub fn receiver_time(self) -> Option<Timestamp> {
+        self.managed_appointment_namespace().and(self.appointment_observed_at())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

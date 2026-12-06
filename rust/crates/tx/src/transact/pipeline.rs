@@ -40,6 +40,7 @@ use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use super::state::{Input, Resolved, Settlement, refused_terminal};
 use super::*;
+use rtdb_value::position::Version;
 
 /// What the pipeline asks the driver to do with one request.
 pub enum Decision {
@@ -53,22 +54,33 @@ pub enum Decision {
     NeedReads(BTreeSet<ReadKey>),
 }
 
-/// The positions one decision takes, reserved by the caller: its record's, and for a timed write
-/// its terminal record's, reserved together with it and directly after it.
+/// The system time a grant assigned a decision (SHARD-v1 §5): the sequencer's `assign` against the database-wide
+/// predecessor and the grant's floor, or the refusal `assign` answered, which the decision reports where it would have
+/// assigned its time.
+pub type GrantedTime = std::result::Result<Timestamp, crate::system_time::TimeRefusal>;
+
+/// The versions one decision takes, granted to the caller (SHARD-v1 §3 step 2): its record's, and for a timed write
+/// its terminal record's, granted together with it and directly after it. A frame from a grant also carries the time
+/// the grant assigned; a frame without one decides its time against the speculative head, as every frame did before
+/// the sequencer granted times.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
-    pub position: u64,
-    pub terminal: Option<u64>,
+    pub position: Version,
+    pub terminal: Option<Version>,
+    pub time: Option<GrantedTime>,
 }
 
 impl Frame {
-    /// The frame of a decision that publishes at its own position.
-    pub fn at(position: u64) -> Self { Self { position, terminal: None } }
+    /// The frame of a decision that publishes at its own version.
+    pub fn at(position: Version) -> Self { Self { position, terminal: None, time: None } }
 
-    /// The frame of a timed write at `position`, whose terminal record takes the next one.
-    pub fn timed(position: u64) -> Result<Self> {
-        Ok(Self { position, terminal: Some(position.checked_add(1).ok_or_else(exhausted)?) })
+    /// The frame of a timed write at `position`, whose terminal record takes the next version.
+    pub fn timed(position: Version) -> Result<Self> {
+        Ok(Self { position, terminal: Some(Version(position.0.checked_add(1).ok_or_else(exhausted)?)), time: None })
     }
+
+    /// This frame with the time its grant assigned.
+    pub fn granted(self, time: GrantedTime) -> Self { Self { time: Some(time), ..self } }
 }
 
 /// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
@@ -215,6 +227,12 @@ impl TransactPipeline {
             .chain(self.timed.keys().map(|position| position.saturating_add(1)))
             .chain([self.durable.cut().basis.position()])
             .max().unwrap_or(0)
+    }
+
+    /// The cut the next decision reads its predecessor from: the speculative head's, the last staged decision's, or
+    /// the durable head's while nothing is staged. A grant assigns the next time after it (SHARD-v1 §5).
+    pub fn predecessor(&self) -> Cut {
+        if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }
     }
 
     fn require_after_decided(&self, position: u64) -> Result<()> {
@@ -367,7 +385,7 @@ impl TransactPipeline {
         authority: Option<ScopedTransact<'_>>,
     ) -> Result<Decision> {
         self.decide_with(frame, Input {
-            request, position: 0, now, features, claims, authority, workload: None, funding: None, timed_store: None,
+            request, position: 0, time: None, now, features, claims, authority, workload: None, funding: None, timed_store: None,
             derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
@@ -376,7 +394,7 @@ impl TransactPipeline {
     pub fn decide_workload(&mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
                            claims: &dyn ClaimVerifier, workload: &workload::Admission) -> Result<Decision> {
         self.decide_with(frame, Input {
-            request, position: 0, now, features, claims, authority: None, workload: Some(workload), funding: None,
+            request, position: 0, time: None, now, features, claims, authority: None, workload: Some(workload), funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
@@ -389,7 +407,7 @@ impl TransactPipeline {
     ) -> Result<Decision> {
         let FundedDecisionInput { frame, request, now, features, authority, funding, record_limit } = input;
         self.decide_with(frame, Input {
-            request, position: 0, now, features, claims, authority, workload: None, funding: Some(funding),
+            request, position: 0, time: None, now, features, claims, authority, workload: None, funding: Some(funding),
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, Some(record_limit))
     }
@@ -417,7 +435,7 @@ impl TransactPipeline {
         let memory = self.durable.memory();
         type Staged = (Decision, PreparedAppend, Arc<StagedWrite>);
         let resolve = |request, head: &HeadState, position, timing| -> Result<std::result::Result<Staged, BTreeSet<ReadKey>>> {
-            let input = Input { request, position, now, features, claims, authority: None, workload: None, funding: None,
+            let input = Input { request, position, time: None, now, features, claims, authority: None, workload: None, funding: None,
                 timed_store: timing, derive_work_capacity };
             match state::resolve(head, Settlement::Ready, memory, self.durable.adapter_receipt_retention(), reads, input)? {
                 Resolved::NeedReads(keys) => Ok(Err(keys)),
@@ -476,7 +494,7 @@ impl TransactPipeline {
         let TimedStoreDecisionInput { frame, request, now, features, cutoff, derive_work_capacity } = input;
         self.require_store_pair_prefix()?;
         let decision = self.decide_with(frame, Input {
-            request, position: 0, now, features, claims, authority: None, workload: None, funding: None,
+            request, position: 0, time: None, now, features, claims, authority: None, workload: None, funding: None,
             timed_store: Some(cutoff.into()), derive_work_capacity,
         }, reads, None)?;
         match decision {
@@ -514,10 +532,11 @@ impl TransactPipeline {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/pipeline-full",
                 "The writer has the maximum number of unacknowledged transactions"));
         }
-        self.require_after_decided(frame.position)?;
-        let position = frame.position;
+        let position = frame.position.0;
+        self.require_after_decided(position)?;
         let head = self.speculative()?;
-        let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
+        let input = Input { position, time: frame.time, ..input };
+        let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, input)? {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
             Resolved::Decided(prepared, write) => (prepared, write),
@@ -538,7 +557,7 @@ impl TransactPipeline {
             }
         }
         let timed = tx.before.is_some();
-        if frame.terminal != timed.then(|| position.checked_add(1)).flatten() {
+        if frame.terminal != timed.then(|| position.checked_add(1)).flatten().map(Version) {
             return Err(order_error("A timed write reserves its terminal position directly after its own, and no other decision does"));
         }
         let (cut, meta) = (prepared.cut, Arc::clone(&prepared.meta));
@@ -792,9 +811,9 @@ mod reclaim_tests {
     async fn a_decision_appends_at_the_position_its_caller_reserved() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        let first = decide_at(&mut pipeline, &store, Frame::at(5), &delete(&[1; 16])).await.unwrap();
+        let first = decide_at(&mut pipeline, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
         assert!(matches!(first, Decision::Append { position: 5, .. }));
-        let second = decide_at(&mut pipeline, &store, Frame::at(9), &delete(&[2; 16])).await.unwrap();
+        let second = decide_at(&mut pipeline, &store, Frame::at(Version(9)), &delete(&[2; 16])).await.unwrap();
         assert!(matches!(second, Decision::Append { position: 9, .. }), "reserved positions need not be dense");
         assert_eq!(pipeline.decided_through(), 9);
     }
@@ -804,7 +823,7 @@ mod reclaim_tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
         let key = [1; 16];
-        let decision = decide_at(&mut pipeline, &store, Frame::at(5), &delete(&key)).await?;
+        let decision = decide_at(&mut pipeline, &store, Frame::at(Version(5)), &delete(&key)).await?;
         assert!(matches!(decision, Decision::Append { position: 5, .. }));
         let committed = pipeline.acknowledge(5)?.remove(0);
         let head = pipeline.durable().head();
@@ -886,8 +905,8 @@ mod reclaim_tests {
     async fn a_reserved_position_at_or_below_a_decided_one_is_refused() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        decide_at(&mut pipeline, &store, Frame::at(5), &delete(&[1; 16])).await.unwrap();
-        let error = decide_at(&mut pipeline, &store, Frame::at(5), &delete(&[2; 16])).await.err().unwrap();
+        decide_at(&mut pipeline, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
+        let error = decide_at(&mut pipeline, &store, Frame::at(Version(5)), &delete(&[2; 16])).await.err().unwrap();
         assert_eq!(error.code, "rtdb/transaction-order");
         assert_eq!(pipeline.in_flight(), 1);
     }
@@ -896,7 +915,7 @@ mod reclaim_tests {
     async fn an_untimed_write_refuses_a_terminal_reservation() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        let error = decide_at(&mut pipeline, &store, Frame::timed(5).unwrap(), &delete(&[1; 16])).await.err().unwrap();
+        let error = decide_at(&mut pipeline, &store, Frame::timed(Version(5)).unwrap(), &delete(&[1; 16])).await.err().unwrap();
         assert_eq!(error.code, "rtdb/transaction-order");
         assert_eq!(pipeline.in_flight(), 0);
     }
@@ -929,12 +948,12 @@ mod reclaim_tests {
         let mut pipeline = pipeline(&store);
         let rule = GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at: None, n: 1 };
         let declare = transact(&[3; 16], vec![Op::Declare { table: seats(), change: Declaration::GroupedConstraint { name: "per_room".into(), rule } }]);
-        decide_at(&mut pipeline, &store, Frame::at(1), &declare).await.unwrap();
+        decide_at(&mut pipeline, &store, Frame::at(Version(1)), &declare).await.unwrap();
         let declared = encoded_len(&pipeline.meta);
         for batch in 0..4u32 {
             let rows = (0..256).map(|room| seat(batch * 256 + room, batch * 256 + room)).collect();
             let put = transact(&u128::from(batch).to_be_bytes(), vec![Op::Put { table: seats(), rows, if_absent: false }]);
-            decide_at(&mut pipeline, &store, Frame::at(2 + u64::from(batch)), &put).await.unwrap();
+            decide_at(&mut pipeline, &store, Frame::at(Version(2 + u64::from(batch))), &put).await.unwrap();
         }
         assert_eq!(encoded_len(&pipeline.meta), declared, "a thousand groups add nothing to fold metadata");
 
@@ -958,9 +977,9 @@ mod reclaim_tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
         let put = |retry: u8| transact(&[retry; 16], vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: true }]);
-        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(1), &put(1)).await.unwrap(), Decision::Append { position: 1, .. }));
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(Version(1)), &put(1)).await.unwrap(), Decision::Append { position: 1, .. }));
         assert!(matches!(pipeline.acknowledge(1).unwrap().as_slice(), [Receipt { outcome: Outcome::Then, .. }]));
-        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(2), &put(2)).await.unwrap(), Decision::Append { position: 2, .. }));
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(Version(2)), &put(2)).await.unwrap(), Decision::Append { position: 2, .. }));
         assert!(matches!(pipeline.acknowledge(2).unwrap().as_slice(),
             [Receipt { outcome: Outcome::Refused { error }, .. }] if error.code == "rtdb/already-present"));
         let iid = pipeline.durable().head().snapshot.iids(&seats()).of(&EntityId::Integer(1));
@@ -969,7 +988,7 @@ mod reclaim_tests {
             t_e: pipeline.durable().cut().system_time, tables: BTreeMap::from([(seats(), BTreeMap::from([(iid, u64::MAX)]))]),
         });
         pipeline.set_lineage_erasures(Arc::new(erased));
-        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(3), &put(3)).await.unwrap(), Decision::Append { position: 3, .. }));
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(Version(3)), &put(3)).await.unwrap(), Decision::Append { position: 3, .. }));
         assert!(matches!(pipeline.acknowledge(3).unwrap().as_slice(), [Receipt { outcome: Outcome::Then, .. }]));
     }
 
@@ -1008,16 +1027,16 @@ mod reclaim_tests {
         let place = |key: u8, class: PlacementClass| transact(&[key; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class) }]);
         let put = |key: u8, row: Row| transact(&[key; 16], vec![Op::Put { table: orders(), rows: vec![row], if_absent: true }]);
 
-        committed(&mut pipeline, &store, Frame::at(1), &place(1, class.clone())).await;
-        committed(&mut pipeline, &store, Frame::at(2), &put(2, order(1, Some("acme")))).await;
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &put(3, order(1, Some("acme")))).await, "rtdb/already-present",
+        committed(&mut pipeline, &store, Frame::at(Version(1)), &place(1, class.clone())).await;
+        committed(&mut pipeline, &store, Frame::at(Version(2)), &put(2, order(1, Some("acme")))).await;
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(3)), &put(3, order(1, Some("acme")))).await, "rtdb/already-present",
             "the decision reads the placed row back under its placed iid");
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(4), &place(4, PlacementClass::PlaceBy { column: "region".into() })).await,
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(4)), &place(4, PlacementClass::PlaceBy { column: "region".into() })).await,
             PLACEMENT_IMMUTABLE);
-        committed(&mut pipeline, &store, Frame::at(5), &place(5, class.clone())).await;
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(6), &put(6, order(2, None))).await, PLACEMENT_LOCALITY);
+        committed(&mut pipeline, &store, Frame::at(Version(5)), &place(5, class.clone())).await;
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(6)), &put(6, order(2, None))).await, PLACEMENT_LOCALITY);
         let delete = transact(&[7; 16], vec![Op::Delete { table: orders(), ids: vec![EntityId::Integer(1)], valid: None }]);
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(7), &delete).await, PLACEMENT_LOCALITY);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(7)), &delete).await, PLACEMENT_LOCALITY);
 
         let head = pipeline.read_head(&delete).unwrap();
         assert_eq!(head.snapshot.placement(&orders()), &class);
@@ -1038,16 +1057,16 @@ mod reclaim_tests {
     async fn a_home_table_that_holds_rows_keeps_its_class() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: false }])).await;
+        committed(&mut pipeline, &store, Frame::at(Version(1)), &transact(&[1; 16], vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: false }])).await;
         let place = transact(&[2; 16], vec![Op::Declare {
             table: seats(), change: Declaration::Place(rtdb_value::id::PlacementClass::PlaceBy { column: "room".into() }),
         }]);
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(2), &place).await, rtdb_value::id::PLACEMENT_IMMUTABLE);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(2)), &place).await, rtdb_value::id::PLACEMENT_IMMUTABLE);
         let placed_after_a_write = transact(&[3; 16], vec![
             Op::Put { table: orders(), rows: vec![order(1, Some("acme"))], if_absent: false },
             Op::Declare { table: orders(), change: Declaration::Place(rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }) },
         ]);
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &placed_after_a_write).await, rtdb_value::id::PLACEMENT_IMMUTABLE);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(3)), &placed_after_a_write).await, rtdb_value::id::PLACEMENT_IMMUTABLE);
         let head = pipeline.read_head(&place).unwrap();
         assert!(head.snapshot.placement(&seats()).is_home());
         assert!(head.snapshot.placement(&orders()).is_home());
@@ -1057,7 +1076,36 @@ mod reclaim_tests {
 
     #[test]
     fn a_timed_frame_reserves_the_position_after_its_own() {
-        assert_eq!(Frame::timed(7).unwrap(), Frame { position: 7, terminal: Some(8) });
-        assert!(Frame::timed(u64::MAX).is_err());
+        assert_eq!(Frame::timed(Version(7)).unwrap(), Frame { position: Version(7), terminal: Some(Version(8)), time: None });
+        assert!(Frame::timed(Version(u64::MAX)).is_err());
+        let granted = Frame::at(Version(7)).granted(Ok(Timestamp(9)));
+        assert_eq!((granted.position, granted.terminal, granted.time), (Version(7), None, Some(Ok(Timestamp(9)))));
+    }
+
+    /// SHARD-v1 §3 step 5: a decision takes its time from its grant, and the grant's time is the one the decision
+    /// assigned itself before the sequencer granted times (`assign` after the predecessor with the floor `now`).
+    #[tokio::test]
+    async fn a_decision_takes_the_time_its_grant_assigned() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut ungranted = pipeline(&store);
+        let mut granted = pipeline(&store);
+        for (position, key) in [(1, [1; 16]), (2, [2; 16]), (3, [3; 16])] {
+            let request = delete(&key);
+            let previous = granted.predecessor();
+            let time = crate::system_time::assign(
+                None, (previous.basis.position() > 0).then_some(previous.system_time.0),
+                crate::system_time::TimeReq::Observed(1_000),
+            ).map(Timestamp);
+            decide_at(&mut ungranted, &store, Frame::at(Version(position)), &request).await.unwrap();
+            decide_at(&mut granted, &store, Frame::at(Version(position)).granted(time), &request).await.unwrap();
+            assert_eq!(granted.predecessor(), ungranted.predecessor(), "the granted time is today's time at {position}");
+            assert_eq!(Ok(granted.predecessor().system_time), time);
+        }
+        let mut forced = pipeline(&store);
+        decide_at(&mut forced, &store, Frame::at(Version(1)).granted(Ok(Timestamp(77))), &delete(&[1; 16])).await.unwrap();
+        assert_eq!(forced.predecessor().system_time, Timestamp(77), "the decision assigns no time of its own");
+        let refused = decide_at(&mut pipeline(&store), &store,
+            Frame::at(Version(1)).granted(Err(crate::system_time::TimeRefusal::Exhausted)), &delete(&[1; 16])).await;
+        assert_eq!(refused.err().map(|error| error.code), Some("xtdb/time-overflow".into()));
     }
 }

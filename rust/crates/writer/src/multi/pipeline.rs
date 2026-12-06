@@ -59,6 +59,7 @@ use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn,
     SegmentLog, Uuid, Writer, missing_receipt, next,
+    sequencer::{GrantRequest, Sequencer},
     store_hold::StoreReadPoint,
     envelope, erasure_pending, obligation_sink, terminal_outcome,
 };
@@ -1396,22 +1397,22 @@ async fn resolve_rounds(
     }
 }
 
-/// Decides at the writer's next log positions, and takes them if the decision appends.
+/// Decides at the versions and time the sequencer grants `ask`, and takes them if the decision appends.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_at_next(
     writer: &mut Writer,
     stream: StreamMap,
-    timed: bool,
+    ask: GrantRequest,
     buffers: &Arc<BufferPool>,
     request: &Transact,
     authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
     mut decide: impl FnMut(&mut TransactPipeline, Frame, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
-    let frame = writer.frame(stream, timed)?;
+    let grant = writer.grant(stream, ask)?;
     let decision = resolve_rounds(&mut writer.pipeline, buffers, request, authority, admission,
-        |pipeline, reads| decide(pipeline, frame, reads)).await?;
-    writer.took(stream, frame, &decision)?;
+        |pipeline, reads| decide(pipeline, grant.frame(), reads)).await?;
+    writer.took(stream, grant, &decision)?;
     Ok(decision)
 }
 
@@ -1509,12 +1510,12 @@ impl Writes<'_> {
         let now = (self.database.clock)();
         let decision = loop {
             let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-            let frame = writer.frame(stream, false)?;
-            match writer.pipeline.decide_closure_scan(frame.position, route, claim, &reads, now)? {
+            let grant = writer.grant(stream, GrantRequest::observed(now, false))?;
+            match writer.pipeline.decide_closure_scan(grant.version.0, route, claim, &reads, now)? {
                 None => return Ok(ScanStep::Stalled(route)),
                 Some(Decision::NeedReads(more)) => reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
                 Some(decision) => {
-                    writer.took(stream, frame, &decision)?;
+                    writer.took(stream, grant, &decision)?;
                     break decision;
                 }
             }
@@ -1558,7 +1559,7 @@ impl Writes<'_> {
                 None => &mut self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline,
             };
             // A validation answers at the durable head and takes no position.
-            let validate = |pipeline: &mut TransactPipeline, reads: &ReadSet| decide(pipeline, Frame::at(0), reads);
+            let validate = |pipeline: &mut TransactPipeline, reads: &ReadSet| decide(pipeline, Frame::at(Version(0)), reads);
             return match resolve_rounds(pipeline, &buffers, request, scope, &mut admission, validate).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
                 Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a log record")),
@@ -1568,8 +1569,8 @@ impl Writes<'_> {
         self.database.erasure().require_armed_erasure()?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let timed = request.takes_terminal(None);
-        let decision = resolve_at_next(writer, stream, timed, &buffers, request, scope, &mut admission, decide).await?;
+        let ask = GrantRequest::observed(now, request.takes_terminal(None));
+        let decision = resolve_at_next(writer, stream, ask, &buffers, request, scope, &mut admission, decide).await?;
         plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
     }
 
@@ -1592,8 +1593,8 @@ impl Writes<'_> {
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
                     pipeline.decide(frame, request, reads, now, features, claims);
-                let timed = request.takes_terminal(None);
-                let decision = resolve_at_next(writer, stream, timed, &buffers, request, None, &mut admission, decide).await?;
+                let ask = GrantRequest::observed(now, request.takes_terminal(None));
+                let decision = resolve_at_next(writer, stream, ask, &buffers, request, None, &mut admission, decide).await?;
                 plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
@@ -1660,8 +1661,8 @@ impl Writes<'_> {
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
             pipeline.decide_workload(frame, &transaction, reads, now, &features, &claims, &admission);
-        let timed = transaction.takes_terminal(Some(&admission));
-        let decision = resolve_at_next(writer, stream, timed, &buffers, &transaction, None, &mut held, decide).await?;
+        let ask = GrantRequest::observed(now, transaction.takes_terminal(Some(&admission)));
+        let decision = resolve_at_next(writer, stream, ask, &buffers, &transaction, None, &mut held, decide).await?;
         let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {
             Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
             Planned::Append(write) => write,
@@ -1708,8 +1709,9 @@ impl Writes<'_> {
         let at = stream.own_lsn(Version(position))?;
         let record = log_record(record)?;
         if matches!(record, Record::Refuse { .. }) {
-            // The pipeline dropped every decision after the slot; none was appended, so their positions are free again.
+            // The pipeline dropped every decision after the slot; none was appended, so their versions are free again.
             writer.next = next(at)?;
+            writer.sequencer.resume(Version(position));
         }
         Ok((
             Append {
@@ -1929,6 +1931,7 @@ impl Writes<'_> {
             let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
             writer.pipeline = pipeline;
             writer.next = next(head)?;
+            writer.sequencer.resume(stream.version(head)?);
             writer.acknowledged = head;
             writer.recovering = false;
             return Ok(());
@@ -1974,8 +1977,11 @@ impl Writes<'_> {
             writer.pipeline.fold_control(FoldMetaEffect::Witnessed { lo })?;
         }
         writer.pipeline.resume()?;
-        // A durable timed write keeps its terminal slot, which may lie past the log's end.
-        writer.next = next(head)?.max(next(stream.own_lsn(Version(writer.pipeline.decided_through()))?)?);
+        // A durable timed write keeps its terminal slot, which may lie past the log's end: the sequencer resumes after
+        // it, and the next log position follows the log's end and the slot's position.
+        let decided = Version(writer.pipeline.decided_through()).max(stream.version(head)?);
+        writer.sequencer.resume(decided);
+        writer.next = next(head)?.max(next(stream.own_lsn(decided)?)?);
         if writer.pipeline.durable().cut() == state.transactions.cut() {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
         }
@@ -2134,10 +2140,14 @@ impl WriteView<'_> {
 
 impl Writes<'_> {
     pub(super) fn install_writer(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+        let state = self.database.state();
+        let sequencer = Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?);
+        let next = next(state.head)?;
         self.database.write_state.writer = Some(Writer {
             writer_epoch,
             pipeline: self.database.write_view().new_pipeline()?,
-            next: next(self.database.state().head)?,
+            next,
+            sequencer,
             acknowledged: self.database.state().head,
             recovering: false,
             flush_pressure: false,

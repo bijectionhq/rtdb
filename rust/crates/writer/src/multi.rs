@@ -13,7 +13,7 @@ use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
 use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
-    Decision, Frame, TransactPipeline, TransactState, TransactionRecord,
+    Decision, TransactPipeline, TransactState, TransactionRecord,
 };
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::{Version, WireBasis as Basis}}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
@@ -52,6 +52,8 @@ mod fresh;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod pipeline;
+mod sequencer;
+use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
 mod store_floor;
 pub mod suspension;
 mod quarantine;
@@ -194,8 +196,10 @@ impl LogBudget {
 struct Writer {
     writer_epoch: WriterEpoch,
     pipeline: TransactPipeline,
-    /// The writer is its log's sequencer: every record it appends reserves its `Lsn` here.
+    /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
+    /// Grants every transaction its versions and time (SHARD-v1 §3 step 2).
+    sequencer: Sequencer,
     acknowledged: Lsn,
     recovering: bool,
     flush_pressure: bool,
@@ -209,23 +213,33 @@ impl Writer {
         Ok(at)
     }
 
-    /// The positions a decision takes from the next log position, with its terminal record's
-    /// directly after it for a timed write.
-    /// The log is dense, so these are taken only once the decision appends ([`Self::took`]).
-    fn frame(&self, stream: StreamMap, timed: bool) -> Result<Frame> {
-        let position = stream.version(self.next)?.0;
-        if timed { Frame::timed(position) } else { Ok(Frame::at(position)) }
+    /// The grant of one arrived transaction: its version, the next one for its terminal record, and its time. At
+    /// N = 1 the sequencer is in process and follows this writer's next log position and its pipeline's predecessor,
+    /// so the grant is the reservation of the next records. Nothing is taken until the decision appends
+    /// ([`Self::took`]).
+    fn grant(&self, stream: StreamMap, request: GrantRequest) -> Result<Grant> {
+        let predecessor = self.pipeline.predecessor();
+        let after = Predecessor {
+            next_lsn: self.next,
+            time: (predecessor.basis.position() > 0).then_some(predecessor.system_time),
+        };
+        self.sequencer.grant(stream, after, GlobalGate::Owner, &[request])?.pop()
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every request"))
     }
 
-    /// Takes `frame`'s positions if `decision` appends at them.
-    fn took(&mut self, stream: StreamMap, frame: Frame, decision: &Decision) -> Result<()> {
+    /// Takes `grant`'s versions, and the log positions they map to, if `decision` appends at them.
+    fn took(&mut self, stream: StreamMap, grant: Grant, decision: &Decision) -> Result<()> {
         if let Decision::Append { position, .. } = decision {
-            if *position != frame.position {
-                return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the position it was given"));
+            if *position != grant.version.0 {
+                return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
             }
-            // The frame was taken at `self.next`, with nothing reserved since.
-            stream.check_aligned(self.next, Version(frame.position))?;
-            self.next = next(stream.own_lsn(Version(frame.terminal.unwrap_or(frame.position)))?)?;
+            if (grant.shard, grant.epoch, grant.home_epoch) != (rtdb_format::log_record::shard::ShardId::HOME, self.writer_epoch.epoch.0, self.writer_epoch.epoch) {
+                return Err(Anomaly::fault("rtdb/transaction-order", "A grant names this writer's shard and epochs"));
+            }
+            // The grant followed `self.next`, with nothing reserved since: version − lsn is the stream's offset.
+            stream.check_aligned(self.next, grant.version)?;
+            self.sequencer.took(grant.last());
+            self.next = next(stream.own_lsn(grant.last())?)?;
         }
         Ok(())
     }

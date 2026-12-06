@@ -114,6 +114,8 @@ pub(super) struct WriterChangeResolve<'a> {
     pub(super) request: &'a Transact,
     pub(super) command: WriterCommand,
     pub(super) position: u64,
+    /// The time the grant of `position` assigned, `None` where no grant assigned one.
+    pub(super) time: Option<super::pipeline::GrantedTime>,
     pub(super) now: Timestamp,
     pub(super) fingerprint: [u8; 32],
     pub(super) canonical_request: CanonicalRequest,
@@ -121,7 +123,7 @@ pub(super) struct WriterChangeResolve<'a> {
 }
 
 pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<'_>) -> Result<decide::Decision> {
-    let WriterChangeResolve { request, command, position, now, fingerprint, canonical_request, prior } = input;
+    let WriterChangeResolve { request, command, position, time, now, fingerprint, canonical_request, prior } = input;
     view.settlement.require_ready()?;
     let WriterCommand { database_id, change } = command;
     let head = view.cut;
@@ -181,11 +183,14 @@ pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<
     if position <= head.basis.position() || prior.is_some() {
         return Err(invalid_record());
     }
-    let system_time = crate::system_time::assign(
-        None,
-        (head.basis.position() > 0).then_some(head.system_time.0),
-        crate::system_time::TimeReq::Observed(now.0),
-    ).map(Timestamp).map_err(crate::system_time::time_refusal)?;
+    let system_time = match time {
+        Some(granted) => granted,
+        None => crate::system_time::assign(
+            None,
+            (head.basis.position() > 0).then_some(head.system_time.0),
+            crate::system_time::TimeReq::Observed(now.0),
+        ).map(Timestamp),
+    }.map_err(crate::system_time::time_refusal)?;
     let cut = Cut { basis: Basis::new(database_id, position), system_time };
     let tx = ResolvedTransact {
         fingerprint, receipt: receipt(cut, outcome), effects: vec![Effect::Meta(effect)], before: None,

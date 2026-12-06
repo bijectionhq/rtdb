@@ -297,7 +297,7 @@ impl TransactState {
         &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
-        let input = Input { request, position, now, features, claims, authority, workload: None, funding: None,
+        let input = Input { request, position, time: None, now, features, claims, authority, workload: None, funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
         resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
@@ -629,6 +629,9 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
 pub(super) struct Input<'a> {
     pub(super) request: &'a Transact,
     pub(super) position: u64,
+    /// The time the grant of `position` assigned, which the decision takes as its own; `None` where no grant assigned
+    /// one, and the decision assigns its time after the head's.
+    pub(super) time: Option<super::pipeline::GrantedTime>,
     pub(super) now: Timestamp,
     pub(super) features: &'a [&'a str],
     pub(super) claims: &'a dyn ClaimVerifier,

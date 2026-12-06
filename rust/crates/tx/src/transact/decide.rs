@@ -15,7 +15,7 @@ pub(super) enum Decision {
 }
 
 pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
+    let Input { request, position, time, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
     validate_key(&request.key)?;
     if request.contains_source_command() {
         if authority.is_some() || workload.is_some() || funding.is_some() || timed_store.is_some() {
@@ -86,7 +86,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(store_append_shape());
         }
         return store_writer::resolve_change(view, store_writer::WriterChangeResolve {
-            request, command, position, now, fingerprint, canonical_request, prior: stored.as_ref(),
+            request, command, position, time, now, fingerprint, canonical_request, prior: stored.as_ref(),
         });
     }
     if let Some(stored) = &stored && appointment.is_none() {
@@ -164,13 +164,18 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         } else {
             position
         };
-        let receiver_time = appointment.filter(|input| input.managed_appointment_namespace().is_some())
-            .and_then(FundingInput::appointment_observed_at).unwrap_or(Timestamp::MIN);
-        let system_time = crate::system_time::assign(
-            None,
-            (head.basis.position() > 0).then_some(head.system_time.0),
-            crate::system_time::TimeReq::Observed(now.max(receiver_time).0),
-        ).map(Timestamp).map_err(crate::system_time::time_refusal)?;
+        // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
+        let system_time = match time {
+            Some(granted) => granted,
+            None => {
+                let receiver_time = appointment.and_then(FundingInput::receiver_time).unwrap_or(Timestamp::MIN);
+                crate::system_time::assign(
+                    None,
+                    (head.basis.position() > 0).then_some(head.system_time.0),
+                    crate::system_time::TimeReq::Observed(now.max(receiver_time).0),
+                ).map(Timestamp)
+            }
+        }.map_err(crate::system_time::time_refusal)?;
         Cut { basis: Basis::new(head.basis.database_id(), receipt_position), system_time }
     };
     let appointment = match appointment {

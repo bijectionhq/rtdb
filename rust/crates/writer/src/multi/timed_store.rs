@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
-use super::{pipeline::{Writes, WriteView}, next};
+use super::{pipeline::{Writes, WriteView}, next, sequencer::GrantRequest};
 use rtdb_log::SignedTime;
 
 /// What the Kernel authorizes: the exact effect record, at its position in this database id's log.
@@ -123,9 +123,9 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let frame = writer.frame(stream, confirmed.takes_terminal(None))?;
-        let decision = writer.pipeline.decide(frame, &confirmed, &reads, now, features, &claims)?;
-        writer.took(stream, frame, &decision)?;
+        let grant = writer.grant(stream, GrantRequest::observed(now, confirmed.takes_terminal(None)))?;
+        let decision = writer.pipeline.decide(grant.frame(), &confirmed, &reads, now, features, &claims)?;
+        writer.took(stream, grant, &decision)?;
         let mut write = plan(decision, writer_epoch, stream).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&confirmed_companion, &write)
@@ -142,9 +142,9 @@ impl Writes<'_> {
         let admitted = self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         // The effect is a before-T write, so it reserves its terminal.
-        let frame = writer.frame(stream, true)?;
-        let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, log_cutoff)?;
-        writer.took(stream, frame, &decision)?;
+        let grant = writer.grant(stream, GrantRequest::observed(now, true))?;
+        let decision = writer.pipeline.decide_timed_store(grant.frame(), &effect, &reads, now, features, &claims, log_cutoff)?;
+        writer.took(stream, grant, &decision)?;
         let mut write = plan(decision, writer_epoch, stream).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&candidate, &write)
@@ -203,7 +203,7 @@ impl WriteView<'_> {
         let head = writer.pipeline.read_head(companion)?;
         let cut = head.cut();
         loop {
-            let position = writer.frame(stream, false)?.position;
+            let position = writer.grant(stream, GrantRequest::observed(now, false))?.version.0;
             let pair = TimedStorePair { position, companion, effect, now, features, cutoff };
             match writer.pipeline.preview_timed_store_pair(pair, reads, claims)? {
                 (Decision::NeedReads(more), _) | (_, Decision::NeedReads(more)) => {
