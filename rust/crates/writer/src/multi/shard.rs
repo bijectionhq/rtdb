@@ -18,6 +18,7 @@
 //! At N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
+mod exact;
 mod flush;
 mod fork;
 mod home;
@@ -39,6 +40,7 @@ pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, is_stale,
 };
+pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};
 pub use flush::{ShardFlush, TrimGate, TrimLedger};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use read::{GrantRequested, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardProgress, ShardReader, fresh_across};

@@ -188,6 +188,14 @@ impl StreamIndex {
         self.frames.binary_search_by_key(&lsn, |&(at, _)| at).ok().map(|found| self.frames[found].1)
     }
 
+    /// The stream's frames whose versions lie in `(after, through]`, in log order, which is also their version order:
+    /// the suffix an exact read at `through` adds to a root covering `after` (SHARD-v1 §4).
+    pub fn frames_in(&self, after: Version, through: Version) -> &[(Lsn, Version)] {
+        let start = self.frames.partition_point(|&(_, held)| held <= after);
+        let end = self.frames.partition_point(|&(_, held)| held <= through).max(start);
+        &self.frames[start..end]
+    }
+
     /// Forgets the frames below `floor`, the log's trim floor. The last frame is kept, so the stream's order still
     /// holds for the frames above it.
     pub fn trim_below(&mut self, floor: Lsn) {
