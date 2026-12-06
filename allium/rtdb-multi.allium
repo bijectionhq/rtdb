@@ -349,12 +349,14 @@ contract DomainCollection {
         -- It refuses likewise unless the successor is a direct fork of the database at the expected cut, read from the lineage manifests of the database's storage domain, never from the successor's head, so the check is the same wherever the successor is placed and whether or not it is awake.
         -- A fork at another position, or one read as of a time before the expected head's, is `NotForkedAt` with its cut, and a database the manifests do not record as a fork of it is `NotForkedAt` with none.
         -- A successor whose fork cut is missing from this storage domain receives the retryable `rtdb.multi/terminal-successor-unrecorded`.
-        -- A split requires one to sixteen distinct reserved filtered forks of the parent at the exact closing position and recorded time.
-        -- The signed birth header binds each child's parent, exact cut and salted filter digest.
+        -- A split without a source requires two to sixteen distinct reserved filtered forks of the closing database at its exact closing position and recorded time.
+        -- A split with a source requires one to sixteen distinct reserved filtered forks of that database at the named positive position and recorded time.
+        -- The signed birth header binds each child's source database, exact cut and salted filter digest.
         -- A split compares each requested filter digest with the digest in that header.
         -- An unreserved, wrong-cut or wrong-filter child receives the definite `SplitChildRejected` refusal before the end is ordered.
         -- The terminal decision, receipt, feed entry and `End` head carry the ordered child identifiers and filter digests.
-        -- After a split, the source refuses appends and further closing fences with `Gone{ENDED}`.
+        -- The terminal decision and receipt carry the explicit source when one was ordered.
+        -- After a split, the closing database refuses appends and further closing fences with `Gone{ENDED}`.
         -- An identical ordered retry or replay returns the settled split receipt with its original Exact or FenceBacked cut evidence.
         -- The head change publishes the `split` pool lifecycle entry with the ended head and its serving scope.
         -- While the resolution cannot be recorded, the disposal is refused with the retryable `rtdb.multi/disposal-awaits-resolution` and retried by its timer; only the disposal waits, and the erase's other obligations, owed custody destroys included, run as before.

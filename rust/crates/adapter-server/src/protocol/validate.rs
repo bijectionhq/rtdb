@@ -867,7 +867,12 @@ pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), 
         }
         Some(Cause::Split(split)) => {
             require(cut.position > 0 && cut.time_micros.is_some(), "adapter split requires a positive cut and its recorded time")?;
-            require((1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&split.children.len()),
+            if let Some(source) = &split.source {
+                reserved_uuid(&source.database_id)?;
+                require(source.position > 0 && source.time_micros.is_some(), "adapter split source requires a positive cut and its recorded time")?;
+            }
+            let min_children = if split.source.is_some() { 1 } else { 2 };
+            require((min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&split.children.len()),
                 "adapter split has an invalid number of children")?;
             let mut ids = std::collections::BTreeSet::new();
             for child in &split.children {
@@ -1236,6 +1241,27 @@ mod seal_terminal_tests {
         assert!(seal_terminal(&proto::SealTerminalRequest { expected_head: None, ..request() }).is_err());
         assert!(seal_terminal(&proto::SealTerminalRequest { cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(vec![1; 16].into())), ..request() }).is_err());
         assert!(seal_terminal(&proto::SealTerminalRequest { retry_key: vec![9; 8].into(), ..request() }).is_err());
+    }
+
+    #[test]
+    fn a_single_split_child_requires_a_positive_timed_source() {
+        let ask = |source| proto::SealTerminalRequest {
+            cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
+                children: vec![proto::SplitChild { database_id: vec![2; 16].into(), filter_digest: vec![8; 32].into() }],
+                source,
+            })),
+            ..request()
+        };
+        let source = proto::Cut { database_id: vec![3; 16].into(), position: 2, time_micros: Some(20) };
+        assert!(seal_terminal(&ask(Some(source.clone()))).is_ok());
+        assert!(seal_terminal(&ask(None)).is_err());
+        for invalid in [
+            proto::Cut { position: 0, ..source.clone() },
+            proto::Cut { time_micros: None, ..source.clone() },
+            proto::Cut { database_id: vec![0; 16].into(), ..source },
+        ] {
+            assert!(seal_terminal(&ask(Some(invalid))).is_err());
+        }
     }
 
     #[test]

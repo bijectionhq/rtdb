@@ -642,6 +642,7 @@ The register of formats:
 | 170 | Register disposal uses the `register_disposal` invitation in its drop pool and a peer act on an advertised control replica. Readers refuse format 169 stores. With admissions stopped, drain the old register disposal queue with the old nodes and control processes. Stop them and verify that the old prefix is empty before upgrading together. For any residual request, use its stored pool and database key to re-arm the invitation through the normal timer register write path at deadline zero before removing the old key. |
 | 171 | Adapter transaction records use version 17 with version 2 Submit frames, and retained Applied receipts and replies carry effective deltas and crossing outcomes. |
 | 172 | A history pin renewal records the original hold position. The adapter adds unary Unhold. Readers refuse format 171 stores. Upgrade adapter clients and nodes together before enabling releases. |
+| 173 | Adapter terminal split orders and receipts carry an optional source cut, and terminal register format 5 retains it with the decision. Readers refuse format 172 stores and format 4 terminal registers. Upgrade adapter clients and nodes together. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

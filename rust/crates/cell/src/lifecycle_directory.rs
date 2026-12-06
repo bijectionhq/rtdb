@@ -11,7 +11,7 @@ use rtdb_store::directory::registers::named::{ForkDisposition, ForkName, ForkSou
 use crate::registers::retry::{RetryId, RetryRecord};
 use crate::registers::route::Tier;
 pub use rtdb_store::directory::registers::suspension::ScopeRef;
-pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence};
+pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource};
 
 use crate::registers::Registers;
 use rtdb_store::directory::registers::dropped::DropRecord;

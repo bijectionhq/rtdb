@@ -255,7 +255,7 @@ async fn ending(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision:
     let expected_end = Lsn(decision.expected.position);
     match &decision.cause {
         TerminalCause::Successor(_) => Ok(terminal::decision(expected_end, decision.memo().ok_or_else(undecided)?.encode())),
-        TerminalCause::Split { children } => {
+        TerminalCause::Split { children, .. } => {
             let mut successors = Vec::with_capacity(children.len());
             for (child, filter_digest) in children {
                 let named = registers.shared().named_records().named(cell, *child).await?.ok_or_else(undecided)?;
@@ -529,7 +529,12 @@ mod tests {
         let db = Db(x.log.database());
         let child = Db(Uuid::from_u128(2));
         let decision = TerminalDecision {
-            cause: TerminalCause::Split { children: vec![(child, [5; 32])] },
+            cause: TerminalCause::Split {
+                children: vec![(child, [5; 32])],
+                source: Some(rtdb_store::directory::registers::terminal::TerminalSource {
+                    database: db, cut: TerminalCut { position: checkpoint.through.0, time_micros: Some(50) },
+                }),
+            },
             expected: TerminalCut { position: checkpoint.through.0, time_micros: Some(50) },
             capture_digest: [7; 32],
         };

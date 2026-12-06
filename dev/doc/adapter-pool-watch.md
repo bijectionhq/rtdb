@@ -20,6 +20,10 @@ A page coalesces changes into each database's latest serving scope, committed cu
 It also preserves that database's lifecycle events in source order, including create, fork, park, wake, segment succession, suspend, resume, restore, split, drop and declared loss.
 A split entry carries the ended head at the closing cut and the ordered successors at their birth pools, each with its signed birth filter digest.
 A split `seal_terminal` request supplies those same digests from the verified child birth headers.
+The request may name a separate source database and timed cut, which the signed birth of every child must match.
+Omitting the source uses the closing cut and requires at least two children.
+An explicit source permits a single child, as when replacing a leaf with a filtered fork of its ancestor.
+The terminal register and receipt retain the explicit source, including on replay after a drop.
 The terminal decision, its receipt and the Logkeeper head retain the ordered identifiers and digests.
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.

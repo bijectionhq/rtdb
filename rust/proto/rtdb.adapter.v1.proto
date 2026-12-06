@@ -1552,8 +1552,8 @@ message RestoreReply {
 
 // rtdb.adapter.v1.seal_terminal. Permanently ends the database at expected_head.
 // A single successor must be a direct fork at that cut.
-// A split names distinct reserved filtered forks at exactly that cut, including its recorded time.
-// Each child's signed birth must bind the parent cut and supplied filter digest.
+// A split names distinct reserved filtered forks at its source cut, which defaults to expected_head.
+// Each child's signed birth must bind the source database, position, recorded time and supplied filter digest.
 // A mismatched child receives a definite SplitChildRejected before the end is ordered.
 // After a split, appends and further closing fences receive Gone{ENDED}.
 // History remains readable within its window, and erasure obligations reach the descendants.
@@ -1581,8 +1581,10 @@ message SealTerminalRequest {
 }
 
 message TerminalSplit {
-  // Ordered list of 1 to 16 distinct children.
+  // Ordered list of 2 to 16 distinct children, or 1 to 16 with an explicit source.
   repeated SplitChild children = 1;
+  // The cut inherited by every child. When present it must have a positive position and recorded time.
+  Cut source = 2;
 }
 
 message SplitChild {

@@ -35,13 +35,17 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
-        if let TerminalCause::Split { children } = &decision.cause {
+        if let TerminalCause::Split { children, source } = &decision.cause {
             let mut ids = std::collections::BTreeSet::new();
+            let min_children = if source.is_some() { 1 } else { 2 };
             if decision.expected.position == 0 || decision.expected.time_micros.is_none()
-                || !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&children.len())
+                || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&children.len())
                 || children.iter().any(|(child, _)| *child == db || child.0.is_nil() || !ids.insert(*child))
             {
                 return Err(Anomaly::incorrect("rtdb.multi/seal-terminal", "A split requires a positive timed cut and bounded distinct filtered children"));
+            }
+            if source.is_some_and(|source| source.database.0.is_nil() || source.cut.position == 0 || source.cut.time_micros.is_none()) {
+                return Err(Anomaly::incorrect("rtdb.multi/seal-terminal", "A split source requires a database and a positive timed cut"));
             }
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
@@ -85,7 +89,8 @@ impl CellLifecycle {
     async fn check_terminal_children(&self, name: &str, db: Db, decision: &TerminalDecision) -> Result<Option<TerminalAnswer>> {
         match &decision.cause {
             TerminalCause::Successor(successor) => self.not_forked_at(name, db, *successor, &decision.expected).await,
-            TerminalCause::Split { children } => {
+            TerminalCause::Split { children, source } => {
+                let (source_db, source_cut) = source.map_or((db, decision.expected), |source| (source.database, source.cut));
                 for (child, filter_digest) in children {
                     let refused = |cause| Some(TerminalAnswer::SplitChildRejected { child: *child, cause });
                     let named = self.registers.shared().named_records().binding(self.cell(), *child).await?;
@@ -119,7 +124,7 @@ impl CellLifecycle {
                         Err(logkeeper_contract::Refusal::NotFound) => return Ok(refused(SplitChildRefusal::NotReserved)),
                         Err(error) => return Err(rtdb_log::log_error(error)),
                     };
-                    if !matches!(self.storage.forks.child_birth(db, *child).await?,
+                    if !matches!(self.storage.forks.child_birth(source_db, *child).await?,
                         rtdb_unit_store::crypt::lineage::ChildBirth::Forked { .. })
                     {
                         return Ok(refused(SplitChildRefusal::NotReserved));
@@ -128,10 +133,10 @@ impl CellLifecycle {
                         .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending",
                             "The reserved split child's signed birth is unavailable"))?;
                     let birth = birth.frame.opening.header.birth.ok_or_else(rtdb_log::seal_pack::malformed)?;
-                    if birth.cut.parent != db.0 || birth.cut.child != child.0 {
+                    if birth.cut.parent != source_db.0 || birth.cut.child != child.0 {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     }
-                    if birth.cut.position != decision.expected.position || birth.cut.time_micros != decision.expected.time_micros {
+                    if birth.cut.position != source_cut.position || birth.cut.time_micros != source_cut.time_micros {
                         return Ok(refused(SplitChildRefusal::WrongCut));
                     }
                     if birth.filter_digest != Some(*filter_digest) {

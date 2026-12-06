@@ -1680,6 +1680,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
         expected_head: first.parent_cut.clone(),
         cause: Some(seal_terminal_request::Cause::Split(proto::TerminalSplit {
             children: vec![child(first.child_database_id.clone(), left_digest.clone()), last],
+            source: None,
         })),
         ..seal_terminal_request(parent, parent, proto::LifecycleMode::Order)
     };
@@ -1749,6 +1750,76 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
         .await.unwrap().applied().is_some());
     assert_eq!(old_pool.seal_terminal(replay.clone()).await.unwrap().encode_to_vec(), sealed.encode_to_vec());
     assert_eq!(api.bind_for(Caller::Pool(new_pool), "alice").seal_terminal(replay).await, Err(Reason::Forbidden(Empty {})));
+}
+
+#[tokio::test]
+async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut() {
+    use proto::{fork_request::Filter, refusal::split_child_rejected::Cause, seal_terminal_request};
+
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let ancestor = db_of(&backend.create(create("ancestor", 1)).await.unwrap().database_id);
+    let mut leaf = exact_fork(&local.node, "ancestor", ancestor, 2).await;
+    leaf.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"left/")));
+    backend.fork(leaf.clone()).await.unwrap();
+    let closing = db_of(&backend.attach(attach(&leaf, "leaf")).await.unwrap().database_id);
+
+    let child = |receipt: proto::Forked| {
+        let birth = crate::protocol::seal_evidence::verify_fork_birth(receipt.birth.as_ref().unwrap()).unwrap();
+        proto::SplitChild {
+            database_id: receipt.database_id,
+            filter_digest: Bytes::copy_from_slice(&birth.filter_digest.unwrap()),
+        }
+    };
+    let replacement = proto::ForkRequest {
+        child_database_id: Bytes::from_static(&[103; 16]),
+        retry_key: fork_retry_key(&local.node, 3).await,
+        ..leaf.clone()
+    };
+    let replacement = child(backend.fork(replacement).await.unwrap());
+    let mut from_closing = exact_fork(&local.node, "leaf", closing, 4).await;
+    from_closing.filter = leaf.filter.clone();
+    let closing_child = child(backend.fork(from_closing.clone()).await.unwrap());
+    let source = leaf.parent_cut.unwrap();
+    let final_cut = from_closing.parent_cut.unwrap();
+    assert!(final_cut.position > source.position);
+
+    let order = |source, children| proto::SealTerminalRequest {
+        expected_head: Some(final_cut.clone()),
+        cause: Some(seal_terminal_request::Cause::Split(proto::TerminalSplit { children, source })),
+        ..seal_terminal_request(closing, closing, proto::LifecycleMode::Order)
+    };
+    assert!(matches!(backend.seal_terminal(order(None, vec![closing_child.clone()])).await, Err(Reason::Unsupported(_))));
+    let rejected = |child: &proto::SplitChild, cause: Cause| Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected {
+        child_database_id: child.database_id.clone(), cause: cause.into(),
+    }));
+    assert_eq!(
+        backend.seal_terminal(order(Some(source.clone()), vec![replacement.clone(), closing_child.clone()])).await,
+        rejected(&closing_child, Cause::NotReserved),
+    );
+    for wrong_source in [
+        proto::Cut { position: source.position + 1, ..source.clone() },
+        proto::Cut { time_micros: source.time_micros.map(|time| time + 1), ..source.clone() },
+    ] {
+        assert_eq!(backend.seal_terminal(order(Some(wrong_source), vec![replacement.clone()])).await,
+            rejected(&replacement, Cause::WrongCut));
+    }
+    let wrong_filter = proto::SplitChild { filter_digest: Bytes::from_static(&[0; 32]), ..replacement.clone() };
+    assert_eq!(backend.seal_terminal(order(Some(source.clone()), vec![wrong_filter])).await,
+        rejected(&replacement, Cause::WrongFilter));
+    assert!(matches!(head(&local.node.log, closing).await.value, Head::Cold(..)));
+    assert!(registers.shared().terminals().terminal(&Cell::new("c"), closing).await.unwrap().is_none());
+
+    let asked = order(Some(source.clone()), vec![replacement.clone()]);
+    let sealed = backend.seal_terminal(asked.clone()).await.unwrap();
+    assert_eq!(sealed.r#final, Some(final_cut.clone()));
+    assert_eq!(sealed.cause, asked.cause.as_ref().map(proto::terminal_sealed::Cause::from));
+    let changed = order(Some(final_cut.clone()), vec![replacement]);
+    local.node.lifecycle.drop_name("leaf").await.unwrap();
+    let replay = |asked| proto::SealTerminalRequest { mode: proto::LifecycleMode::ReplayOnly.into(), ..asked };
+    assert_eq!(backend.seal_terminal(replay(asked)).await.unwrap().encode_to_vec(), sealed.encode_to_vec());
+    assert_eq!(backend.seal_terminal(replay(changed)).await, Err(gone(GoneCause::Ended)));
 }
 
 fn create_deployment(name: &str, id: Option<[u8; 16]>) -> admin::CreateDeploymentRequest {

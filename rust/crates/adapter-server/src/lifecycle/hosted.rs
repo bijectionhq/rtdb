@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, serve::{Birth, Command, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, RestoreRefusal, Scope, Served, ServingResult, SourceBinding}};
+use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, RestoreRefusal, Scope, Served, ServingResult, SourceBinding}};
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
@@ -298,7 +298,7 @@ fn terminal_reply(db: Db, answer: &TerminalAnswer) -> Result<Reply<proto::Termin
             let final_cut = cut(sealed.expected.position, sealed.expected.time_micros);
             let cause = match &sealed.cause {
                 TerminalCause::Successor(successor) => proto::terminal_sealed::Cause::SuccessorDatabaseId(wire(*successor)),
-                TerminalCause::Split { children } => proto::terminal_sealed::Cause::Split(terminal_split(children)),
+                TerminalCause::Split { children, source } => proto::terminal_sealed::Cause::Split(terminal_split(children, *source)),
             };
             let (evidence, writer_epoch, fenced_chain) = match evidence {
                 Some(TerminalEvidence::Exact(sealed)) => (custody_seal(Some(sealed))?.map(Evidence::Exact), None, Bytes::new()),
@@ -383,11 +383,14 @@ fn scope_ref(scope: Option<&proto::ScopeRef>) -> Scope {
     }
 }
 
-fn terminal_split(children: &[(Db, [u8; 32])]) -> proto::TerminalSplit {
+fn terminal_split(children: &[(Db, [u8; 32])], source: Option<TerminalSource>) -> proto::TerminalSplit {
     proto::TerminalSplit {
         children: children.iter().map(|(db, digest)| proto::SplitChild {
             database_id: wire(*db), filter_digest: Bytes::copy_from_slice(digest),
         }).collect(),
+        source: source.map(|source| proto::Cut {
+            database_id: wire(source.database), position: source.cut.position, time_micros: source.cut.time_micros,
+        }),
     }
 }
 
@@ -404,11 +407,23 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
             TerminalCause::Successor(successor)
         }
         Some(Cause::Split(split)) => {
+            let min_children = if split.source.is_some() { 1 } else { 2 };
             if expected.position == 0 || expected.time_micros.is_none()
-                || !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&split.children.len())
+                || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&split.children.len())
             {
                 return Err(incorrect("A split requires a positive timed cut and a bounded list of children"));
             }
+            let source = if let Some(source) = &split.source {
+                if source.position == 0 || source.time_micros.is_none() {
+                    return Err(incorrect("A split source requires a positive timed cut"));
+                }
+                Some(TerminalSource {
+                    database: chosen_id(&source.database_id)?,
+                    cut: TerminalCut { position: source.position, time_micros: source.time_micros },
+                })
+            } else {
+                None
+            };
             let mut ids = std::collections::BTreeSet::new();
             let children = split.children.iter().map(|child| {
                 let db = chosen_id(&child.database_id)?;
@@ -419,7 +434,7 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
                     .map_err(|_| incorrect("A split child requires a 32-byte filter digest"))?;
                 Ok((db, digest))
             }).collect::<Result<Vec<_>>>()?;
-            TerminalCause::Split { children }
+            TerminalCause::Split { children, source }
         }
         None => return Err(incorrect("A terminal seal requires a cause")),
     };
