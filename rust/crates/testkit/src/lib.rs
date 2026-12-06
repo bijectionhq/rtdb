@@ -14,6 +14,7 @@ pub mod node;
 pub mod placed;
 mod placed_attempt;
 pub mod replica;
+pub mod shard;
 pub mod snapshot;
 pub mod visible_rows;
 mod writer_cell;
