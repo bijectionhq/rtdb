@@ -38,7 +38,7 @@ mod tests;
 use std::sync::Arc;
 
 pub use home::{Home, PendingGlobal};
-pub use home_log::{HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
+pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, is_stale,

@@ -61,6 +61,12 @@ impl ShardWriter {
                     };
                     self.pipeline.durable_mut().apply(frame.version.0, record)?;
                 }
+                // A timed write's terminal settles the original the tail restricted above (SHARD-v1 §5).
+                Record::Settle { .. } | Record::Refuse { .. } => {
+                    if let Some(record) = super::stream_record(&frame.record)? {
+                        self.pipeline.durable_mut().apply(frame.version.0, record)?;
+                    }
+                }
                 Record::Shard(ShardRecord::Place { .. }) => {
                     self.apply_global(&GlobalRecord { version: frame.version, record: frame.record.clone() })?;
                 }

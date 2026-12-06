@@ -38,7 +38,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place, position::Version, timesta
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
-use super::home_log::{HomeLog, LoggedFrame};
+use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
     Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ShardGrant, ShardPort, StreamRound, stale,
 };
@@ -278,10 +278,10 @@ impl Home {
                 let epoch = self.home_epoch();
                 let batch = FrameBatch { shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, frames: Vec::new(), released: Vec::new() };
                 let logged = slots.iter().zip(records.iter()).map(|((version, at), record)| {
-                    coordinates(&batch, *version, *at).map(|coordinates| LoggedFrame { coordinates, record: record.clone() })
+                    coordinates(&batch, *version, *at).map(|coordinates| LoggedFrame { coordinates, record: record.clone(), settled: None })
                 }).collect::<Result<Vec<_>>>();
                 match logged {
-                    Ok(logged) => self.log.append(logged).await.map(|seal| (seal, records, value)),
+                    Ok(logged) => self.log.append(logged).await.map(|appended| (appended, records, value)),
                     Err(error) => Err(error),
                 }
             }
@@ -305,11 +305,11 @@ impl Home {
                 }
             }
             match appended {
-                Ok((seal, records, value)) => {
+                Ok((HomeAppended { seal, upper }, records, value)) => {
                     for ((version, lsn), record) in slots.iter().zip(records) {
                         state.forwarded.entry(ShardId::HOME).or_default().push(CommittedFrame { version: *version, lsn: *lsn, record });
                     }
-                    Ok((Bound { lsn: slots[count - 1].1, seal, through: last }, value))
+                    Ok((Bound { lsn: slots[count - 1].1, seal, through: last, upper }, value))
                 }
                 // Any of the group may be appended: home's stream goes on above its versions.
                 Err(error) => Err(error),
@@ -435,14 +435,20 @@ impl Home {
                     state.deferred.push(Queued { batch, reply });
                     continue;
                 }
-                let verdict = Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch);
-                if let Err(error) = verdict {
-                    if batch.shard == ShardId::HOME {
-                        resumed |= state.settle_home(batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()));
+                // A `Settle` takes the effects of the original it settles, which this stream appended earlier: they
+                // classify whether its header masks.
+                let verdict = Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch)
+                    .and_then(|()| batch.frames.iter().map(|frame| settled_effects(&state, batch.shard, &frame.record)).collect::<Result<Vec<_>>>());
+                let settled = match verdict {
+                    Ok(settled) => settled,
+                    Err(error) => {
+                        if batch.shard == ShardId::HOME {
+                            resumed |= state.settle_home(batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()));
+                        }
+                        drop(reply.send(Err(error)));
+                        continue;
                     }
-                    drop(reply.send(Err(error)));
-                    continue;
-                }
+                };
                 if let Some(outstanding) = state.outstanding.get_mut(&batch.shard) {
                     for version in &batch.released {
                         outstanding.remove(version);
@@ -464,8 +470,8 @@ impl Home {
                     continue;
                 }
                 let index = accepted.len();
-                for frame in &batch.frames {
-                    frames.push((frame.version, index, frame.record.clone()));
+                for (frame, settled) in batch.frames.iter().zip(settled) {
+                    frames.push((frame.version, index, frame.record.clone(), settled));
                 }
                 accepted.push((batch, reply));
             }
@@ -477,23 +483,23 @@ impl Home {
         }
         frames.sort_by_key(|(version, ..)| *version);
         let first = self.log.next();
-        let logged = frames.iter().enumerate().map(|(offset, (version, index, record))| {
+        let logged = frames.iter_mut().enumerate().map(|(offset, (version, index, record, settled))| {
             let at = Lsn(first.0 + offset as u64);
             let (batch, _) = &accepted[*index];
-            coordinates(batch, *version, at).map(|coordinates| LoggedFrame { coordinates, record: record.clone() })
+            coordinates(batch, *version, at).map(|coordinates| LoggedFrame { coordinates, record: record.clone(), settled: settled.take() })
         }).collect::<Result<Vec<_>>>();
         let appended = match logged {
             Ok(logged) => self.log.append(logged).await,
             Err(error) => Err(error),
         };
-        let seal = match appended {
-            Ok(seal) => seal,
+        let HomeAppended { seal, upper } = match appended {
+            Ok(appended) => appended,
             Err(error) => {
                 // Nothing of the group is known appended, and any of it may be: every batch learns the outcome is
                 // unknown, and each stream goes on above the group's versions so no later frame lands below one.
                 {
                     let mut state = self.lock();
-                    for (version, index, _) in &frames {
+                    for (version, index, ..) in &frames {
                         let shard = accepted[*index].0.shard;
                         let last = state.streams.entry(shard).or_insert(*version);
                         *last = (*last).max(*version);
@@ -518,7 +524,7 @@ impl Home {
         let mut committed_globals = false;
         {
             let mut state = self.lock();
-            for (offset, (version, index, record)) in frames.into_iter().enumerate() {
+            for (offset, (version, index, record, _)) in frames.into_iter().enumerate() {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
@@ -543,7 +549,7 @@ impl Home {
                     committed_globals |= armed || global;
                 }
                 state.forwarded.entry(shard).or_default().push(CommittedFrame { version, lsn, record });
-                bounds[index] = Some(Bound { lsn, seal, through: version });
+                bounds[index] = Some(Bound { lsn, seal, through: version, upper });
             }
         }
         if committed_globals {
@@ -595,6 +601,22 @@ fn coordinates(batch: &FrameBatch, version: Version, at: Lsn) -> Result<FrameCoo
     let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::fault("rtdb/stream-misaligned",
         format!("A frame at version {} lies too far from its log position {}", version.0, at.0)))?;
     Ok(FrameCoordinates { stream, offset, ordinal: 0 })
+}
+
+/// For a `Settle` of `shard`'s stream, the effects of the timed transaction it settles: the original home appended for
+/// the stream at the version the `Settle` names, still forwarded since the shard submits the terminal before its next
+/// grant. `None` for any other record.
+fn settled_effects(state: &HomeState, shard: ShardId, record: &Record) -> Result<Option<Vec<rtdb_tx::transact::Effect>>> {
+    let Record::Settle { tx } = record else { return Ok(None) };
+    let original = state.forwarded.get(&shard).into_iter().flatten().find(|frame| frame.version == *tx)
+        .ok_or_else(|| stale("A Settle names no original of its stream that home holds"))?;
+    match &original.record {
+        Record::Tx { payload, .. } => match rtdb_tx::transact::TransactionRecord::decode(payload)? {
+            rtdb_tx::transact::TransactionRecord::Tx(tx) => Ok(Some(tx.effects().to_vec())),
+            _ => Err(stale("A Settle names a terminal record")),
+        },
+        _ => Err(stale("A Settle names a record that is no transaction")),
+    }
 }
 
 /// The record's form of a placement map range.

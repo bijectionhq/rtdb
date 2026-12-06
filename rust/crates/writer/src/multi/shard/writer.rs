@@ -7,9 +7,13 @@
 //! catch-up shows this writer's epoch fenced, in which case the refusal is final.
 //!
 //! In stage 1 a shard other than home runs only row work (puts, deletes and erases of rows) for places it owns. Work for
-//! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](super::SHARD_MOVED). Timed and
-//! funded writes are refused [`SHARD_UNSUPPORTED`](super::SHARD_UNSUPPORTED): their terminal record and witness belong to
-//! the appender (§5) and are built later.
+//! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](super::SHARD_MOVED).
+//!
+//! A timed write takes a framed grant `(v, v + 1)` and ends its batch. Its original is appended at `v`; its terminal is
+//! decided by the keepers' witness `hi` at the append that held the original, which home returns with the bound (§5),
+//! and appended at `v + 1`. Home's timed write that may write a global record is refused
+//! [`SHARD_UNSUPPORTED`](super::SHARD_UNSUPPORTED): every shard applies a global record at its own version, before its
+//! terminal decides it.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -19,7 +23,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_log::segment_log::Epoch;
-use rtdb_tx::transact::{Decision, Effect, Op, Receipt, Transact, TransactPipeline, TransactState, TransactionRecord};
+use rtdb_tx::transact::{Decision, Effect, Op, Receipt, Terminal, Transact, TransactPipeline, TransactState, TransactionRecord};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 
@@ -157,8 +161,8 @@ impl ShardWriter {
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
-            let Record::Tx { payload, .. } = &frame.record else { continue };
-            self.pipeline.durable_mut().apply(frame.version.0, TransactionRecord::decode(payload)?)?;
+            let Some(record) = stream_record(&frame.record)? else { continue };
+            self.pipeline.durable_mut().apply(frame.version.0, record)?;
         }
         for global in globals {
             self.apply_global(&global)?;
@@ -168,11 +172,16 @@ impl ShardWriter {
         Ok(())
     }
 
-    /// Runs `requests` and answers each, in order.
+    /// Runs `requests` and answers each, in order. A timed write ends its batch, so no later decision of the batch
+    /// assumes its terminal.
     pub async fn transact(&mut self, requests: &[Transact]) -> Vec<Result<Receipt>> {
         let mut replies = Vec::with_capacity(requests.len());
-        for batch in requests.chunks(BATCH) {
-            replies.extend(self.transact_batch(batch).await);
+        let mut start = 0;
+        while start < requests.len() {
+            let window = &requests[start..requests.len().min(start + BATCH)];
+            let len = window.iter().position(|request| request.takes_terminal(None)).map_or(window.len(), |timed| timed + 1);
+            replies.extend(self.transact_batch(&window[..len]).await);
+            start += len;
         }
         replies
     }
@@ -210,6 +219,8 @@ impl ShardWriter {
             }
         }
         let mut receipts = Vec::new();
+        // Why a timed write committed at its original has no receipt: its terminal failed.
+        let mut terminal_error = None;
         // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
         let _requested = (!admitted.is_empty()).then(|| self.progress.request());
         if !admitted.is_empty() {
@@ -222,9 +233,9 @@ impl ShardWriter {
                 applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,
             };
             let granted = self.port.grant(ask).await?;
-            let versions: Vec<Version> = granted.grants.iter().map(|grant| grant.version).collect();
+            let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
             let decided = self.decide_granted(requests, admitted, granted, &mut planned).await;
-            let (frames, released) = match decided {
+            let (frames, released, timed) = match decided {
                 Ok(decided) => decided,
                 Err(error) => {
                     // Nothing was submitted: every granted version is a hole, and home's gate must not wait on it.
@@ -241,6 +252,13 @@ impl ShardWriter {
                     self.note_frame(bound.through, bound.lsn);
                     receipts = self.pipeline.acknowledge(bound.through.0)?;
                     self.settle_live();
+                    // The original is committed: a failed terminal fails the timed write's reply, never the batch.
+                    if let Some(version) = timed {
+                        match self.terminal(version, bound.upper).await {
+                            Ok(settled) => receipts.extend(settled),
+                            Err(error) => terminal_error = Some(error),
+                        }
+                    }
                 }
             }
         }
@@ -249,16 +267,43 @@ impl ShardWriter {
             Some(Planned::Frame { version, .. }) => receipts.iter()
                 .position(|receipt| receipt.basis.position() == version.0 && receipt.key == request.key)
                 .map(|found| Ok(receipts.swap_remove(found)))
-                .ok_or_else(|| Anomaly::fault("rtdb/missing-receipt", "The committed transaction did not produce a receipt")),
+                .ok_or_else(|| terminal_error.clone()
+                    .unwrap_or_else(|| Anomaly::fault("rtdb/missing-receipt", "The committed transaction did not produce a receipt"))),
             None => Err(Anomaly::fault("rtdb/transaction-order", "Every request of a batch is planned")),
         }).collect()
     }
 
+    /// The terminal of the timed write whose original was appended at `version`, decided by `upper`, the keepers'
+    /// witness `hi` at the append that held the original (SHARD-v1 §5), appended at `version + 1`; returns the receipts
+    /// it releases. Where it fails the terminal may have landed or not, so the writer takes what home holds of its stream.
+    async fn terminal(&mut self, version: Version, upper: Timestamp) -> Result<Vec<Receipt>> {
+        let submitted = self.submit_terminal(version, upper).await;
+        if submitted.is_err() {
+            drop(self.catch_up().await);
+        }
+        submitted
+    }
+
+    async fn submit_terminal(&mut self, version: Version, upper: Timestamp) -> Result<Vec<Receipt>> {
+        let Terminal { position, record, .. } = self.pipeline.terminal(version.0, upper)?;
+        let frame = ShardFrame { version: Version(position), record: log_record(record)? };
+        let batch = FrameBatch {
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: vec![frame], released: Vec::new(),
+        };
+        let bound = self.port.submit(batch).await?
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home appended no terminal frame"))?;
+        self.note_frame(bound.through, bound.lsn);
+        let receipts = self.pipeline.acknowledge(bound.through.0)?;
+        self.settle_live();
+        Ok(receipts)
+    }
+
     /// Applies the grant's global records, then decides each admitted request at its grant (§3 step 3), and returns
-    /// the frames to submit and the granted versions left unwritten.
+    /// the frames to submit, the granted versions left unwritten, and the version of the timed write the batch appends,
+    /// whose terminal version stays granted until its terminal.
     async fn decide_granted(
         &mut self, requests: &[Transact], admitted: Vec<Admitted>, granted: Granted, planned: &mut [Option<Planned>],
-    ) -> Result<(Vec<ShardFrame>, Vec<Version>)> {
+    ) -> Result<(Vec<ShardFrame>, Vec<Version>, Option<Version>)> {
         if granted.grants.len() != admitted.len() {
             return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"));
         }
@@ -269,12 +314,14 @@ impl ShardWriter {
         let claims = Arc::clone(&self.claims);
         let mut frames = Vec::new();
         let mut released = Vec::new();
+        let mut timed = None;
         for (Admitted { index, mut admission, floor }, grant) in admitted.into_iter().zip(granted.grants) {
             self.check_grant(&grant)?;
             let request = &requests[index];
             // The globals the grant shipped may have moved the place away.
             if let Err(error) = self.route(request) {
                 released.push(grant.version);
+                released.extend(grant.terminal);
                 planned[index] = Some(Planned::Reply(Err(error)));
                 continue;
             }
@@ -286,10 +333,22 @@ impl ShardWriter {
                         return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
                     }
                     frames.push(ShardFrame { version: grant.version, record: log_record(record)? });
-                    Planned::Frame { version: grant.version, _admission: admission }
+                    // A timed write's receipt is its terminal's, at the version after its original.
+                    let receipt_at = match grant.terminal {
+                        Some(terminal) if self.pipeline.awaiting_terminal().any(|at| at == grant.version.0) => {
+                            timed = Some(grant.version);
+                            terminal
+                        }
+                        terminal => {
+                            released.extend(terminal);
+                            grant.version
+                        }
+                    };
+                    Planned::Frame { version: receipt_at, _admission: admission }
                 }
                 Ok(Decision::Answer(receipt)) => {
                     released.push(grant.version);
+                    released.extend(grant.terminal);
                     Planned::Reply(Ok(receipt))
                 }
                 Ok(Decision::NeedReads(_)) => {
@@ -297,11 +356,12 @@ impl ShardWriter {
                 }
                 Err(error) => {
                     released.push(grant.version);
+                    released.extend(grant.terminal);
                     Planned::Reply(Err(error))
                 }
             });
         }
-        Ok((frames, released))
+        Ok((frames, released, timed))
     }
 
     /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own `U`.
@@ -309,8 +369,8 @@ impl ShardWriter {
         if request.validates_only() {
             return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
-        if request.takes_terminal(None) {
-            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A shard writer runs no timed write in stage 1"));
+        if request.takes_terminal(None) && self.shard == ShardId::HOME && may_gate(request) {
+            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A shard writer runs no timed write that may write a global record"));
         }
         self.route(request)?;
         let head = self.pipeline.durable().head();
@@ -378,6 +438,17 @@ impl ShardWriter {
         self.unpublished.set_live(self.pipeline.durable().head().live().live_batch_bytes());
         self.progress.applied_through(Version(self.pipeline.durable().cut().basis.position()));
     }
+}
+
+/// The transaction record a committed frame of a shard's own stream folds: a transaction, or a timed write's
+/// terminal. `None` for a record that folds no transaction.
+pub(super) fn stream_record(record: &Record) -> Result<Option<TransactionRecord>> {
+    Ok(match record {
+        Record::Tx { payload, .. } => Some(TransactionRecord::decode(payload)?),
+        Record::Settle { tx } => Some(TransactionRecord::Settle { tx: tx.0 }),
+        Record::Refuse { tx } => Some(TransactionRecord::Refuse { tx: tx.0 }),
+        _ => None,
+    })
 }
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a

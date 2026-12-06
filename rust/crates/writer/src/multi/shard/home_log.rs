@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_log::segment_log::{Entry, Epoch, Retained, SegmentLog, log_error, next, segment_log_error};
-use rtdb_tx::log_entry::RecordLog;
+use rtdb_tx::{log_entry::RecordLog, transact::Effect};
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -16,15 +16,27 @@ use super::port::CommittedFrame;
 use super::{StreamTail, stream_shard};
 
 /// A frame as home appends it: its coordinates on the version line, and its record.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LoggedFrame {
     pub coordinates: FrameCoordinates,
     pub record: Record,
+    /// For a `Settle`, the effects of the timed transaction it settles, which classify whether its header masks; the
+    /// record does not name them.
+    pub settled: Option<Vec<Effect>>,
 }
 
 impl LoggedFrame {
     /// The version of the frame at `at`.
     pub fn version(&self, at: Lsn) -> Result<Version> { self.coordinates.version(at) }
+}
+
+/// What one append of home's log committed: home's committed seal for the group, and `upper`, the keepers' witness
+/// `hi` at it, which bounds the instant the group was acknowledged (`Timestamp::MAX` where no keeper witnessed it).
+/// A timed write's terminal is decided by the `upper` of the append that held its original (SHARD-v1 §5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HomeAppended {
+    pub seal: [u8; 32],
+    pub upper: Timestamp,
 }
 
 /// The append side of home's log: today's `Writer::append`, which only home holds.
@@ -34,8 +46,8 @@ pub trait HomeLog: Send + Sync {
     fn next(&self) -> Lsn;
 
     /// Appends `frames` at consecutive log positions from [`Self::next`] as one group, and returns home's committed
-    /// seal for it once the group is durable.
-    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<[u8; 32]>;
+    /// seal for it and the keepers' witness at it once the group is durable.
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
 }
 
 /// Home's log over its seated Logkeeper log: today's one append path (`SegmentLog::append`), which only home's writer
@@ -65,7 +77,7 @@ impl SegmentHomeLog {
 impl HomeLog for SegmentHomeLog {
     fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
 
-    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<[u8; 32]> {
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let first = HomeLog::next(self);
         let mut at = first;
         let mut records = Vec::with_capacity(frames.len());
@@ -74,15 +86,19 @@ impl HomeLog for SegmentHomeLog {
                 epoch: self.epoch, record: frame.record, fork_filter_digest: None, witnessed: Vec::new(),
                 coordinates: frame.coordinates,
             };
-            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, None, (self.clock)().0).await?;
+            let settled = frame.settled.as_deref();
+            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, settled, (self.clock)().0).await?;
             records.push((at, prepared.record));
             at = next(at)?;
         }
         let last = Lsn(at.0.checked_sub(1).filter(|_| at > first)
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"))?);
-        match self.db_log.append(records).await {
-            Ok(head) if head == last => self.set_next(at),
-            Ok(head) => {
+        let upper = match self.db_log.append_witnessed(records).await {
+            Ok((head, witnessed)) if head == last => {
+                self.set_next(at);
+                witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))
+            }
+            Ok((head, _)) => {
                 self.set_next(next(head)?);
                 return Err(Anomaly::fault("rtdb/transaction-order", "The log acknowledged another head than home's group"));
             }
@@ -93,11 +109,11 @@ impl HomeLog for SegmentHomeLog {
                 }
                 return Err(segment_log_error(error));
             }
-        }
+        };
         let seat = self.db_log.seat()
             .ok_or_else(rtdb_log::no_writer)?;
         let seal = seat.writer.committed_seal(last).await.map_err(|error| segment_log_error(log_error(error)))?;
-        Ok(seal.chain)
+        Ok(HomeAppended { seal: seal.chain, upper })
     }
 }
 
@@ -128,6 +144,9 @@ impl StreamTail for SegmentHomeLog {
 /// that chains each group's coordinates onto the previous seal.
 pub struct MemoryHomeLog {
     state: Mutex<MemoryState>,
+    /// The keepers' witness `hi` each append takes; `None` witnesses nothing, so every append's `upper` is
+    /// `Timestamp::MAX`.
+    witness: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
 }
 
 struct MemoryState {
@@ -139,7 +158,12 @@ struct MemoryState {
 impl MemoryHomeLog {
     /// An empty log whose first append lands at `next`.
     pub fn starting_at(next: Lsn) -> Self {
-        Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }) }
+        Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None }
+    }
+
+    /// An empty log whose first append lands at `next`, each append witnessed at `witness()`.
+    pub fn witnessed_by(next: Lsn, witness: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+        Self { witness: Some(witness), ..Self::starting_at(next) }
     }
 
     /// Every frame appended, at its log position.
@@ -152,7 +176,8 @@ impl MemoryHomeLog {
 impl HomeLog for MemoryHomeLog {
     fn next(&self) -> Lsn { self.state.lock().unwrap_or_else(|error| error.into_inner()).next }
 
-    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<[u8; 32]> {
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        let upper = self.witness.as_ref().map_or(Timestamp::MAX, |witness| witness());
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         let mut digest = Sha256::new();
         digest.update(state.seal);
@@ -174,6 +199,6 @@ impl HomeLog for MemoryHomeLog {
         state.seal = digest.finalize().into();
         state.next = at;
         state.frames.extend(appended);
-        Ok(state.seal)
+        Ok(HomeAppended { seal: state.seal, upper })
     }
 }

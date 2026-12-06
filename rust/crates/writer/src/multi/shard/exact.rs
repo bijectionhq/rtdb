@@ -86,6 +86,9 @@ pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals:
         }
         match &frame.record {
             Record::Tx { payload, .. } => { state.apply(frame.version.0, TransactionRecord::decode(payload)?)?; }
+            // A timed write's terminal on the shard's own stream (SHARD-v1 §5).
+            Record::Settle { tx } => { state.apply(frame.version.0, TransactionRecord::Settle { tx: tx.0 })?; }
+            Record::Refuse { tx } => { state.apply(frame.version.0, TransactionRecord::Refuse { tx: tx.0 })?; }
             Record::Shard(ShardRecord::Place { .. }) => {
                 fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone() })?;
             }

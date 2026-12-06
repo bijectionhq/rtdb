@@ -43,6 +43,14 @@ impl Database {
         Self { home, log, store: Arc::new(MemoryStore::default()) }
     }
 
+    /// A database whose home log's keepers witness every append at `witness`.
+    fn witnessed(witness: i64) -> Self {
+        let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(witness))));
+        let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+            FoldMeta::new([1; 16]));
+        Self { home, log, store: Arc::new(MemoryStore::default()) }
+    }
+
     /// A writer for `shard` under `epoch`, over an empty head, caught up on what home forwards it.
     async fn writer(&self, shard: ShardId, epoch: u64) -> ShardWriter {
         self.writer_on(shard, epoch, Arc::clone(&self.home) as Arc<dyn ShardPort>).await
@@ -331,4 +339,50 @@ async fn home_forwards_each_shard_its_own_frames_and_the_global_records_only() {
     // Every placed shard has applied both Place records, so home ships them no more.
     let after = database.home.forwarded(ShardId(1), Version(first), Version(0)).await.unwrap();
     assert_eq!(after, Forwarded::default(), "nothing at or below what the shard applied, and no global record left");
+}
+
+fn timed(key: &[u8], anchor: Place, before: i64) -> Transact {
+    Transact { window: Window { not_before: None, before: Some(Timestamp(before)) }, ..delete(key, anchor) }
+}
+
+#[tokio::test]
+async fn a_shard_s_timed_write_is_decided_by_the_witness_of_home_s_append() {
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    for (witness, settles) in [(1_500, true), (2_500, false)] {
+        let database = Database::witnessed(witness);
+        database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+        let mut one = database.writer(ShardId(1), 1).await;
+        let replies = one.transact(&[timed(b"a", ONE, 2_000), delete(b"b", ONE)]).await;
+        let receipt = replies[0].as_ref().unwrap();
+        // The original took the framed grant's first version; its receipt is its terminal's, at the next.
+        assert_eq!(receipt.basis.position(), 3, "witness {witness}");
+        assert_eq!(matches!(receipt.outcome, Outcome::Refused { .. }), !settles, "witness {witness}: {receipt:?}");
+        assert_eq!(version(&replies[1]), 4, "the timed write ended its batch, and the next follows its terminal");
+
+        let frames = database.log.frames();
+        let at = |version: u64| frames.iter().find(|(lsn, frame)| frame.version(*lsn).unwrap() == Version(version))
+            .map(|(_, frame)| frame.record.clone());
+        assert!(matches!(at(2), Some(Record::Tx { .. })), "the original lies at v");
+        match at(3) {
+            Some(Record::Settle { tx }) => assert!(settles && tx == Version(2), "witness {witness}"),
+            Some(Record::Refuse { tx }) => assert!(!settles && tx == Version(2), "witness {witness}"),
+            other => panic!("the terminal lies at v + 1, not {other:?}"),
+        }
+        assert_eq!(one.head().cut().basis.position(), 4);
+        assert!(database.home.completeness(ShardId(1), Version(4)).await.unwrap(), "no granted version is left unwritten");
+    }
+}
+
+#[tokio::test]
+async fn a_timed_write_past_its_cutoff_leaves_no_framed_version_unwritten() {
+    let database = Database::witnessed(1_500);
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    // Already past its cutoff at the shard's clock: whether it is refused at decision, appending nothing, or appended
+    // and refused at its terminal, neither version of its framed grant is left granted and unwritten.
+    let replies = one.transact(&[timed(b"a", ONE, 500)]).await;
+    assert!(replies[0].as_ref().is_ok_and(|receipt| matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }))
+        || replies[0].is_err(), "{:?}", replies[0]);
+    assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "both framed versions were written or released");
 }

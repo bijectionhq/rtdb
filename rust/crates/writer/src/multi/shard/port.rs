@@ -15,7 +15,8 @@ pub const SHARD_STALE: &str = "rtdb.shard/stale";
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
-/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a timed or funded write.
+/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation, a funded write, or a
+/// timed write that may write a global record.
 pub const SHARD_UNSUPPORTED: &str = "rtdb.shard/unsupported";
 
 pub(super) fn stale(message: &str) -> Anomaly {
@@ -132,12 +133,14 @@ pub struct FrameBatch {
 }
 
 /// Where home appended a submission: the log position of its last frame, home's committed seal for the append that
-/// held it, and the version of its last frame.
+/// held it, the version of its last frame, and `upper`, the keepers' witness `hi` at that append
+/// ([`HomeAppended`](super::HomeAppended)), which decides a timed write's terminal (SHARD-v1 §5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bound {
     pub lsn: Lsn,
     pub seal: [u8; 32],
     pub through: Version,
+    pub upper: Timestamp,
 }
 
 /// A committed frame of one shard's stream, at its version and its log position in home's log.
