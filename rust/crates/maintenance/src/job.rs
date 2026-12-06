@@ -230,7 +230,8 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     -> Result<Vec<CompactionJob>>
 {
     let base = catalog.at();
-    let horizon = horizon.filter(|_| catalog.image_complete(base));
+    // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
+    let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.fold_meta::<FoldMeta>()?;
     let (revoked, revocations): (BTreeSet<[u8; 16]>, BTreeSet<Pos>) =
         meta.as_ref().map(|meta| meta.revoked_custody_positions().unzip()).unwrap_or_default();

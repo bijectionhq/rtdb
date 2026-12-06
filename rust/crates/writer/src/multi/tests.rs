@@ -3810,7 +3810,7 @@ async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
         async move { storage.serve_jobs(listener, tls, cancellation).await }
     });
     let request = JobRequest {
-        database_id: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], horizon: Timestamp::MIN, epoch: 1 },
+        database_id: *DATABASE.as_bytes(), root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
         ledger: rtdb_fold_core::erase_mask::LedgerMark::default(), job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
     assert!(matches!(writer_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),

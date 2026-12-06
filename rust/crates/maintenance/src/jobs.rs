@@ -30,17 +30,30 @@ pub const MAX_FRAME_BYTES: u32 = 16 << 20;
 /// The published root a job was planned at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobRoot {
+    /// The log position the root covers: its object name.
     pub through: u64,
     pub digest: [u8; 32],
     /// The writer's compaction horizon when it planned the job, which the job drops superseded versions under.
     pub horizon: Timestamp,
     /// The writer's epoch, which tags every object the job uploads.
     pub epoch: u64,
+    /// The version the root covers where it differs from `through`, as only a split stream's root can (SHARD-v1 §8):
+    /// see [`JobRoot::frontier`]. A request without it, every request of a database of one stream, reads as `None`.
+    #[serde(default)]
+    pub frontier: Option<u64>,
 }
 
 impl JobRoot {
     /// The horizon a job planned at this root drops under; `None` while nothing is below the history floor.
     pub fn compaction_horizon(&self) -> Option<Timestamp> { (self.horizon > Timestamp::MIN).then_some(self.horizon) }
+
+    /// The version the root covers, which the job's reads are exact at.
+    pub fn frontier(&self) -> u64 { self.frontier.unwrap_or(self.through) }
+
+    /// The job root of a root covering the version `frontier` at the log position `through`.
+    pub fn covering(frontier: u64, through: u64, digest: [u8; 32], horizon: Timestamp, epoch: u64) -> Self {
+        Self { through, digest, horizon, epoch, frontier: (frontier != through).then_some(frontier) }
+    }
 }
 
 /// A job, by its identity at its root.
@@ -222,9 +235,21 @@ use std::sync::Mutex;
         }
     }
 
+    #[test]
+    fn a_job_root_of_one_stream_names_no_frontier_and_a_split_stream_s_carries_it() {
+        let aligned = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
+        assert_eq!((aligned.frontier, aligned.frontier()), (None, 9));
+        let mut legacy = serde_json::to_value(aligned).unwrap();
+        legacy.as_object_mut().unwrap().remove("frontier");
+        assert_eq!(serde_json::from_value::<JobRoot>(legacy).unwrap(), aligned, "a request without a frontier reads as one stream's");
+        let split = JobRoot::covering(40, 9, [2; 32], Timestamp::MIN, 1);
+        assert_eq!((split.through, split.frontier()), (9, 40));
+        assert_eq!(serde_json::from_slice::<JobRoot>(&serde_json::to_vec(&split).unwrap()).unwrap(), split);
+    }
+
     fn request(output: &str) -> JobRequest {
         JobRequest {
-            database_id: [1; 16], root: JobRoot { through: 9, digest: [2; 32], horizon: Timestamp::MIN, epoch: 1 },
+            database_id: [1; 16], root: JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1),
             ledger: LedgerMark::default(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }

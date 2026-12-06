@@ -820,10 +820,10 @@ impl FlushRead<'_> {
     pub fn job_root(&self) -> Option<JobRoot> {
         let writer_epoch = self.database.seat.epoch?;
         self.database.state().newest_root()
-            .map(|root| JobRoot {
-                through: root.root_publish.through.0, digest: root.root_publish.root,
-                horizon: self.compaction_horizon(), epoch: writer_epoch.epoch.0,
-            })
+            .map(|root| JobRoot::covering(
+                root.root_publish.frontier.0, root.root_publish.through.0, root.root_publish.root,
+                self.compaction_horizon(), writer_epoch.epoch.0,
+            ))
     }
 
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.

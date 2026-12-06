@@ -161,7 +161,7 @@ impl DomainStorage {
     pub(crate) async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[rtdb_value::id::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let erased = self.chain_erasures_now(db_id, &catalog).await?;
-        partition_of(&catalog, root.through, tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
+        partition_of(&catalog, root.frontier(), tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
     }
 
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
@@ -173,9 +173,11 @@ impl DomainStorage {
     }
 }
 
-/// The partition `catalog`, exact at `through`, holds, with `tables` resident, or every table where `None`.
+/// The partition `catalog`, exact at the version `frontier` its root covers, holds, with `tables` resident, or every
+/// table where `None`. The partition's flushed transaction is named by that version (engine audit A22), never by the
+/// root's log position.
 pub(super) async fn partition_of(
-    catalog: &BoundedCatalog, through: u64, tables: Option<&[rtdb_value::id::TableRef]>, lineage_keys: rtdb_keys::lineage::LineageKeys,
+    catalog: &BoundedCatalog, frontier: u64, tables: Option<&[rtdb_value::id::TableRef]>, lineage_keys: rtdb_keys::lineage::LineageKeys,
     erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     {
@@ -186,7 +188,7 @@ pub(super) async fn partition_of(
             .make_resident(tables.unwrap_or(&all)).await?
             .with_lineage_erasures(erased);
         let flushed = TransactionKey {
-            tx_id: TxId(i64::try_from(through).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root position overflows"))?),
+            tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root's frontier overflows"))?),
             system_time: head.cut().system_time,
         };
         Ok(Arc::new(PartitionValue::at_head(&head, Some(flushed), TrieConfig::default())))

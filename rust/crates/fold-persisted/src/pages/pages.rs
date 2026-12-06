@@ -525,6 +525,10 @@ impl BoundedCatalog {
     /// `through`; at N = 1 the two are equal and nothing is recorded.
     pub fn with_frontier(&self, frontier: Version, through: Lsn) -> Self { self.with_fold(self.root.fold.with_frontier(frontier, through)) }
 
+    /// The version this catalog's image covers, what image completeness compares against: the frontier its image
+    /// records, or else the version of the position it folded through, which at N = 1 is that position.
+    pub fn frontier(&self) -> Version { self.root.fold.frontier(Lsn(self.root.at.0)) }
+
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
     pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
 
