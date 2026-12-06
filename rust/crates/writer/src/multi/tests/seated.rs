@@ -1995,7 +1995,7 @@ async fn home_appends_the_shard_streams_to_its_seated_log_in_arrival_order() {
 
     let ask = |shard, shard_epoch| GrantAsk {
         shard, epoch: shard_epoch, home_epoch: epoch, globals_through: Version(0), applied_through: Version(0),
-        asks: vec![Ask { floor: Timestamp(1_000), time: rtdb_tx::system_time::TimeReq::Observed(1_000), framed: false, global: false }],
+        asks: vec![Ask { floor: Timestamp(1_000), time: rtdb_tx::system_time::TimeReq::Observed(1_000), lead: None, framed: false, global: false }],
     };
     let slow = home.grant(ask(ShardId(1), 1)).await.unwrap().grants[0].version;
     let fast = home.grant(ask(ShardId::HOME, epoch.0)).await.unwrap().grants[0].version;

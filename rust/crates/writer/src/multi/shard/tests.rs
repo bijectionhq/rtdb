@@ -94,7 +94,7 @@ fn version(receipt: &Result<Receipt>) -> u64 { receipt.as_ref().unwrap().basis.p
 fn ask(shard: ShardId, epoch: u64, home_epoch: Epoch) -> GrantAsk {
     GrantAsk {
         shard, epoch, home_epoch, globals_through: Version(0), applied_through: Version(0),
-        asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), framed: false, global: false }],
+        asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, framed: false, global: false }],
     }
 }
 

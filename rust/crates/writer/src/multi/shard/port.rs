@@ -37,6 +37,9 @@ pub struct Ask {
     /// The time its system time may not fall below: the shard's ordering clock sample.
     pub floor: Timestamp,
     pub time: TimeReq,
+    /// How far past its observation an explicit time may lead, in microseconds, as an adapter submission asks; `None`
+    /// bounds it nowhere.
+    pub lead: Option<u64>,
     /// Whether it takes the adjacent version of a terminal record too.
     pub framed: bool,
     /// Whether home's own transaction may write a global record of the visible class (V6), which gates the grants
@@ -63,6 +66,8 @@ pub struct ShardGrant {
     pub version: Version,
     pub terminal: Option<Version>,
     pub time: GrantedTime,
+    /// The observed time an explicit time refused beyond its lead falls back to ([`Frame::fallback`]).
+    pub fallback: Option<GrantedTime>,
     pub shard: ShardId,
     pub epoch: u64,
     pub home_epoch: Epoch,
@@ -71,7 +76,22 @@ pub struct ShardGrant {
 impl ShardGrant {
     /// The frame the transaction is decided in.
     pub fn frame(self) -> Frame {
-        Frame { position: self.version, terminal: self.terminal, time: Some(self.time) }
+        Frame { position: self.version, terminal: self.terminal, time: Some(self.time), fallback: self.fallback }
+    }
+}
+
+impl Ask {
+    /// The ask of `request`, sampled at `floor`: an adapter submission asks its explicit time within the default lead,
+    /// every other transaction the observed time (SHARD-v1 §5).
+    pub fn of(request: &rtdb_tx::transact::Transact, floor: Timestamp, global: bool) -> Self {
+        let framed = request.takes_terminal(None);
+        match request.adapter_submit() {
+            Some((_, submit)) => Self {
+                floor, time: TimeReq::Explicit { requested: submit.requested.0, observed: floor.0 },
+                lead: Some(rtdb_tx::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS), framed, global,
+            },
+            None => Self { floor, time: TimeReq::Observed(floor.0), lead: None, framed, global },
+        }
     }
 }
 

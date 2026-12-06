@@ -384,6 +384,67 @@ pub fn resolve(
     observed: Timestamp,
     lead_micros: u64,
 ) -> Result<Resolution, Refusal> {
+    resolve_at(view, principal, submit, observed, |previous| assign_time(lead_micros, previous, submit.requested, observed))
+}
+
+/// The time a submission that appends takes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AssignedTime {
+    /// Its requested time.
+    Requested(Timestamp),
+    /// The observed time it falls back to, its requested time refused for `refusal`, which its batch records.
+    Fallback { time: Timestamp, refusal: Refusal },
+}
+
+impl AssignedTime {
+    pub fn time(self) -> Timestamp {
+        match self {
+            Self::Requested(time) | Self::Fallback { time, .. } => time,
+        }
+    }
+}
+
+/// The adapter's time rule against the predecessor's time `previous`: the `requested` time when it lies after the
+/// predecessor and within `lead_micros` of `observed`. A requested time not after the predecessor is refused unrecorded,
+/// since the caller may propose another under the same key; any other refusal falls back to the observed time.
+pub fn assign_time(lead_micros: u64, previous: Option<i64>, requested: Timestamp, observed: Timestamp) -> Result<AssignedTime, Refusal> {
+    let lead = Some(lead_micros);
+    let request = TimeReq::Explicit {
+        requested: requested.0,
+        observed: observed.0,
+    };
+    match system_time::assign(lead, previous, request) {
+        Ok(time) => Ok(AssignedTime::Requested(Timestamp(time))),
+        // The caller can propose a new time under the same key after this check.
+        Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }) => Err(refusal.into()),
+        Err(refusal) => {
+            let automatic = system_time::assign(lead, previous, TimeReq::Observed(observed.0))?;
+            Ok(AssignedTime::Fallback { time: Timestamp(automatic), refusal: refusal.into() })
+        }
+    }
+}
+
+/// The adapter's time rule as a grant applied it (SHARD-v1 §5): the explicit `time` the sequencer assigned within the
+/// lead against the database-wide predecessor, and the observed time it falls back to where it refused the explicit one.
+/// At one shard it is [`assign_time`] against the writer's own predecessor.
+pub fn granted_time(time: crate::transact::GrantedTime, fallback: Option<crate::transact::GrantedTime>) -> Result<AssignedTime, Refusal> {
+    match (time, fallback) {
+        (Ok(time), _) => Ok(AssignedTime::Requested(time)),
+        (Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }), _) => Err(refusal.into()),
+        (Err(refusal), Some(Ok(time))) => Ok(AssignedTime::Fallback { time, refusal: refusal.into() }),
+        (Err(_), Some(Err(fallback))) => Err(fallback.into()),
+        (Err(refusal), None) => Err(refusal.into()),
+    }
+}
+
+/// [`resolve`], with the time a submission that appends takes from `time`, given the predecessor's time.
+pub fn resolve_at(
+    view: &impl Predecessor,
+    principal: Digest,
+    submit: &Submit,
+    observed: Timestamp,
+    time: impl FnOnce(Option<i64>) -> Result<AssignedTime, Refusal>,
+) -> Result<Resolution, Refusal> {
     let head = view.head();
     if submit.database_id != head.cut.database_id.0 {
         return Err(Refusal::HistoryRegressed { head });
@@ -427,23 +488,12 @@ pub fn resolve(
         .map(Pos)
         .ok_or(Refusal::EvidenceUnavailable)?;
     let previous = head.time.map(|time| time.0);
-    let lead = Some(lead_micros);
-    let request = TimeReq::Explicit {
-        requested: submit.requested.0,
-        observed: observed.0,
-    };
     let fingerprint = fingerprint(submit)?;
-    let (time, outcome) = match system_time::assign(lead, previous, request) {
-        Ok(time) => {
-            let time = Timestamp(time);
+    let (time, outcome) = match time(previous)? {
+        AssignedTime::Requested(time) => {
             (time, materialize(view, branch, writes, ops, BatchIdentity { fingerprint: &fingerprint, time, position })?)
         }
-        // The caller can propose a new time under the same key after this check.
-        Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }) => return Err(refusal.into()),
-        Err(refusal) => {
-            let automatic = system_time::assign(lead, previous, TimeReq::Observed(observed.0))?;
-            (Timestamp(automatic), BatchOutcome::Refused(refusal.into()))
-        }
+        AssignedTime::Fallback { time, refusal } => (time, BatchOutcome::Refused(refusal)),
     };
     Ok(Resolution::Append(PreparedBatch {
         predecessor: head,

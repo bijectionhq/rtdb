@@ -68,15 +68,18 @@ pub struct Frame {
     pub position: Version,
     pub terminal: Option<Version>,
     pub time: Option<GrantedTime>,
+    /// For an explicit time the grant refused beyond its lead or out of times (an adapter submission's): the observed
+    /// time the decision falls back to. `None` for every other frame.
+    pub fallback: Option<GrantedTime>,
 }
 
 impl Frame {
     /// The frame of a decision that publishes at its own version.
-    pub fn at(position: Version) -> Self { Self { position, terminal: None, time: None } }
+    pub fn at(position: Version) -> Self { Self { position, terminal: None, time: None, fallback: None } }
 
     /// The frame of a timed write at `position`, whose terminal record takes the next version.
     pub fn timed(position: Version) -> Result<Self> {
-        Ok(Self { position, terminal: Some(Version(position.0.checked_add(1).ok_or_else(exhausted)?)), time: None })
+        Ok(Self { position, terminal: Some(Version(position.0.checked_add(1).ok_or_else(exhausted)?)), time: None, fallback: None })
     }
 
     /// This frame with the time its grant assigned.
@@ -394,7 +397,7 @@ impl TransactPipeline {
         authority: Option<ScopedTransact<'_>>,
     ) -> Result<Decision> {
         self.decide_with(frame, Input {
-            request, position: 0, time: None, now, features, claims, authority, workload: None, funding: None, timed_store: None,
+            request, position: 0, time: None, fallback: None, now, features, claims, authority, workload: None, funding: None, timed_store: None,
             derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
@@ -403,7 +406,7 @@ impl TransactPipeline {
     pub fn decide_workload(&mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
                            claims: &dyn ClaimVerifier, workload: &workload::Admission) -> Result<Decision> {
         self.decide_with(frame, Input {
-            request, position: 0, time: None, now, features, claims, authority: None, workload: Some(workload), funding: None,
+            request, position: 0, time: None, fallback: None, now, features, claims, authority: None, workload: Some(workload), funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
@@ -416,7 +419,7 @@ impl TransactPipeline {
     ) -> Result<Decision> {
         let FundedDecisionInput { frame, request, now, features, authority, funding, record_limit } = input;
         self.decide_with(frame, Input {
-            request, position: 0, time: None, now, features, claims, authority, workload: None, funding: Some(funding),
+            request, position: 0, time: None, fallback: None, now, features, claims, authority, workload: None, funding: Some(funding),
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, Some(record_limit))
     }
@@ -444,7 +447,7 @@ impl TransactPipeline {
         let memory = self.durable.memory();
         type Staged = (Decision, PreparedAppend, Arc<StagedWrite>);
         let resolve = |request, head: &HeadState, position, timing| -> Result<std::result::Result<Staged, BTreeSet<ReadKey>>> {
-            let input = Input { request, position, time: None, now, features, claims, authority: None, workload: None, funding: None,
+            let input = Input { request, position, time: None, fallback: None, now, features, claims, authority: None, workload: None, funding: None,
                 timed_store: timing, derive_work_capacity };
             match state::resolve(head, Settlement::Ready, memory, self.durable.adapter_receipt_retention(), reads, input)? {
                 Resolved::NeedReads(keys) => Ok(Err(keys)),
@@ -508,7 +511,7 @@ impl TransactPipeline {
         let TimedStoreDecisionInput { frame, request, now, features, cutoff, derive_work_capacity } = input;
         self.require_store_pair_prefix()?;
         let decision = self.decide_with(frame, Input {
-            request, position: 0, time: None, now, features, claims, authority: None, workload: None, funding: None,
+            request, position: 0, time: None, fallback: None, now, features, claims, authority: None, workload: None, funding: None,
             timed_store: Some(cutoff.into()), derive_work_capacity,
         }, reads, None)?;
         match decision {
@@ -549,7 +552,7 @@ impl TransactPipeline {
         let position = frame.position.0;
         self.require_after_decided(position)?;
         let head = self.speculative()?;
-        let input = Input { position, time: frame.time, ..input };
+        let input = Input { position, time: frame.time, fallback: frame.fallback, ..input };
         let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, input)? {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
@@ -1162,7 +1165,7 @@ mod reclaim_tests {
 
     #[test]
     fn a_timed_frame_reserves_the_position_after_its_own() {
-        assert_eq!(Frame::timed(Version(7)).unwrap(), Frame { position: Version(7), terminal: Some(Version(8)), time: None });
+        assert_eq!(Frame::timed(Version(7)).unwrap(), Frame { position: Version(7), terminal: Some(Version(8)), time: None, fallback: None });
         assert!(Frame::timed(Version(u64::MAX)).is_err());
         let granted = Frame::at(Version(7)).granted(Ok(Timestamp(9)));
         assert_eq!((granted.position, granted.terminal, granted.time), (Version(7), None, Some(Ok(Timestamp(9)))));

@@ -19,10 +19,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_log::segment_log::Epoch;
-use rtdb_tx::{
-    system_time::TimeReq,
-    transact::{Decision, Effect, Op, Receipt, Transact, TransactPipeline, TransactState, TransactionRecord},
-};
+use rtdb_tx::transact::{Decision, Effect, Op, Receipt, Transact, TransactPipeline, TransactState, TransactionRecord};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 
@@ -216,9 +213,9 @@ impl ShardWriter {
         // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
         let _requested = (!admitted.is_empty()).then(|| self.progress.request());
         if !admitted.is_empty() {
-            let asks = admitted.iter().map(|admitted| Ask {
-                floor: admitted.floor, time: TimeReq::Observed(admitted.floor.0), framed: false,
-                global: self.shard == ShardId::HOME && may_gate(&requests[admitted.index]),
+            let asks = admitted.iter().map(|admitted| {
+                let request = &requests[admitted.index];
+                Ask::of(request, admitted.floor, self.shard == ShardId::HOME && may_gate(request))
             }).collect();
             let ask = GrantAsk {
                 shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,

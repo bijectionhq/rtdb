@@ -15,7 +15,8 @@ use super::db_writer::{Cut, Effect, Version, point, visible};
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
-use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, resolve};
+use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, granted_time, resolve, resolve_at};
+use super::pipeline::GrantedTime;
 use crate::adapter_request::{self as adapter, ByteRange, COUNTER_CELL, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
 
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
@@ -250,15 +251,19 @@ pub(super) struct AdapterResolve<'a> {
     pub(super) submit: &'a adapter::Submit,
     pub(super) stored: Option<&'a StoredReceipt>,
     pub(super) position: u64,
+    /// The time the grant of `position` assigned the submission's explicit time, and the observed time it falls back to
+    /// where it refused it (SHARD-v1 §5); `None` where no grant assigned one, and the adapter's rule assigns it here.
+    pub(super) time: Option<GrantedTime>,
+    pub(super) fallback: Option<GrantedTime>,
     pub(super) now: Timestamp,
     pub(super) canonical_request: CanonicalRequest,
     pub(super) receipt_retention: std::time::Duration,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
-/// at `position`; everything else answers at the head.
+/// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, now, canonical_request, receipt_retention } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, fallback, now, canonical_request, receipt_retention } = input;
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
         || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
         || !request.requires.is_empty() || request.custody_request_digest.is_some()
@@ -267,7 +272,11 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     }
     view.settlement.require_ready()?;
     let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
-    let resolution = match resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS) {
+    let resolved = match time {
+        Some(time) => resolve_at(&predecessor, *principal, submit, now, |_| granted_time(time, fallback)),
+        None => resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS),
+    };
+    let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),
     };

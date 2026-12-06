@@ -305,7 +305,7 @@ impl TransactState {
         &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
-        let input = Input { request, position, time: None, now, features, claims, authority, workload: None, funding: None,
+        let input = Input { request, position, time: None, fallback: None, now, features, claims, authority, workload: None, funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
         resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
@@ -640,6 +640,8 @@ pub(super) struct Input<'a> {
     /// The time the grant of `position` assigned, which the decision takes as its own; `None` where no grant assigned
     /// one, and the decision assigns its time after the head's.
     pub(super) time: Option<super::pipeline::GrantedTime>,
+    /// The observed time the grant falls back to where it refused an explicit time ([`super::pipeline::Frame::fallback`]).
+    pub(super) fallback: Option<super::pipeline::GrantedTime>,
     pub(super) now: Timestamp,
     pub(super) features: &'a [&'a str],
     pub(super) claims: &'a dyn ClaimVerifier,

@@ -350,7 +350,7 @@ impl Home {
         if let Some(last) = grants.last() {
             state.sequencer.took(last.last());
         }
-        if let Some(time) = grants.iter().rev().find_map(|grant| grant.time.ok()).filter(|_| timed) {
+        if let Some(time) = grants.iter().rev().find_map(|grant| grant.time.ok().or(grant.fallback.and_then(Result::ok))).filter(|_| timed) {
             state.previous = Some(time);
         }
         let outstanding = state.outstanding.entry(seat.shard).or_default();
@@ -609,7 +609,7 @@ fn place_range(range: &PlacedRange) -> PlaceRange {
 impl ShardPort for Home {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         let requests = ask.asks.iter().map(|ask| GrantRequest {
-            floor: ask.floor, time: ask.time, slots: Slots::of(ask.framed),
+            floor: ask.floor, time: ask.time, lead: ask.lead, slots: Slots::of(ask.framed),
         }).collect::<Vec<_>>();
         let mut committed = self.globals_committed.subscribe();
         loop {
@@ -645,7 +645,7 @@ impl ShardPort for Home {
                         .min().unwrap_or(state.appended);
                     state.globals.retain(|global| global.version > oldest);
                     let grants = grants.into_iter().map(|grant| ShardGrant {
-                        version: grant.version, terminal: grant.terminal, time: grant.time,
+                        version: grant.version, terminal: grant.terminal, time: grant.time, fallback: grant.fallback,
                         shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
                     }).collect();
                     return Ok(Granted { grants, globals });

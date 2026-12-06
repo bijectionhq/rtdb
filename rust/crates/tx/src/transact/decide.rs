@@ -15,7 +15,7 @@ pub(super) enum Decision {
 }
 
 pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
+    let Input { request, position, time, fallback, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
     validate_key(&request.key)?;
     if request.contains_source_command() {
         if authority.is_some() || workload.is_some() || funding.is_some() || timed_store.is_some() {
@@ -61,7 +61,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(adapter_resolve::adapter_shape());
         }
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
-            request, principal, submit, stored: stored.as_ref(), position, now,
+            request, principal, submit, stored: stored.as_ref(), position, time, fallback, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention,
         });
     }

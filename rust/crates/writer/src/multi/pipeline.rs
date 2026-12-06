@@ -1584,7 +1584,7 @@ impl Writes<'_> {
         self.database.erasure().require_armed_erasure()?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let ask = GrantRequest::observed(now, request.takes_terminal(None));
+        let ask = GrantRequest::of(request, now, request.takes_terminal(None));
         let decision = resolve_at_next(writer, stream, ask, &buffers, request, scope, &mut admission, decide).await?;
         plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
     }
@@ -1608,7 +1608,7 @@ impl Writes<'_> {
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
                     pipeline.decide(frame, request, reads, now, features, claims);
-                let ask = GrantRequest::observed(now, request.takes_terminal(None));
+                let ask = GrantRequest::of(request, now, request.takes_terminal(None));
                 let decision = resolve_at_next(writer, stream, ask, &buffers, request, None, &mut admission, decide).await?;
                 plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
             }.await;

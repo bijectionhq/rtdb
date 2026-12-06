@@ -19,7 +19,7 @@
         "rust/crates/writer/src/multi/sequencer.rs"
       ],
       "require": {
-        "the sequencer grants time after the database-wide predecessor at its batch's maximum floor": "let\\s+time\\s+=\\s+system_time::assign\\(None,\\s+previous\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+observed_at\\(request\\.time,\\s+floor\\.0\\)\\)\\.map\\(Timestamp\\);\\s+if\\s+let\\s+Ok\\(time\\)\\s+=\\s+time\\s+\\{\\s+previous\\s+=\\s+Some\\(time\\);\\s+\\}",
+        "the sequencer grants time after the database-wide predecessor at its batch's maximum floor": "let\\s+time\\s+=\\s+system_time::assign\\(request\\.lead,\\s+previous\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+observed_at\\(request\\.time,\\s+floor\\.0\\)\\)\\.map\\(Timestamp\\);\\s+if\\s+let\\s+Ok\\(time\\)\\s+=\\s+time\\s+\\{\\s+previous\\s+=\\s+Some\\(time\\);\\s+\\}",
         "a grant's floor is the maximum floor of its batch": "let\\s+Some\\(floor\\)\\s+=\\s+batch\\.iter\\(\\)\\.map\\(\\|request\\|\\s+request\\.floor\\)\\.max\\(\\)"
       }
     },
