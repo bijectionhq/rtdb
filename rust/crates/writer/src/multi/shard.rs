@@ -8,12 +8,14 @@
 //!   versions and times home grants it, through a [`ShardPort`].
 //! - The topology moves places between shards with home's `Place` and the receiver's `Adopted`: a [`split`] gives
 //!   places to a new shard, a merge ([`merge_into_home`]) gives them back, and a park merges every shard into home
-//!   first ([`merge_for_park`]).
+//!   first ([`merge_for_park`]). A fork is taken from every shard's root and born at one shard ([`roots_for_fork`],
+//!   [`child_catalog`]), and a restore is home's global `Restored` ([`restore`]).
 //!
 //! At N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
 mod flush;
+mod fork;
 mod home;
 mod home_log;
 mod park;
@@ -32,6 +34,7 @@ pub use port::{
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale,
 };
 pub use flush::ShardFlush;
+pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use park::{merge_for_park, wake_stream};
 pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, fail_over, give_back, merge_into_home, retire,

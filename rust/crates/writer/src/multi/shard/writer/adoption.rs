@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{head::HeadState, pages::BoundedCatalog};
 use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
 
 use super::ShardWriter;
 use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};
@@ -115,6 +115,27 @@ impl ShardWriter {
         self.pipeline.withdraw();
         self.settle_live();
         Ok(())
+    }
+
+    /// Applies home's global `Restored` at `version` (SHARD-v1 §8 "Restore", V6), before any later version: the shard's
+    /// batches in `(position, version)` read as never written, and every file it admitted before the record reads
+    /// under the cap, as at N = 1. The restore point is the shard's own last batch at or below the record's, since the
+    /// record's batch may be another stream's. A shard that wrote nothing after the cap has nothing to undo and takes
+    /// the record as the ordering point it is. Its live index must be empty: the restore flushes it first.
+    pub(super) fn apply_restored(&mut self, version: Version, record: &Record) -> Result<()> {
+        let Record::Restored { cap, position, at, root, kept, scope_change } = record else { return Ok(()) };
+        let head = self.pipeline.durable().head();
+        let cut = head.cut();
+        if cut.basis.position() == 0 || cut.system_time <= Timestamp(*cap) {
+            return Ok(());
+        }
+        let restore = rtdb_fold_persisted::meta::Restore {
+            position: position.0.min(cut.basis.position()), cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
+            kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
+            scope_change: scope_change.clone(),
+        };
+        let restored = head.restored(restore)?;
+        self.rebase(restored)
     }
 
     /// Ends this shard once it has merged into another (SHARD-v1 §8 step 4): its writer stops, and its state is handed

@@ -621,6 +621,7 @@
    "rtdb.server/port",
    "rtdb.server/private-input",
    "rtdb.server/task",
+   "rtdb.shard/fork-unflushed",
    "rtdb.shard/giver-incomplete",
    "rtdb.shard/moved",
    "rtdb.shard/placement-invalid",

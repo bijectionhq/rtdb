@@ -15,6 +15,26 @@ struct NoFlush {
 
 const NO_FLUSH: &str = "rtdb.test/no-flush";
 
+/// A shard flush that publishes a root reaching the version it is asked for, under the shard's catalog id, without
+/// rows: what the fork protocol asks of a shard's flush.
+struct RootAt;
+
+#[async_trait::async_trait]
+impl ShardFlush for RootAt {
+    async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
+        Ok(listed_root(writer.head(), writer.shard(), through))
+    }
+}
+
+fn listed_root(head: &HeadState, shard: ShardId, frontier: Version) -> ShardRoot {
+    let catalog_id = rtdb_fold_persisted::pages::shard_catalog_id(head.catalog.database_id(), shard);
+    ShardRoot {
+        shard, places: vec![quarter(0x40)],
+        root: ObjectRef { name: root_name(catalog_id, rtdb_value::position::Lsn(frontier.0)), digest: [7; 32] },
+        frontier, through: rtdb_value::position::Lsn(frontier.0),
+    }
+}
+
 #[async_trait::async_trait]
 impl ShardFlush for NoFlush {
     async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
@@ -245,4 +265,68 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
     ok(successor.transact(&[delete(b"b", ONE)]).await);
     assert_eq!(fail_over(&database.home, database_id, ShardId::HOME, &nodes, &node).await.unwrap_err().code,
         rtdb_fold_persisted::meta::PLACEMENT_INVALID, "home's own failover is the database's, not a shard's");
+}
+
+#[tokio::test]
+async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    let c = Version(ok(one.transact(&[delete(b"a", ONE)]).await));
+    let placement = database.home.placement();
+    let behind = listed_root(one.head(), ShardId(1), Version(1));
+    assert_eq!(shards_to_flush(&placement, &[behind.clone()], c), vec![ShardId(1)], "a root below the fork's version is flushed first");
+    assert!(shards_to_flush(&placement, &[listed_root(one.head(), ShardId(1), c)], c).is_empty());
+
+    let refused = roots_for_fork(&placement, &RootAt, &mut [], &[behind.clone()], c).await.unwrap_err();
+    assert_eq!(refused.code, FORK_UNFLUSHED);
+    let roots = roots_for_fork(&placement, &RootAt, std::slice::from_mut(&mut one), &[behind], c).await.unwrap();
+    assert_eq!(roots.len(), 1);
+    assert!(roots[0].frontier >= c, "every shard reaches the fork's version");
+
+    let child = child_catalog(&home.head().catalog, roots.clone()).unwrap();
+    assert_eq!(child.shard_roots(), &roots[..], "the child's catalog lists each parent shard's root");
+    assert_eq!(child.places(), None, "the child is born at one shard, owning every place");
+    assert!(database.log.frames().iter().all(|(_, frame)| !matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))),
+        "a fork appends no shard record");
+
+    let alone = Database::new();
+    let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let image = child_catalog(&parent.head().catalog, Vec::new()).unwrap();
+    assert!(image.shard_roots().is_empty() && image.places().is_none(), "a fork of one shard is today's");
+    assert!(roots_for_fork(&alone.home.placement(), &RootAt, &mut [], &[], Version(1)).await.unwrap().is_empty());
+}
+
+fn restored(cap: i64) -> Record {
+    Record::Restored { cap, position: Version(0), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None }
+}
+
+#[tokio::test]
+async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_version() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let mut two = database.writer(ShardId(2), 1).await;
+    ok(two.transact(&[delete(b"a", TWO)]).await);
+
+    // A shard holding unflushed rows is flushed first; when it cannot be, the record is released and nothing waits on it.
+    let flush = NoFlush::default();
+    let refused = restore(&database.home, &flush, std::slice::from_mut(&mut two), restored(500)).await.unwrap_err();
+    assert_eq!(refused.code, NO_FLUSH);
+    let granted = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)))
+        .await.expect("a released Restored gates no grant").unwrap();
+    let release = FrameBatch {
+        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
+    };
+    database.home.submit(release).await.unwrap();
+    assert_eq!(restore(&database.home, &flush, &mut [], Record::Beacon).await.unwrap_err().code, TOPOLOGY_INVALID);
+
+    // Restored to a time after every batch: no shard has a row to undo, and each takes the record at its version.
+    let bound = restore(&database.home, &flush, std::slice::from_mut(&mut one), restored(1_000_000_000)).await.unwrap();
+    assert_eq!(one.globals_through(), bound.through, "a given writer applies the Restored at once");
+    let later = ok(two.transact(&[delete(b"b", TWO)]).await);
+    assert!(later > bound.through.0);
+    assert!(two.globals_through() >= bound.through, "a shard applies the Restored before its next version (V6)");
 }

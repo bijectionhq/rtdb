@@ -318,9 +318,9 @@ impl ShardWriter {
     }
 
     /// Applies a global record before any later version (V6): its definitions and custody changes fold into the
-    /// shard's metadata, and a `Place` into its placement map. A `Restored`, an erase-ledger record or another masking
-    /// record is applied in stage 1 as the ordering point it is, and its effects on the shard's own rows are built with
-    /// the restore and erasure of shards.
+    /// shard's metadata, a `Place` into its placement map, and a `Restored` restores the shard's own rows
+    /// ([`ShardWriter::apply_restored`]). An erase-ledger record or another masking record is applied in stage 1 as the
+    /// ordering point it is, and its effects on the shard's own rows are built with the erasure of shards.
     fn apply_global(&mut self, global: &GlobalRecord) -> Result<()> {
         if global.version <= self.globals_through {
             return Ok(());
@@ -329,6 +329,7 @@ impl ShardWriter {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 self.pipeline.fold_control(place_effect(places, *shard, *epoch, global.version.0))?;
             }
+            Record::Restored { .. } => self.apply_restored(global.version, &global.record)?,
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
                     for effect in tx.effects() {
