@@ -43,7 +43,7 @@ use rtdb_log::segment_log::next;
 const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
 
 /// The catalog page codec an `RootPublish` names.
-const CATALOG_CODEC: u64 = 1;
+pub(crate) const CATALOG_CODEC: u64 = 1;
 
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
 const DROP_ATTEMPTS: usize = 4;

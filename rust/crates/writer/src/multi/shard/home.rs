@@ -27,7 +27,7 @@
 //! home's, is refused [`SHARD_STALE`](super::SHARD_STALE). A shard's failover is a unilateral `Place` that bumps its
 //! epoch ([`Home::fence`]); the old epoch's unwritten versions are holes that need no record.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex}};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
@@ -35,7 +35,7 @@ use rtdb_fold_persisted::meta::{FoldMeta, PlaceOwner, PlacedRange, ShardPlacemen
 use rtdb_log::{frame_header::{FrameCoordinates, FrameStream}, segment_log::Epoch};
 use rtdb_tx::replay::StreamMap;
 use rtdb_value::{error::{Anomaly, Result}, id::Place, position::Version, timestamp::Timestamp};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
 use super::home_log::{HomeLog, LoggedFrame};
@@ -50,6 +50,9 @@ pub struct Home {
     state: Mutex<HomeState>,
     /// The number of global records committed, which a gated grant waits on.
     globals_committed: watch::Sender<u64>,
+    /// Woken whenever no append is running, for home's own group that must hold the log to itself
+    /// ([`Home::append_exclusive`]).
+    idle: Notify,
 }
 
 struct HomeState {
@@ -174,6 +177,7 @@ impl Home {
                 appending: false,
             }),
             globals_committed: watch::channel(0).0,
+            idle: Notify::new(),
         })
     }
 
@@ -227,6 +231,93 @@ impl Home {
             outstanding.retain(|version| *version > fenced.through);
         }
         Ok(next)
+    }
+
+    /// Appends `count` records of home's own stream as one group with the log to itself (SHARD-v1 §8 "Flush"): once no
+    /// append runs and no global record home began is in flight, home takes `count` versions, which take no time, and
+    /// the log positions they will land at, consecutive from the log's next; `build` makes the records from those
+    /// `(version, log position)` slots, and they are appended alone, so nothing of another stream lies between them.
+    /// Home's root publication needs that: its `RootPublish` names the log position of the record before it, which a
+    /// group shared with other shards would not fix. Every other submission waits behind it and is drained after.
+    /// Returns where the group landed, and what `build` returned beside the records.
+    pub async fn append_exclusive<T, F, Fut>(self: &Arc<Self>, count: usize, build: F) -> Result<(Bound, T)>
+    where
+        F: FnOnce(Vec<(Version, Lsn)>) -> Fut,
+        Fut: Future<Output = Result<(Vec<Record>, T)>>,
+    {
+        if count == 0 {
+            return Err(Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"));
+        }
+        let (versions, first) = loop {
+            let mut idle = std::pin::pin!(self.idle.notified());
+            idle.as_mut().enable();
+            {
+                let mut state = self.lock();
+                if !state.appending && state.begun.is_empty() {
+                    state.appending = true;
+                    let epoch = state.sequencer.home_epoch();
+                    let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
+                    let floor = state.previous.unwrap_or(Timestamp::MIN);
+                    let asks = vec![GrantRequest::observed(floor, false); count];
+                    match self.take(&mut state, seat, GlobalGate::Owner, &asks, false) {
+                        Ok(grants) => break (grants.iter().map(|grant| grant.version).collect::<Vec<_>>(), self.log.next()),
+                        Err(error) => {
+                            state.appending = false;
+                            self.idle.notify_waiters();
+                            return Err(error);
+                        }
+                    }
+                }
+            }
+            idle.await;
+        };
+        let slots: Vec<(Version, Lsn)> = versions.iter().enumerate().map(|(offset, version)| (*version, Lsn(first.0 + offset as u64))).collect();
+        let built = build(slots.clone()).await;
+        let appended = match built {
+            Ok((records, value)) if records.len() == count => {
+                let epoch = self.home_epoch();
+                let batch = FrameBatch { shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, frames: Vec::new(), released: Vec::new() };
+                let logged = slots.iter().zip(records.iter()).map(|((version, at), record)| {
+                    coordinates(&batch, *version, *at).map(|coordinates| LoggedFrame { coordinates, record: record.clone() })
+                }).collect::<Result<Vec<_>>>();
+                match logged {
+                    Ok(logged) => self.log.append(logged).await.map(|seal| (seal, records, value)),
+                    Err(error) => Err(error),
+                }
+            }
+            Ok(_) => Err(Anomaly::fault("rtdb/transaction-order", "Home's exclusive group builds one record per slot")),
+            Err(error) => {
+                // Nothing was appended: every version is a hole.
+                self.release(ShardId::HOME, &versions);
+                self.lead().await;
+                return Err(error);
+            }
+        };
+        let result = {
+            let mut state = self.lock();
+            let last = versions[count - 1];
+            state.appended = state.appended.max(last);
+            let stream = state.streams.entry(ShardId::HOME).or_insert(last);
+            *stream = (*stream).max(last);
+            if let Some(outstanding) = state.outstanding.get_mut(&ShardId::HOME) {
+                for version in &versions {
+                    outstanding.remove(version);
+                }
+            }
+            match appended {
+                Ok((seal, records, value)) => {
+                    for ((version, lsn), record) in slots.iter().zip(records) {
+                        state.forwarded.entry(ShardId::HOME).or_default().push(CommittedFrame { version: *version, lsn: *lsn, record });
+                    }
+                    Ok((Bound { lsn: slots[count - 1].1, seal, through: last }, value))
+                }
+                // Any of the group may be appended: home's stream goes on above its versions.
+                Err(error) => Err(error),
+            }
+        };
+        // Drains what queued meanwhile, and leaves the log idle.
+        self.lead().await;
+        result
     }
 
     /// Whether `shard` is complete through `v` (V5): no version at or below `v` it was granted is still unwritten and
@@ -312,6 +403,7 @@ impl Home {
                 let mut state = self.lock();
                 if state.queue.is_empty() {
                     state.appending = false;
+                    self.idle.notify_waiters();
                     return;
                 }
                 std::mem::take(&mut state.queue)

@@ -11,6 +11,8 @@
 //!   first ([`merge_for_park`]). A fork is taken from every shard's root and born at one shard ([`roots_for_fork`],
 //!   [`child_catalog`]), and a restore is home's global `Restored` ([`restore`]).
 //! - Home's shared log is trimmed below every shard's replay start, and a [`TrimGate`] keeps it within `2U` above it.
+//! - [`CatalogFlush`] flushes each shard into its own catalog, and publishes home's root, the root of roots, on home's
+//!   stream.
 //!
 //! - [`ShardRuntime`] is the runtime of a database configured with more than one shard (`MultiOptions::shards`):
 //!   `MultiDatabase::shard_runtime` hands its seated log to home over a [`SegmentHomeLog`].
@@ -18,6 +20,7 @@
 //! At N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
+mod catalog_flush;
 mod exact;
 mod flush;
 mod fork;
@@ -40,6 +43,7 @@ pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, is_stale,
 };
+pub use catalog_flush::CatalogFlush;
 pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};
 pub use flush::{ShardFlush, TrimGate, TrimLedger};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};

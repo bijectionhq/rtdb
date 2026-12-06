@@ -141,6 +141,10 @@ impl TrimGate {
     /// Records `root` as its shard's newest.
     pub fn rooted(&self, root: &ShardRoot) { self.lock().rooted(root.shard, root.through); }
 
+    /// Records that `shard`'s newest root covers home's log through `through`: home's own root, which the root of roots
+    /// does not list.
+    pub fn rooted_at(&self, shard: ShardId, through: Lsn) { self.lock().rooted(shard, through); }
+
     /// Flushes every writer in `writers` whose own frames above its root exceed `U`, through its applied version, and
     /// records each new root; returns them. Then home's log may be trimmed below [`TrimLedger::trim`].
     pub async fn enforce(&self, flush: &dyn ShardFlush, writers: &mut [ShardWriter]) -> Result<Vec<ShardRoot>> {

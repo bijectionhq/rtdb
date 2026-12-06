@@ -77,6 +77,9 @@ pub struct ShardWriter {
     adopted: BTreeSet<u64>,
     /// The head and the grant requests in flight that this shard's fresh reads wait on (SHARD-v1 §4).
     progress: Arc<ShardProgress>,
+    /// The version and log position of the last frame of this shard's own stream it has applied or appended: where a
+    /// root of its state resumes its replay (SHARD-v1 §8).
+    last_frame: Option<(Version, logkeeper_contract::Lsn)>,
 }
 
 /// One request of a batch, admitted and granted.
@@ -99,7 +102,7 @@ impl ShardWriter {
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline: TransactPipeline::new(durable, BATCH)?,
-            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
         })
     }
 
@@ -126,6 +129,16 @@ impl ShardWriter {
     /// no other shard's range covers.
     pub fn places(&self) -> Vec<PlacedRange> { self.head().meta.shard_placement().ranges_of(self.shard) }
 
+    /// The version and log position of the last frame of this shard's own stream it has applied or appended.
+    pub fn last_frame(&self) -> Option<(Version, logkeeper_contract::Lsn)> { self.last_frame }
+
+    /// Records that the frame at `version` of this shard's own stream lies at `lsn`.
+    pub(crate) fn note_frame(&mut self, version: Version, lsn: logkeeper_contract::Lsn) {
+        if self.last_frame.is_none_or(|(last, _)| version > last) {
+            self.last_frame = Some((version, lsn));
+        }
+    }
+
     /// Whether the placement map this shard applied names another epoch for it: its writer was fenced (V9).
     pub fn fenced(&self) -> bool {
         self.shard != ShardId::HOME && self.head().meta.shard_placement().epoch(self.shard) != Some(self.epoch)
@@ -143,6 +156,7 @@ impl ShardWriter {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
                 self.apply_global(&global)?;
             }
+            self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
@@ -227,6 +241,7 @@ impl ShardWriter {
             if !frames.is_empty() || !released.is_empty() {
                 let batch = FrameBatch { shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released };
                 if let Some(bound) = self.port.submit(batch).await? {
+                    self.note_frame(bound.through, bound.lsn);
                     receipts = self.pipeline.acknowledge(bound.through.0)?;
                     self.settle_live();
                 }

@@ -992,6 +992,24 @@ impl Committed {
                 self.transactions.rebase(localized)?;
             }
         }
+        // Home's root on its multiplexed log is the root of roots: the other shards' roots it lists were written by those
+        // shards and never folded from home's stream, so they are read from the published top page ahead of the
+        // synchronous apply, which then checks the whole image against it (SHARD-v1 §8 "Root of roots").
+        if self.multiplexed
+            && let Record::RootPublish(root_publish) = &entry.record
+            && self.folds(entry.coordinates.stream) == Folds::All
+            && !self.rooted_catalog(lsn)
+        {
+            let head = self.transactions.head().clone();
+            let published = ObjectRef {
+                name: rtdb_fold_persisted::pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root,
+            };
+            let listed = head.catalog.install_listed(published).await?;
+            if listed.shard_roots() != head.catalog.shard_roots() {
+                let catalog = head.catalog.with_shard_roots(listed.shard_roots().to_vec())?;
+                self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
+            }
+        }
         // A merge's catalog-only re-admission of the giver's files (SHARD-v1 §8 step 3), read ahead of the synchronous
         // apply: the giver's root as the root of roots lists it, every live file of which becomes this catalog's own at
         // the `Adopted`'s version.

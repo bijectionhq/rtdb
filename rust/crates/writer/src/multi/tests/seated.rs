@@ -2060,3 +2060,64 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
             Some(TOPOLOGY_INVALID.to_owned()));
     }
 }
+
+/// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
+fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
+    use rtdb_value::id::{EntityId, TableRef};
+    rtdb_tx::transact::Transact {
+        key: key.to_vec(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
+        ops: vec![rtdb_tx::transact::Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }],
+        otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor,
+    }
+}
+
+#[tokio::test]
+async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roots_a_replay_opens() {
+    use crate::multi::shard::{CatalogFlush, ShardFlush, ShardWriter};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::replay::Committed;
+    use rtdb_value::{id::Place, position::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options.database, &writer.catalogs);
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options.memory));
+    let unpublished = rtdb_fold_persisted::table_catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+    let mut one = ShardWriter::open(runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap()).await.unwrap();
+    let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
+    let home_written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
+
+    let flush = CatalogFlush::new(Arc::clone(&runtime.home), writer.flush_read().publications(), Arc::clone(&writer.options.memory));
+    let root = flush.flush(&mut one, Version(written)).await.unwrap();
+    assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
+    assert_eq!(root.root.name.database_id, rtdb_fold_persisted::pages::catalog_id(writer.options.database, ShardId(1)),
+        "a shard's root is named under its own catalog id");
+    assert_eq!(one.head().catalog.places(), Some(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }][..]));
+    assert!(one.head().live().last_writes().is_empty(), "the shard's rows are in its files");
+
+    let home_root = flush.publish_roots(&mut runtime.home_writer, vec![root.clone()]).await.unwrap();
+    assert!(home_root.frontier.0 > home_written);
+    let end = writer.db_log.head().await.unwrap();
+    assert_eq!(Lsn(home_root.through.0 + 1), end, "the RootPublish follows the Beacon whose position it names");
+    assert!(runtime.home_writer.head().live().last_writes().is_empty(), "home's rows are in its files");
+
+    // A replay from scratch reads home's multiplexed log, finds the root of roots, and opens shard 1 from its root.
+    let retention = writer.options.adapter_receipt_retention;
+    let Ok(reopened) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("home's multiplexed log replays from scratch");
+    };
+    assert!(reopened.multiplexed());
+    assert_eq!(reopened.transactions.head().catalog.shard_roots(), &[root.clone()][..]);
+    assert_eq!(reopened.transactions.head().catalog.top_digest().unwrap(), runtime.home_writer.head().catalog.top_digest().unwrap(),
+        "home's writer and a replay of its log hold one catalog");
+    let Ok(shard) = Committed::open_shard(&writer.db_log, &writer.catalogs, retention, end, reopened.transactions.head(), ShardId(1)).await else {
+        panic!("shard 1 opens from its listed root");
+    };
+    assert_eq!(shard.transactions.head().cut().basis.position(), written);
+    assert_eq!(shard.transactions.head().catalog.database_id(), root.root.name.database_id);
+}

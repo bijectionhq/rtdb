@@ -105,7 +105,8 @@ impl ShardWriter {
             frames: vec![ShardFrame { version: grant.version, record }], released: Vec::new(),
         };
         let bound = self.port.submit(batch).await?;
-        if bound.is_some() {
+        if let Some(bound) = &bound {
+            self.note_frame(bound.through, bound.lsn);
             self.adopted.insert(place.0);
         }
         Ok(bound)
@@ -124,7 +125,8 @@ impl ShardWriter {
         self.rebase(head)
     }
 
-    fn rebase(&mut self, head: HeadState) -> Result<()> {
+    /// This shard's state over `head`, which records the same cut: its catalog after a flush or a merge.
+    pub(crate) fn rebase(&mut self, head: HeadState) -> Result<()> {
         self.pipeline.withdraw();
         self.pipeline.durable_mut().rebase(head)?;
         self.pipeline.withdraw();

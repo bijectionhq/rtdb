@@ -1,0 +1,215 @@
+//! A shard's flush into its own catalog (SHARD-v1 §8 "Flush" and "Root of roots", §11 F6 and F7): the one
+//! [`ShardFlush`] the stage-1 runtime runs.
+//!
+//! - A shard other than home freezes its live index, writes one level-0 file per table through `flush_cut`, each placed
+//!   table's file named under its places' partition, folds the publications into its catalog, and writes its root
+//!   under its own catalog id ([`shard_catalog_id`]), recording its places and its version frontier. Nothing is
+//!   appended to home's log: the root is reachable once home's next root lists it.
+//! - Home flushes the same way, and publishes its root, the root of roots, on its own stream: its `Publish` records,
+//!   a `Beacon`, and the `RootPublish` naming the beacon's log position, appended alone ([`Home::append_exclusive`]) so
+//!   that a replay of home's multiplexed log folds the same catalog and finds the beacon right before the root.
+//!
+//! Each root returned is the root of roots' entry for its shard: `frontier`, the version its image covers, and
+//! `through`, the log position of the shard's last frame it covers, where its replay resumes and trim keeps.
+
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+
+use rtdb_budget::{kernel::RootPublish, memory::MemoryBudget};
+use rtdb_format::{PublishRecord, log_record::{Record, shard::{PlaceRange, ShardId}}};
+use rtdb_fold_persisted::{
+    head::HeadState,
+    pages::{BoundedCatalog, CatalogEvent, FoldImage, ShardRoot, shard_catalog_id},
+};
+use rtdb_fold_persisted::catalog::roots::write_root;
+use rtdb_fold_persisted::meta::FoldMetaView as _;
+use rtdb_unit_store::{ObjectStore, keyrings::PublicationKeys};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::{Lsn, Pos, Version}, timestamp::Timestamp};
+
+use crate::flush_cut::{PublicationStores, flush_cut};
+use super::super::flush::{CATALOG_CODEC, Publications};
+use super::{Home, ShardFlush, ShardWriter};
+
+/// The stage-1 flush of every shard of one database into its own catalog.
+pub struct CatalogFlush {
+    home: Arc<Home>,
+    publications: Publications,
+    memory: Arc<MemoryBudget>,
+    /// Each shard's newest root image: the base its next root writes its page delta against.
+    roots: Mutex<BTreeMap<ShardId, Arc<BoundedCatalog>>>,
+}
+
+/// The publications of one flush, one keyring per table, kept so that each records its object names before the root
+/// that reaches them is written.
+struct ShardCutStores {
+    publications: Publications,
+    opened: Mutex<Vec<Arc<PublicationKeys>>>,
+}
+
+impl PublicationStores for ShardCutStores {
+    fn publication(&self, _table: &TableRef) -> Arc<dyn ObjectStore> {
+        let publication = self.publications.publication();
+        self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(publication.keys);
+        publication.store
+    }
+}
+
+/// A shard's live rows written out: the `Publish` record of each table's file, and the keyrings they are sealed under.
+struct Written {
+    records: Vec<PublishRecord>,
+    keys: Vec<Arc<PublicationKeys>>,
+    /// The newest transaction the files hold.
+    hi: Option<Version>,
+}
+
+impl CatalogFlush {
+    /// The flush of `home`'s database, sealing each publication under a keyring of `publications`, the flush and the
+    /// files charging `memory`. `roots` are the shards' newest root images where the runtime opened from them.
+    pub(crate) fn new(home: Arc<Home>, publications: Publications, memory: Arc<MemoryBudget>) -> Self {
+        Self { home, publications, memory, roots: Mutex::new(BTreeMap::new()) }
+    }
+
+    /// Records `image` as `shard`'s newest root image: the base of its next root's page delta.
+    pub(crate) fn rooted(&self, shard: ShardId, image: Arc<BoundedCatalog>) {
+        self.lock().insert(shard, image);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<ShardId, Arc<BoundedCatalog>>> {
+        self.roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The base `shard`'s next root writes its delta against: its newest root image, or the empty image of `catalog`'s
+    /// own catalog id, from which every page is fresh.
+    fn since(&self, shard: ShardId, catalog: &BoundedCatalog) -> Arc<BoundedCatalog> {
+        self.lock().get(&shard).filter(|since| since.database_id() == catalog.database_id()).cloned()
+            .unwrap_or_else(|| Arc::new(catalog.empty_fork_image()))
+    }
+
+    /// Writes `head`'s live rows, every transaction it holds, into one level-0 file per table under the catalog
+    /// `catalog` names them in, and returns their `Publish` records. Nothing is folded yet.
+    async fn write(&self, head: &HeadState, catalog: &BoundedCatalog) -> Result<Written> {
+        let live = head.live();
+        let Some(hi) = live.latest_completed_tx().filter(|_| !live.last_writes().is_empty() || !live.batch_times().is_empty()) else {
+            return Ok(Written { records: Vec::new(), keys: Vec::new(), hi: None });
+        };
+        let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
+        let frozen = live.freeze(hi)?;
+        let stores = ShardCutStores { publications: self.publications.clone(), opened: Mutex::default() };
+        let records = flush_cut(&frozen, through, catalog, &stores, &self.memory, head.snapshot.stats_seed()).await?;
+        let keys = stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(Written { records, keys, hi: Some(through) })
+    }
+
+    /// `head` with `records` folded at the versions `at` gives each: the catalog holds the files, and the live index
+    /// drops the rows they hold once the last of them folds.
+    async fn fold(head: HeadState, records: &[PublishRecord], at: impl Fn(usize) -> Version) -> Result<HeadState> {
+        let mut head = head;
+        for (index, record) in records.iter().enumerate() {
+            let event = CatalogEvent::Publish(record.clone());
+            head = head.make_event_resident(&event).await?;
+            head = head.step(at(index), &event)?;
+        }
+        Ok(head)
+    }
+
+    /// Flushes `writer`, a shard other than home: its root, written under its catalog id with its places and frontier,
+    /// is not appended anywhere; home's next root lists it.
+    async fn flush_shard(&self, writer: &mut ShardWriter) -> Result<ShardRoot> {
+        let shard = writer.shard();
+        let places: Vec<PlaceRange> = writer.places().iter().map(super::topology::place_range).collect();
+        if places.is_empty() {
+            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "A shard that owns no place has no root to publish"));
+        }
+        let head = writer.head().clone();
+        let id = shard_catalog_id(head.catalog.database_id(), shard);
+        let catalog = if head.catalog.database_id() == id { head.catalog.as_ref().clone() } else { head.catalog.with_catalog_id(id) };
+        let catalog = catalog.with_places(Some(places.clone()))?;
+        let head = HeadState { catalog: Arc::new(catalog), ..head };
+        let written = self.write(&head, &head.with_staged_allocations()?).await?;
+        for keys in &written.keys {
+            keys.publish().await?;
+        }
+        let hi = written.hi;
+        let head = Self::fold(head, &written.records, |_| hi.unwrap_or(Version(0))).await?;
+        // The root covers the shard's last frame: a transaction, or its `Adopted`, whose version the frontier is.
+        let (frontier, through) = match writer.last_frame() {
+            Some((version, lsn)) => (version.max(writer.applied_through()), Lsn(lsn.0)),
+            None => (writer.applied_through(), Lsn(0)),
+        };
+        let catalog = head.catalog.with_fold_meta(&head.meta)?.with_frontier(frontier, through);
+        let since = self.since(shard, &catalog);
+        let publication = self.publications.publication();
+        let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
+        publication.keys.publish().await?;
+        let image = Arc::new(image);
+        writer.rebase(HeadState { catalog: Arc::clone(&image), ..head })?;
+        self.rooted(shard, image);
+        Ok(ShardRoot { shard, places, root, frontier, through })
+    }
+
+    /// Flushes home and publishes the root of roots on home's stream: its `Publish` records, a `Beacon` and the
+    /// `RootPublish`, in one group with the log to itself, folded at their own versions as a replay folds them. The
+    /// root lists every other shard's newest root its catalog holds. Its returned entry names home.
+    async fn flush_home(&self, writer: &mut ShardWriter) -> Result<ShardRoot> {
+        let head = writer.head().clone();
+        let written = self.write(&head, &head.with_staged_allocations()?).await?;
+        for keys in &written.keys {
+            keys.publish().await?;
+        }
+        let since = self.since(ShardId::HOME, &head.catalog);
+        let publication = self.publications.publication();
+        let count = written.records.len() + 2;
+        let records = written.records.clone();
+        let (bound, (published, root)) = self.home.append_exclusive(count, |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
+            let folded = Self::fold(head, &records, |index| slots[index].0).await?;
+            let (beacon, beacon_at) = slots[records.len()];
+            let through = Lsn(beacon_at.0);
+            let meta = folded.meta.compact_writer_history(0)?;
+            let catalog = folded.catalog.with_fold_meta(&meta)?;
+            let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
+            publication.keys.publish().await?;
+            let root_publish = RootPublish {
+                frontier: beacon, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest()?,
+                t_through: meta.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+            };
+            // The head goes on from the published image, with the root's own publication folded, as a replay of the
+            // `RootPublish` leaves it.
+            let mut image = image;
+            image.release_stored_bodies();
+            let image = Arc::new(image);
+            let floor = FoldImage { readable_from: folded.catalog.fold().readable_from, ..image.fold().clone() };
+            let catalog = image.with_fold(floor).with_published(root_publish.t_through, meta.readable_window(), folded.meta.oldest_pin());
+            let published = HeadState { catalog: Arc::new(catalog), meta: Arc::new(meta), ..folded };
+            let mut appended: Vec<Record> = records.into_iter().map(Record::Publish).collect();
+            appended.push(Record::Beacon);
+            appended.push(Record::RootPublish(root_publish));
+            Ok((appended, (published, (root, image))))
+        }).await?;
+        let (root, image) = root;
+        writer.rebase(published)?;
+        writer.note_frame(bound.through, bound.lsn);
+        self.rooted(ShardId::HOME, image);
+        let beacon = Version(bound.through.0 - 1);
+        Ok(ShardRoot { shard: ShardId::HOME, places: vec![PlaceRange::Home], root, frontier: beacon, through: Lsn(bound.lsn.0 - 1) })
+    }
+
+    /// Publishes home's root, the root of roots, listing `roots`, every other shard's newest root (SHARD-v1 §8): home's
+    /// writer's catalog takes the list, and home flushes and publishes on its own stream.
+    pub async fn publish_roots(&self, home_writer: &mut ShardWriter, roots: Vec<ShardRoot>) -> Result<ShardRoot> {
+        if home_writer.shard() != ShardId::HOME {
+            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Home's catalog holds the root of roots"));
+        }
+        let catalog = home_writer.head().catalog.with_shard_roots(roots)?;
+        home_writer.rebase_catalog(catalog)?;
+        self.flush_home(home_writer).await
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardFlush for CatalogFlush {
+    /// Flushes `writer` through every transaction it holds, so its root's frontier is the newest version it applied;
+    /// a caller that needs a frontier at or above some version checks the root it gets. Home's flush publishes the root
+    /// of roots as its catalog lists it.
+    async fn flush(&self, writer: &mut ShardWriter, _through: Version) -> Result<ShardRoot> {
+        if writer.shard() == ShardId::HOME { self.flush_home(writer).await } else { self.flush_shard(writer).await }
+    }
+}
