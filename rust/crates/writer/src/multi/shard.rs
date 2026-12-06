@@ -24,6 +24,7 @@
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
 mod catalog_flush;
+mod claims;
 mod exact;
 mod flush;
 mod fork;
@@ -48,6 +49,7 @@ pub use port::{
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, is_stale,
 };
 pub use catalog_flush::CatalogFlush;
+pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};
 pub use flush::{ShardFlush, TrimGate, TrimLedger};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};

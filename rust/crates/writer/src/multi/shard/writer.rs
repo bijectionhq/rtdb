@@ -14,6 +14,10 @@
 //! and appended at `v + 1`. Home's timed write that may write a global record is refused
 //! [`SHARD_UNSUPPORTED`](super::SHARD_UNSUPPORTED): every shard applies a global record at its own version, before its
 //! terminal decides it.
+//!
+//! The writer opens its batch's claims before the grant and verifies each against the places it owns at the head it
+//! decides at: a claim that reaches another shard's places is refused
+//! [`SHARD_CROSS_SHARD`](super::SHARD_CROSS_SHARD) until cross-shard transactions (§6).
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -21,13 +25,14 @@ use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_fold_persisted::{
     head::HeadState, meta::{PlacedRange, place_effect}, persisted::ReadSet, table_catalog::{Admission, UnpublishedBudget},
 };
-use rtdb_keys::claims::ClaimVerifier;
+use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::transact::{Decision, Effect, Op, Receipt, Terminal, Transact, TransactPipeline, TransactState, TransactionRecord};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 
 use super::super::pipeline::{FEATURES, log_record, resolve_rounds};
+use super::claims::{ClaimOpener, placed};
 mod adoption;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
@@ -56,7 +61,8 @@ pub struct ShardWriterParts {
     pub unpublished: Arc<UnpublishedBudget>,
     pub buffers: Arc<BufferPool>,
     pub port: Arc<dyn ShardPort>,
-    pub claims: Arc<dyn ClaimVerifier>,
+    /// Opens the claims of each batch; every synchronous [`ClaimVerifier`] is one.
+    pub claims: Arc<dyn ClaimOpener>,
     /// The shard's ordering clock, the floor of every grant it asks.
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// The highest global record the durable state has applied.
@@ -71,7 +77,7 @@ pub struct ShardWriter {
     unpublished: Arc<UnpublishedBudget>,
     buffers: Arc<BufferPool>,
     port: Arc<dyn ShardPort>,
-    claims: Arc<dyn ClaimVerifier>,
+    claims: Arc<dyn ClaimOpener>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     globals_through: Version,
     /// The versions of the `Place` records whose tails this shard has adopted: an `Adopted` is keyed by its `Place`.
@@ -224,6 +230,9 @@ impl ShardWriter {
         // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
         let _requested = (!admitted.is_empty()).then(|| self.progress.request());
         if !admitted.is_empty() {
+            // Opened before the grant, so no grant waits on the token keys.
+            let claims: Vec<Claim> = admitted.iter().flat_map(|admitted| requests[admitted.index].claims().cloned()).collect();
+            let opened = self.claims.open(claims).await;
             let asks = admitted.iter().map(|admitted| {
                 let request = &requests[admitted.index];
                 Ask::of(request, admitted.floor, self.shard == ShardId::HOME && may_gate(request))
@@ -234,7 +243,7 @@ impl ShardWriter {
             };
             let granted = self.port.grant(ask).await?;
             let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
-            let decided = self.decide_granted(requests, admitted, granted, &mut planned).await;
+            let decided = self.decide_granted(requests, admitted, granted, &*opened, &mut planned).await;
             let (frames, released, timed) = match decided {
                 Ok(decided) => decided,
                 Err(error) => {
@@ -302,7 +311,8 @@ impl ShardWriter {
     /// the frames to submit, the granted versions left unwritten, and the version of the timed write the batch appends,
     /// whose terminal version stays granted until its terminal.
     async fn decide_granted(
-        &mut self, requests: &[Transact], admitted: Vec<Admitted>, granted: Granted, planned: &mut [Option<Planned>],
+        &mut self, requests: &[Transact], admitted: Vec<Admitted>, granted: Granted, opened: &dyn ClaimVerifier,
+        planned: &mut [Option<Planned>],
     ) -> Result<(Vec<ShardFrame>, Vec<Version>, Option<Version>)> {
         if granted.grants.len() != admitted.len() {
             return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"));
@@ -311,7 +321,8 @@ impl ShardWriter {
             self.apply_global(global)?;
         }
         let buffers = Arc::clone(&self.buffers);
-        let claims = Arc::clone(&self.claims);
+        // Checked at the head the batch decides at, after the globals the grant shipped moved any place.
+        let claims = placed(opened, requests.iter().flat_map(|request| request.claims()), self.head(), self.shard);
         let mut frames = Vec::new();
         let mut released = Vec::new();
         let mut timed = None;
@@ -326,7 +337,7 @@ impl ShardWriter {
                 continue;
             }
             let decided = resolve_rounds(&mut self.pipeline, &buffers, request, None, &mut admission,
-                |pipeline, reads: &ReadSet| pipeline.decide(grant.frame(), request, reads, floor, FEATURES, &*claims)).await;
+                |pipeline, reads: &ReadSet| pipeline.decide(grant.frame(), request, reads, floor, FEATURES, &claims)).await;
             planned[index] = Some(match decided {
                 Ok(Decision::Append { position, record }) => {
                     if position != grant.version.0 {

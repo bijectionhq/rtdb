@@ -621,6 +621,7 @@
    "rtdb.server/port",
    "rtdb.server/private-input",
    "rtdb.server/task",
+   "rtdb.shard/cross-shard",
    "rtdb.shard/exact-root-missing",
    "rtdb.shard/fork-unflushed",
    "rtdb.shard/fresh-behind",

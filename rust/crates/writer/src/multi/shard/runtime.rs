@@ -6,13 +6,12 @@ use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 
 use rtdb_fold_persisted::table_catalog::UnpublishedBudget;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::{replay::FoldScope, transact::TransactState};
-use rtdb_unit_store::{cache::BufferPool, crypt::tokens::VerifiedClaims};
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 
 use super::super::{MultiDatabase, Role};
-use super::{Home, HomeLog, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts};
+use super::{ClaimOpener, Home, HomeLog, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
 
 /// Home over the database's seated log, home's own shard writer, and what every other shard's writer is built from.
 pub struct ShardRuntime {
@@ -30,6 +29,8 @@ pub(crate) struct ShardFactory {
     shards: NonZeroU32,
     buffers: Arc<BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    /// Opens every shard writer's claims with the database's token authority.
+    claims: Arc<dyn ClaimOpener>,
 }
 
 impl ShardRuntime {
@@ -67,15 +68,12 @@ impl ShardFactory {
             shard, epoch, home_epoch: self.home.home_epoch(), durable, unpublished,
             buffers: Arc::clone(&self.buffers),
             port: Arc::clone(&self.home) as Arc<dyn ShardPort>,
-            claims: no_claims(),
+            claims: Arc::clone(&self.claims),
             clock: Arc::clone(&self.clock),
             globals_through,
         })
     }
 }
-
-/// A stage-1 shard writer verifies no request claims: a request that needs one is refused, as an unverified claim is.
-fn no_claims() -> Arc<dyn ClaimVerifier> { Arc::new(VerifiedClaims::default()) }
 
 impl MultiDatabase {
     /// Hands this seated writer's log to the stage-1 shard runtime (SHARD-v1 §0, stage 1): home appends every shard's
@@ -107,12 +105,13 @@ impl MultiDatabase {
         let meta = durable.head().meta.as_ref().clone();
         let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, Arc::clone(&self.clock), head)?);
         let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, last, meta, streams);
+        let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims(self.custody.tokens().clone()));
         let home_writer = ShardWriter::new(ShardWriterParts {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,
             unpublished: Arc::clone(&self.write_state.unpublished),
             buffers: Arc::clone(&self.buffers),
             port: Arc::clone(&home) as Arc<dyn ShardPort>,
-            claims: no_claims(),
+            claims: Arc::clone(&claims),
             clock: Arc::clone(&self.clock),
             globals_through: last,
         })?;
@@ -121,7 +120,9 @@ impl MultiDatabase {
         if let Some(state) = self.seat.health.ready_mut() {
             state.read_multiplexed(FoldScope::Home);
         }
-        let factory = ShardFactory { home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock: Arc::clone(&self.clock) };
+        let factory = ShardFactory {
+            home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock: Arc::clone(&self.clock), claims,
+        };
         Ok(ShardRuntime { home, log, home_writer, factory })
     }
 }

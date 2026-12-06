@@ -58,7 +58,13 @@ impl Database {
 
     /// A writer for `shard` under `epoch` over an empty head, reaching home through `port`.
     async fn writer_on(&self, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>) -> ShardWriter {
-        let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
+        self.writer_claiming(shard, epoch, port, Arc::new(NoClaims)).await
+    }
+
+    /// A writer for `shard` under `epoch` over an empty head, reaching home through `port` and opening claims with
+    /// `claims`.
+    async fn writer_claiming(&self, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>) -> ShardWriter {
+        let head =HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, &rtdb_testkit::TestHostClock));
         let clock_start = 1_000;
@@ -68,7 +74,7 @@ impl Database {
             unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
             buffers,
             port,
-            claims: Arc::new(NoClaims),
+            claims,
             clock: Arc::new(move || Timestamp(clock_start)),
             globals_through: Version(0),
         }).await.unwrap()
@@ -385,4 +391,42 @@ async fn a_timed_write_past_its_cutoff_leaves_no_framed_version_unwritten() {
     assert!(replies[0].as_ref().is_ok_and(|receipt| matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }))
         || replies[0].is_err(), "{:?}", replies[0]);
     assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "both framed versions were written or released");
+}
+
+/// A verifier that opens every claim to `footprint`: its regions, or the whole database for `None`.
+struct Footprint(Option<Vec<rtdb_keys::claims::ClaimRegion>>);
+
+impl ClaimVerifier for Footprint {
+    fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
+        Ok(ClaimEvidence {
+            scope: rtdb_keys::claims::claim_scope(rtdb_value::position::WireBasis::new([1; 16], 0)),
+            footprint: self.0.clone().map_or_else(rtdb_keys::claims::ClaimFootprint::default, rtdb_keys::claims::ClaimFootprint::from_regions),
+        })
+    }
+}
+
+fn claiming(key: &[u8], anchor: Place) -> Transact {
+    Transact { guards: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))], ..delete(key, anchor) }
+}
+
+#[tokio::test]
+async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
+    use rtdb_keys::claims::ClaimRegion;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let port = || Arc::clone(&database.home) as Arc<dyn ShardPort>;
+    // `docs` is not placed: its rows lie at `Home`, which home owns.
+    let home_row = ClaimRegion::Row { table: TableRef::new("public", "docs"), iid: rtdb_value::id::Iid([0x50; 16]) };
+    for footprint in [None, Some(vec![home_row.clone()]), Some(vec![ClaimRegion::Table(TableRef::new("public", "docs"))])] {
+        let mut one = database.writer_claiming(ShardId(1), 1, port(), Arc::new(Footprint(footprint.clone()))).await;
+        let replies = one.transact(&[claiming(b"a", ONE)]).await;
+        let error = replies[0].as_ref().unwrap_err();
+        assert_eq!(error.code, SHARD_CROSS_SHARD, "{footprint:?}: {error:?}");
+    }
+
+    // Within home's own places the claim is verified as at N = 1: whatever the decision, it is not refused cross-shard.
+    let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, port(), Arc::new(Footprint(Some(vec![home_row])))).await;
+    let replies = home.transact(&[claiming(b"b", Place::Home)]).await;
+    assert!(replies[0].as_ref().err().is_none_or(|error| error.code != SHARD_CROSS_SHARD), "{:?}", replies[0]);
 }
