@@ -82,7 +82,7 @@
       ],
       "require": {
         "the unsealed fork witness requires a checked drop at the inherited cut": "pub\\s+fn\\s+unsealed_fork\\(db:\\s*Uuid,\\s*head:\\s*&Head,\\s*inherited:\\s*Lsn\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+ended\\s*=\\s*Self::checked\\(db,\\s*EndWitness::Drop\\(head\\)\\)\\?;\\s*if\\s+ended\\.end\\s*!=\\s*inherited\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*kind:\\s*EndKind::UnsealedFork,\\s*\\.\\.ended\\s*\\}\\)\\s*\\}",
-        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s*=\\s*rtdb_log::log_address::database\\(&request\\.child\\);\\s*if\\s+\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn\\s*\\}\\)\\s*\\}"
+        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s*=\\s*rtdb_log::log_address::database\\(&request\\.child\\);\\s*if\\s+\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*retain_until:\\s*None\\s*\\}\\)\\s*\\}"
       }
     },
     {

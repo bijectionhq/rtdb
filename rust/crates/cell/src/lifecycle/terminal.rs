@@ -50,6 +50,13 @@ impl CellLifecycle {
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
         if !matches!(current.value, Head::End { .. }) {
+            if decision.retain_for > 0 {
+                let cap = self.tier(name).await?.max_history_window().as_secs();
+                if decision.retain_for > cap {
+                    return Err(Anomaly::incorrect("rtdb.multi/terminal-retention",
+                        format!("This tier allows a terminal retention hold of at most {cap} seconds")));
+                }
+            }
             self.require_unsuspended(db).await?;
         }
         if matches!(decide::place(&current, self.options.me), Place::Here) {

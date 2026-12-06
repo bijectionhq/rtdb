@@ -148,13 +148,18 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
         use super::erasure::{DISPOSAL_AWAITS_DESTROY, DISPOSAL_AWAITS_RESOLUTION};
 
         let reclamation = Reclamation::over(storage);
+        let collector = Collector::over(storage);
+        if let Some(until) = collector.retained_disposal_until(ended).await {
+            reclamation.discharge_custody_destroys(ended.db()).await?;
+            return Ok(DisposalStep::Remaining { until });
+        }
         let disposed = async {
             if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
                 && let Some(lost) = pool.lost_end(predecessor).await?
             {
                 reclamation.release_lost_to_dropped(lost, ended).await?;
             }
-            Collector::over(storage).dispose(ended).await
+            collector.dispose(ended).await
         }.await;
         match disposed {
             Ok(()) => {},

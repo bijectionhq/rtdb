@@ -9,7 +9,7 @@ use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_unit_store::crypt::{KeyService, database_keys::DatabaseKeys};
-use rtdb_store::directory::Registers;
+use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_unit_store::{read_tiers::ReadTiers, cache::BufferPool};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::keyrings::{LeaseClock, UnitKeyrings};
@@ -143,6 +143,7 @@ pub struct DomainStorage {
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
     directory_registers: Option<Registers>,
+    terminal_cell: Option<Cell>,
     reclaim_registers: Registers,
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
     lease_clock: Arc<dyn LeaseClock>,
@@ -231,7 +232,7 @@ impl DomainStorage {
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
-            directory_registers: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
+            directory_registers: None, terminal_cell: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
             reclaim_observer: None, reclaim_registers,
         })
     }
@@ -298,6 +299,17 @@ impl DomainStorage {
 
     pub(crate) fn directory_registers(&self) -> Option<&Registers> {
         self.directory_registers.as_ref()
+    }
+
+    pub fn with_terminal_cell(self, cell: Cell) -> Self {
+        Self { terminal_cell: Some(cell), ..self }
+    }
+
+    pub async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
+        let Some((registers, cell)) = self.directory_registers().zip(self.terminal_cell.as_ref()) else { return Ok(false) };
+        Ok(registers.terminals().terminal(cell, Db(database)).await?
+            .is_some_and(|kept| kept.value.retain_until.is_some()
+                && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
     }
 
     pub async fn require_clear_quarantine(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {

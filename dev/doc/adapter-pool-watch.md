@@ -25,6 +25,11 @@ Omitting the source uses the closing cut and requires at least two children.
 An explicit source permits a single child, as when replacing a leaf with a filtered fork of its ancestor.
 The terminal register and receipt retain the explicit source, including on replay after a drop.
 The terminal decision, its receipt and the Logkeeper head retain the ordered identifiers and digests.
+Every terminal seal request supplies `retain_for` in seconds, with zero for ordinary retention.
+The receipt echoes the accepted duration on the original response and on replay.
+Standard databases, including catalog databases, allow up to 35 days, and Free databases allow up to one day.
+During the hold, RTDB defers disposal and preserves the restorable floor from the terminal seal.
+Erases, predicate erases and custody key destroys continue during the hold.
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
 `roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version.

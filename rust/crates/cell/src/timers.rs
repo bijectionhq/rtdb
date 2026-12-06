@@ -445,6 +445,13 @@ impl DueTimers {
                         self.requests.reclaim(db).await?;
                     }
                 }
+                Some(head @ Head::End { .. }) if matches!(&head, Head::End { cause: EndCause::Split { .. }, .. })
+                    || matches!(&head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()) =>
+                {
+                    let db = subject()?;
+                    self.requests.collect(db).await?;
+                    self.backstop_disposal(db, Some(&head)).await?;
+                }
                 // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.
                 head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },

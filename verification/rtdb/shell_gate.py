@@ -244,7 +244,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
-        record = "self.record_drop_with_origin(db, origin).await?;"
+        record = "self.record_drop_with_origin(db, origin, None).await?;"
         parked = "ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;"
         self.check_rejected_replacements(
             "drop-deadline", "a parked drop records the deadline before its terminal seal",
@@ -878,7 +878,7 @@ class ShellTests(unittest.TestCase):
             ("terminal replay checks the recorded pool and returns only a standing decision",
              "record.value.pool.as_str() != log.db.pool.as_str()", "false"),
             ("the terminal drop preserves the recorded pool and name by database id",
-             "record: dropping.clone(), ..current.value", "record: dropping.clone(), ..replacement_scope"),
+             "record: dropping, ..current.value", "record: dropping, ..replacement_scope"),
             ("a new terminal order resolves only through its serving database",
              "let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay: false };",
              "let act = Act::ReplayTerminal { name: resolved.name.clone(), db: resolved.db, decision };"),
@@ -1495,6 +1495,26 @@ class ShellTests(unittest.TestCase):
             "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
             empty, (empty.replace(" if memo.is_empty()", ""),),
         )
+
+    def test_terminal_retention_does_not_allow_disposal_or_folding_or_skip_an_erase(self):
+        for law, original, changes in (
+            ("held disposal may destroy owed custody keys but defers before releasing or retiring roots",
+             "return Ok(DisposalStep::Remaining { until });", ("let _ = until;",)),
+            ("held disposal may destroy owed custody keys but defers before releasing or retiring roots",
+             "reclamation.discharge_custody_destroys(ended.db()).await?;", ("",)),
+            ("only a witnessed lower bound reaching the deadline releases disposal",
+             "&& now.lower >= until", ("&& now.upper >= until",)),
+            ("each floor CAS attempt refuses a raise against an ended head",
+             "if matches!(head.value, Head::End { .. }) {", ("if false {",)),
+            ("certification compaction uses the committed floor even when the head has ended",
+             "registry.complete_clip(clip, floor.position).await",
+             ("registry.complete_clip(clip, through.0).await",)),
+            ("an erase timer runs the erase pass regardless of lifecycle",
+             "self.requests.erase(db).await?;", ("if !held { self.requests.erase(db).await?; }",)),
+            ("the predicate job completes from the exact retained terminal root",
+             "decision.expected.position == through", ("decision.expected.position >= through",)),
+        ):
+            self.check_rejected_replacements("terminal-retention", law, original, changes)
 
     def test_ordered_pack_tail_cannot_include_a_compacted_trie(self):
         guard = "if trie.key.level() != 0 {\n            return None;\n        }"

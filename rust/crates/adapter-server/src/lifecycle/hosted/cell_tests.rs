@@ -1573,6 +1573,7 @@ fn seal_terminal_request(db: Db, successor: Db, mode: proto::LifecycleMode) -> p
         capture_digest: Bytes::from(vec![9; 32]),
         retry_key: retry_key(1),
         mode: mode.into(),
+        retain_for: Some(0),
     }
 }
 
@@ -1682,6 +1683,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let child = |id, digest| proto::SplitChild { database_id: id, filter_digest: digest };
     let request = |last| proto::SealTerminalRequest {
         expected_head: first.parent_cut.clone(),
+        retain_for: Some(35 * 86_400),
         cause: Some(seal_terminal_request::Cause::Split(proto::TerminalSplit {
             children: vec![child(first.child_database_id.clone(), left_digest.clone()), last],
             source: None,
@@ -1702,6 +1704,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let order = request(child(second.child_database_id, right_digest.clone()));
     let sealed = backend.seal_terminal(order.clone()).await.unwrap();
     assert_eq!(sealed.r#final, order.expected_head);
+    assert_eq!(sealed.retain_for, order.retain_for);
     assert_eq!(sealed.cause, order.cause.as_ref().map(proto::terminal_sealed::Cause::from));
     let Some(proto::terminal_sealed::Evidence::Exact(exact)) = &sealed.evidence else { panic!("split receipt has Exact evidence"); };
     let (genesis, batch) = seal_evidence::decode(exact, None).unwrap();

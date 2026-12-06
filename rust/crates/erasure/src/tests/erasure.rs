@@ -1966,6 +1966,57 @@ async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_k
 }
 
 #[tokio::test]
+async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase() {
+    use logkeeper_contract::{Next, Lsn};
+    use rtdb_store::directory::{Cell as CellName, Db, Pool, Registers, log_ended::LogEnded,
+        registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}};
+    use rtdb_writer::domain::DisposalStep;
+
+    let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    child.flush_writer().park().await.unwrap();
+    let scope = rtdb_testkit::log_cell::LogCell::scope();
+    let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), None, scope.clone());
+    let log = pool.database(CHILD);
+    let parked = log.head().await.unwrap();
+    let through = parked.value.recorded();
+    let decision = TerminalDecision {
+        retain_for: 86_400,
+        ..TerminalDecision::successor(Db(OTHER), TerminalCut { position: through.0, time_micros: None }, [7; 32])
+    };
+    let end = Next::End(rtdb_log::terminal::decision(Lsn(through.0), decision.memo().unwrap().encode()));
+    let ended = log.seal(parked.version, end).await.unwrap().into_head();
+    let until = Timestamp(86_400_003_000);
+    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let cell_name = CellName::new(scope.cell.as_str());
+    let terminals = registers.terminals();
+    terminals.put_terminal(&cell_name, Db(CHILD), None, &ScopedTerminalRecord {
+        pool: Pool::new(scope.pool.as_str()), name: "child".to_owned(), record: TerminalRecord::Sealed(decision), retain_until: Some(until),
+    }).await.unwrap();
+    let storage = cell.storage.clone().with_directory_registers(registers.clone()).with_terminal_cell(cell_name.clone());
+    let collector = Collector::over(&storage);
+
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let position = erased.basis.position();
+    parent.forks().retained_root(None).await.unwrap();
+    assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
+    let outcome = collector.run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert!(outcome.reached.contains(&CHILD));
+    assert!(resolved(&cell, position, CHILD, erased.system_time).await);
+    assert!(predicate_key_destroyed(&cell, 9).await);
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
+
+    terminals.drop_terminal(&cell_name, Db(CHILD)).await.unwrap();
+    let ended = LogEnded::read(&registers, &cell_name, CHILD, &ended.value).await.unwrap();
+    cell.time_witnesses.sign(&[(until.0 - 1, until.0 + 1)]);
+    assert_eq!(storage.dispose(&pool, ended).await.unwrap(), DisposalStep::Remaining { until });
+    assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.multi/disposal-retained");
+    assert!(rtdb_fold_persisted::placed_roots::newest_cold(cell.store.as_ref(), CHILD).await.unwrap().is_some());
+
+    cell.time_witnesses.sign(&[(until.0, until.0 + 1)]);
+    assert_ne!(storage.dispose(&pool, ended).await.unwrap(), DisposalStep::Remaining { until });
+}
+
+#[tokio::test]
 async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_margin_of_the_erase_deadline() {
     use rtdb_maintenance::gc::erasure_incidents;
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;

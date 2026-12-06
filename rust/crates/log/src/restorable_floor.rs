@@ -50,6 +50,9 @@ impl DatabaseLog {
             let head = observed.head;
             let current = RestorableFloor::from_head(&head)?;
             if current.position >= floor.position { return Ok(head); }
+            if matches!(head.value, Head::End { .. }) {
+                return Err(Refusal::Ended { current: Box::new(head) }.into());
+            }
             // A new writer can admit pins. A proposal from the previous
             // writer's fold must be recomputed under that writer's authority.
             let same_authority = if self.scoped_heads.is_some() {

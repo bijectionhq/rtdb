@@ -263,7 +263,7 @@ impl Cell {
         let pool = Pool::new(options.pool.as_str());
         let workers = MemberWorkers::new(Arc::default(), pool.clone(), rtdb_host::process_runtime::process_clock());
         let (storage, keyrings) = self.domain_storage(&memory).await?;
-        let storage = writer_storage(storage, &self.registers, &pool, &node_id, &workers)
+        let storage = writer_storage(storage, &self.registers, rtdb_store::directory::Cell::new(CELL), &pool, &node_id, &workers)
             .with_parent_roots(Arc::clone(&parent_roots));
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });

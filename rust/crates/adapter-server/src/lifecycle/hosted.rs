@@ -311,6 +311,7 @@ fn terminal_reply(db: Db, answer: &TerminalAnswer) -> Result<Reply<proto::Termin
             Ok(proto::TerminalSealed {
                 database_id: wire(db), cause: Some(cause), r#final: Some(final_cut),
                 capture_digest: Bytes::copy_from_slice(&sealed.capture_digest), evidence, writer_epoch, fenced_chain,
+                retain_for: Some(sealed.retain_for),
             })
         }
         TerminalAnswer::Terminal(stands) => {
@@ -400,6 +401,7 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
     let expected = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
         .ok_or_else(|| incorrect("A terminal seal names the expected head of the same database"))?;
     let capture_digest = <[u8; 32]>::try_from(request.capture_digest.as_ref()).map_err(|_| incorrect("A capture digest is 32 bytes"))?;
+    let retain_for = request.retain_for.ok_or_else(|| incorrect("A terminal seal requires a retention duration in seconds"))?;
     let cause = match &request.cause {
         Some(Cause::SuccessorDatabaseId(successor)) => {
             let successor = chosen_id(successor)?;
@@ -438,7 +440,7 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
         }
         None => return Err(incorrect("A terminal seal requires a cause")),
     };
-    Ok(TerminalDecision { cause, expected: TerminalCut { position: expected.position, time_micros: expected.time_micros }, capture_digest })
+    Ok(TerminalDecision { cause, expected: TerminalCut { position: expected.position, time_micros: expected.time_micros }, capture_digest, retain_for })
 }
 
 fn chosen_id(bytes: &[u8]) -> Result<Db> {

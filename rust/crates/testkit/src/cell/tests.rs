@@ -1624,7 +1624,7 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     let db = created(&x, "n").await;
     parked_checkpoint(&x, db).await;
     let successor = forked(&x, "n", "s").await;
-    let decision = TerminalDecision { successor, expected: parked_cut(&x, db).await, capture_digest: [5; 32] };
+    let decision = TerminalDecision::successor(successor, parked_cut(&x, db).await, [5; 32]);
     let (_, answer) = x.lifecycle.seal_terminal("n", decision.clone(), false).await.expect("seal_terminal");
     assert!(matches!(&answer, Some(TerminalAnswer::Sealed { decision: sealed, .. }) if *sealed == decision));
     let (_, replayed) = x.lifecycle.seal_terminal("n", decision.clone(), true).await.expect("replay");

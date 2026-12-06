@@ -89,7 +89,7 @@
         "rust/crates/store/src/directory/log_ended.rs"
       ],
       "require": {
-        "only an ordinary drop or a matching dropped terminal builds the disposal witness": "match\\s+witness\\s+\\{\\s+EndWitness::Drop\\(Head::End\\s+\\{\\s+end,\\s+cause:\\s+EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+if\\s+memo\\.is_empty\\(\\)\\s+=>\\s+\\{\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+\\*end,\\s+kind:\\s+EndKind::Dropped\\s+\\}\\)\\s+\\}\\s+EndWitness::Terminal\\s+\\{\\s+head:\\s+head\\s+@\\s+Head::End\\s+\\{\\s+end,\\s+\\.\\.\\s+\\},\\s+dropped\\s+\\}\\s+if\\s+dropped\\.decision\\(\\)\\.matches_head\\(head\\)\\s+=>\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+\\*end,\\s+kind:\\s+EndKind::Dropped\\s+\\}\\),\\s+_\\s+=>\\s+Err\\(not_ended\\(db\\)\\),\\s+\\}"
+        "only an ordinary drop or a matching dropped terminal builds the disposal witness": "match\\s+witness\\s+\\{\\s+EndWitness::Drop\\(Head::End\\s+\\{\\s+end,\\s+cause:\\s+EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+if\\s+memo\\.is_empty\\(\\)\\s+=>\\s+\\{\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+\\*end,\\s+kind:\\s+EndKind::Dropped,\\s+retain_until:\\s+None\\s+\\}\\)\\s+\\}\\s+EndWitness::Terminal\\s+\\{\\s+head:\\s+head\\s+@\\s+Head::End\\s+\\{\\s+end,\\s+\\.\\.\\s+\\},\\s+dropped\\s+\\}\\s+if\\s+dropped\\.decision\\(\\)\\.matches_head\\(head\\)\\s+=>\\s+\\{\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+\\*end,\\s+kind:\\s+EndKind::Dropped,\\s+retain_until:\\s+dropped\\.retain_until\\(\\)\\s+\\}\\)\\s+\\}\\s+_\\s+=>\\s+Err\\(not_ended\\(db\\)\\),\\s+\\}"
       }
     }
   ]

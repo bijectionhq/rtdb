@@ -1,0 +1,70 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "held disposal may destroy owed custody keys but defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+reclamation\\.discharge_custody_destroys\\(ended\\.db\\(\\)\\)\\.await\\?;\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collector.rs"
+      ],
+      "require": {
+        "only a witnessed lower bound reaching the deadline releases disposal": "let\\s+until\\s+=\\s+ended\\.retain_until\\(\\)\\?;\\s+if\\s+let\\s+Some\\(clock\\)\\s+=\\s+self\\.storage\\.collection_clock\\(\\)\\s+\\&\\&\\s+let\\s+Ok\\(now\\)\\s+=\\s+clock\\.bounded_time\\(\\)\\.await\\s+\\&\\&\\s+now\\.lower\\s+>=\\s+until\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(until\\)",
+        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+\"rtdb\\.multi/disposal\\-retained\",\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/restorable_floor.rs"
+      ],
+      "require": {
+        "each floor CAS attempt refuses a raise against an ended head": "for\\s+_\\s+in\\s+0\\.\\.8\\s+\\{\\s+let\\s+head\\s+=\\s+observed\\.head;\\s+let\\s+current\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\?;\\s+if\\s+current\\.position\\s+>=\\s+floor\\.position\\s+\\{\\s+return\\s+Ok\\(head\\);\\s+\\}\\s+if\\s+matches!\\(head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Ended\\s+\\{\\s+current:\\s+Box::new\\(head\\)\\s+\\}\\.into\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "certification compaction uses the committed floor even when the head has ended": "let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\.map_err\\(log_error\\)\\?;\\s+registry\\.complete_clip\\(clip,\\s+floor\\.position\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/timers.rs"
+      ],
+      "require": {
+        "an erase timer runs the erase pass regardless of lifecycle": "DueKind::Erasure => \\{\\s*let db = subject\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.requests\\.erase\\(db\\)\\.await\\?;\\s*\\}",
+        "a sweep on a terminal decision still runs collection for custody destroys": "Some\\(head\\s+@\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+if\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+if\\s+!memo\\.is_empty\\(\\)\\)\\s+=>\\s+\\{\\s+let\\s+db\\s+=\\s+subject\\(\\)\\?;\\s+self\\.requests\\.collect\\(db\\)\\.await\\?;\\s+self\\.backstop_disposal\\(db,\\s+Some\\(\\&head\\)\\)\\.await\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/domain.rs"
+      ],
+      "require": {
+        "the predicate job completes from the exact retained terminal root": "Ok\\(registers\\.terminals\\(\\)\\.terminal\\(cell,\\s+Db\\(database\\)\\)\\.await\\?\\s+\\.is_some_and\\(\\|kept\\|\\s+kept\\.value\\.retain_until\\.is_some\\(\\)\\s+\\&\\&\\s+kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\|\\s+decision\\.expected\\.position\\s+==\\s+through\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+      ],
+      "require": {
+        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperWitness::new\\(log\\)\\.bounded_time\\(\\)\\.await\\?\\.upper;[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal.rs"
+      ],
+      "require": {
+        "the serving tier caps a hold before ordering the end": "if\\s+!matches!\\(current\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+decision\\.retain_for\\s+>\\s+0\\s+\\{\\s+let\\s+cap\\s+=\\s+self\\.tier\\(name\\)\\.await\\?\\.max_history_window\\(\\)\\.as_secs\\(\\);\\s+if\\s+decision\\.retain_for\\s+>\\s+cap\\s+\\{"
+      }
+    }
+  ]
+}

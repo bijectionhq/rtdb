@@ -1,6 +1,7 @@
 use rtdb_reclaim::collection::disposal::{DisposalEffects, authorize_disposal, dispose};
 use rtdb_store::directory::log_ended::{EndKind, LogEnded};
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_log::WitnessSource as _;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{collection::Reclamation, erasure::plan::ErasePlan};
@@ -18,6 +19,17 @@ impl Collector {
         Self { storage: storage.clone() }
     }
 
+    pub(super) async fn retained_disposal_until(&self, ended: LogEnded) -> Option<Timestamp> {
+        let until = ended.retain_until()?;
+        if let Some(clock) = self.storage.collection_clock()
+            && let Ok(now) = clock.bounded_time().await
+            && now.lower >= until
+        {
+            return None;
+        }
+        Some(until)
+    }
+
     /// Records everything the roots of the database whose log `ended` reached as retired, marks it disposed, and runs its
     /// first disposal pass; repeatable. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
     /// until it has resolved every predicate erase whose scope names it, including for an unborn child.
@@ -29,6 +41,10 @@ impl Collector {
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
     pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
+        if self.retained_disposal_until(ended).await.is_some() {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/disposal-retained",
+                "The database's terminal retention hold has not expired"));
+        }
         let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
         if let Some(authorized) = authorize_disposal(ended, stored) {
             let store = self.storage.store().as_ref();

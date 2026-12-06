@@ -4,7 +4,7 @@
 use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, UnbornFenceReceipt};
 use crate::directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
 use rtdb_log::lost_end::LostEnd;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// The code of a disposal witness asked of a head that is not a drop's `End`.
@@ -30,6 +30,7 @@ pub struct LogEnded {
     db: Uuid,
     end: Lsn,
     kind: EndKind,
+    retain_until: Option<Timestamp>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,10 +47,12 @@ impl LogEnded {
     pub fn checked(db: Uuid, witness: EndWitness<'_>) -> Result<Self> {
         match witness {
             EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {
-                Ok(Self { db, end: *end, kind: EndKind::Dropped })
+                Ok(Self { db, end: *end, kind: EndKind::Dropped, retain_until: None })
             }
             EndWitness::Terminal { head: head @ Head::End { end, .. }, dropped }
-                if dropped.decision().matches_head(head) => Ok(Self { db, end: *end, kind: EndKind::Dropped }),
+                if dropped.decision().matches_head(head) => {
+                    Ok(Self { db, end: *end, kind: EndKind::Dropped, retain_until: dropped.retain_until() })
+                }
             _ => Err(not_ended(db)),
         }
     }
@@ -71,7 +74,7 @@ impl LogEnded {
     pub fn retired_unborn(request: &RetireUnborn, receipt: &UnbornFenceReceipt) -> Result<Self> {
         let db = rtdb_log::log_address::database(&request.child);
         if *receipt != request.receipt() { return Err(not_ended(db)); }
-        Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn })
+        Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn, retain_until: None })
     }
 
     pub fn unsealed_fork(db: Uuid, head: &Head, inherited: Lsn) -> Result<Self> {
@@ -83,6 +86,8 @@ impl LogEnded {
     pub fn kind(self) -> EndKind { self.kind }
 
     pub fn end(self) -> Lsn { self.end }
+
+    pub fn retain_until(self) -> Option<Timestamp> { self.retain_until }
 }
 
 /// Either witness that a database's log ended for good, on which the erase resolutions it owes are recorded.
@@ -186,7 +191,7 @@ mod tests {
         let head = decided_head();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "no register");
         registers.terminals().put_terminal(&cell, Db(db), None, &crate::directory::registers::terminal::ScopedTerminalRecord {
-            pool: crate::directory::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()),
+            pool: crate::directory::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
         }).await.unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "sealed, never dropped");
         let dropped = registers.terminals().drop_terminal(&cell, Db(db)).await.unwrap().expect("a sealed decision drops");

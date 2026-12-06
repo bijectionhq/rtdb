@@ -1618,6 +1618,8 @@ message SealTerminalRequest {
   bytes capture_digest = 4;
   bytes retry_key = 5;
   LifecycleMode mode = 6;
+  // Required duration in seconds, up to the database's tier cap. Zero requests no hold.
+  optional uint64 retain_for = 8;
 }
 
 message TerminalSplit {
@@ -1655,6 +1657,8 @@ message TerminalSealed {
   // The epoch and chain of the parked cut settled by the terminal decision, present for FenceBacked evidence.
   optional uint64 writer_epoch = 7;
   bytes fenced_chain = 8;
+  // The accepted retention duration in seconds, including zero.
+  optional uint64 retain_for = 10;
 }
 
 // An exact fenced end proved by a keeper quorum. It carries no writer signature and confers no batch coverage.

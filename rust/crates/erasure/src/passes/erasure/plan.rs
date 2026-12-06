@@ -287,7 +287,12 @@ impl<'a> ErasePlan<'a> {
             let cut = member.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| meta.head().system_time)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let iids = self.predicate_iids(member, table, &predicate, entry.t_e).await?;
-            let resolver = Resolver::Root { through: member.through, cut };
+            let resolver = if cut < entry.t_e && self.storage.retains_terminal_root(member.database, member.through).await? {
+                // The exact terminal root covers everything the ended writer could have added through the erase.
+                Resolver::Writer
+            } else {
+                Resolver::Root { through: member.through, cut }
+            };
             erase_ledger::record_resolution(sealing, domain, issuer, position, member.database, resolver, &iids).await?;
         }
         Ok(true)

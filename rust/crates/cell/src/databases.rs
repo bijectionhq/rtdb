@@ -10,7 +10,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::parent_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, MultiDatabase};
-use rtdb_store::directory::{Domain, Pool};
+use rtdb_store::directory::{Cell, Domain, Pool};
 use crate::registers::Registers;
 use rtdb_identity::Clock as _;
 use crate::membership::Membership;
@@ -66,7 +66,8 @@ pub fn writer_databases(
     let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
     let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(membership, pool.clone(), storage.options().runtime_clock);
-    let storage = writer_storage(storage, registers, pool, &node, &workers).with_collection_witnesses(witnesses);
+    let cell = Cell::new(own_log.scope.cell.as_str());
+    let storage = writer_storage(storage, registers, cell, pool, &node, &workers).with_collection_witnesses(witnesses);
     let storage = match parent_roots {
         Some(roots) => storage.with_parent_roots(roots),
         None => storage,
@@ -76,7 +77,7 @@ pub fn writer_databases(
 
 /// Installs the pool's commit obligations, format admission and directory registers in a writer's storage.
 pub fn writer_storage(
-    storage: DomainStorage, registers: &Registers, pool: &Pool, node: &rtdb_store::directory::NodeId,
+    storage: DomainStorage, registers: &Registers, cell: Cell, pool: &Pool, node: &rtdb_store::directory::NodeId,
     workers: &Arc<MemberWorkers>,
 ) -> DomainStorage {
     let gate = crate::format_gate::PoolFormatGate::new(pool.clone(), node.clone(), Arc::clone(workers));
@@ -84,6 +85,7 @@ pub fn writer_storage(
     storage.with_obligation_sink(obligations)
         .with_masking_marks(registers.shared().clone())
         .with_directory_registers(registers.shared().clone())
+        .with_terminal_cell(cell)
         .with_reclaim_registers(registers.shared().clone())
         .with_format_gate(gate)
 }

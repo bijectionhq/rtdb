@@ -6,7 +6,7 @@ use rtdb_identity::Clock as _;
 use crate::registers::due::DueKind;
 use rtdb_store::directory::registers::dropped::{DropOrigin, DropRecord};
 use rtdb_log::{log_error, write_error};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
 use crate::decide::{self, Outcome, Place};
 use crate::timers::{awake_marker, disposal_marker, fresh_nonce};
@@ -112,7 +112,7 @@ impl CellLifecycle {
         let (end, _, true) = fence.check(segment, self.own.verifier.as_ref()).map_err(log_error)? else {
             return Err(log_error(logkeeper_contract::Refusal::InvalidFence));
         };
-        self.record_drop_with_origin(db, origin).await?;
+        self.record_drop_with_origin(db, origin, None).await?;
         ended(self.seal(db, version, decide::end(end)).await?)?;
         self.drop_writer(db).await;
         Ok(())
@@ -127,7 +127,11 @@ impl CellLifecycle {
             {
                 let terminals = self.registers.shared().terminals();
                 if terminals.terminal_dropped(&self.options.cell, db).await?.is_none() {
-                    self.record_drop_with_origin(db, origin).await?;
+                    let kept = terminals.terminal(&self.options.cell, db).await?
+                        .filter(|kept| kept.value.record.replay().is_some_and(|decision| decision.matches_head(&current.value)))
+                        .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/terminal-undecided",
+                            "The terminal decision is still settling; retry the drop"))?;
+                    self.record_drop_with_origin(db, origin, kept.value.retain_until).await?;
                     terminals.drop_terminal(&self.options.cell, db).await?
                         .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/terminal-undecided", "The terminal decision is still settling; retry the drop"))?;
                 }
@@ -141,7 +145,7 @@ impl CellLifecycle {
                 // Every `End`'s basis is a checkpoint (IDEAL §0.2), so a `Hot` head ends from a root exact at its
                 // recovered end: park first (storage's `park_cold` and `seal_parked`), then end the parked head
                 // terminally at that root's `through`, as a pool move does.
-                self.record_drop_with_origin(db, origin).await?;
+                self.record_drop_with_origin(db, origin, None).await?;
                 let parked = self.park_locked(db).await?;
                 let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/drop", "A park installed a head that is not Cold"));
@@ -155,20 +159,19 @@ impl CellLifecycle {
                 // `End` runs the disposal backstop (`DueTimers::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
                 self.arm(&awake_marker(&self.options.pool, db, self.clock.unix_millis(), self.options.timing.awake), None).await?;
-                self.record_drop_with_origin(db, origin).await?;
+                self.record_drop_with_origin(db, origin, None).await?;
                 ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;
             }
         }
         Ok(Outcome::Done)
     }
 
-    /// Records `db`'s drop before its seal, whatever asked for it: by when its data is unreadable, the lower bound of the
-    /// keepers' witnessed time now plus the legal erasure bound. An earlier drop's record stands.
+    /// Records `db`'s drop before its seal. An earlier drop's record stands.
     pub(crate) async fn record_drop(&self, db: Db) -> Result<DropRecord> {
-        self.record_drop_with_origin(db, &DropOrigin::default()).await
+        self.record_drop_with_origin(db, &DropOrigin::default(), None).await
     }
 
-    async fn record_drop_with_origin(&self, db: Db, origin: &DropOrigin) -> Result<DropRecord> {
+    async fn record_drop_with_origin(&self, db: Db, origin: &DropOrigin, retain_until: Option<Timestamp>) -> Result<DropRecord> {
         if let Some(recorded) = self.registers.shared().drops().dropped(&self.options.pool, db).await? { return Ok(recorded); }
         let nonce = fresh_nonce();
         let witnessed = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
@@ -177,7 +180,8 @@ impl CellLifecycle {
                 format!("The keepers' time witness for {db}'s drop does not check ({error}); retry"))
         })?;
         let bound = i64::try_from(rtdb_fold_persisted::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let record = DropRecord { unreadable_by_micros: time.lo.saturating_add(bound), origin: origin.clone() };
+        let effective = retain_until.map_or(time.lo, |until| time.lo.max(until.0));
+        let record = DropRecord { unreadable_by_micros: effective.saturating_add(bound), origin: origin.clone() };
         self.registers.shared().drops().record_drop(&self.options.pool, db, &record).await
     }
 }

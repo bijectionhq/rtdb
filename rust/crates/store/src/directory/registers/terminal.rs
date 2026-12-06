@@ -21,9 +21,10 @@ use crate::directory::RegisterObjects;
 use crate::{PutOutcome, Tag};
 
 use logkeeper_contract::{EndCause, Head};
-use {rtdb_value::error::Result, rtdb_log::{fence_backed::FenceBacked, terminal_memo::TerminalMemo}};
+use rtdb_log::{fence_backed::FenceBacked, terminal_memo::TerminalMemo};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-const TERMINAL_REGISTER_FORMAT: u32 = 5;
+const TERMINAL_REGISTER_FORMAT: u32 = 6;
 
 /// A position in the database's history and its optional cut time.
 /// At a restore marker the time is the restore cap, if present.
@@ -45,6 +46,7 @@ pub struct TerminalDecision {
     pub cause: TerminalCause,
     pub expected: TerminalCut,
     pub capture_digest: [u8; 32],
+    pub retain_for: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +57,7 @@ pub enum TerminalCause {
 
 impl TerminalDecision {
     pub fn successor(successor: Db, expected: TerminalCut, capture_digest: [u8; 32]) -> Self {
-        Self { cause: TerminalCause::Successor(successor), expected, capture_digest }
+        Self { cause: TerminalCause::Successor(successor), expected, capture_digest, retain_for: 0 }
     }
 
     pub fn memo(&self) -> Option<TerminalMemo> {
@@ -95,6 +97,24 @@ pub struct ScopedTerminalRecord {
     pub pool: Pool,
     pub name: String,
     pub record: TerminalRecord,
+    pub retain_until: Option<Timestamp>,
+}
+
+impl ScopedTerminalRecord {
+    fn check_retention(&self) -> Result<()> {
+        let held = self.record.replay().is_some_and(|decision| decision.retain_for > 0);
+        if held != self.retain_until.is_some() {
+            return Err(Anomaly::fault("rtdb/terminal-register", "The terminal decision and retention deadline disagree"));
+        }
+        Ok(())
+    }
+
+    fn dropped(&self) -> Option<TerminalDropped> {
+        match &self.record {
+            TerminalRecord::Dropped(decision) => Some(TerminalDropped { decision: decision.clone(), retain_until: self.retain_until }),
+            _ => None,
+        }
+    }
 }
 
 /// The state of a terminal decision.
@@ -134,10 +154,13 @@ pub enum Begin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalDropped {
     decision: TerminalDecision,
+    retain_until: Option<Timestamp>,
 }
 
 impl TerminalDropped {
     pub fn decision(&self) -> &TerminalDecision { &self.decision }
+
+    pub fn retain_until(&self) -> Option<Timestamp> { self.retain_until }
 }
 
 impl TerminalRecord {
@@ -181,13 +204,6 @@ impl TerminalRecord {
             TerminalRecord::Deciding(_) | TerminalRecord::Refused { .. } => None,
         }
     }
-
-    fn dropped(&self) -> Option<TerminalDropped> {
-        match self {
-            TerminalRecord::Dropped(decision) => Some(TerminalDropped { decision: decision.clone() }),
-            _ => None,
-        }
-    }
 }
 
 pub struct TerminalRegisters<'a> {
@@ -202,12 +218,14 @@ impl TerminalRegisters<'_> {
 
     /// `db`'s terminal register, as the serving node last wrote it.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<ScopedTerminalRecord>>> {
-        read_at(self.store, &Self::terminal_key(cell, db)?, TERMINAL_REGISTER_FORMAT).await
+        let record = read_at::<ScopedTerminalRecord>(self.store, &Self::terminal_key(cell, db)?, TERMINAL_REGISTER_FORMAT).await?;
+        if let Some(record) = &record { record.value.check_retention()?; }
+        Ok(record)
     }
 
     /// The drop `db`'s terminal register records, read now; `None` unless it records one.
     pub async fn terminal_dropped(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
-        Ok(self.terminal(cell, db).await?.and_then(|record| record.value.record.dropped()))
+        Ok(self.terminal(cell, db).await?.and_then(|record| record.value.dropped()))
     }
 
     /// Records the drop of a terminally sealed database (`Sealed → Dropped`) and answers its witness; `None` when the
@@ -215,18 +233,18 @@ impl TerminalRegisters<'_> {
     pub async fn drop_terminal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
         let Some(current) = self.terminal(cell, db).await? else { return Ok(None) };
         let Some(dropping) = current.value.record.dropping() else { return Ok(None) };
-        if current.value.record != dropping {
-            let record = ScopedTerminalRecord { record: dropping.clone(), ..current.value };
-            match self.put_terminal(cell, db, Some(&current.tag), &record).await? {
-                PutOutcome::Applied(_) => {}
-                PutOutcome::Conflict => return Err(crate::directory::outcome_unknown("The terminal register moved under a drop; retry")),
-            }
+        if current.value.record == dropping { return Ok(current.value.dropped()); }
+        let record = ScopedTerminalRecord { record: dropping, ..current.value };
+        match self.put_terminal(cell, db, Some(&current.tag), &record).await? {
+            PutOutcome::Applied(_) => {}
+            PutOutcome::Conflict => return Err(crate::directory::outcome_unknown("The terminal register moved under a drop; retry")),
         }
-        Ok(dropping.dropped())
+        Ok(record.dropped())
     }
 
     /// The serving node's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &ScopedTerminalRecord) -> Result<PutOutcome> {
+        record.check_retention()?;
         cas_at(self.store, &Self::terminal_key(cell, db)?, observed, record, TERMINAL_REGISTER_FORMAT).await
     }
 
@@ -312,6 +330,19 @@ mod tests {
     }
 
     #[test]
+    fn the_terminal_register_refuses_the_format_without_retention() {
+        let old = serde_json::json!({"format": 5, "value": {
+            "pool": "p", "name": "orders",
+            "record": {"Sealed": {
+                "cause": {"Successor": uuid::Uuid::from_u128(2)},
+                "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
+            }},
+        }}).to_string();
+        assert_eq!(super::super::decode_at::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+            "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
     fn a_refused_decision_stays_retryable_and_a_sealed_one_never_changes_but_to_dropped() {
         let ours = decision(1);
         assert_eq!(TerminalRecord::begin(None, &ours), Begin::Decide);
@@ -326,9 +357,7 @@ mod tests {
         assert_eq!(sealed.refused(TerminalRefusal::Gone), None);
         assert_eq!(sealed.sealed(), None);
         assert_eq!(TerminalRecord::begin(Some(&sealed), &decision(2)), Begin::Stands(ours.clone()));
-        assert_eq!(sealed.dropped(), None, "a sealed database is not dropped until its drop");
         let dropped = sealed.dropping().unwrap();
-        assert_eq!(dropped.dropped().map(|dropped| dropped.decision().clone()), Some(ours.clone()));
         assert_eq!(dropped.dropping(), Some(dropped.clone()));
         assert_eq!(TerminalRecord::begin(Some(&dropped), &ours), Begin::Stands(ours.clone()));
         assert_eq!(dropped.replay(), Some(&ours), "a replay after the drop answers the seal");
@@ -353,7 +382,7 @@ mod tests {
                 ..decision(1)
             }),
         ] {
-            let scoped = ScopedTerminalRecord { pool: Pool::new("p"), name: "orders".into(), record };
+            let scoped = ScopedTerminalRecord { pool: Pool::new("p"), name: "orders".into(), record, retain_until: None };
             let bytes = super::super::encode_at(TERMINAL_REGISTER_FORMAT, &scoped).unwrap();
             assert_eq!(super::super::decode_at::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &bytes).unwrap(), scoped);
         }

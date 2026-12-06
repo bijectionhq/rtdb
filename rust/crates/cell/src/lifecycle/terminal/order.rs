@@ -6,10 +6,10 @@ use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, DbRef, EndCause, 
 use rtdb_store::directory::{Cell, Db, Pool, Tagged, registers::{parked_seal::ParkedSeal, terminal::{Begin, ScopedTerminalRecord, TerminalCause, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal}}};
 use crate::registers::Registers;
 use rtdb_log::{
-    DatabaseLog,
+    DatabaseLog, KeeperWitness, WitnessSource as _,
     terminal::{self, Answer},
 };
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED}, timestamp::Timestamp};
 
 use rtdb_log::writer_seal::WriterSeal;
 
@@ -98,6 +98,7 @@ pub(super) async fn seal_terminal(
         Begin::Decide => {
             let record = ScopedTerminalRecord {
                 pool: Pool::new(log.db.pool.as_str()), name: name.to_owned(), record: TerminalRecord::Deciding(decision.clone()),
+                retain_until: None,
             };
             match registers.shared().terminals().put_terminal(cell, db, current.as_ref().map(|current| &current.tag), &record).await? {
                 PutOutcome::Applied(tag) => Tagged { value: record, tag },
@@ -145,7 +146,20 @@ async fn settle_sealed(
         return Err(Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED,
             "The terminal decision's cut evidence is unavailable; retry"));
     }
-    settle(registers, cell, Db(log.database()), deciding, deciding.value.record.sealed()).await
+    let retain_until = if decision.retain_for == 0 {
+        None
+    } else {
+        // The end CAS precedes this witness, so a crash before settlement can only extend the hold.
+        let upper = KeeperWitness::new(log).bounded_time().await?.upper;
+        let duration = i64::try_from(std::time::Duration::from_secs(decision.retain_for).as_micros())
+            .map_err(|_| retention_overflow())?;
+        Some(Timestamp(upper.0.checked_add(duration).ok_or_else(retention_overflow)?))
+    };
+    settle(registers, cell, Db(log.database()), deciding, deciding.value.record.sealed(), retain_until).await
+}
+
+fn retention_overflow() -> Anomaly {
+    Anomaly::fault("rtdb.multi/terminal-retention", "The terminal retention deadline exceeds the timestamp range")
 }
 
 pub(super) async fn terminal_evidence(
@@ -237,13 +251,16 @@ fn fence_matches(
 }
 
 async fn refuse(registers: &Registers, cell: &Cell, db: Db, deciding: &Tagged<ScopedTerminalRecord>, refusal: TerminalRefusal) -> Result<TerminalReply> {
-    settle(registers, cell, db, deciding, deciding.value.record.refused(refusal)).await?;
+    settle(registers, cell, db, deciding, deciding.value.record.refused(refusal), None).await?;
     Ok(TerminalReply::Refused(refusal))
 }
 
-async fn settle(registers: &Registers, cell: &Cell, db: Db, observed: &Tagged<ScopedTerminalRecord>, next: Option<TerminalRecord>) -> Result<()> {
+async fn settle(
+    registers: &Registers, cell: &Cell, db: Db, observed: &Tagged<ScopedTerminalRecord>,
+    next: Option<TerminalRecord>, retain_until: Option<Timestamp>,
+) -> Result<()> {
     let record = next.ok_or_else(|| Anomaly::fault("rtdb/terminal-register", "A terminal register settles only a decision being decided"))?;
-    let next = ScopedTerminalRecord { record, ..observed.value.clone() };
+    let next = ScopedTerminalRecord { record, retain_until, ..observed.value.clone() };
     match registers.shared().terminals().put_terminal(cell, db, Some(&observed.tag), &next).await? {
         PutOutcome::Applied(_) => Ok(()),
         // A retry of the same decision settled it first; the next request reads what it wrote.
@@ -371,7 +388,7 @@ mod tests {
 
     impl Fixture {
         fn scoped(&self, record: TerminalRecord) -> ScopedTerminalRecord {
-            ScopedTerminalRecord { pool: Pool::new(self.log.db.pool.as_str()), name: "orders".into(), record }
+            ScopedTerminalRecord { pool: Pool::new(self.log.db.pool.as_str()), name: "orders".into(), record, retain_until: None }
         }
 
         async fn ask(&self, decision: TerminalDecision, mode: TerminalMode) -> TerminalReply {
@@ -520,6 +537,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_split_at_a_fence_only_cut_replays_the_verified_fence_and_requires_a_later_drop_for_disposal() {
+        use rtdb_log::restorable_floor::RestorableFloor;
         use rtdb_store::directory::{Pool, registers::{named::{NamedRecord, Provisioned}}};
         use crate::registers::{retry::RetryId, route::Tier};
         use rtdb_store::directory::registers::named::TenantAccess;
@@ -537,6 +555,7 @@ mod tests {
             },
             expected: TerminalCut { position: checkpoint.through.0, time_micros: Some(50) },
             capture_digest: [7; 32],
+            retain_for: 86_400,
         };
         let named = NamedRecord {
             provisioned: Some(Provisioned {
@@ -547,8 +566,14 @@ mod tests {
         };
         x.registers.shared().named_records().create_named(&x.cell, child, &named).await.unwrap();
 
+        let floor_at_seal = RestorableFloor::from_head(&parked).unwrap();
         assert_eq!(x.ask(decision.clone(), TerminalMode::Order).await, TerminalReply::Sealed(decision.clone()));
-        let ended = x.log.head().await.unwrap().value;
+        let observed = x.log.observe_head().await.unwrap();
+        let candidate = RestorableFloor { position: checkpoint.through.0, time_micros: Some(50) };
+        assert!(matches!(x.log.raise_restorable_floor(observed, candidate).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
+        let ended = x.log.head().await.unwrap();
+        assert_eq!(RestorableFloor::from_head(&ended).unwrap(), floor_at_seal);
+        let ended = ended.value;
         assert!(decision.matches_head(&ended));
         let evidence = terminal_evidence(&x.registers, &x.cell, &x.log, &decision).await.unwrap().unwrap();
         let TerminalEvidence::FenceBacked { writer_epoch, chain, parked: fenced } = &evidence else {
@@ -556,10 +581,13 @@ mod tests {
         };
         assert_eq!(fenced.verify(x.log.db.db, *writer_epoch, checkpoint.through, *chain, x.log.verifier.as_ref()).as_ref(), Some(checkpoint));
         assert!(rtdb_store::directory::log_ended::LogEnded::read(x.registers.shared(), &x.cell, db.0, &ended).await.is_err());
-        x.registers.shared().terminals().drop_terminal(&x.cell, db).await.unwrap().unwrap();
+        let terminals = x.registers.shared().terminals();
+        let retain_until = terminals.terminal(&x.cell, db).await.unwrap().unwrap().value.retain_until.unwrap();
+        terminals.drop_terminal(&x.cell, db).await.unwrap().unwrap();
         assert_eq!(x.ask(decision.clone(), TerminalMode::ReplayOnly).await, TerminalReply::Sealed(decision.clone()));
         assert_eq!(terminal_evidence(&x.registers, &x.cell, &x.log, &decision).await.unwrap(), Some(evidence));
-        assert!(rtdb_store::directory::log_ended::LogEnded::read(x.registers.shared(), &x.cell, db.0, &ended).await.is_ok());
+        let drop = rtdb_store::directory::log_ended::LogEnded::read(x.registers.shared(), &x.cell, db.0, &ended).await.unwrap();
+        assert_eq!(drop.retain_until(), Some(retain_until));
     }
 
     #[tokio::test]

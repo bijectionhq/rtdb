@@ -887,6 +887,7 @@ pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), 
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
     require(request.capture_digest.len() == 32, "adapter seal_terminal requires a 32-byte capture digest")?;
+    require(request.retain_for.is_some(), "adapter seal_terminal requires a retention duration in seconds")?;
     let cut = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
         .ok_or_else(|| Status::invalid_argument("adapter seal_terminal requires the expected head of the same database"))?;
     match &request.cause {
@@ -920,6 +921,7 @@ pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), 
 pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
     if sealed.database_id != asked.database_id || sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)
         || sealed.capture_digest != asked.capture_digest || sealed.r#final != asked.expected_head
+        || sealed.retain_for.is_none() || sealed.retain_for != asked.retain_for
     {
         return Err(Status::internal("adapter seal_terminal answered another decision"));
     }
@@ -1260,6 +1262,7 @@ mod seal_terminal_tests {
             capture_digest: vec![7; 32].into(),
             retry_key: vec![9; 16].into(),
             mode: proto::LifecycleMode::Order as i32,
+            retain_for: Some(0),
         }
     }
 
@@ -1294,6 +1297,13 @@ mod seal_terminal_tests {
     }
 
     #[test]
+    fn a_terminal_wire_message_requires_explicit_retention() {
+        let legacy = proto::SealTerminalRequest { retain_for: None, ..request() };
+        let decoded = proto::SealTerminalRequest::decode(legacy.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(seal_terminal(&decoded).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
     fn a_seal_answers_only_the_decision_asked_for() {
         let mut asked = request();
         asked.expected_head.as_mut().unwrap().position = 0;
@@ -1302,9 +1312,12 @@ mod seal_terminal_tests {
             cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
+            retain_for: asked.retain_for,
             ..Default::default()
         };
         assert!(terminal_sealed(&sealed, &asked).is_ok());
+        assert!(terminal_sealed(&proto::TerminalSealed { retain_for: None, ..sealed.clone() }, &asked).is_err());
+        assert!(terminal_sealed(&proto::TerminalSealed { retain_for: Some(1), ..sealed.clone() }, &asked).is_err());
         assert!(terminal_sealed(&proto::TerminalSealed { cause: Some(proto::terminal_sealed::Cause::SuccessorDatabaseId(vec![3; 16].into())), ..sealed.clone() }, &asked).is_err());
         let moved = Some(proto::Cut { position: 5, ..asked.expected_head.clone().unwrap() });
         assert!(terminal_sealed(&proto::TerminalSealed { r#final: moved, ..sealed }, &asked).is_err());
@@ -1329,6 +1342,7 @@ mod seal_terminal_tests {
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
             evidence: Some(Evidence::Exact(exact.clone())),
+            retain_for: asked.retain_for,
             ..Default::default()
         };
         assert!(terminal_sealed(&sealed, &asked).is_ok(), "the head at 4 lies inside the batch (2, 5]");
@@ -1388,6 +1402,7 @@ mod seal_terminal_tests {
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
             evidence: Some(Evidence::Exact(seal_evidence::seal_evidence(&segment, Some(batch), proto::SealKind::Exact))),
+            retain_for: asked.retain_for,
             ..Default::default()
         };
         assert!(terminal_sealed(&reply(&batch), &asked).is_ok());
@@ -1444,6 +1459,7 @@ mod seal_terminal_tests {
             database_id: asked.database_id.clone(), cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
             r#final: asked.expected_head.clone(), capture_digest: asked.capture_digest.clone(),
             evidence: Some(Evidence::FenceBacked(fence(&checkpoint))), writer_epoch: Some(7), fenced_chain: chain.to_vec().into(),
+            retain_for: asked.retain_for,
         };
         let receipt = proto::TerminalSealed::decode(receipt.encode_to_vec().as_slice()).unwrap();
         assert!(terminal_sealed(&receipt, &asked).is_ok());
