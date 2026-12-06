@@ -114,6 +114,8 @@ message CheckpointPublish {
     sfixed64 t_through = 7;
     sfixed64 reader_lease_floor = 8;
     uint64 writer_history_floor = 9;
+    // The version the root covers, present only where it differs from `through`: a split stream's (SHARD-v1 §8).
+    uint64 frontier = 10;
 }
 
 message SequencedKernelRecord {

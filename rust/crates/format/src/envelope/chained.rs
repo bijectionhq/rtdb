@@ -297,11 +297,11 @@ impl TryFrom<RootPublish> for proto::CheckpointPublish {
     type Error = rtdb_value::error::Anomaly;
 
     fn try_from(root_publish: RootPublish) -> Result<Self> {
-        // The record carries one coordinate until a split stream's frontier gets its own field (SHARD-v1 §11 F6).
-        if root_publish.frontier != Version(root_publish.through.0) {
-            return Err(super::invalid("Checkpoint publication's frontier is not its covered position"));
-        }
+        // A root whose frontier is the version of its covered position, every root of a database of one stream, leaves
+        // the field out and keeps the bytes it had before frontiers (SHARD-v1 §8, §11 F6).
+        let frontier = (root_publish.frontier != Version(root_publish.through.0)).then_some(root_publish.frontier.0);
         Ok(Self {
+            frontier,
             through: Some(root_publish.through.0),
             root: Some(root_publish.root.to_vec()),
             codec: Some(root_publish.codec),
@@ -330,8 +330,12 @@ impl TryFrom<proto::CheckpointPublish> for RootPublish {
         if writer_history_floor > through {
             return Err(super::invalid("Checkpoint writer history floor exceeds its covered position"));
         }
+        // Only a frontier that differs from the covered position is written, so one equal to it is not canonical.
+        if wire.frontier == Some(through) {
+            return Err(super::invalid("Checkpoint publication repeats its covered position as its frontier"));
+        }
         Ok(Self {
-            frontier: Version(through),
+            frontier: Version(wire.frontier.unwrap_or(through)),
             through: Lsn(through),
             root: digest(wire.root)?,
             codec: wire.codec.ok_or_else(missing)?,
@@ -558,8 +562,9 @@ mod tests {
         assert!(RootPublish::try_from(before_writer_history).is_err());
         let past_through = proto::CheckpointPublish { writer_history_floor: Some(1), ..wire.clone() };
         assert!(RootPublish::try_from(past_through).is_err());
-        let split = RootPublish { frontier: Version(1), ..RootPublish::try_from(wire.clone()).unwrap() };
-        assert!(proto::CheckpointPublish::try_from(split).is_err());
+        assert_eq!(wire.frontier, None);
+        let repeated = proto::CheckpointPublish { frontier: Some(0), ..wire.clone() };
+        assert!(RootPublish::try_from(repeated).is_err());
         let format_114 = proto::CheckpointPublish { reader_lease_floor: None, ..wire.clone() };
         assert!(RootPublish::try_from(proto::CheckpointPublish::decode(format_114.encode_to_vec().as_slice()).unwrap()).is_err());
         assert!(
@@ -569,6 +574,41 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_root_of_one_stream_leaves_its_frontier_out_and_a_split_stream_s_root_carries_it() {
+        let aligned = RootPublish {
+            frontier: Version(9),
+            through: Lsn(9),
+            root: [1; DIGEST_LENGTH],
+            codec: 2,
+            chain: [3; DIGEST_LENGTH],
+            fold: [4; DIGEST_LENGTH],
+            t_through: rtdb_value::timestamp::Timestamp(5),
+            reader_lease_floor: rtdb_value::timestamp::Timestamp(1),
+            writer_history_floor: 0,
+        };
+        let wire = proto::CheckpointPublish::try_from(aligned.clone()).unwrap();
+        assert_eq!(wire.frontier, None);
+        let before_frontiers = proto::CheckpointPublish {
+            through: Some(9),
+            root: Some(vec![1; DIGEST_LENGTH]),
+            codec: Some(2),
+            chain: Some(vec![3; DIGEST_LENGTH]),
+            fold: Some(vec![4; DIGEST_LENGTH]),
+            t_through: Some(5),
+            reader_lease_floor: Some(1),
+            writer_history_floor: Some(0),
+            frontier: None,
+        };
+        assert_eq!(wire.encode_to_vec(), before_frontiers.encode_to_vec());
+
+        let split = RootPublish { frontier: Version(40), ..aligned };
+        let wire = proto::CheckpointPublish::try_from(split.clone()).unwrap();
+        assert_eq!(wire.frontier, Some(40));
+        let decoded = proto::CheckpointPublish::decode(wire.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(RootPublish::try_from(decoded).unwrap(), split);
     }
 
     #[test]

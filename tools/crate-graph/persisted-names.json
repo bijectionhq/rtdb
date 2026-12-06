@@ -3113,6 +3113,7 @@
    "xtdb.log.proto.CheckpointPublish.chain=5",
    "xtdb.log.proto.CheckpointPublish.codec=3",
    "xtdb.log.proto.CheckpointPublish.fold=6",
+   "xtdb.log.proto.CheckpointPublish.frontier=10",
    "xtdb.log.proto.CheckpointPublish.reader_lease_floor=8",
    "xtdb.log.proto.CheckpointPublish.root=2",
    "xtdb.log.proto.CheckpointPublish.t_through=7",
