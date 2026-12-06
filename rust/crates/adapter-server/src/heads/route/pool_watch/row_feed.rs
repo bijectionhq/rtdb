@@ -6,14 +6,17 @@ use rtdb_auth::{CapabilityAdmission, Clock as _, VerifiedWorkloadGrant};
 use rtdb_cell::pool_watch::{
     ChangeKind, PoolKeeperId, PoolWatchLog,
     page::{self, Applied, Drain, Entry, PageSource, Position},
-    row_feed::{RowChangesOutcome, RowDelta, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor},
+    row_feed::{RowChangesOutcome, RowDelta, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor, matches_row_selections},
 };
+use rtdb_fold_persisted::row_deadlines::{FiredPosition, RowAddress};
 use rtdb_identity::capability::Target;
+use rtdb_log::head_feed::RowDueNotice;
 use rtdb_log::feed_key::FeedInterval;
 use rtdb_value::id::TableRef;
 use uuid::Uuid;
 
 use super::{*, subscription::store_interval};
+use super::super::sealed_changes;
 
 enum RowDrainError {
     Rescan,
@@ -67,6 +70,7 @@ fn wire_row_change(delta: RowDelta) -> proto::RowChange {
         cut: Some(proto::Cut { database_id, position: delta.position, time_micros: delta.time_micros }),
         ordinal: delta.ordinal,
         op: Some(op),
+        fired_pending: Vec::new(),
     }
 }
 
@@ -166,9 +170,32 @@ impl PoolWatch {
     }
 
     #[allow(clippy::too_many_arguments)]
+    async fn snapshot_row_changes(
+        &self, node: &NodeHeads, principal: &Principal, db: Uuid, page: rtdb_cell::pool_watch::row_feed::RowSnapshotPage,
+    ) -> Reply<Vec<proto::RowChange>> {
+        let mut rows = Vec::with_capacity(page.rows.len());
+        let Some(reader) = node.sealed_changes_reader.get().filter(|_| !page.rows.is_empty()) else {
+            return Ok(page.rows.into_iter().map(wire_row_change).collect());
+        };
+        let address = |delta: &RowDelta| RowAddress { table: delta.table.clone(), row_key: delta.row_key.clone() };
+        let (epoch, mut pending) = node.access.snapshot_row_dues(
+            reader, &self.pool, db, page.cut_position, page.rows.iter().map(address),
+        ).await.map_err(sealed_changes::sealed_error)?;
+        for delta in page.rows {
+            let fired = pending.remove(&address(&delta)).unwrap_or_default();
+            let mut wire = wire_row_change(delta);
+            for row in fired {
+                wire.fired_pending.push(self.wire_row_due(node, principal, db, epoch, row, None).await?);
+            }
+            rows.push(wire);
+        }
+        Ok(rows)
+    }
+
     async fn snapshot_page(
         &self,
         node: &NodeHeads,
+        principal: &Principal,
         grant: &VerifiedWorkloadGrant,
         capability: &CapabilityAdmission,
         ranges: &[FeedInterval],
@@ -222,10 +249,10 @@ impl PoolWatch {
             };
             row_databases.entry(db).or_insert(page.cut_position);
             let mut last_pushed: Option<(TableRef, Vec<u8>)> = None;
-            for delta in page.rows {
-                let table = delta.table.clone();
-                let key = delta.row_key.clone();
-                let wire = wire_row_change(delta);
+            let database_resume = page.resume.clone();
+            for wire in self.snapshot_row_changes(node, principal, db, page).await? {
+                let table = wire.table.as_ref().map(|table| TableRef::new(&table.schema, &table.name)).ok_or_else(incomplete)?;
+                let key = wire.row_key.to_vec();
                 let len = wire.encoded_len();
                 let field_bytes = 1 + prost::length_delimiter_len(len) + len;
                 if !row_changes.is_empty() && used_bytes.saturating_add(field_bytes) > CHANGE_BYTES {
@@ -248,7 +275,7 @@ impl PoolWatch {
                 last_pushed = Some((table, key));
                 row_changes.push(wire);
             }
-            if let Some(db_resume) = page.resume {
+            if let Some(db_resume) = database_resume {
                 next_resume = Some(proto::RowSnapshotResume {
                     database_id: Bytes::copy_from_slice(db.as_bytes()),
                     table: Some(proto::Table { schema: db_resume.table.schema, name: db_resume.table.table }),
@@ -269,6 +296,7 @@ impl PoolWatch {
             row_changes,
             snapshot_complete,
             snapshot_reset,
+            row_dues: Vec::new(),
         };
         Ok(ReadPage { page, full: !snapshot_complete })
     }
@@ -294,7 +322,7 @@ impl PoolWatch {
                 .sample_row_baseline(node, &log, &ranges, wire_intervals, request.row_selections, request.database_id)
                 .await?;
             return self
-                .snapshot_page(node, grant, &capability, &ranges, database, &selections, baseline, true)
+                .snapshot_page(node, principal, grant, &capability, &ranges, database, &selections, baseline, true)
                 .await;
         };
 
@@ -311,7 +339,7 @@ impl PoolWatch {
 
         if position.row_snapshot.is_some() {
             return self
-                .snapshot_page(node, grant, &capability, &ranges, database, &selections, position, false)
+                .snapshot_page(node, principal, grant, &capability, &ranges, database, &selections, position, false)
                 .await;
         }
 
@@ -319,6 +347,7 @@ impl PoolWatch {
         let prior_root_version = position.root_set_version;
         let mut row_databases = decode_row_databases(&position.row_databases)?;
         let mut row_changes: Vec<proto::RowChange> = Vec::new();
+        let mut row_dues = Vec::new();
         let mut used_bytes = 0usize;
         let mut read_any = false;
         let mut full = false;
@@ -333,7 +362,7 @@ impl PoolWatch {
                         )
                         .await?;
                     return self
-                        .snapshot_page(node, grant, &capability, &ranges, database, &selections, baseline, true)
+                        .snapshot_page(node, principal, grant, &capability, &ranges, database, &selections, baseline, true)
                         .await;
                 }
                 Err(error) => return Err(error),
@@ -350,10 +379,11 @@ impl PoolWatch {
                 &mut row_databases,
                 &mut row_changes,
                 &mut used_bytes,
+                &mut row_dues,
             );
             let drain = match page::drain(&mut sources, position.next_source, &mut context, |context, entry| {
                 Box::pin(async move {
-                    let (watch, log, reader, grant, capability, ranges, database, selections, row_databases, row_changes, used_bytes) = context;
+                    let (watch, log, reader, grant, capability, ranges, database, selections, row_databases, row_changes, used_bytes, row_dues) = context;
                     if !ranges.iter().any(|range| range.contains(entry.key())) {
                         return Ok::<_, RowDrainError>(Applied::Consumed);
                     }
@@ -372,6 +402,23 @@ impl PoolWatch {
                                 return Err(RowDrainError::Refusal(incomplete()));
                             }
                             match change.kind {
+                                ChangeKind::RowDue => {
+                                    let notice = RowDueNotice::decode(&change.detail).ok_or_else(incomplete)?;
+                                    let storage = node.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+                                    let key = FiredPosition { fired_at_millis: notice.fired_at_millis, event_id: notice.event_id };
+                                    let due = node.access.visible_row_due(storage, &watch.pool, db, key).await.map_err(sealed_changes::sealed_error)?;
+                                    let Some((epoch, row)) = due else { return Ok(Applied::Consumed); };
+                                    if !matches_row_selections(selections, &row.row.table, &row.row.row_key) {
+                                        return Ok(Applied::Consumed);
+                                    }
+                                    let wire = watch.wire_row_due(node, principal, db, epoch, row, Some((&change.shard, change.sequence))).await?;
+                                    let len = wire.encoded_len();
+                                    let bytes = 1 + prost::length_delimiter_len(len) + len;
+                                    if used_bytes.saturating_add(bytes) > CHANGE_BYTES { return Ok(Applied::PageFull); }
+                                    *used_bytes += bytes;
+                                    row_dues.push(wire);
+                                    Ok(Applied::Consumed)
+                                }
                                 ChangeKind::Restored => return Err(RowDrainError::Rescan),
                                 ChangeKind::Forked if !row_databases.contains_key(&db) => {
                                     let remaining = CHANGE_BYTES.saturating_sub(*used_bytes);
@@ -385,11 +432,10 @@ impl PoolWatch {
                                     if snap.resume.is_some() {
                                         return Err(RowDrainError::Rescan);
                                     }
-                                    let encoded: Vec<(proto::RowChange, usize)> = snap
-                                        .rows
+                                    let cut = snap.cut_position;
+                                    let encoded: Vec<(proto::RowChange, usize)> = watch.snapshot_row_changes(node, principal, db, snap).await?
                                         .into_iter()
-                                        .map(|delta| {
-                                            let wire = wire_row_change(delta);
+                                        .map(|wire| {
                                             let len = wire.encoded_len();
                                             let bytes = 1 + prost::length_delimiter_len(len) + len;
                                             (wire, bytes)
@@ -406,7 +452,7 @@ impl PoolWatch {
                                         *used_bytes += bytes;
                                         row_changes.push(wire);
                                     }
-                                    row_databases.insert(db, snap.cut_position);
+                                    row_databases.insert(db, cut);
                                     Ok(Applied::Consumed)
                                 }
                                 ChangeKind::Created => {
@@ -461,7 +507,7 @@ impl PoolWatch {
                         )
                         .await?;
                     return self
-                        .snapshot_page(node, grant, &capability, &ranges, database, &selections, baseline, true)
+                        .snapshot_page(node, principal, grant, &capability, &ranges, database, &selections, baseline, true)
                         .await;
                 }
                 Err(RowDrainError::Refusal(reason)) => return Err(reason),
@@ -529,6 +575,7 @@ impl PoolWatch {
             row_changes,
             snapshot_complete: true,
             snapshot_reset: false,
+            row_dues,
         };
         Ok(ReadPage { page, full })
     }

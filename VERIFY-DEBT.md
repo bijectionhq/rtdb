@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(adapter): deliver and read masked pending row deadlines` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-adapter-server pending_row_due`, `cargo test --locked -p rtdb-adapter-server row_prefix_pool_watch`, `cargo test --locked -p rtdb-identity row_due_ticket`, `cargo test --locked -p rtdb-host --features hosted --test sealed_changes pending_row_dues_survive_a_cold_owner`, and `cargo test --locked -p rtdb-format format_189_predates_pending_row_due_delivery`.
+
 - `feat(adapter): submit addressed row deadline edits with retry receipts` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx row_deadline_receipt`, `cargo test --locked -p rtdb-tx submit_frame`, `cargo test --locked -p rtdb-adapter-server addressed_row_deadline_edits`, `cargo test --locked -p rtdb-writer adapter`, and `cargo test --locked -p rtdb-format format_188_predates_row_deadline_submit_receipts`.
 
 - `feat(cell): fire row deadlines in the B8 timer queue` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell a_cold_timer_owner_reads_the_fired_index`, `cargo test --locked -p rtdb-cell registers::due` and `cargo test --locked -p rtdb-format format_187_predates_row_deadline_timers`.

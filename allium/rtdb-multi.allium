@@ -1848,6 +1848,15 @@ rule FireRowDeadlineSlot {
     ensures: RowDeadlineFiredPending(database, row, role, event_id) and RowDueNoticePublished(database, event_id)
 }
 
+rule ReadPendingRowDeadlines {
+    -- Row feed notices advance on independent head-shard progress, and a prefix snapshot includes pending slots of the visible selected rows.
+    -- The pending read pages the fired index by witnessed firing time and event identity, applying masking before selection.
+    -- Each delivered ticket binds the serving epoch, row address, deadline, event and edit generation.
+    -- During terminal retention the read serves the frozen index at the terminal cut and marks the page terminal.
+    when: RowDeadlineDeliveryRequested(database, selection)
+    ensures: VisiblePendingRowDeadlinesDelivered(database, selection)
+}
+
 rule RetireRowDeadlineIndexes {
     -- A terminal seal, including a split, removes the active slot root and records the frozen fired root in the same head CAS as the terminal cut.
     -- The exact decision at or below the terminal cut resolves an interrupted row-deadline append before the seal drops its reservation.

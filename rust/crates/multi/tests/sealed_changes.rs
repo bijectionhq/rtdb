@@ -498,3 +498,111 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     assert_eq!(after_rows.get(0).unwrap().key, b"child_kept");
     assert_eq!(after_rows.get(0).unwrap().value, Some(&b"ok"[..]));
 }
+
+#[tokio::test]
+async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
+    use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
+    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+    use rtdb_identity::capability::RowDueTicket;
+    use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
+    use rtdb_store::directory::registers::terminal::TerminalCause;
+    use rtdb_testkit::TestHostClock;
+    use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = TestCell::over(
+        Arc::new(MemoryStore::default()) as Arc<dyn rtdb_unit_store::ObjectStore>,
+        {
+            let clock = clock.clone();
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        },
+        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
+    );
+    let directory = Arc::new(MemoryStore::default());
+    let registers = Registers::new(directory.clone());
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    let pool = Pool::new("pool");
+    let due_key_bucket = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+    let due_replica_bucket = Arc::new(keyhome::MemoryKeyBucket::new("replica"));
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32])));
+    let due_keys = || DueSigningKeys::new("domain", "cell", "pool", due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone()).unwrap();
+    let signer = due_keys().stage(1).await.unwrap();
+    GrantRoots::new(directory, &TestHostClock).replace_due(&pool, signer.root()).await.unwrap();
+
+    let db = Db(Uuid::from_u128(31));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+    let mut writer = cell.writer(db.0, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let table = TableRef::new("public", "bytes");
+    let key = adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"seat") };
+    clock.store(120, Ordering::SeqCst);
+    writer.writes().adapter_submit(epoch, [4; 32], adapter::Submit {
+        database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
+        anchor: None,
+        retry_key: vec![9; 16], requested: Timestamp(120), guards: vec![], alternative: None,
+        ops: vec![adapter::Op::Put { key, value: Bytes::from_static(b"standing") }],
+    }).await.unwrap();
+    writer.flush_writer().park().await.unwrap();
+    drop(writer);
+
+    let log = logs.of(&pool).unwrap().database(db.0);
+    let memory = MemoryBudget::new(1 << 20);
+    let row = RowAddress { table, row_key: b"seat".to_vec() };
+    let fired_event = Uuid::from_u128(32);
+    let armed_event = Uuid::from_u128(33);
+    {
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+        let mut slots = Slots::default();
+        slots.edit("ready", Edit::Set { at_millis: 10 }, || fired_event).unwrap();
+        slots.edit("future", Edit::Set { at_millis: 20 }, || armed_event).unwrap();
+        let armed = index.stage_rows(RowDeadlineRoots::default(), [(row.clone(), slots)].into()).await.unwrap();
+        let before = log.compare_row_deadline_roots(log.head().await.unwrap(), armed).await.unwrap();
+        let (fired, _) = index.stage_fire(armed, row, "ready", fired_event, 10).await.unwrap().unwrap();
+        log.compare_row_deadline_roots(before, fired).await.unwrap();
+    }
+
+    let route = || {
+        let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, None, Cell::new("cell")));
+        heads.attach_pool_watch(pool.to_string(), &TestHostClock, GrantSource::new(registers.shared().clone(), pool.clone(), due_keys()));
+        heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
+        HeadsRoute(heads)
+    };
+    let request = proto::PendingRowDuesRequest {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1,
+    };
+    let principal = reader(&["orders"]).await;
+    let open = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap();
+    assert!(!open.terminal);
+    assert_eq!(open.dues.len(), 1);
+    let pending = &open.dues[0];
+    assert_eq!(pending.event_id.as_ref(), fired_event.as_bytes());
+    assert_eq!(pending.address.as_ref().unwrap().row_key.as_ref(), b"seat");
+    let ticket: RowDueTicket = serde_json::from_slice(&pending.ticket).unwrap();
+    assert!(ticket.verifies(&signer.root(), &ticket.claims, Timestamp(ticket.expires_at_micros - 1)));
+
+    let parked = log.head().await.unwrap();
+    let through = parked.value.recorded();
+    let children = vec![(Db(Uuid::from_u128(34)), [1; 32]), (Db(Uuid::from_u128(35)), [2; 32])];
+    let successors = children.iter().map(|(child, digest)| (log.sibling(child.0).db, *digest)).collect();
+    log.seal(parked.version, Next::End(Ending::Split { successors, expected_end: through })).await.unwrap();
+    let decision = TerminalDecision {
+        cause: TerminalCause::Split { children, source: None },
+        expected: TerminalCut { position: through.0, time_micros: Some(120) },
+        capture_digest: [9; 32], retain_for: 1_000,
+    };
+    let retain_until = Timestamp(1_000_000_000);
+    registers.shared().terminals().put_terminal(&Cell::new("cell"), db, None, &ScopedTerminalRecord {
+        pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Sealed(decision), retain_until: Some(retain_until),
+    }).await.unwrap();
+    cell.logs().log().lock().unwrap().set_time(500_000_000);
+    let frozen = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap();
+    assert!(frozen.terminal);
+    assert_eq!(frozen.through.unwrap().position, through.0);
+    assert_eq!(frozen.sealed.unwrap().kind, i32::from(proto::SealKind::Exact));
+    assert_eq!(frozen.dues.len(), 1);
+    assert_eq!(frozen.dues[0].event_id.as_ref(), fired_event.as_bytes());
+
+    cell.logs().log().lock().unwrap().set_time(retain_until.0 + 1_000_000);
+    assert!(matches!(route().bind(principal, None).pending_row_dues(request).await, Err(Reason::Gone(_))));
+}

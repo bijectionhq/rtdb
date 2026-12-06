@@ -2191,6 +2191,7 @@ async fn append_envelope_capability_returns_the_admission_contract() {
     let reply: proto::Capabilities = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));
     assert_eq!(reply.max_row_selections, crate::protocol::MAX_ROW_SELECTIONS);
+    assert_eq!(reply.max_row_deadlines, rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32);
     assert!(output.next().await.is_none());
 }
 

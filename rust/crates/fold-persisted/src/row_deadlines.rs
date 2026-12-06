@@ -165,6 +165,16 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(Some((roots, FiredRow { row, role: role.to_owned(), slot })))
     }
 
+    pub async fn fired_at(&self, root: Option<[u8; 32]>, position: FiredPosition) -> Result<Option<FiredRow>> {
+        let Some(root) = self.pages.root(root).await? else { return Ok(None) };
+        let key = position.key();
+        let rows = cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
+        let Some(row) = rows.first() else { return Ok(None); };
+        let fired: FiredRow = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+        if fired.position() != position { return Err(invalid("The fired address differs from its indexed position")); }
+        Ok(Some(fired))
+    }
+
     /// Visits the exact fired root in firing order. The visitor may stop once it has enough visible rows.
     pub async fn visit_fired(&self, root: Option<[u8; 32]>, after: Option<FiredPosition>, mut visit: impl FnMut(FiredRow) -> Result<bool> + Send)
         -> Result<()>

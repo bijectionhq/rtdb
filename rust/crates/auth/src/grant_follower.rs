@@ -4,7 +4,7 @@ use super::{CapabilityRoots, ROOT_SET_REFRESH, VerifiedWorkloadGrant};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_budget::runtime::HostClock,
-    rtdb_identity::capability::{Chain, DueSigner, GrantRootRotations, GrantRootSource, RootSet},
+    rtdb_identity::capability::{Chain, DueSigner, GrantRootRotations, GrantRootSource, RootSet, RowDueClaims, RowDueTicket},
 };
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
@@ -55,6 +55,17 @@ impl<S: GrantRootSource> RootFollower<S> {
     pub async fn issue_due(
         &self, cell: &str, pool: &str, database: [u8; 16], certificate: [u8; 32], now: Timestamp,
     ) -> Result<Chain> {
+        self.sign_due(|signer| signer.issue(cell, pool, database, certificate, now)).await
+    }
+
+    pub async fn issue_row_due(&self, claims: RowDueClaims, now: Timestamp) -> Result<RowDueTicket> {
+        if self.version() == 0 {
+            tokio::time::timeout(READ_TIMEOUT, self.refresh(Some(1))).await.map_err(|_| unavailable())??;
+        }
+        self.sign_due(|signer| signer.issue_row_due(claims, now)).await
+    }
+
+    async fn sign_due<T>(&self, sign: impl FnOnce(&DueSigner) -> Option<T> + Send) -> Result<T> {
         tokio::time::timeout(READ_TIMEOUT, async {
             let mut cached = self.signer.lock().await;
             let root = self.cached.due_root()?.ok_or_else(unavailable)?;
@@ -64,8 +75,7 @@ impl<S: GrantRootSource> RootFollower<S> {
                 *cached = Some(signer);
             }
             if self.cached.due_root()?.as_ref() != Some(&root) { return Err(unavailable()); }
-            cached.as_ref().and_then(|signer| signer.issue(cell, pool, database, certificate, now))
-                .ok_or_else(unavailable)
+            cached.as_ref().and_then(sign).ok_or_else(unavailable)
         }).await.map_err(|_| unavailable())?
     }
 

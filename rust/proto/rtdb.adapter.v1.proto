@@ -177,6 +177,57 @@ message RowDeadlineEdit {
   }
 }
 
+message RowDueEvent {
+  ServingScope scope = 1;
+  RowDeadlineAddress address = 2;
+  sint64 at_millis = 3;
+  bytes event_id = 4;
+  bytes edit_generation = 5;
+  bytes ticket = 6;
+  sint64 fired_at_millis = 7;
+  optional uint64 sequence = 8;
+  optional string range_shard = 9;
+}
+
+// rtdb.adapter.v1.pending_row_dues is a unary Exact read with no Arrow rows.
+message PendingRowDuesRequest {
+  bytes database_id = 1;
+  // An absent range selects every table and key. Omit the range table to select across tables.
+  KeyRange range = 2;
+  optional bytes continuation = 3;
+  // Zero selects the default page size of 64. Maximum 128.
+  uint32 limit = 4;
+}
+
+message PendingRowDuesReply {
+  bytes database_id = 1;
+  oneof outcome {
+    PendingRowDuesPage page = 2;
+    Refusal refusal = 3;
+  }
+}
+
+message PendingRowDuesPage {
+  Cut through = 1;
+  SealEvidence sealed = 2;
+  bool terminal = 3;
+  repeated RowDueEvent dues = 4;
+  oneof remainder {
+    bytes continuation = 5;
+    Empty complete = 6;
+  }
+}
+
+message PendingRowDuesCursor {
+  bytes selection_digest = 1;
+  bytes fired_root = 2;
+  uint64 through = 3;
+  uint64 writer_epoch = 4;
+  bool terminal = 5;
+  sint64 fired_at_millis = 6;
+  bytes event_id = 7;
+}
+
 message ArmedRowDeadline {
   sint64 at_millis = 1;
   bytes event_id = 2;
@@ -1083,6 +1134,8 @@ message RowChange {
     // Resulting counter value after an adapter counter update.
     sint64 counter = 9;
   }
+  // Fired deadlines still pending for this row in a prefix snapshot.
+  repeated RowDueEvent fired_pending = 10;
 }
 
 // rtdb.adapter.v1.feed_position. Unary, with no rows. Served by a node of pool.
@@ -1244,6 +1297,8 @@ message PoolWatchPage {
   bool snapshot_complete = 6;
   // True on the first page of a cold-start or CursorExpired selected prefix snapshot reset.
   bool snapshot_reset = 7;
+  // Incremental due notices in the order covered by the head-shard cursors.
+  repeated RowDueEvent row_dues = 8;
 }
 
 message PoolWatchChange {

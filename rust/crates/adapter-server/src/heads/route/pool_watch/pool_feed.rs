@@ -86,6 +86,7 @@ impl PoolFeedSubscriber {
                 || !page.changes.is_empty()
                 || !page.pool_lifecycle.is_empty()
                 || !page.row_changes.is_empty()
+                || !page.row_dues.is_empty()
                 || page.snapshot_reset
             {
                 return Ok(page);

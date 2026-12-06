@@ -392,6 +392,46 @@ impl Chain {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowDueClaims {
+    pub cell: String,
+    pub pool: String,
+    pub database: [u8; 16],
+    pub writer_epoch: u64,
+    pub table: rtdb_value::id::TableRef,
+    pub row_key: Vec<u8>,
+    pub purpose: String,
+    pub at_millis: i64,
+    pub fired_at_millis: i64,
+    pub event_id: [u8; 16],
+    pub edit_generation: [u8; 16],
+    pub certificate: Option<[u8; 32]>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowDueTicket {
+    pub claims: RowDueClaims,
+    pub root_version: u64,
+    pub expires_at_micros: i64,
+    pub signature: Vec<u8>,
+}
+
+impl RowDueTicket {
+    fn signing_bytes(&self) -> Option<Vec<u8>> {
+        let mut bytes = b"rtdb.adapter.v1/row-due-ticket\0".to_vec();
+        serde_json::to_writer(&mut bytes, &(&self.claims, self.root_version, self.expires_at_micros)).ok()?;
+        Some(bytes)
+    }
+
+    pub fn verifies(&self, root: &Root, claims: &RowDueClaims, now: Timestamp) -> bool {
+        self.claims == *claims && self.root_version == root.version && now.0 < self.expires_at_micros
+            && matches!(&root.definition.rule, RootRule::Single { key } if key.algorithm == Algorithm::Ed25519
+                && self.signing_bytes().is_some_and(|bytes| key.verify(&bytes, &self.signature)))
+    }
+}
+
 pub struct DueSigner {
     version: u64,
     key: Ed25519KeyPair,
@@ -411,6 +451,14 @@ impl DueSigner {
                 algorithm: Algorithm::Ed25519, public_key: self.key.public_key().as_ref().to_vec(),
             }},
         }}
+    }
+
+    pub fn issue_row_due(&self, claims: RowDueClaims, now: Timestamp) -> Option<RowDueTicket> {
+        let mut ticket = RowDueTicket {
+            claims, root_version: self.version, expires_at_micros: now.0.checked_add(DUE_TICKET_MICROS)?, signature: Vec::new(),
+        };
+        ticket.signature = self.key.sign(&ticket.signing_bytes()?).as_ref().to_vec();
+        Some(ticket)
     }
 
     pub fn issue(&self, cell: &str, pool: &str, database_id: [u8; 16], certificate: [u8; 32], now: Timestamp) -> Option<Chain> {

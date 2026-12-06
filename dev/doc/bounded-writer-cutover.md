@@ -659,6 +659,7 @@ The register of formats:
 | 187 | The adapter adds unary `rtdb.adapter.v1.sealed_changes` for paged, Exact changes reads over `(C, terminal]` on a terminally sealed database within its retention hold. Readers refuse format 186 stores. Upgrade adapter clients and nodes together. |
 | 188 | The pool's due queue accepts addressed row-deadline invitations with individual event subjects. Upgrade pool nodes together before enqueuing row deadlines. Readers refuse format 187 stores. |
 | 189 | Adapter Submit version 3 and adapter transaction records version 18 carry addressed row-deadline mutation receipts. Readers refuse version 2 frames, version 17 adapter records and format 188 stores. Upgrade clients and nodes before admitting row-deadline mutations. |
+| 190 | The adapter carries row-due events and signed tickets on row watch pages, pending dues on prefix snapshots, and Exact pending row due pages with bound continuations. Readers refuse format 189 stores. Upgrade clients and nodes before admitting row watches and pending row due reads. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

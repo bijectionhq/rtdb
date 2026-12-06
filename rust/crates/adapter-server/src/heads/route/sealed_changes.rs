@@ -13,7 +13,7 @@ impl NodeHeads {
 }
 
 impl BoundHeads {
-    async fn sealed_changes_pool(&self, id: uuid::Uuid) -> Reply<String> {
+    pub(super) async fn sealed_changes_pool(&self, id: uuid::Uuid) -> Reply<String> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -121,7 +121,7 @@ fn unsealable(database_id: &Bytes, position: u64) -> Reason {
     })
 }
 
-fn sealed_error(error: SealedChangesError) -> Reason {
+pub(super) fn sealed_error(error: SealedChangesError) -> Reason {
     use proto::refusal::{BasisRetired, RetiredCause};
     match error {
         SealedChangesError::HoldExpired => Reason::BasisRetired(BasisRetired {

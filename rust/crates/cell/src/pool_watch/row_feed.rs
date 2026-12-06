@@ -235,6 +235,26 @@ fn table_prefix_ranges(
     merged
 }
 
+pub(crate) async fn row_is_visible(
+    head: &CapturedHead, storage: &DatabaseFiles, row: &rtdb_fold_persisted::row_deadlines::RowAddress,
+) -> Result<bool> {
+    let current = head.cut();
+    read_capture::require_erasures_masked(head.fold(), current, [row.table.clone()]).await?;
+    let mut through = row.row_key.clone();
+    through.push(0);
+    let bounds = [(row.row_key.clone(), Some(through.clone()))];
+    let histories = storage.range_histories(head, current, &row.table, &bounds, ROW_FEED_READ_BYTES).await?;
+    let masks = rtdb_fold_persisted::read::masks(head.fold());
+    for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
+        if key != &row.row_key { continue; }
+        let history = mask_key_history(&masks, &row.table, events, None);
+        return Ok(history.unmasked.into_iter().filter(|event| event.system_from <= current.system_time)
+            .find(|event| event.valid_time.contains(current.system_time))
+            .is_some_and(|event| matches!(&event.operation, StoredOperation::Put(cells) if row_op_of_cells(cells).is_some())));
+    }
+    Ok(false)
+}
+
 fn row_op_of_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<RowOp> {
     match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
         (_, Some(Value::I64(counter))) => Some(RowOp::Counter(*counter)),

@@ -375,6 +375,17 @@ pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
     )
 }
 
+pub(super) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    if let Some(range) = &request.range {
+        if range.table.is_some() { table(range.table.as_ref())?; }
+        byte_range(&range.start, range.end.as_deref())?;
+    }
+    require(request.limit <= 128, "invalid pending row due page size")?;
+    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
+        "invalid pending row due continuation")
+}
+
 pub(super) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     table(request.table.as_ref())?;

@@ -21,6 +21,7 @@ use crate::lifecycle::refusal;
 use super::basis_bytes;
 
 mod pool_watch;
+mod row_deadlines;
 mod seal_history;
 mod sealed_changes;
 
@@ -141,6 +142,10 @@ impl HeadsBackend for BoundHeads {
 
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
         self.seal_history(request).await
+    }
+
+    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<proto::PendingRowDuesPage> {
+        self.read_pending_row_dues(request).await
     }
 
     async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::ChangeResponse> {

@@ -18,6 +18,9 @@ use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatch, PoolWatchLog};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
+mod row_deadlines;
+pub use row_deadlines::{PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingRowSelection};
+
 pub struct HeadAccess {
     registers: Registers,
     logs: Arc<dyn PoolLogs>,

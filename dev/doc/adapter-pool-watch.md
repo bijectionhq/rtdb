@@ -223,3 +223,22 @@ Each event includes its database id.
 Changed reports a committed cut, Rescoped reports new serving coordinates, Ended reports termination, and Rescan reports that the stream cannot continue from its cursor.
 Keep the latest resume cursor after processing the event and supply it on reconnection with the last processed cut.
 The server retains no durable subscriber state and a subscription leaves an idle database eligible to park.
+
+
+### Row deadlines
+
+An adapter Submit can edit a deadline on a physical byte row in the same append as its row mutations.
+The retained Submit receipt carries the event identity and edit generation for each armed deadline.
+A move or cancellation names the event currently in that slot.
+Deleting a row in Submit clears its slots at the deletion cut.
+
+The pool due runner advances a slot from Armed to FiredPending without waking the database.
+Incremental row feeds carry signed RowDue events on their head-shard continuations.
+A prefix snapshot includes pending events for each visible selected row.
+The signed ticket binds the serving epoch, table, row key, purpose, deadline, and event identity and generation.
+
+The unary Exact pending row due read serves the fired index in witnessed firing order, breaking ties by event identity.
+It applies erase and custody masking and supports an optional half-open key range and table selection.
+A continuation resumes after the last event on its page at the same fired index root and cut.
+A changed live cut or index root expires that continuation so the consumer can restart from the current pending view.
+A sealed database serves the frozen fired index at the terminal cut and marks the page terminal during its retention hold.

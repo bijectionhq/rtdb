@@ -46,6 +46,7 @@ pub enum Verb {
     Read,
     Changes,
     SealedChanges,
+    PendingRowDues,
     Hold,
     Unhold,
     Handoff,
@@ -97,6 +98,7 @@ impl Verb {
             b"rtdb.adapter.v1.read" => Some(Self::Read),
             b"rtdb.adapter.v1.changes" => Some(Self::Changes),
             b"rtdb.adapter.v1.sealed_changes" => Some(Self::SealedChanges),
+            b"rtdb.adapter.v1.pending_row_dues" => Some(Self::PendingRowDues),
             b"rtdb.adapter.v1.hold" => Some(Self::Hold),
             b"rtdb.adapter.v1.unhold" => Some(Self::Unhold),
             b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
@@ -369,6 +371,9 @@ pub trait HeadsBackend: Send + Sync + 'static {
     }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage>;
+    async fn pending_row_dues(&self, _request: proto::PendingRowDuesRequest) -> Outcome<proto::PendingRowDuesPage> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
     async fn sealed_changes(&self, _request: proto::SealedChangesRequest) -> Outcome<ChangeResponse> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
@@ -396,6 +401,9 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { (**self).seals_after(request).await }
+    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Outcome<proto::PendingRowDuesPage> {
+        (**self).pending_row_dues(request).await
+    }
     async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Outcome<ChangeResponse> { (**self).sealed_changes(request).await }
     async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Outcome<proto::ForkFilterOpening> {
         (**self).fork_filter_opening(request).await
@@ -545,7 +553,7 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
-    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::ForkFilterOpening
+    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
         | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes)
     {
         return Err(Status::unimplemented("expected an adapter directory read"));
@@ -556,6 +564,7 @@ pub fn heads_exchange(
             Verb::ConfirmScopes => confirm_scopes(&backend, frame, &options).await,
             Verb::SealsAfter => seals_after(&backend, frame, &options).await,
             Verb::SealedChanges => sealed_changes(&backend, frame, &options).await,
+            Verb::PendingRowDues => pending_row_dues(&backend, frame, &options).await,
             Verb::ForkFilterOpening => fork_filter_opening(&backend, frame, &options).await,
             Verb::GrantRoots => grant_roots(&backend, frame, &options).await,
             Verb::Capabilities => capabilities(frame, &options),
@@ -588,7 +597,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -1008,7 +1017,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::ForkFilterOpening | Verb::GrantRoots
+        Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
@@ -1298,6 +1307,20 @@ async fn seals_after(
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
     encode_frame(proto::SealsAfterReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+async fn pending_row_dues(
+    backend: &impl HeadsBackend, frame: FlightData, options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::pending_row_dues_reply::Outcome;
+    let request: proto::PendingRowDuesRequest = decode_control(frame)?;
+    validate::pending_row_dues(&request)?;
+    let database_id = request.database_id.clone();
+    let outcome = match backend.pending_row_dues(request).await {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(proto::PendingRowDuesReply { database_id, outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn sealed_changes(

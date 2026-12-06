@@ -102,6 +102,13 @@ impl NodeHeads {
 }
 
 impl PoolWatch {
+    pub(super) async fn sign_row_due(&self, claims: rtdb_identity::capability::RowDueClaims)
+        -> Reply<Bytes>
+    {
+        let ticket = self.roots.issue_row_due(claims, (&self.clock).now()).await.map_err(|error| refusal(&error))?;
+        serde_json::to_vec(&ticket).map(Bytes::from).map_err(|_| incomplete())
+    }
+
     pub(super) async fn position(
         &self, node: &NodeHeads, principal: &Principal, request: proto::FeedPositionRequest,
     ) -> Reply<proto::PoolWatchPosition> {
@@ -240,6 +247,7 @@ impl PoolWatch {
                 row_changes: Vec::new(),
                 snapshot_complete: false,
                 snapshot_reset: false,
+                row_dues: Vec::new(),
             };
             Ok(ReadPage { page, full })
         })
