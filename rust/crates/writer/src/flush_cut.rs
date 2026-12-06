@@ -19,6 +19,7 @@ use rtdb_unit_store::unit_name::UnitName;
 use rtdb_columnar::object_keys::legacy_database_id;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
+use rtdb_format::log_record::shard::places_part;
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, position::{TxId, Pos}, value::Value},
@@ -113,6 +114,10 @@ pub async fn flush_cut(
             "The frozen cut precedes a table's flushed position",
         ));
     }
+    // A shard flushing some places names its placed tables' level-0 files by the places' common prefix (SHARD-v1 §11
+    // F7). A catalog owning every place, the one shard of a database of one shard, and every table not placed keep the
+    // empty partition.
+    let places = catalog.places().map(places_part).unwrap_or_default();
     let mut names = FreshNames::new();
     let mut publications = Vec::new();
     for (table, live) in tables {
@@ -121,8 +126,9 @@ pub async fn flush_cut(
             continue;
         }
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
+        let part = if catalog.table_catalog().placement(table).is_home() { Vec::new() } else { places.clone() };
         let file = write_l0(
-            live, through, &stores.publication(table), memory, seed, &mut names,
+            live, part, through, &stores.publication(table), memory, seed, &mut names,
         )
         .await?;
         let publication = Publication {
@@ -192,8 +198,10 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
     Ok(live)
 }
 
+/// `part` is the trie partition every row of `live` falls in: empty but for a shard flushing placed rows.
 pub(crate) async fn write_l0(
     live: &LiveTable,
+    part: Vec<u8>,
     through: Pos,
     store: &Arc<dyn ObjectStore>,
     memory: &Arc<MemoryBudget>,
@@ -201,7 +209,7 @@ pub(crate) async fn write_l0(
     names: &mut FreshNames,
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
-    let trie = TrieKey::l0(through)?;
+    let trie = TrieKey::l0_in(part, through)?;
     let temporary = tempfile::NamedTempFile::new().map_err(io_error)?;
     let handle = temporary.reopen().map_err(io_error)?;
     let mut writer = None;
@@ -603,6 +611,54 @@ mod tests {
                 last: Some(1),
             })
         );
+    }
+
+    #[tokio::test]
+    async fn a_shard_names_its_placed_tables_level_0_files_by_its_places_and_one_shard_names_none() {
+        use rtdb_fold_persisted::HeadState;
+        use rtdb_fold_persisted::live::TransactionBuffer;
+        use rtdb_fold_persisted::pages::PageCache;
+        use rtdb_fold_persisted::meta::FoldMeta;
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_testkit::memory_store::MemoryStore;
+        use {rtdb_value::{id::{PlacementClass, TableRef}, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 24);
+        let head = HeadState::empty(
+            DatabaseId([3; 32]),
+            FoldMeta::new([2; 16]),
+            &store,
+            PageCache::new(Arc::clone(&memory)),
+            TrieConfig::default(),
+            rtdb_testkit::keys::lineage_keys(),
+        );
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let (placed, home) = (TableRef::new("a", "accounts"), TableRef::new("a", "documents"));
+        let mut tx = TransactionBuffer::new(head.snapshot.clone(), key, Arc::clone(&memory)).unwrap();
+        for table in [&placed, &home] {
+            tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
+        }
+        let staged = tx.stage().unwrap();
+        let frozen = head.live().apply(&staged).unwrap().freeze(key).unwrap();
+        let tables = staged.register_tables(head.snapshot.table_catalog()).unwrap()
+            .with_placement(&placed, &PlacementClass::PlaceBy { column: "_id".into() }).unwrap();
+        let one = head.catalog.with_allocations_of(&tables).unwrap();
+        let stores = |_: &TableRef| Arc::clone(&store);
+        let parts = |records: &[PublishRecord], catalog: &BoundedCatalog| records.iter().map(|record| {
+            let key = record.wire().outputs[0].trie_key.as_deref().unwrap().parse::<TrieKey>().unwrap();
+            (catalog.published_table(record).unwrap().clone(), key.part().to_vec())
+        }).collect::<BTreeMap<_, _>>();
+
+        let records = flush_cut(&frozen, Pos(1), &one, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
+        assert!(parts(&records, &one).values().all(Vec::is_empty), "a catalog owning every place names no partition");
+
+        let shard = one.with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }])).unwrap();
+        let records = flush_cut(&frozen, Pos(1), &shard, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
+        let parts = parts(&records, &shard);
+        assert_eq!(parts[&placed], vec![1, 0]);
+        assert!(parts[&home].is_empty(), "a table not placed keeps the empty partition");
+        assert!(parts[&batches_table()].is_empty(), "the stream-local batch table is never placed");
     }
 
     #[test]

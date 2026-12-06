@@ -272,7 +272,10 @@ impl TrieKey {
     pub fn with_epoch(self, epoch: u64) -> Self { Self { epoch, ..self } }
     pub fn epoch(&self) -> u64 { self.epoch }
 
-    pub fn l0(through: Pos) -> Result<Self> { Self::new(0, None, Vec::new(), through) }
+    pub fn l0(through: Pos) -> Result<Self> { Self::l0_in(Vec::new(), through) }
+    /// The key of a level-0 file all of whose rows fall in the trie partition `part`: a shard flushing placed rows names
+    /// its places' common prefix (SHARD-v1 §11 F7), and every other flush the empty partition, as [`TrieKey::l0`] does.
+    pub fn l0_in(part: Vec<u8>, through: Pos) -> Result<Self> { Self::new(0, None, part, through) }
     pub fn level(&self) -> i64 { self.level }
     pub fn recency(&self) -> Option<CivilDate> { self.recency }
     pub fn part(&self) -> &[u8] { &self.part }

@@ -114,7 +114,7 @@ impl Forks<'_> {
             ).await?;
             if rows.row_count() == 0 { continue; }
             let (keys, output) = self.database.options.units.publication(tag.clone());
-            let file = crate::flush_cut::write_l0(&rows, through, &output, memory, head.snapshot.stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
+            let file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot.stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }

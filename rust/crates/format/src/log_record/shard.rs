@@ -34,6 +34,33 @@ pub enum PlaceRange {
     Prefixes { start: [u8; 4], end: Option<[u8; 4]> },
 }
 
+impl PlaceRange {
+    /// The trie partition every placed iid of the range falls in (SHARD-v1 §8, §11 F7): the longest base-four path, two
+    /// bits a level from the most significant, that every prefix in `[start, end)` starts with. `Home`'s, and an empty
+    /// range's, is empty.
+    pub fn part(&self) -> Vec<u8> {
+        let Self::Prefixes { start, end } = self else { return Vec::new() };
+        let first = u32::from_be_bytes(*start);
+        let last = end.map_or(Some(u32::MAX), |end| u32::from_be_bytes(end).checked_sub(1));
+        let Some(last) = last.filter(|&last| last >= first) else { return Vec::new() };
+        let digit = |prefix: u32, level: u32| ((prefix >> (30 - 2 * level)) & 3) as u8;
+        (0..16).map(|level| (digit(first, level), digit(last, level))).take_while(|(low, high)| low == high).map(|(low, _)| low).collect()
+    }
+}
+
+/// The trie partition a shard owning `places` flushes its placed tables' level-0 files under: the longest path every
+/// range's [`PlaceRange::part`] starts with. A shard owning `Home` or nothing flushes under the empty path, as the one
+/// shard of a database of one shard does.
+pub fn places_part(places: &[PlaceRange]) -> Vec<u8> {
+    let mut parts = places.iter().map(PlaceRange::part);
+    let Some(mut common) = parts.next() else { return Vec::new() };
+    for part in parts {
+        let shared = common.iter().zip(&part).take_while(|(left, right)| left == right).count();
+        common.truncate(shared);
+    }
+    common
+}
+
 /// One key a cross-shard transaction may write on a participant: an iid of the table with catalog oid `table_oid`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HoldKey {
@@ -134,5 +161,43 @@ impl ShardRecord {
     /// The refusal a database of one stream gives this record, wherever it would write, replay or fold it.
     pub fn unsupported(&self) -> Anomaly {
         Anomaly::unsupported(SHARD_RECORD_UNSUPPORTED, format!("A shard {} record is not supported at N = 1", self.name()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_range_s_part_is_the_base_four_path_every_prefix_in_it_shares() {
+        assert!(PlaceRange::Home.part().is_empty());
+        let quarter = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) };
+        assert_eq!(quarter.part(), vec![1]);
+        let sixteenth = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) };
+        assert_eq!(sixteenth.part(), vec![1, 0]);
+        let one = PlaceRange::Prefixes { start: [0x1b, 0, 0, 0xe4], end: Some([0x1b, 0, 0, 0xe5]) };
+        assert_eq!(one.part(), vec![0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 3, 2, 1, 0], "one place is its whole prefix");
+        let top = PlaceRange::Prefixes { start: [0xc0, 0, 0, 0], end: None };
+        assert_eq!(top.part(), vec![3]);
+        let straddling = PlaceRange::Prefixes { start: [0x3f, 0, 0, 0], end: Some([0x41, 0, 0, 0]) };
+        assert!(straddling.part().is_empty());
+        assert!(PlaceRange::Prefixes { start: [1, 0, 0, 0], end: Some([1, 0, 0, 0]) }.part().is_empty(), "an empty range");
+
+        assert!(places_part(&[]).is_empty());
+        assert_eq!(places_part(&[sixteenth.clone()]), vec![1, 0]);
+        assert_eq!(places_part(&[sixteenth, quarter.clone()]), vec![1]);
+        assert!(places_part(&[quarter, PlaceRange::Home]).is_empty());
+    }
+
+    #[test]
+    fn a_level_0_key_names_its_places_partition_and_home_s_is_today_s() {
+        use rtdb_columnar::object_keys::TrieKey;
+        use rtdb_value::position::Pos;
+        let sixteenth = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) };
+        let key = TrieKey::l0_in(sixteenth.part(), Pos(5)).unwrap();
+        assert_eq!(key.part(), &[1, 0][..]);
+        assert_eq!(key.level(), 0);
+        assert_eq!(key.to_string().parse::<TrieKey>().unwrap(), key);
+        assert_eq!(TrieKey::l0_in(PlaceRange::Home.part(), Pos(5)).unwrap(), TrieKey::l0(Pos(5)).unwrap());
     }
 }
