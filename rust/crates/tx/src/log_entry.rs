@@ -299,7 +299,7 @@ mod tests {
 
     fn root_publish() -> Record {
         Record::RootPublish(rtdb_budget::kernel::RootPublish {
-            through: rtdb_value::position::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
+            frontier: rtdb_value::position::Version(1), through: rtdb_value::position::Lsn(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_value::timestamp::Timestamp(4),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,

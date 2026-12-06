@@ -122,7 +122,7 @@ impl ForkRoot {
 
     pub fn catalog_root(&self) -> rtdb_budget::kernel::ObjectRef {
         rtdb_budget::kernel::ObjectRef {
-            name: crate::pages::root_name(crate::pages::database_id(self.catalog_owner()), rtdb_value::position::Pos(self.at)),
+            name: crate::pages::root_name(crate::pages::database_id(self.catalog_owner()), rtdb_value::position::Lsn(self.at)),
             digest: self.filtered.as_ref().map_or(self.root, |image| image.digest),
         }
     }
@@ -791,13 +791,13 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::sync::Arc;
 
-    use rtdb_value::position::Pos;
+    use rtdb_value::position::Version;
 
     use super::*;
 
     fn root_publish(through: u64) -> RootPublish {
         RootPublish {
-            through: Pos(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
+            frontier: Version(through), through: rtdb_value::position::Lsn(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,

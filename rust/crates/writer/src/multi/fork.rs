@@ -121,7 +121,7 @@ impl Forks<'_> {
         let meta = head.meta.materialized_through(fork.at);
         let catalog = catalog.with_fold_meta(&meta)?;
         let (keys, output) = self.database.options.units.publication(tag);
-        let (root, _) = write_root(&catalog, &empty, through, &output).await?;
+        let (root, _) = write_root(&catalog, &empty, rtdb_value::position::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         let at = rtdb_log::segment_log::next(Lsn(fork.at))?;
         let (filter_digest, sealed_filter) = self.database.options.domain_storage

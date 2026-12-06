@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
-use rtdb_value::{zone::ZoneId, position::Pos};
+use rtdb_value::{zone::ZoneId, position::{Lsn, Pos, Version}};
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];
@@ -232,9 +232,13 @@ impl<V> Batch<V> {
     }
 }
 
+/// A catalog root's publication (SHARD-v1 §8). It has two coordinates, equal in aligned mode with offset 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootPublish {
-    pub through: Pos,
+    /// The version the root covers: what readers, image completeness and the live index compare against.
+    pub frontier: Version,
+    /// The log position of the record the root covers: the root's object name, where replay resumes, and what trim uses.
+    pub through: Lsn,
     pub root: Digest,
     pub codec: u64,
     pub chain: Digest,

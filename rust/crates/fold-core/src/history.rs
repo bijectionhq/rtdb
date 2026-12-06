@@ -300,7 +300,8 @@ mod tests {
                 },
                 stored: StoredEntry {
                     entry: Entry::<()>::RootPublish(RootPublish {
-                        through,
+                        frontier: rtdb_value::position::Version(through),
+                        through: rtdb_value::position::Lsn(through),
                         root: [2; 32],
                         codec: 4,
                         chain,
@@ -314,15 +315,15 @@ mod tests {
             })
         };
         assert_eq!(
-            root_publish(Pos(0), state.cursor().chain()).decide(state.cursor()),
+            root_publish(0, state.cursor().chain()).decide(state.cursor()),
             Decision::Apply
         );
         assert_eq!(
-            root_publish(Pos(1), state.cursor().chain()).decide(state.cursor()),
+            root_publish(1, state.cursor().chain()).decide(state.cursor()),
             Decision::Regressed
         );
         assert_eq!(
-            root_publish(Pos(0), [9; 32]).decide(state.cursor()),
+            root_publish(0, [9; 32]).decide(state.cursor()),
             Decision::Regressed
         );
     }

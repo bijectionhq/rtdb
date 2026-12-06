@@ -1,6 +1,6 @@
 use bytes::{BufMut, Bytes};
 use prost::Message;
-use {rtdb_value::{error::Result, position::Pos}, crate::term::{Term, TermSequence}, rtdb_budget::kernel::{RootPublish, Header, Removed}};
+use {rtdb_value::{error::Result, position::{Lsn, Pos, Version}}, crate::term::{Term, TermSequence}, rtdb_budget::kernel::{RootPublish, Header, Removed}};
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
@@ -297,6 +297,10 @@ impl TryFrom<RootPublish> for proto::CheckpointPublish {
     type Error = rtdb_value::error::Anomaly;
 
     fn try_from(root_publish: RootPublish) -> Result<Self> {
+        // The record carries one coordinate until a split stream's frontier gets its own field (SHARD-v1 §11 F6).
+        if root_publish.frontier != Version(root_publish.through.0) {
+            return Err(super::invalid("Checkpoint publication's frontier is not its covered position"));
+        }
         Ok(Self {
             through: Some(root_publish.through.0),
             root: Some(root_publish.root.to_vec()),
@@ -327,7 +331,8 @@ impl TryFrom<proto::CheckpointPublish> for RootPublish {
             return Err(super::invalid("Checkpoint writer history floor exceeds its covered position"));
         }
         Ok(Self {
-            through: Pos(through),
+            frontier: Version(through),
+            through: Lsn(through),
             root: digest(wire.root)?,
             codec: wire.codec.ok_or_else(missing)?,
             chain: digest(wire.chain)?,
@@ -500,7 +505,8 @@ mod tests {
     #[test]
     fn envelope_chained_publication_binds_the_empty_cut_and_all_three_digests() {
         let root_publish = RootPublish {
-            through: Pos(0),
+            frontier: Version(0),
+            through: Lsn(0),
             root: [1; DIGEST_LENGTH],
             codec: u64::MAX,
             chain: [4; DIGEST_LENGTH],
@@ -552,6 +558,8 @@ mod tests {
         assert!(RootPublish::try_from(before_writer_history).is_err());
         let past_through = proto::CheckpointPublish { writer_history_floor: Some(1), ..wire.clone() };
         assert!(RootPublish::try_from(past_through).is_err());
+        let split = RootPublish { frontier: Version(1), ..RootPublish::try_from(wire.clone()).unwrap() };
+        assert!(proto::CheckpointPublish::try_from(split).is_err());
         let format_114 = proto::CheckpointPublish { reader_lease_floor: None, ..wire.clone() };
         assert!(RootPublish::try_from(proto::CheckpointPublish::decode(format_114.encode_to_vec().as_slice()).unwrap()).is_err());
         assert!(

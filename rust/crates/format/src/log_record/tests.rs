@@ -180,7 +180,8 @@ fn files() -> Vec<crate::log::proto::publication::File> {
 
 fn root_publish() -> kernel::RootPublish {
     kernel::RootPublish {
-        through: Pos(8),
+        frontier: rtdb_value::position::Version(8),
+        through: rtdb_value::position::Lsn(8),
         root: [1; 32],
         codec: 2,
         chain: [3; 32],

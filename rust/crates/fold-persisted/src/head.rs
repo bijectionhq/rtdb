@@ -572,11 +572,11 @@ mod tests {
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let bare = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        let bare = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::position::Lsn(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::position::Lsn(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
         let cache = PageCache::new(MemoryBudget::new(1 << 20));

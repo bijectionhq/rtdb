@@ -507,7 +507,7 @@ impl Committed {
 
     /// The position through which the opened root already holds every record's effect.
     fn rooted_through(&self) -> Option<u64> {
-        self.root.as_ref().map(|root| root.root_publish.through.0)
+        self.root.as_ref().map(|root| root.root_publish.frontier.0)
     }
 
     pub fn retained_bytes(&self) -> Option<u64> {
@@ -838,9 +838,12 @@ impl Committed {
                     let republished = self.root_publishes.as_ref().is_some_and(|(_, newest)| newest.names_root_of(root_publish));
                     // A data root is the state at its cut's tip: the catalog with the cut's publications, and the fold
                     // metadata frozen there. A catalog-only root is the state after the record before its publication.
-                    let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.through.0 == cut.through()).cloned();
-                    if !republished && cut.is_none() && root_publish.through.0 != self.stream.version(lsn)?.0 - 1 {
+                    let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.frontier.0 == cut.through()).cloned();
+                    if !republished && cut.is_none() && root_publish.through.0 != lsn.0 - 1 {
                         return Err(invalid("The publication names a position other than the one its root covers"));
+                    }
+                    if root_publish.frontier != self.stream.version(Lsn(root_publish.through.0))? {
+                        return Err(invalid("The publication's frontier is not the version of the record its root covers"));
                     }
                     // The floor trails the root by the window its own image folded, which is what a replica opening
                     // from it reads.
@@ -868,7 +871,7 @@ impl Committed {
                     {
                         return Err(invalid("The re-publication changes its root’s system time or reader lease floor"));
                     }
-                    if !self.transactions.head().live().tables_through(rtdb_value::position::TxId(i64::try_from(root_publish.through.0)
+                    if !self.transactions.head().live().tables_through(rtdb_value::position::TxId(i64::try_from(root_publish.frontier.0)
                         .map_err(|_| invalid("A published position exceeds the transaction id range"))?)).is_empty()
                     {
                         return Err(invalid("The published root covers live rows no file it names holds"));

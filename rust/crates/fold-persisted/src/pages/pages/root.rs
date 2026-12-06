@@ -396,7 +396,7 @@ impl BoundedCatalog {
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
     /// names each by the digest storing it gives.
-    pub fn write_delta(&self, since: &BoundedCatalog, through: Pos) -> Result<CatalogDelta> {
+    pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::position::Lsn) -> Result<CatalogDelta> {
         if since.root.database_id != self.root.database_id || since.root.next_page > self.root.next_page {
             return Err(Anomaly::incorrect("rtdb.catalog/delta-base", "A catalog delta must start from an earlier image of the same catalog"));
         }

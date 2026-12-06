@@ -53,7 +53,8 @@ fn seeded_checkpoint_envelopes() {
             absorbs_erase: (seed % 3 == 0).then_some(kernel::Pos(lower)), horizon: None,
         }, files).unwrap();
         let root_publish = Record::RootPublish(kernel::RootPublish {
-            through: kernel::Pos(seed | 1),
+            frontier: rtdb_value::position::Version(seed | 1),
+            through: rtdb_value::position::Lsn(seed | 1),
             root: std::array::from_fn(|_| random(&mut state) as u8),
             codec: seed % 4,
             chain: std::array::from_fn(|_| random(&mut state) as u8),

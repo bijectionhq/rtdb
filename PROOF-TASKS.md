@@ -1154,3 +1154,11 @@ No prover runs until the final pass: a written task names its checker command in
   At N = 1 every other record folds exactly as before.
 - maps-to: SHARD-v1 §11 F9 ("replay and fold refuse each reserved kind at N = 1").
 - mutation-controls: fold the header witness before the refusal, reserve the position before refusing in `append_group`, or classify a shard record as non-masking instead of refusing it.
+
+## SHARD-v1 F1: `image_complete` against a root's frontier
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/pages/pages/tables.rs` (`TableTries::image_complete`, now `frontier`), `rust/crates/fold-core/src/install.rs` (`image_complete`), `rust/crates/budget/src/kernel.rs` (`RootPublish { frontier: Version, through: Lsn }`), callers `rust/crates/writer/src/multi/flush.rs` (`park_as`, `publish_catalog`), `verification/rtdb/RTDB/Repr/Flush.lean` (`imageComplete`).
+- obligation: `image_complete` compares versions only: `last_write ≤ flushed ≤ frontier`, where `frontier` is the root's version and never its log position `through`. Type the Lean `imageComplete` bound as a version, and prove `announce_image_covers_prefix` with the history filtered by version. In aligned mode `frontier = through + d`, and with `d = 0` the existing theorem is the instance.
+- maps-to: SHARD-v1 §8 and §11 F1 (engine audit A7); `dev/doc/db.allium` root publication.
+- mutation-controls: pass the root's `through` with a nonzero offset (`frontier = through + d`, `d > 0`, a table flushed at `frontier`), which must be judged complete; compare `flushed ≤ through` under that offset, which must fail.

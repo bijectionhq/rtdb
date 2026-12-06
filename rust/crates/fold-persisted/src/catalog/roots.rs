@@ -137,7 +137,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
         return Err(InstallRefusal::FormatUnsupported { floor: FormatFloor::READ }.anomaly(root_publish.codec));
     }
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
-    let tx_id = i64::try_from(root_publish.through.0).map(TxId)
+    let tx_id = i64::try_from(root_publish.frontier.0).map(TxId)
         .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
     let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
@@ -154,7 +154,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     {
         return Err(refused(&"the installed catalog does not match its publication"));
     }
-    if head.meta.head().basis.position() > root_publish.through.0 {
+    if head.meta.head().basis.position() > root_publish.frontier.0 {
         return Err(refused(&"the installed fold metadata runs past the position its root covers"));
     }
     Ok(catalogs.following(head))
@@ -168,7 +168,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
-    let name = root_name(database_id(parent), Pos(pin.at));
+    let name = root_name(database_id(parent), rtdb_value::position::Lsn(pin.at));
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
         .map_err(|error| match error.category {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
@@ -270,7 +270,7 @@ pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
-    through: Pos,
+    through: rtdb_value::position::Lsn,
     store: &Arc<dyn ObjectStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
@@ -348,7 +348,7 @@ mod tests {
     async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
+        let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, rtdb_value::position::Lsn(at), &catalogs.store).await.unwrap();
         ForkPin { at, root: root.digest, cap: None }
     }
 

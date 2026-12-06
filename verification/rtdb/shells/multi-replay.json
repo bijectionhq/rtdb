@@ -39,7 +39,7 @@
       ],
       "require": {
         "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install\\(.*?if head\\.catalog\\.top_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\.fold_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err",
-        "root metadata stops at the position its publication covers": "if\\s+head\\.meta\\.head\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+root_publish\\.through\\.0\\s+\\{"
+        "root metadata stops at the position its publication covers": "if\\s+head\\.meta\\.head\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+root_publish\\.frontier\\.0\\s+\\{"
       }
     },
     {

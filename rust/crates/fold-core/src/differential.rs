@@ -124,7 +124,8 @@ fn install_sum(through: u64, tail: u64) -> u64 {
     }
     let base = capture(folded.cursor()).into_anchor();
     let root_publication = RootPublish {
-        through: Pos(through),
+        frontier: rtdb_value::position::Version(through),
+        through: rtdb_value::position::Lsn(through),
         root: [21; 32],
         codec: 4,
         chain: base.chain,

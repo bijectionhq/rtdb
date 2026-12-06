@@ -4108,7 +4108,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         rtdb_unit_store::root_registry::register_roots(cell.store.as_ref(), db_id, epoch.0, vec![(root_publish.through.0, root_publish.root)], None, Vec::new(), 0)
             .await.unwrap();
         let root = rtdb_budget::kernel::ObjectRef {
-            name: rtdb_fold_persisted::pages::root_name(rtdb_fold_persisted::pages::database_id(db_id), rtdb_value::position::Pos(root_publish.through.0)),
+            name: rtdb_fold_persisted::pages::root_name(rtdb_fold_persisted::pages::database_id(db_id), root_publish.through),
             digest: root_publish.root,
         };
         let names = rtdb_keys::lineage::ObjectNameKey::derive(&secret).unwrap();

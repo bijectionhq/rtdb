@@ -167,9 +167,10 @@ impl BoundedCatalog {
         self.tables.get(table).map(|slot| slot.scalars.floor)
     }
 
-    /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `through`.
-    pub fn image_complete(&self, through: Pos) -> bool {
-        self.tables.0.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= through)
+    /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `frontier`, the
+    /// version the root covers.
+    pub fn image_complete(&self, frontier: Pos) -> bool {
+        self.tables.0.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= frontier)
     }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }

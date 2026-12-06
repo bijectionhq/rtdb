@@ -36,7 +36,7 @@ use rtdb_store::ObjectStore;
 use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::trie::FileMeta;
 use {
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::Pos},
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{Lsn, Pos}},
     rtdb_keys::lineage::ObjectNameKey,
     rtdb_budget::kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Src},
 };
@@ -91,7 +91,7 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 }
 
 /// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
-pub fn root_name(database_id: DatabaseId, through: Pos) -> ObjectName { ObjectName { database_id, seq: TOP_PAGE_SEQ | through.0 } }
+pub fn root_name(database_id: DatabaseId, through: Lsn) -> ObjectName { ObjectName { database_id, seq: TOP_PAGE_SEQ | through.0 } }
 
 /// The database id a database's catalog pages are named under.
 pub fn database_id(database: uuid::Uuid) -> DatabaseId {
@@ -103,7 +103,7 @@ pub fn database_id(database: uuid::Uuid) -> DatabaseId {
 
 /// The top page address and digest recorded for a database root.
 pub fn root_ref(db_id: uuid::Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
-    ObjectRef { name: root_name(database_id(db_id), Pos(through)), digest }
+    ObjectRef { name: root_name(database_id(db_id), Lsn(through)), digest }
 }
 
 /// What one catalog image reaches that a later one does not (`retired_*`), and the reverse (`added_*`), from
@@ -1048,10 +1048,10 @@ mod tests {
     /// Writes `catalog`'s root as a writer does: its sketch pages first, then the delta since `since`.
     async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<dyn ObjectStore>) -> ObjectRef {
         let catalog = &catalog.with_sealed_sketches(store.as_ref()).await.unwrap();
-        let delta = catalog.write_delta(since, catalog.at()).unwrap();
+        let delta = catalog.write_delta(since, Lsn(catalog.at().0)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         assert_eq!(delta.top, catalog.top_digest().unwrap());
-        assert_eq!(delta.root().unwrap().name, root_name(catalog.database_id(), catalog.at()));
+        assert_eq!(delta.root().unwrap().name, root_name(catalog.database_id(), Lsn(catalog.at().0)));
         delta.root().unwrap()
     }
 
@@ -1208,8 +1208,8 @@ mod tests {
         let first = empty.step(Pos(2), &publish(100, Pos(1), Some((Pos(0), Pos(1))), vec![])).unwrap();
         let replaced = first.step(Pos(3), &publish(101, Pos(2), None, vec![output(100).name])).unwrap();
         for (delta, sequence) in [
-            (first.write_delta(&empty, Pos(1)).unwrap(), 100),
-            (replaced.write_delta(&first, Pos(2)).unwrap(), 101),
+            (first.write_delta(&empty, Lsn(1)).unwrap(), 100),
+            (replaced.write_delta(&first, Lsn(2)).unwrap(), 101),
         ] {
             let root = delta.root().unwrap();
             let graph = delta.life_edges().unwrap();
@@ -1227,8 +1227,8 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(0)));
         let catalog = empty.with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
-        let first = catalog.write_delta(&empty, Pos(1)).unwrap();
-        let second = catalog.write_delta(&catalog, Pos(2)).unwrap();
+        let first = catalog.write_delta(&empty, Lsn(1)).unwrap();
+        let second = catalog.write_delta(&catalog, Lsn(2)).unwrap();
         let first_edges = first.life_edges().unwrap();
         let second_edges = second.life_edges().unwrap();
         let children = &first_edges[&first.root().unwrap().name];
@@ -1509,7 +1509,7 @@ mod tests {
 
         let second = installed.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
             .step(Pos(4), &flush(1, 3, 101)).unwrap();
-        let delta = second.write_delta(&installed, Pos(4)).unwrap();
+        let delta = second.write_delta(&installed, Lsn(4)).unwrap();
         assert_eq!(delta.pages.len(), 3, "one changed leaf, its table page and the top page");
         assert!(second.image_complete(Pos(4)));
         assert!(!second.step(Pos(5), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(5) }).unwrap().image_complete(Pos(5)));
@@ -1528,14 +1528,14 @@ mod tests {
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let forked = installed.reincarnate(child, Pos(2));
         installed.tries(&table()).await.unwrap();
-        let unchanged = forked.write_delta(&forked, Pos(2)).unwrap();
-        assert_eq!(unchanged.pages.iter().map(|(name, _)| *name).collect::<Vec<_>>(), [root_name(child, Pos(2))],
+        let unchanged = forked.write_delta(&forked, Lsn(2)).unwrap();
+        assert_eq!(unchanged.pages.iter().map(|(name, _)| *name).collect::<Vec<_>>(), [root_name(child, Lsn(2))],
             "an untouched fork writes only its top page");
 
         let loaded = BoundedCatalog { cache: Arc::clone(&installed.cache), ..forked.clone() };
         let next = loaded.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
             .step(Pos(4), &flush(1, 3, 101)).unwrap();
-        let delta = next.write_delta(&forked, Pos(4)).unwrap();
+        let delta = next.write_delta(&forked, Lsn(4)).unwrap();
         assert_eq!(delta.pages.len(), 3, "the changed leaf, its table page and the top page");
         assert!(delta.pages.iter().all(|(name, _)| name.database_id == child), "the child names every page it writes");
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
@@ -1561,7 +1561,7 @@ mod tests {
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
-        let first_delta = first.write_delta(&empty, first.at()).unwrap();
+        let first_delta = first.write_delta(&empty, Lsn(first.at().0)).unwrap();
         let root = written(&first, &empty, &store).await;
         let reach = |root, cache| read::reachable_pages(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).try_collect::<std::collections::BTreeSet<_>>();
         let pages: std::collections::BTreeSet<_> = first_delta.objects().unwrap().into_iter().map(|(key, _)| key).collect();
@@ -1589,7 +1589,7 @@ mod tests {
             let empty = empty(names.clone());
             let flushed = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
                 .step(Pos(2), &flush(0, 1, 100)).unwrap();
-            flushed.write_delta(&empty, flushed.at()).unwrap()
+            flushed.write_delta(&empty, Lsn(flushed.at().0)).unwrap()
         };
         let (first, second) = (delta(&one), delta(&two));
         let root = first.root().unwrap();
@@ -1703,7 +1703,7 @@ mod tests {
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .with_fold(fold).with_fold_meta(&meta).unwrap();
         assert!(first.root.fold_meta.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
-        assert_eq!(first.with_fold_meta(&meta).unwrap().write_delta(&first, first.at()).unwrap().pages.len(), 1,
+        assert_eq!(first.with_fold_meta(&meta).unwrap().write_delta(&first, Lsn(first.at().0)).unwrap().pages.len(), 1,
             "recording the same metadata again writes only the top page");
         let root = written(&first, &empty, &store).await;
 
@@ -1740,11 +1740,11 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
-        assert!(catalog.write_delta(&empty, Pos(TOP_PAGE_SEQ)).is_err());
-        let delta = catalog.write_delta(&empty, Pos(1)).unwrap();
+        assert!(catalog.write_delta(&empty, Lsn(TOP_PAGE_SEQ)).is_err());
+        let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         let root = delta.root().unwrap();
-        assert_eq!(root.name, root_name(database_id(), Pos(1)), "the flush's cut names the root, below its own Publish");
+        assert_eq!(root.name, root_name(database_id(), Lsn(1)), "the flush's cut names the root, below its own Publish");
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.at(), Pos(2));
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap(), "the cut names the page without changing its digest");
@@ -1796,7 +1796,7 @@ mod tests {
             .apply(FoldMetaEffect::Pin { name: "secret_pin".into(), time: Timestamp(0), expires: Timestamp(1_000), at: None, after: None }).unwrap();
         let catalog = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Pos(1) }).unwrap()
             .with_fold_meta(&meta).unwrap();
-        let delta = catalog.write_delta(&empty, Pos(1)).unwrap();
+        let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
         let schema = catalog.root.schema_page.page.expect("a catalog with a table names its schema page");
 
         let names = ["secret_table", "secret_index", "secret_column", "secret_pin"];
@@ -1860,7 +1860,7 @@ mod tests {
         let schema = sketched_into(&registry(), stats);
         let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap()
             .with_sealed_sketches(store.as_ref()).await.unwrap();
-        let delta = catalog.write_delta(&empty, Pos(2)).unwrap();
+        let delta = catalog.write_delta(&empty, Lsn(2)).unwrap();
         let oid = catalog.table_catalog().entry(&table()).unwrap().oid;
         let holds_sketch = |bytes: &[u8]| bytes.windows(sketch.len()).any(|window| window == sketch.as_slice());
         for (name, bytes) in &delta.pages {
@@ -1907,7 +1907,7 @@ mod tests {
         let oid = next.table_catalog().entry(&table()).unwrap().oid;
         let Some(SketchImage::Unsealed { name, bytes: Some(_) }) = next.sketches.get(&oid) else { panic!("the change names a sketch page to store") };
         assert!(name.seq < next.root.stats_page.page.unwrap().name.seq, "the sketch page is named ahead of the stats page");
-        assert_eq!(next.write_delta(&catalog, Pos(0)).unwrap_err().code, "rtdb.catalog/sketch-unsealed",
+        assert_eq!(next.write_delta(&catalog, Lsn(0)).unwrap_err().code, "rtdb.catalog/sketch-unsealed",
             "a root has no digest for a sketch page until it is stored");
     }
 

@@ -77,9 +77,13 @@ pub(crate) enum Trigger {
 /// A parked image with no live rows, named by an `RootPublish` that covers its predecessor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parked {
-    pub through: Pos,
+    /// The version the root covers.
+    pub frontier: Pos,
+    /// The log position of the record the root covers.
+    pub through: Lsn,
     pub root: ObjectRef,
-    pub publish_at: Pos,
+    /// The log position of the root's `RootPublish`.
+    pub publish_at: Lsn,
     /// What the control plane must wake the database for while it is parked.
     pub obligations: ObligationSet,
 }
@@ -104,17 +108,18 @@ impl FlushCut {
     }
 
     /// Writes the pages of `catalog`, the head's image, named since the previous root, sealed as the root's own
-    /// publication, and returns the `RootPublish` that names the new one by the position `through` it covers and the system
-    /// time of the newest transaction folded into it, with the image the root is of: `catalog` holding its sketch pages
-    /// as stored. The pages' names are recorded in the root's keyring before it returns, so the caller may append the
+    /// publication, and returns the `RootPublish` that names the new one by the version `frontier` it covers, the log
+    /// position `through` of the record holding that version, and the system time of the newest transaction folded
+    /// into it, with the image the root is of: `catalog` holding its sketch pages as stored. The pages' names are recorded in the root's keyring before it returns, so the caller may append the
     /// `RootPublish` at once.
     pub(crate) async fn root_publish(
-        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, chain: Digest,
+        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, frontier: Pos, through: Lsn, t_through: Timestamp, chain: Digest,
         reader_lease_floor: Timestamp, writer_history_floor: u64, publication: &Publication,
     ) -> Result<(RootPublish, BoundedCatalog)> {
+        let through = rtdb_value::position::Lsn(through.0);
         let (root, image) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
-        let root_publish = RootPublish { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through, reader_lease_floor, writer_history_floor };
+        let root_publish = RootPublish { frontier, through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through, reader_lease_floor, writer_history_floor };
         Ok((root_publish, image))
     }
 }
@@ -508,7 +513,8 @@ impl FlushWriter<'_> {
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.database.flush_read().chain_at(through).await?;
         let publication = self.database.flush_read().publications().publication();
-        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
+        let through_lsn = state.stream.own_lsn(through)?;
+        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, through_lsn, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
         self.database.flush_read().advance_restorable_floor(
             writer_epoch, t_through, meta.readable_window(), 0,
         ).await?;
@@ -622,17 +628,16 @@ impl FlushWriter<'_> {
         }
         let (_, newest) = state.root_publishes.as_ref()
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no published root to park on"))?;
-        if !head.catalog.image_complete(newest.root_publish.through) || !state.names_newest_root()? {
+        if !head.catalog.image_complete(newest.root_publish.frontier) || !state.names_newest_root()? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
         let at = self.publish_current_root(writer_epoch).await?;
         let (_, newest) = self.database.state().root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
             .ok_or_else(|| Anomaly::fault("rtdb/parking", "The parked root did not apply"))?;
-        let (through, root) = (newest.root_publish.through, newest.root);
+        let (frontier, through, root) = (newest.root_publish.frontier, Lsn(newest.root_publish.through.0), newest.root);
         self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
-        let publish_at = self.database.state().stream.version(at)?;
-        Ok(Parked { through, root, publish_at, obligations: self.database.erasure().obligations().await? })
+        Ok(Parked { frontier, through, root, publish_at: at, obligations: self.database.erasure().obligations().await? })
     }
 
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
@@ -649,7 +654,7 @@ impl FlushWriter<'_> {
         }
         match state.root_publishes.clone() {
             Some((_, newest)) => {
-                if !head.catalog.image_complete(newest.root_publish.through) || state.names_newest_root()? {
+                if !head.catalog.image_complete(newest.root_publish.frontier) || state.names_newest_root()? {
                     return Ok(None);
                 }
             }
@@ -723,7 +728,7 @@ impl FlushWriter<'_> {
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
-        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain,
+        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, end, meta.head().system_time, chain,
             reader_lease_floor, writer_history_floor, &publication).await?;
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
@@ -853,7 +858,7 @@ impl FlushRead<'_> {
         let mut added = changes.added_pages;
         added.extend(published(changes.added_objects)?);
         added.insert(root_key(&root, names)?);
-        added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, self.database.state().stream.own_lsn(root_publish.through)?)?);
+        added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, Lsn(root_publish.through.0))?);
         let retires = !retired.is_empty();
         let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);
         retirements::record(self.database.store.as_ref(), self.database.options.database, &retirement).await?;
@@ -886,14 +891,13 @@ impl FlushRead<'_> {
     /// The log checkpoints the root's bytes at `through` first (IDEAL §0.2), and the object carries that checkpoint as
     /// its basis: one checkpoint per root.
     async fn put_root_object(&self, writer_epoch: WriterEpoch, root_publish: RootPublish, depth: u32) -> Result<()> {
-        let root_publish_through = root_publish.through.0;
-        let through = self.database.state().stream.own_lsn(Pos(root_publish_through))?;
+        let (frontier, through) = (root_publish.frontier, Lsn(root_publish.through.0));
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };
         let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::placed_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
-        let sealed = self.database.state().cut.as_ref().filter(|cut| cut.through() == root_publish_through).map(|cut| cut.seal);
+        let sealed = self.database.state().cut.as_ref().filter(|cut| cut.through() == frontier.0).map(|cut| cut.seal);
         let stand = seat.stand();
         let predecessor = stand.tail.iter().rev().find(|segment| segment.genesis.base <= through);
         let checkpoint = match (sealed, predecessor) {
@@ -960,8 +964,8 @@ impl FlushRead<'_> {
             return Err(Anomaly::fault("rtdb/flush-chain", "The root covers a position above the applied head"));
         }
         let (mut chain, from) = match state.root_publishes.as_ref() {
-            Some((_, newest)) if newest.root_publish.through <= through => {
-                (newest.root_publish.chain, next(state.stream.own_lsn(newest.root_publish.through)?)?)
+            Some((_, newest)) if newest.root_publish.frontier <= through => {
+                (newest.root_publish.chain, next(Lsn(newest.root_publish.through.0))?)
             }
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.

@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn install_replays_only_the_certified_suffix_from_the_decoded_image() {
-        use {rtdb_budget::kernel::RootPublish, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::RootPublish, rtdb_value::position::{Lsn, Version}};
 
         let database_id = DatabaseId([1; 32]);
         let folded = Folded::start(database_id, Count(0));
@@ -527,7 +527,8 @@ mod tests {
         let (folded, _) = step(folded, &first).ok().unwrap();
         let base = capture(folded.cursor()).into_anchor();
         let root_publication = RootPublish {
-            through: Pos(1),
+            frontier: Version(1),
+            through: Lsn(1),
             root: [2; 32],
             codec: 4,
             chain: base.chain,
