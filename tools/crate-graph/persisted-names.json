@@ -1,5 +1,5 @@
 {
- "format_version": 171,
+ "format_version": 172,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1422,6 +1422,7 @@
    "HistoryPin#2=int64",
    "HistoryPin#3=int64",
    "HistoryPin#4=uint64,optional",
+   "HistoryPin#5=uint64,optional",
    "HistoryPinReleased#1=string",
    "HistoryWindow#1=uint64",
    "Kind#14=message",
@@ -2273,6 +2274,11 @@
    "rtdb.adapter.v1.UnbindSourceRequest.retry_key=2",
    "rtdb.adapter.v1.Unchanged.range=1",
    "rtdb.adapter.v1.Unchanged.since=2",
+   "rtdb.adapter.v1.UnholdReply.database_id=100",
+   "rtdb.adapter.v1.UnholdReply.refusal=2",
+   "rtdb.adapter.v1.UnholdReply.released=1",
+   "rtdb.adapter.v1.UnholdRequest.database_id=1",
+   "rtdb.adapter.v1.UnholdRequest.hold_id=2",
    "rtdb.adapter.v1.UnmatchedKey.bytes=1",
    "rtdb.adapter.v1.UnmatchedKey.id=2",
    "rtdb.adapter.v1.Validated.cut=1",
@@ -3469,6 +3475,8 @@
    "rtdb.adapter.v1.UnbindSourceReply",
    "rtdb.adapter.v1.UnbindSourceRequest",
    "rtdb.adapter.v1.Unchanged",
+   "rtdb.adapter.v1.UnholdReply",
+   "rtdb.adapter.v1.UnholdRequest",
    "rtdb.adapter.v1.UnmatchedKey",
    "rtdb.adapter.v1.Validated",
    "rtdb.adapter.v1.WatchSessionReply",

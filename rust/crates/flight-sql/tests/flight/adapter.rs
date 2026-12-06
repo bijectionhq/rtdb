@@ -484,12 +484,16 @@ impl AdapterHoldRoute<Database> for RecordedHold {
         assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
         Ok(proto::Cut { database_id: TENANT.to_wire(), position: request.after.0 + 1, time_micros: Some(request.until.0) })
     }
+
+    async fn unhold(&self, _: &AdapterWriteCall<Database>, _: u64) -> Outcome<()> {
+        panic!("this route only exercises Hold")
+    }
 }
 
-async fn hold(client: &mut Client, database: DatabaseId) -> proto::hold_reply::Outcome {
+async fn hold(client: &mut Client, request: proto::HoldRequest) -> proto::hold_reply::Outcome {
     let request = client.request(stream::iter(adapter_request(
         "rtdb.adapter.v1.hold",
-        [proto::HoldRequest { database_id: database.to_wire(), hold_id: 3, after: 4, until_micros: Some(99) }],
+        [request],
     )));
     let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
     let [_, reply] = response.as_slice() else { panic!("expected the schema and one Hold reply") };
@@ -506,10 +510,61 @@ async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_data
     .await;
     let mut client =
         Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let proto::hold_reply::Outcome::Recorded(cut) = hold(&mut client, TENANT).await else { panic!("expected a recorded hold") };
+    let request = |database: DatabaseId| proto::HoldRequest { database_id: database.to_wire(), hold_id: 3, after: 4, until_micros: Some(99) };
+    let proto::hold_reply::Outcome::Recorded(cut) = hold(&mut client, request(TENANT)).await else { panic!("expected a recorded hold") };
     assert_eq!(cut.position, 5);
-    let proto::hold_reply::Outcome::Refusal(refusal) = hold(&mut client, DatabaseId([18; 16])).await else { panic!("expected a refusal") };
+    let proto::hold_reply::Outcome::Refusal(refusal) = hold(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
+    running.stop().await;
+}
+
+async fn unhold(client: &mut Client, database: DatabaseId, hold_id: u64) -> proto::unhold_reply::Outcome {
+    let request = client.request(stream::iter(adapter_request(
+        "rtdb.adapter.v1.unhold",
+        [proto::UnholdRequest { database_id: database.to_wire(), hold_id }],
+    )));
+    let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
+    let [_, reply] = response.as_slice() else { panic!("expected the schema and one Unhold reply") };
+    let reply = proto::UnholdReply::decode(reply.app_metadata.clone()).unwrap();
+    assert_eq!(reply.database_id, database.to_wire());
+    reply.outcome.unwrap()
+}
+
+#[tokio::test]
+async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
+    use proto::unhold_reply::Outcome::{Refusal, Released};
+
+    let running = Running::start_with_placements(None, FlightConfig {
+        adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(rtdb_adapter_server::NodeHold)), ..Default::default() })),
+        ..Default::default()
+    }, &["tenant"]).await;
+    let mut owner = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
+    let mut other = Client::connect_with_database(&running.server, Some("other:"), Some("tenant")).await;
+    let serving = running.serving("tenant");
+    let maintenance = serving.maintenance();
+    let database = DatabaseId(running.database_id("tenant"));
+    owner.update("INSERT INTO docs (_id) VALUES (1)", None).await;
+    let first = maintenance.applied_head().await.unwrap().cut();
+    let request = proto::HoldRequest {
+        database_id: database.to_wire(), hold_id: 3, after: first.basis.position(),
+        until_micros: Some(first.system_time.0 + 60_000_000),
+    };
+    let proto::hold_reply::Outcome::Recorded(recorded) = hold(&mut owner, request).await else { panic!("expected a recorded hold") };
+    assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
+
+    assert!(matches!(unhold(&mut owner, DatabaseId([18; 16]), 3).await,
+        Refusal(proto::Refusal { reason: Some(proto::refusal::Reason::Gone(_)), .. })));
+    assert_eq!(unhold(&mut other, database, 3).await, Released(proto::Empty {}));
+    let held = maintenance.applied_head().await.unwrap();
+    assert_eq!(held.meta.pins().count(), 1);
+    assert_eq!(held.cut().basis.position(), recorded.position);
+
+    assert_eq!(unhold(&mut owner, database, 3).await, Released(proto::Empty {}));
+    let released = maintenance.applied_head().await.unwrap();
+    assert_eq!(released.meta.pins().count(), 0);
+    assert!(released.cut().basis.position() > recorded.position);
+    assert_eq!(unhold(&mut owner, database, 3).await, Released(proto::Empty {}));
+    assert_eq!(maintenance.applied_head().await.unwrap().cut(), released.cut());
     running.stop().await;
 }
 

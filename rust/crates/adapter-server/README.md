@@ -15,7 +15,8 @@ Counters occupy a separate signed i64 column.
 | `read` | Read and Rank | 1 per bounded page or complete streamed selection |
 | `changes` | ChangedKeys | 1 per page, including key ranges and first-touch projection |
 | `subscribe` | Watch | 1 stream per database, driven by the pool change feed |
-| `hold` | VersionHold and its renewal operations | 1 to create, then 0 renewals |
+| `hold` | VersionHold and its renewal operations | 1 per hold or renewal |
+| `unhold` | VersionHold release | 1 per release |
 | `handoff` | FenceWriter, ClaimWriter, HandoffWriter, and ReadWriterHandoff | 1 per handoff, including the adopted cut |
 | `erase` | Erase as a submit mutation | 1 per erase |
 | `heads` | none | 1 per batch of up to 1024 databases, waking none |
@@ -119,7 +120,7 @@ A bound drop accepts an opaque caller label of at most 256 bytes.
 Its first receipt fixes that label and the witnessed unreadability deadline.
 The same authenticated retry key recovers that receipt from the pool's Drop record after a lost reply, including after disposal collects the sealed evidence archive.
 
-Read, changes, hold, and handoff each send one request and half-close their input.
+Read, changes, hold, unhold, and handoff each send one request and half-close their input.
 A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.
 A changes page advances to its covered position even when selection returns no visible groups.
 A restore is reported to every cursor that crosses its record, before any page past the record.
@@ -131,8 +132,12 @@ Feed holds pin the required log suffix against trimming until history reaches th
 A hold names its `until`; an absent one, or one beyond the maximum history window, refuses `OutOfWindow`.
 A pin expires once the folded keeper-witnessed lower bound on now reaches its `until`, never by a node's clock.
 A database holds at most 64 pins, and one more refuses `Overloaded{pins}`.
-A repeated hold with the same hold id and cursor returns the cut of its original record and appends nothing.
+A repeat of a live hold with the same hold id and cursor returns the cut of its original record.
+A later expiry extends the hold within the maximum history window.
+An earlier or equal expiry leaves the hold unchanged.
 The same hold id with another cursor refuses `HoldConflict`.
+Unhold releases the authenticated principal's hold with the requested database id and hold id before replying.
+Unhold succeeds if that principal has no matching hold.
 
 Erase is its own command and never a submit mutation.
 It names its rows by entity key, by typed entity id, or by byte ranges of key, never by iid.
@@ -208,8 +213,8 @@ The read never wakes or attaches a database.
 
 The Flight router matches `Verb::from_descriptor`, binds the authenticated database and principal, then calls `exchange` with that binding, the schema frame, and the remaining input.
 Read and Changes bind either the catalog attachment or the pool's reader to the adapter port.
-Submit, Handoff, Erase and Hold bind a catalog attachment at the node that executes the command.
-The node's Erase and Hold routes require that attachment's lifecycle port.
+Submit, Handoff, Erase, Hold and Unhold bind a catalog attachment at the node that executes the command.
+The node's Erase, Hold and Unhold routes require that attachment's lifecycle port.
 The router can register Read separately with `read_exchange` and an authenticated reader from the same route.
 The router can register Submit separately with `submit_exchange` and a `SubmitBackend` scoped to the admitted route.
 Use `Verb::from_frame` to validate the command schema before acquiring the writer binding.
@@ -218,11 +223,13 @@ A caller can request the frame digest for that read cut and the original write p
 The reader obtains both from the same authorized held view, with a genesis anchor for the empty prefix.
 A retained digest mismatch requires withdrawing the held view and obtaining the authoritative surviving head.
 The router registers Erase with `erase_exchange` and an `EraseBackend` bound to the admitted database; `rtdb_adapter_server::NodeErase` serves it through the database's single erase entry point.
-The router registers Hold with `hold_exchange` and a `HoldBackend`; `rtdb_adapter_server::NodeHold` records a feed hold as a history pin from the cursor's batch, named by the principal and the client's hold id, which expires once the folded keeper-witnessed lower bound reaches its `until`.
+The router registers Hold and Unhold with `hold_exchange` and a `HoldBackend`.
+`rtdb_adapter_server::NodeHold` records a history pin from the cursor's batch and releases it on Unhold, using the same principal and hold id to name it.
+The pin expires once the folded keeper-witnessed lower bound reaches its `until`.
 The router registers Handoff with `handoff_exchange` and a `HandoffBackend`; `rtdb_adapter_server::NodeHandoff` flushes and publishes the departing epoch's head and withdraws its writer, so a submission still bound to that epoch is fenced.
 `rtdb_adapter_server::NodeSubmit` resolves each submission as one adapter operation in the database's ordered transaction pipeline, and `rtdb_adapter_server::NodeRead` seeks every requested range by key at one admitted cut, reading only the pages whose key bounds meet it until its page holds its limit, with the read's plaintext view as its delivery fence, the digest of the frame committed at the cut as its evidence, and each row's write position, with the ancestor's database id for a row a fork inherited, as its origin.
 The router registers Changes with `changes_exchange` and a `ChangesBackend`; `rtdb_adapter_server::NodeChanges` reads the requested ranges' touches after the cursor at the head, selects them with `select_changes`, and returns a restore's marker for a cursor inside its undone interval.
-The server registers Read, Submit, Changes, Handoff, Erase and Hold in production.
+The server registers Read, Submit, Changes, Handoff, Erase, Hold and Unhold in production.
 The node's Flight router binds lifecycle exchanges to the authenticated principal and executes them in its own pool.
 Writer redirects stay within the pool.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.

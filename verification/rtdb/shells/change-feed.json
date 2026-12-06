@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/backup.rs"
+      ],
+      "require": {
+        "a later feed hold deadline is passed to the pin append": "(?s)pub async fn hold_feed\\b.*?Some\\(held\\) => \\{\\s*if until > held\\.expires \\{\\s*self\\.pin_from\\(name, held\\.time, until, Some\\(after\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta/pins.rs"
+      ],
+      "require": {
+        "folding a repeated pin keeps the later expiry": "HeldPin \\{ expires: held\\.expires\\.max\\(pin\\.expires\\), at: held\\.at\\.or\\(pin\\.at\\), \\.\\.pin \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/database_handle/retained_batches.rs"
       ],
       "require": {

@@ -9,6 +9,9 @@ pub trait AdapterLifecycle: Send + Sync {
     /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
     async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
 
+    /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
+    async fn release_pin(&self, name: String, cancellation: &CancellationToken) -> Result<()>;
+
     /// The adapter's erase, through the database's one erase entry point.
     async fn erase_rows(&self, request: EraseRows, cancellation: &CancellationToken) -> Result<ErasedRows>;
 }

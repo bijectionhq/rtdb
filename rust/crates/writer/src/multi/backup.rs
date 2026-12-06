@@ -21,12 +21,12 @@ impl Forks<'_> {
     /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
+        self.database.refresh().await?;
         self.pin_from(name, time, expires, None).await
     }
 
     async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HeldPin> {
         Box::pin(async move {
-            self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             let range = self.database.fork_history().restorable_range().await?;
             if time < range.from || time > range.through {
@@ -43,7 +43,9 @@ impl Forks<'_> {
             let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
             let pinned = self.database.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
-            self.database.writes().append_control(writer_epoch, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
+            self.database.writes().append_control(writer_epoch, Record::HistoryPin {
+                name: name.to_owned(), time: time.0, expires: held.expires.0, after, original_at: held.at,
+            }).await?;
             Ok(held)
         }).await
     }
@@ -63,20 +65,25 @@ impl Forks<'_> {
 
     /// Holds this database's history from the batch at `after` until `until`, for a change-feed consumer: a pin named
     /// `name`, which expires as any pin does once the folded keeper-witnessed lower bound reaches `until`.
-    /// Returns the cut of the hold's record, after `after`; a repeat with the same name and `after` returns that same
-    /// cut and appends nothing, so a retried hold is idempotent.
+    /// Returns the cut of the first hold record, after `after`.
+    /// A repeat of a live hold with the same name and cursor appends a renewal only when `until` extends the expiry.
     /// Refuses as [`Forks::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
     /// exactly rather than by the cursor's batch time.
     pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_log::applied_cut::Cut> {
         self.database.refresh().await?;
-        let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
         let held = match self.database.head().meta.pin(name) {
             Some(held) if held.after != Some(after) => {
                 return Err(Anomaly::incorrect(rtdb_value::error::PIN_CONFLICT, "The hold id names a hold from another cursor")
                     .with_context("pin", name.into()));
             }
-            Some(held) => held,
+            Some(held) => {
+                if until > held.expires {
+                    self.pin_from(name, held.time, until, Some(after)).await?;
+                }
+                held
+            }
             None => {
+                let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
                 self.pin_from(name, time, until, Some(after)).await?;
                 self.database.head().meta.pin(name).ok_or_else(pin_unknown)?
             }

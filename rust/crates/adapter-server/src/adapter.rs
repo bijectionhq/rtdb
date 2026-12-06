@@ -456,6 +456,8 @@ pub trait AdapterHoldRoute<D: AdapterAttachment>: Debug + Send + Sync {
     }
 
     async fn hold(&self, call: &AdapterWriteCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut>;
+
+    async fn unhold(&self, call: &AdapterWriteCall<D>, hold_id: u64) -> Outcome<()>;
 }
 
 /// The feed hold over the attachment's own database: a history pin from the cursor's batch until the hold's `until`,
@@ -463,23 +465,32 @@ pub trait AdapterHoldRoute<D: AdapterAttachment>: Debug + Send + Sync {
 #[derive(Debug)]
 pub struct NodeHold;
 
+fn feed_pin_name(principal: &Principal, hold_id: u64) -> String {
+    let mut name = Sha256::new();
+    name.update(b"rtdb.adapter.v1.hold\0");
+    name.update(principal.user_id().unwrap_or_default().as_bytes());
+    name.update(b"\0");
+    name.update(hold_id.to_be_bytes());
+    name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[async_trait::async_trait]
 impl<D: AdapterLifecycleAttachment> AdapterHoldRoute<D> for NodeHold {
     async fn hold(&self, call: &AdapterWriteCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut> {
-        let mut name = Sha256::new();
-        name.update(b"rtdb.adapter.v1.hold\0");
-        name.update(call.principal.user_id().unwrap_or_default().as_bytes());
-        name.update(b"\0");
-        name.update(request.client_id.to_be_bytes());
-        let name = name.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let name = feed_pin_name(&call.principal, request.client_id);
         let recorded = call.lifecycle()
             .hold_feed(name, request.after.0, request.until, &call.cancellation).await
-            .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
+            .map_err(|error| refusal_of(&error))?;
         Ok(proto::Cut {
             database_id: request.database.to_wire(),
             position: recorded.basis.position(),
             time_micros: Some(recorded.system_time.0),
         })
+    }
+
+    async fn unhold(&self, call: &AdapterWriteCall<D>, hold_id: u64) -> Outcome<()> {
+        let name = feed_pin_name(&call.principal, hold_id);
+        call.lifecycle().release_pin(name, &call.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
 
@@ -493,6 +504,11 @@ impl<D: AdapterAttachment> HoldBackend for AdmittedHold<D> {
     async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
         self.call.bound_scope().await?;
         self.route.hold(&self.call, request).await
+    }
+
+    async fn unhold(&self, hold_id: u64) -> Outcome<()> {
+        self.call.bound_scope().await?;
+        self.route.unhold(&self.call, hold_id).await
     }
 }
 
@@ -983,7 +999,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if watch_session && (writer_epoch.is_some() || call.origin().certificate.is_none()) {
             return Err(call.error(Status::permission_denied("Watch sessions require a TLS client certificate and cannot bind a writer epoch")));
         }
-        if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::Erase | Verb::Hold | Verb::Handoff)) {
+        if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::Erase | Verb::Hold | Verb::Unhold | Verb::Handoff)) {
             return Err(call.error(Status::permission_denied("The peer relay serves only writer exchanges")));
         }
         let principal = call.principal().clone();
@@ -1036,7 +1052,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             Some(Verb::Erase) => self.erase
                 .clone()
                 .map(|route| RegisteredRoute::Write(WriteRoute::Erase(route))),
-            Some(Verb::Hold) => self.hold
+            Some(Verb::Hold | Verb::Unhold) => self.hold
                 .clone()
                 .map(|route| RegisteredRoute::Write(WriteRoute::Hold(route))),
             Some(Verb::Handoff) => self.handoff

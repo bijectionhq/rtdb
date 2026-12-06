@@ -2459,8 +2459,8 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
         Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
         Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: *at }),
-        Record::HistoryPin { name, time, expires, after } => Some(FoldMetaEffect::Pin {
-            name: name.clone(), time: rtdb_value::timestamp::Timestamp(*time), expires: rtdb_value::timestamp::Timestamp(*expires), at: Some(position),
+        Record::HistoryPin { name, time, expires, after, original_at } => Some(FoldMetaEffect::Pin {
+            name: name.clone(), time: rtdb_value::timestamp::Timestamp(*time), expires: rtdb_value::timestamp::Timestamp(*expires), at: Some(original_at.unwrap_or(position)),
             after: *after,
         }),
         Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),

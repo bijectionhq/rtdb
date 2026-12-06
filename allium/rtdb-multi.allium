@@ -382,7 +382,10 @@ contract DomainCollection {
         -- While it holds, the history floor and the compaction horizon stay at or below its time, and the Store floor below its batch, so a fork or restore at its time succeeds; its release or expiry lets them rise.
         -- What a pin keeps stays in the database's own files, so masked rewrites, successors and punctures reach it as any other history.
         -- There is no backup or archive: a restore moves a database back within its own history, and a copy kept longer is a fork.
-        -- No history pin outlives the 35-day maximum window: an expiry past it is brought within it, and the fold refuses one that is not.
+        -- An expiry beyond the maximum history window is refused and leaves any existing pin unchanged.
+        -- Renewing a live feed hold at the same cursor returns the original recorded cut and retains the later of the held and requested expiries within that window.
+        -- Releasing a feed hold by database and hold id removes the authenticated principal's pin before replying.
+        -- Release succeeds when that principal has no pin under the requested id.
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 
     @invariant RestoreInPlace

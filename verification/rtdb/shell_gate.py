@@ -140,6 +140,19 @@ class ShellTests(unittest.TestCase):
             "        self.advance_summary(pool, shard, state.tail).await?;\n", ("",),
         )
 
+    def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
+        self.check_rejected_replacements(
+            "change-feed", "a later feed hold deadline is passed to the pin append",
+            "self.pin_from(name, held.time, until, Some(after)).await?;",
+            ("self.pin_from(name, held.time, held.expires, Some(after)).await?;", ""),
+        )
+
+    def test_folding_a_repeated_pin_cannot_take_the_earlier_expiry(self):
+        self.check_rejected_replacements(
+            "change-feed", "folding a repeated pin keeps the later expiry",
+            "expires: held.expires.max(pin.expires)", ("expires: held.expires.min(pin.expires)",),
+        )
+
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
         gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
         self.check_rejected_replacements(

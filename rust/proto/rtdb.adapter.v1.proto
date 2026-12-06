@@ -3,7 +3,7 @@ syntax = "proto3";
 package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
-// by submit, read, changes, hold, handoff, erase, heads, serving_scope,
+// by submit, read, changes, hold, unhold, handoff, erase, heads, serving_scope,
 // confirm_scopes, pool_watch, feed_position, seals_after, fork_filter_opening, grant_roots, capabilities,
 // watch_session, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
@@ -634,9 +634,10 @@ message ChangesRestored {
 message HoldRequest {
   bytes database_id = 1;
   // Identity of this durable hold, scoped to the authenticated principal.
-  // Retrying the same identity and cursor returns the original recorded cut
-  // and appends nothing. The same identity with another cursor is refused
-  // HoldConflict.
+  // Repeating a live hold at the same cursor returns the original recorded cut.
+  // A later expiry within the maximum history window renews the hold.
+  // An earlier or equal expiry leaves the hold unchanged.
+  // The same identity with another cursor is refused HoldConflict.
   uint64 hold_id = 2;
   uint64 after = 3;
   // Required. The hold expires once the folded keeper-witnessed lower bound on
@@ -649,6 +650,22 @@ message HoldReply {
   bytes database_id = 100;
   oneof outcome {
     Cut recorded = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.unhold. Unary, with no rows.
+message UnholdRequest {
+  bytes database_id = 1;
+  // The hold id under this request's authenticated principal.
+  uint64 hold_id = 2;
+}
+
+message UnholdReply {
+  bytes database_id = 100;
+  oneof outcome {
+    // The hold is released, or was already absent under this principal.
+    Empty released = 1;
     Refusal refusal = 2;
   }
 }

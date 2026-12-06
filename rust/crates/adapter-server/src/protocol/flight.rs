@@ -46,6 +46,7 @@ pub enum Verb {
     Read,
     Changes,
     Hold,
+    Unhold,
     Handoff,
     Erase,
     Heads,
@@ -94,6 +95,7 @@ impl Verb {
             b"rtdb.adapter.v1.read" => Some(Self::Read),
             b"rtdb.adapter.v1.changes" => Some(Self::Changes),
             b"rtdb.adapter.v1.hold" => Some(Self::Hold),
+            b"rtdb.adapter.v1.unhold" => Some(Self::Unhold),
             b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
             b"rtdb.adapter.v1.erase" => Some(Self::Erase),
             b"rtdb.adapter.v1.heads" => Some(Self::Heads),
@@ -269,6 +271,9 @@ pub trait HoldBackend: Send + Sync + 'static {
     /// Admit the requested log, record the feed hold, and return its applied cut, which follows the cursor.
     /// The hold expires once the folded keeper-witnessed lower bound reaches its `until`.
     async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut>;
+
+    /// Release the caller's hold in the admitted database. An absent hold succeeds.
+    async fn unhold(&self, hold_id: u64) -> Outcome<()>;
 }
 
 /// The writer handoff on one authenticated database route, through the epoch-fenced writer port.
@@ -460,19 +465,22 @@ pub fn erase_exchange(
     }))
 }
 
-/// Serve one admitted Hold exchange on the route bound to `bound`.
+/// Serve one admitted Hold or Unhold exchange on the route bound to `bound`.
 pub fn hold_exchange(
     bound: DatabaseId,
     backend: impl HoldBackend,
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if Verb::from_frame(&first)? != Verb::Hold {
-        return Err(Status::unimplemented("expected adapter Hold command"));
+    match Verb::from_frame(&first)? {
+        Verb::Hold => Ok(unary_frames(requests, move |frame, options| async move {
+            hold(bound, &backend, frame, &options).await
+        })),
+        Verb::Unhold => Ok(unary_frames(requests, move |frame, options| async move {
+            unhold(bound, &backend, frame, &options).await
+        })),
+        _ => Err(Status::unimplemented("expected adapter Hold or Unhold command")),
     }
-    Ok(unary_frames(requests, move |frame, options| async move {
-        hold(bound, &backend, frame, &options).await
-    }))
 }
 
 /// Serve one admitted Handoff exchange on the route bound to `bound`.
@@ -983,6 +991,7 @@ async fn unary(
     match verb {
         Verb::Changes => changes(bound, backend, frame, options).await,
         Verb::Hold => hold(bound, backend, frame, options).await,
+        Verb::Unhold => unhold(bound, backend, frame, options).await,
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
@@ -1133,6 +1142,29 @@ async fn hold(
             database_id,
             outcome: Some(outcome),
         },
+        Rows::empty(),
+        options,
+    )
+}
+
+async fn unhold(
+    bound: DatabaseId,
+    backend: &impl HoldBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::unhold_reply::Outcome;
+    let request: proto::UnholdRequest = decode_control(frame)?;
+    let outcome = match bound.admit(&request.database_id) {
+        Ok(()) => backend.unhold(request.hold_id).await,
+        Err(reason) => Err(reason),
+    };
+    let outcome = match outcome {
+        Ok(()) => Outcome::Released(proto::Empty {}),
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(
+        proto::UnholdReply { database_id: request.database_id, outcome: Some(outcome) },
         Rows::empty(),
         options,
     )

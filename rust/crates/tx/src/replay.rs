@@ -701,10 +701,14 @@ impl Committed {
                 head.meta = Arc::new(head.meta.raise_format_floor(*version as u32));
                 self.transactions.rebase(head)?;
             }
-            Record::HistoryPin { name, time, expires, after } => {
+            Record::HistoryPin { name, time, expires, after, original_at } => {
                 if !self.rooted(lsn)? {
+                    let position = self.stream.version(lsn)?.0;
+                    if original_at.is_some_and(|at| at >= position || after.is_some_and(|cursor| at <= cursor)) {
+                        return Err(invalid("A history pin renewal names an invalid original position"));
+                    }
                     let effect = FoldMetaEffect::Pin {
-                        name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires), at: Some(self.stream.version(lsn)?.0),
+                        name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires), at: Some(original_at.unwrap_or(position)),
                         after: *after,
                     };
                     self.transactions.fold_control(effect)?;

@@ -818,6 +818,10 @@ impl AdapterLifecycle for Attachment {
         self.serve(async { self.handle.hold_feed(&name, after, until).await }).await
     }
 
+    async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
+        self.serve(async { self.maintenance().release_pin(&name).await }).await
+    }
+
     async fn erase_rows(&self, request: rtdb_tx::adapter_erase::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_erase::ErasedRows> {
         self.serve(async { self.handle.erase_rows(request).await }).await
     }

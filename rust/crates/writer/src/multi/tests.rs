@@ -4599,6 +4599,50 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
 }
 
 #[tokio::test]
+async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "held")).await.unwrap();
+    let after = first.basis.position();
+    let first_until = Timestamp(first.system_time.0 + 1_000_000);
+    let renewed_until = Timestamp(first.system_time.0 + 3_000_000);
+    let recorded = writer.forks().hold_feed("feed", after, first_until).await.unwrap();
+    cell.at(first_until.0 + 1_000_000);
+    writer.writes().witness_beacon().await.unwrap();
+    assert!(writer.head().meta.witnessed_lo().unwrap() < first_until);
+    assert_eq!(writer.forks().hold_feed("feed", after, renewed_until).await.unwrap(), recorded);
+    let renewed_head = writer.head().cut();
+    let witnessed = writer.head().meta.witnessed_lo().unwrap();
+    assert!(first_until <= witnessed && witnessed < renewed_until);
+    assert!(renewed_head.basis.position() > recorded.basis.position());
+
+    for until in [first_until, renewed_until] {
+        assert_eq!(writer.forks().hold_feed("feed", after, until).await.unwrap(), recorded);
+        assert_eq!(writer.head().cut(), renewed_head);
+    }
+    let beyond = Timestamp(longest(first.system_time).0 + 1);
+    let refused = writer.forks().hold_feed("feed", after, beyond).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_value::error::PIN_OUT_OF_WINDOW);
+    assert_eq!(writer.head().cut(), renewed_head);
+    assert_eq!(writer.head().meta.pin("feed").unwrap().expires, renewed_until);
+
+    let log = cell.logs.observer(DATABASE);
+    let before = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    writer.apply_transaction(&put(2, 2, "between expiries")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    writer.flush_read().advance_history_floor(epoch).await.unwrap();
+    let floor = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    assert!(floor.position > before.position);
+    assert_eq!(floor.position, after);
+    assert_eq!(writer.forks().hold_feed("feed", after, renewed_until).await.unwrap(), recorded);
+}
+
+#[tokio::test]
 async fn a_store_append_under_a_claimed_writer_is_staged_and_its_keys_read_back() {
     let cell = Cell::new();
     cell.at(1_000);

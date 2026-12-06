@@ -110,11 +110,13 @@ pub enum Record {
     },
     /// Holds this database's history from system time `time`, in microseconds, under `name` until `expires`.
     /// `after` is the feed cursor a feed hold was taken from, which identifies a repeat of it.
+    /// `original_at` is the first record's version on renewal, including when this append witnesses the previous expiry.
     HistoryPin {
         name: String,
         time: i64,
         expires: i64,
         after: Option<u64>,
+        original_at: Option<u64>,
     },
     /// Drops the pin `name`.
     HistoryPinReleased {

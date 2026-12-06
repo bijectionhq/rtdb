@@ -262,6 +262,8 @@ struct HistoryPin {
     expires: i64,
     #[prost(uint64, optional, tag = "4")]
     after: Option<u64>,
+    #[prost(uint64, optional, tag = "5")]
+    original_at: Option<u64>,
 }
 
 #[derive(Message)]
@@ -428,7 +430,9 @@ impl TryFrom<&super::Record> for Record {
                 filter: filter.as_ref().map(WireForkFilter::try_from).transpose()?,
             }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
-            HistoryPin { name, time, expires, after } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires, after: *after }),
+            HistoryPin { name, time, expires, after, original_at } => Kind::HistoryPin(self::HistoryPin {
+                name: name.clone(), time: *time, expires: *expires, after: *after, original_at: *original_at,
+            }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
             Restored { cap, position, at, root, kept, scope_change } => Kind::Restored(self::Restored {
                 cap: *cap, position: *position, at: *at, root: root.to_vec(),
@@ -520,7 +524,9 @@ impl TryFrom<Record> for super::Record {
                     filter: fork.filter.map(TryInto::try_into).transpose()?,
                 },
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },
-                Kind::HistoryPin(pin) => Self::HistoryPin { name: pin.name, time: pin.time, expires: pin.expires, after: pin.after },
+                Kind::HistoryPin(pin) => Self::HistoryPin {
+                    name: pin.name, time: pin.time, expires: pin.expires, after: pin.after, original_at: pin.original_at,
+                },
                 Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
                 Kind::Restored(restored) => Self::Restored {
                     cap: restored.cap, position: restored.position, at: restored.at,

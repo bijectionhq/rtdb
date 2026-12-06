@@ -306,6 +306,11 @@ impl HoldBackend for TestBackend {
         );
         Ok(self.recorded_hold.clone())
     }
+
+    async fn unhold(&self, hold_id: u64) -> Outcome<()> {
+        assert_eq!(hold_id, 3);
+        Ok(())
+    }
 }
 
 #[async_trait::async_trait]
@@ -804,6 +809,12 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         hold.outcome,
         Some(proto::hold_reply::Outcome::Recorded(cut(2)))
     );
+    let unhold: proto::UnholdReply = one(
+        "rtdb.adapter.v1.unhold",
+        proto::UnholdRequest { database_id: BOUND.to_wire(), hold_id: 3 },
+    ).await;
+    assert_eq!(unhold.database_id, BOUND.to_wire());
+    assert_eq!(unhold.outcome, Some(proto::unhold_reply::Outcome::Released(proto::Empty {})));
     let handoff: proto::HandoffReply = one(
         "rtdb.adapter.v1.handoff",
         proto::HandoffRequest {
