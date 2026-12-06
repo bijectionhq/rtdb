@@ -46,3 +46,15 @@ async fn receipt_retention_without_receipt_tables_skips_and_sees_what_the_transa
     tx.receipts().retire_expired_receipts(clock).await?;
     Ok(())
 }
+
+#[test]
+fn receipts_are_swept_at_every_sixty_fourth_version_and_at_each_new_second() {
+    let same_second = RetentionClock { time: Timestamp(1_500_000), previous: Some(Timestamp(1_000_000)) };
+    for version in -128..=256 {
+        assert_eq!(same_second.collect_at(TxId(version)), version % 64 == 0, "version {version}");
+    }
+    let next_second = RetentionClock { time: Timestamp(2_000_000), previous: Some(Timestamp(1_999_999)) };
+    assert!(next_second.collect_at(TxId(1)));
+    let first = RetentionClock { time: Timestamp(2_000_000), previous: None };
+    assert!(!first.collect_at(TxId(1)) && first.collect_at(TxId(64)));
+}

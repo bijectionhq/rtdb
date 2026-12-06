@@ -41,9 +41,12 @@ impl RetentionClock {
 
     pub(super) fn time(self) -> Timestamp { self.time }
 
-    fn collect_at(self, tx: TxId) -> bool {
+    /// Whether the transaction at `version` sweeps expired receipts: every 64th version, and the first transaction of each
+    /// second. A version is a transaction id, so at one stream this is the sweep of every 64th transaction id.
+    // TODO(shard f1): take `Version` once f1 renames `TransactionKey::tx_id` to it; the `TxId` is the version until then.
+    fn collect_at(self, version: TxId) -> bool {
         const SECOND: i64 = 1_000_000;
-        tx.0.rem_euclid(64) == 0
+        version.0.rem_euclid(64) == 0
             || self.previous.is_some_and(|previous| previous.0.div_euclid(SECOND) < self.time.0.div_euclid(SECOND))
     }
 }
