@@ -11,7 +11,7 @@ use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, GrantKind, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
-use rtdb_cell::head_access::{Binding, DomainRowFeed, ForkFilterReader, HeadAccess, ServingEpoch, keeper_refusal};
+use rtdb_cell::head_access::{Binding, DomainRowFeed, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch, keeper_refusal};
 use rtdb_cell::pool_watch::row_feed::RowFeedReader;
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_value::error::{Anomaly, Result};
@@ -22,6 +22,7 @@ use super::basis_bytes;
 
 mod pool_watch;
 mod seal_history;
+mod sealed_changes;
 
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
@@ -33,6 +34,7 @@ pub struct NodeHeads {
     seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
     fork_filter_reader: OnceLock<ForkFilterReader>,
     row_feed_reader: OnceLock<Arc<dyn RowFeedReader>>,
+    sealed_changes_reader: OnceLock<SealedChangesReader>,
 }
 
 impl NodeHeads {
@@ -43,6 +45,7 @@ impl NodeHeads {
             seal_history: OnceLock::new(),
             fork_filter_reader: OnceLock::new(),
             row_feed_reader: OnceLock::new(),
+            sealed_changes_reader: OnceLock::new(),
         })
     }
 
@@ -138,6 +141,10 @@ impl HeadsBackend for BoundHeads {
 
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
         self.seal_history(request).await
+    }
+
+    async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::ChangeResponse> {
+        self.sealed_changes_read(request).await
     }
 
     async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Reply<proto::ForkFilterOpening> {

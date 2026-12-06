@@ -35,6 +35,8 @@ RTDB checks the supplied seal and cut time against retained cold history and lea
 A fork request below that floor receives `CutRetired` for the supplied cut.
 Record erases, predicate erases and custody key destroys keep their original deadlines during the hold.
 A fork from retained history leaves the parent's expiry unchanged, and the parent's disposal keeps the pages the child still reaches.
+While the hold is active, `rtdb.adapter.v1.sealed_changes` serves unary paged Exact changes over `(after, terminal]` on a pool node without a writer epoch, including after a drop during the hold.
+Sealed changes apply erase and custody masking before paging, attach an Exact seal with inline genesis on every positive-position page, and refuse below the pinned floor (`CursorExpired`), above terminal (`CutUnsealable`), outside the hold (`BasisRetired{HOLD_EXPIRED}`), or after disposal (`BasisRetired{DISPOSED}`).
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
 `roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version.

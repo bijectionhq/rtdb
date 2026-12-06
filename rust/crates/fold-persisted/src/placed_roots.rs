@@ -283,6 +283,16 @@ impl ColdImage {
         }
     }
 
+    /// The image of a terminally sealed `End` head that retains its closing root; `None` for any other head.
+    pub fn of_end_head(head: &Head) -> Option<Self> {
+        match head {
+            Head::End { end, root: Some(root), basis, last_masking, .. } => {
+                Some(Self::of_head(root.clone(), basis.clone(), *end, *last_masking))
+            }
+            _ => None,
+        }
+    }
+
     /// How many forks deep the database this root belongs to is.
     pub fn depth(&self) -> Result<u32> {
         Ok(self.decode()?.depth())

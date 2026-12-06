@@ -223,6 +223,23 @@ impl SeatLifecycle<'_> {
         Ok(())
     }
 
+    /// Opens a read-only seat at a checked terminal `Head::End` that retains its closing root, refreshing all
+    /// lineage erase and custody revocation masks afresh.
+    pub(crate) async fn open_sealed_reader(
+        &mut self, log: DatabaseLog, head: Versioned<Head>,
+    ) -> Result<()> {
+        let database = &mut *self.database;
+        let image = ColdImage::of_end_head(&head.value)
+            .ok_or_else(|| Anomaly::gone("The database has no retained sealed root"))?;
+        let root = image.decode()?;
+        let state = Committed::from_cold(
+            log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,
+        ).await?;
+        database.install_committed(state);
+        database.erasure_work().refresh_ledgers_now().await?;
+        Ok(())
+    }
+
     /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
     ///
     /// It reads the head first and refuses `rtdb/no-writer` unless the head names `won.segment` at `won.version`: a

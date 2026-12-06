@@ -2822,3 +2822,105 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     assert!(poll!(output.next()).is_pending());
     assert!(events_tx.is_closed());
 }
+
+#[tokio::test]
+async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
+    struct SealedBackend(std::sync::Mutex<Option<Outcome<ChangeResponse>>>);
+
+    #[async_trait::async_trait]
+    impl HeadsBackend for SealedBackend {
+        async fn heads(&self, _: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { unreachable!() }
+        async fn serving_scope(&self, _: Bytes) -> Outcome<proto::ServingScope> { unreachable!() }
+        async fn pool_watch(&self, _: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { unreachable!() }
+        async fn pool_head_replay(&self, _: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> { unreachable!() }
+        async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { unreachable!() }
+        async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { unreachable!() }
+        async fn sealed_changes(&self, _: proto::SealedChangesRequest) -> Outcome<ChangeResponse> {
+            self.0.lock().unwrap().take().unwrap()
+        }
+    }
+
+    let table = proto::Table { schema: "public".into(), name: "bytes".into() };
+    let request = proto::SealedChangesRequest {
+        database_id: database().to_wire(),
+        after: 1,
+        through: Some(3),
+        ranges: Vec::new(),
+        projection: proto::ChangeProjection::Full.into(),
+        limit_groups: 2,
+        table: Some(table.clone()),
+    };
+    let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
+    assert!(validate::sealed_changes(&bad_bounds).is_err());
+    let no_table = proto::SealedChangesRequest { table: None, ..request.clone() };
+    assert!(validate::sealed_changes(&no_table).is_err());
+
+    let segments = SealedSubmits::new(1);
+    let (signer, genesis) = &segments.segments[0];
+    let chain = logkeeper_contract::chain_base(genesis.id());
+    let seal = |last: u64, kind: proto::SealKind| {
+        let batch = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+        crate::protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
+    };
+    let page = |sealed| proto::ChangePage {
+        after: 1,
+        through: Some(cut(3)),
+        seen: 3,
+        admitted_through: 3,
+        groups: Vec::new(),
+        sealed,
+    };
+
+    for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
+        let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(ChangeResponse::Page(page(invalid), Rows::empty())))));
+        let mut output = heads_exchange(
+            backend,
+            schema("rtdb.adapter.v1.sealed_changes"),
+            stream::iter([frame(request.clone(), Rows::empty())]),
+        ).unwrap();
+        assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::Internal);
+    }
+
+    let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(ChangeResponse::Page(
+        page(Some(seal(3, proto::SealKind::Exact))),
+        Rows::empty(),
+    )))));
+    let mut output = heads_exchange(
+        backend,
+        schema("rtdb.adapter.v1.sealed_changes"),
+        stream::iter([frame(request.clone(), Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let (reply, rows) = decode_frame::<proto::SealedChangesReply>(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(reply.database_id, request.database_id);
+    let Some(proto::sealed_changes_reply::Outcome::Page(returned)) = reply.outcome else {
+        panic!("expected sealed changes page");
+    };
+    assert_eq!(returned.through, Some(cut(3)));
+    assert_eq!(returned.sealed.as_ref().unwrap().kind(), proto::SealKind::Exact);
+
+    let zero_request = proto::SealedChangesRequest { after: 0, through: Some(0), ..request.clone() };
+    let zero_page = proto::ChangePage {
+        after: 0, through: Some(proto::Cut { database_id: database().to_wire(), position: 0, time_micros: None }),
+        seen: 0, admitted_through: 0, groups: Vec::new(), sealed: None,
+    };
+    assert!(validate::sealed_change_page(&zero_page, &Rows::empty(), &zero_request).is_ok());
+    let zero_with_seal = proto::ChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };
+    assert!(validate::sealed_change_page(&zero_with_seal, &Rows::empty(), &zero_request).is_err());
+
+    let expired = proto::refusal::Reason::BasisRetired(proto::refusal::BasisRetired {
+        cause: proto::refusal::RetiredCause::HoldExpired.into(),
+        floor: None,
+        guard_index: None,
+    });
+    let backend = SealedBackend(std::sync::Mutex::new(Some(Err(expired.clone()))));
+    let mut output = heads_exchange(
+        backend,
+        schema("rtdb.adapter.v1.sealed_changes"),
+        stream::iter([frame(request, Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::SealedChangesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(refusal(expired))));
+}

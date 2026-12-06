@@ -505,6 +505,17 @@ impl DomainStorage {
         Ok(database)
     }
 
+    /// Opens a read-only database at a checked terminal `Head::End` with a retained root, refreshing all lineage
+    /// erase and custody revocation masks before returning.
+    pub async fn sealed_reader_at_head(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<MultiDatabase> {
+        rtdb_log::checked_head(&log, &head.value)?;
+        let mut database = self.reader_database(log.database()).await?;
+        database.seat_lifecycle().open_sealed_reader(log, head).await?;
+        Ok(database)
+    }
+
     /// Records the destroy of the key of `group`, which `origin` created and revoked at position `revocation`, as owed by
     /// `db_id`'s fork family by `deadline`; repeatable. Collection executes it whatever becomes of `db_id` or `origin`.
     pub(crate) async fn owe_custody_destroy(

@@ -3,7 +3,7 @@ syntax = "proto3";
 package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
-// by submit, read, changes, hold, unhold, handoff, erase, heads, serving_scope,
+// by submit, read, changes, sealed_changes, hold, unhold, handoff, erase, heads, serving_scope,
 // confirm_scopes, pool_watch, pool_head_replay, feed_position, seals_after, fork_filter_opening, grant_roots, capabilities,
 // watch_session, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
@@ -604,6 +604,38 @@ message ChangePage {
 }
 
 message ChangesReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ChangePage page = 1;
+    Refusal refusal = 2;
+    ChangesRestored restored = 3;
+  }
+}
+
+// rtdb.adapter.v1.sealed_changes. Unary, served on a node of the database's pool
+// without a database route or writer epoch. Reads paged, Exact changes over
+// (after, terminal] on a terminally sealed database while its retention hold is
+// live, including after a drop during the hold. Custody and erase masking apply
+// before paging so nothing masked is revealed. Every positive-position page
+// carries its Exact writer seal with inline genesis. Refuses CursorExpired
+// below the pinned restorable floor, BasisRetired{HOLD_EXPIRED} outside the
+// hold, BasisRetired{DISPOSED} once disposed, and CutUnsealable above terminal.
+message SealedChangesRequest {
+  bytes database_id = 1;
+  // Exclusive starting cursor C (pinned floor <= after <= terminal).
+  uint64 after = 2;
+  // Optional inclusive upper cut (after <= through <= terminal).
+  // Absent selects through the terminal cut.
+  optional uint64 through = 3;
+  // Half-open ranges in this table. Empty selects the whole table.
+  repeated ByteRange ranges = 4;
+  ChangeProjection projection = 5;
+  // Maximum selected batch groups per page. Zero selects the server default.
+  uint32 limit_groups = 6;
+  Table table = 7;
+}
+
+message SealedChangesReply {
   bytes database_id = 100;
   oneof outcome {
     ChangePage page = 1;

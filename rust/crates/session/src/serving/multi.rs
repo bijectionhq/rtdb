@@ -3298,4 +3298,79 @@ mod tests {
             "a range of another key is told nothing");
     }
 
+    #[tokio::test]
+    async fn adapter_changes_refuse_below_the_pinned_floor_and_mask_erased_deletes() {
+        use bytes::Bytes;
+        use rtdb_tx::adapter_request as adapter;
+        use crate::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor};
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(2);
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        writer.apply_transaction(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+        let database_id = adapter::log_database_id(writer.database_id()).0;
+        let submit = |retry: u8, micros: i64, ops| adapter::Submit {
+            database_id,
+            retry_key: vec![retry; 16],
+            requested: Timestamp(micros),
+            guards: vec![],
+            ops,
+            alternative: None,
+        };
+        clock.store(110, Ordering::SeqCst);
+        let put_erased = writer.writes().adapter_submit(epoch, [4; 32], submit(1, 110, vec![adapter::Op::Put {
+            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
+            value: Bytes::from_static(b"pii"),
+        }])).await.unwrap().basis.position();
+        clock.store(120, Ordering::SeqCst);
+        let deleted_erased = writer.writes().adapter_submit(epoch, [4; 32], submit(2, 120, vec![adapter::Op::Delete {
+            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
+        }])).await.unwrap().basis.position();
+        clock.store(130, Ordering::SeqCst);
+        let kept_put = writer.writes().adapter_submit(epoch, [4; 32], submit(3, 130, vec![adapter::Op::Put {
+            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"kept") },
+            value: Bytes::from_static(b"live"),
+        }])).await.unwrap().basis.position();
+        clock.store(140, Ordering::SeqCst);
+        let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"secret".to_vec())], permit_digest: None };
+        let _erased = writer.apply_transaction(&single(4, erase)).await.unwrap().basis.position();
+
+        let handle = DatabaseHandle::open(writer);
+        let head = handle.current_head().await.unwrap();
+        let files = handle.files();
+        let request = |after, through| AdapterChangesRequest {
+            table: table.clone(), ranges: Vec::new(), after, through, scope: None,
+        };
+        let AdapterChanges::Expired { floor, .. } =
+            read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted_erased).await.unwrap()
+        else {
+            panic!("cursor zero below a positive pinned floor must expire");
+        };
+        assert_eq!(floor, deleted_erased);
+        let AdapterChanges::Expired { floor, .. } =
+            read_adapter_changes_from_floor(&head, &files, &request(put_erased, None), deleted_erased).await.unwrap()
+        else {
+            panic!("cursor strictly below the pinned floor must expire");
+        };
+        assert_eq!(floor, deleted_erased);
+
+        let AdapterChanges::Touches { touches, .. } =
+            read_adapter_changes_from_floor(&head, &files, &request(0, Some(kept_put)), 0).await.unwrap()
+        else {
+            panic!("expected masked changes through kept_put");
+        };
+        assert_eq!(
+            touches.into_iter().map(|touch| (touch.at, touch.key, touch.change)).collect::<Vec<_>>(),
+            vec![(kept_put, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec()))],
+            "both the put and delete of an erased key are masked even when the erase lies past through",
+        );
+    }
+
 }

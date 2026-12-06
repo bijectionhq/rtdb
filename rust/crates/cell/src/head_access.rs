@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use logkeeper_contract::{DbRef, Head, Lsn, PoolId, Refusal};
-use rtdb_log::{DatabaseLog, head_feed::{HeadFeed, notifier::FeedListener}};
+use logkeeper_contract::{DbRef, EndCause, Head, Lsn, PoolId, Refusal, Versioned};
+use rtdb_log::{DatabaseLog, KeeperWitness, WitnessSource as _, head_feed::{HeadFeed, notifier::FeedListener}, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::directory::{Cell, Db, Pool};
 use crate::registers::Registers;
-use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
+use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters}, terminal::TerminalEvidence};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_log::frame_header::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
@@ -12,8 +12,9 @@ use rtdb_log::feed_key::FeedInterval;
 use uuid::Uuid;
 
 use crate::PoolLogs;
+use crate::database_handle::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::grant_roots::GrantRotations;
-use crate::head_evidence::{self, BindingRefusal, ConfirmedHead};
+use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatch, PoolWatchLog};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
@@ -47,6 +48,92 @@ impl DomainRowFeed {
     }
 }
 
+pub struct SealedChangesReader {
+    pool: Pool,
+    storage: DomainStorage,
+}
+
+impl SealedChangesReader {
+    pub fn new(pool: Pool, storage: DomainStorage) -> Self {
+        Self { pool, storage }
+    }
+}
+
+#[derive(Debug)]
+pub enum SealedChangesError {
+    HoldExpired,
+    Disposed,
+    NotSealed,
+    Gone(NameGone),
+    Read(Anomaly),
+}
+
+impl From<Anomaly> for SealedChangesError {
+    fn from(error: Anomaly) -> Self { Self::Read(error) }
+}
+
+pub struct SealedHold {
+    head: Versioned<Head>,
+    pub terminal: u64,
+    pub pinned_floor: RestorableFloor,
+}
+
+pub struct SealedDatabase {
+    head: CapturedHead,
+    handle: DatabaseHandle,
+    log: DatabaseLog,
+    registers: Registers,
+    cell: Cell,
+    terminal: u64,
+    pinned_floor: RestorableFloor,
+}
+
+impl SealedDatabase {
+    pub fn head(&self) -> &CapturedHead { &self.head }
+
+    pub fn files(&self) -> DatabaseFiles { self.handle.files() }
+
+    pub fn terminal(&self) -> u64 { self.terminal }
+
+    pub fn pinned_floor(&self) -> RestorableFloor { self.pinned_floor }
+
+    /// Exact writer batch seal holding `position` (inline genesis), checked against `self.log`.
+    pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
+        if position == 0 { return Ok(None); }
+        if let Some(witness) = self.handle.adapter_exact_seal(position).await?
+            && let Some(verified) = verified_exact(&self.log, witness, position)
+        {
+            return Ok(Some(verified));
+        }
+        match self.log.seal_holding(Lsn(position)).await {
+            Ok(Some((genesis, seal))) => {
+                if let Some(witness) = verified_exact(&self.log, WriterSeal { genesis, seal: Some(seal) }, position) {
+                    return Ok(Some(witness));
+                }
+            }
+            Ok(None) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => {}
+            Err(error) => return Err(keeper_refusal(error)),
+        }
+        if position == self.terminal
+            && let Some(TerminalEvidence::Exact(bytes)) =
+                self.registers.shared().terminals().terminal_seal(&self.cell, Db(self.log.database())).await?
+            && let Some(witness) = WriterSeal::decode(&bytes)
+        {
+            return Ok(verified_exact(&self.log, witness, position));
+        }
+        Ok(None)
+    }
+}
+
+fn verified_exact(log: &DatabaseLog, witness: WriterSeal, position: u64) -> Option<WriterSeal> {
+    let at = Lsn(position);
+    let seal = witness.seal.as_ref()?;
+    (witness.genesis.db.same_database(&log.db)
+        && seal.holds(at)
+        && seal.span_valid(witness.genesis.base)
+        && seal.verifies_batch(&witness.genesis.header()))
+        .then_some(witness)
+}
 pub struct Binding {
     pub database: Uuid,
     pub pool: String,
@@ -75,6 +162,105 @@ impl HeadAccess {
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read)
             .await?.map(|binding| Binding { database: binding.db.0, pool: binding.pool.to_string(), feed_key: binding.feed_key }))
+    }
+
+    /// Authorizes a read of a sealed database, including after a drop during its retention hold,
+    /// using the database's original pool and name recorded with its settled terminal decision.
+    pub async fn sealed_binding(
+        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
+    ) -> Result<std::result::Result<Binding, BindingRefusal>> {
+        let db = Db(database);
+        let named = self.registers.shared().named_records().binding(&self.cell, db).await?;
+        if let Some(provisioned) = named.as_ref().and_then(|named| named.provisioned.as_ref()) {
+            if matches!(provisioned.access, TenantAccess::Hidden) {
+                return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
+            }
+            if !provisioned.access.admits(user) {
+                return Ok(Err(BindingRefusal::Unauthorized));
+            }
+        }
+        if let Some(terminal) = self.registers.shared().terminals().terminal(&self.cell, db).await?
+            && terminal.value.record.replay().is_some()
+        {
+            if !may_read(&terminal.value.name) {
+                return Ok(Err(BindingRefusal::Unauthorized));
+            }
+            let feed_key = named.map_or_else(Vec::new, |named| named.feed_key);
+            return Ok(Ok(Binding { database, pool: terminal.value.pool.to_string(), feed_key }));
+        }
+        self.binding(database, user, may_read).await
+    }
+
+    /// Confirms that `database` is terminally sealed with a retained closing root and an active
+    /// keeper-witnessed retention hold, returning its terminal cut and frozen restorable floor.
+    pub async fn confirm_sealed_hold(
+        &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
+    ) -> std::result::Result<SealedHold, SealedChangesError> {
+        if reader.pool.as_str() != pool {
+            return Err(SealedChangesError::Read(keeper_refusal(Refusal::Unreachable)));
+        }
+        let db = Db(database);
+        self.registers.shared().quarantines().require_clear(&self.cell, db).await?;
+        if reader.storage.disposed(database).await? {
+            return Err(SealedChangesError::Disposed);
+        }
+        let log = self.logs.of(&reader.pool)?.database(database);
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Err(SealedChangesError::Gone(NameGone::Unknown)),
+            Err(error) => return Err(SealedChangesError::Read(keeper_refusal(error))),
+        };
+        log.check_head(&head.value).map_err(keeper_refusal)?;
+        let terminal = match &head.value {
+            Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
+            Head::End { cause: EndCause::Moved { to }, .. } => {
+                return Err(SealedChangesError::Gone(NameGone::Moved(to.0.as_str().to_owned())));
+            }
+            Head::End { cause: EndCause::Lost { .. }, .. } => {
+                return Err(SealedChangesError::Gone(NameGone::Dropped));
+            }
+            Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => {
+                return Err(SealedChangesError::Gone(NameGone::Dropped));
+            }
+            Head::End { root: None, .. } => return Err(SealedChangesError::Disposed),
+            Head::End { end, root: Some(_), .. } => end.0,
+        };
+        let Some(kept) = self.registers.shared().terminals().terminal(&self.cell, db).await? else {
+            return Err(SealedChangesError::NotSealed);
+        };
+        if kept.value.pool.as_str() != pool
+            || !kept.value.record.replay().is_some_and(|decision| decision.matches_head(&head.value))
+        {
+            return Err(SealedChangesError::NotSealed);
+        }
+        let Some(retain_until) = kept.value.retain_until else {
+            return Err(SealedChangesError::HoldExpired);
+        };
+        let now = KeeperWitness::new(&log).bounded_time().await?;
+        if now.lower >= retain_until {
+            return Err(SealedChangesError::HoldExpired);
+        }
+        if reader.storage.disposed(database).await? {
+            return Err(SealedChangesError::Disposed);
+        }
+        let pinned_floor = RestorableFloor::from_head(&head).map_err(keeper_refusal)?;
+        Ok(SealedHold { head, terminal, pinned_floor })
+    }
+
+    /// Opens a terminally sealed database within its retention hold for read-only changes inspection,
+    /// refreshing all lineage erase and custody revocation masks afresh.
+    pub async fn open_sealed_changes(
+        &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
+    ) -> std::result::Result<SealedDatabase, SealedChangesError> {
+        let hold = self.confirm_sealed_hold(reader, pool, database).await?;
+        let log = self.logs.of(&reader.pool)?.database(database);
+        let opened = reader.storage.sealed_reader_at_head(log.clone(), hold.head).await?;
+        let head = CapturedHead::from(opened.head());
+        let handle = DatabaseHandle::open(opened);
+        Ok(SealedDatabase {
+            head, handle, log, registers: self.registers.clone(), cell: self.cell.clone(),
+            terminal: hold.terminal, pinned_floor: hold.pinned_floor,
+        })
     }
 
     pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {

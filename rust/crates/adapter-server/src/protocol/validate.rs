@@ -354,6 +354,28 @@ pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
     )
 }
 
+pub(super) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    table(request.table.as_ref())?;
+    require(
+        request
+            .through
+            .is_none_or(|through| request.after <= through),
+        "adapter sealed changes cursor is above the requested cut",
+    )?;
+    require(
+        matches!(
+            request.projection(),
+            proto::ChangeProjection::Full | proto::ChangeProjection::FirstTouch
+        ),
+        "missing adapter change projection",
+    )?;
+    for selected in &request.ranges {
+        byte_range(&selected.start, selected.end.as_deref())?;
+    }
+    Ok(())
+}
+
 pub(super) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
     database(&request.database_id)
 }
@@ -499,8 +521,6 @@ pub(super) fn change_page(
     rows: &Rows,
     request: &proto::ChangesRequest,
 ) -> Result<(), Status> {
-    use proto::touch::Target;
-
     let invalid = || Status::internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
@@ -522,6 +542,50 @@ pub(super) fn change_page(
     if request.require_seal_evidence {
         seal_kind(page.sealed.as_ref(), request.seal_evidence())?;
     }
+    change_page_groups(page, rows, request.table.as_ref(), &request.ranges, keys_only, through)
+}
+
+pub(super) fn sealed_change_page(
+    page: &proto::ChangePage,
+    rows: &Rows,
+    request: &proto::SealedChangesRequest,
+) -> Result<(), Status> {
+    let invalid = || Status::internal("invalid adapter changes page");
+    let cut = page.through.as_ref().ok_or_else(invalid)?;
+    let through = cut.position;
+    let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
+    if page.after != request.after
+        || cut.database_id != request.database_id
+        || page.admitted_through > page.seen
+        || request
+            .through
+            .is_some_and(|target| page.admitted_through > target)
+        || !(page.after..=page.admitted_through).contains(&through)
+        || (keys_only && page.groups.len() > 1)
+        || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
+    {
+        return Err(invalid());
+    }
+    if through > 0 {
+        sealed(page.sealed.as_ref(), through)?;
+        seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
+    } else if page.sealed.is_some() {
+        return Err(invalid());
+    }
+    change_page_groups(page, rows, request.table.as_ref(), &request.ranges, keys_only, through)
+}
+
+fn change_page_groups(
+    page: &proto::ChangePage,
+    rows: &Rows,
+    table: Option<&proto::Table>,
+    ranges: &[proto::ByteRange],
+    keys_only: bool,
+    through: u64,
+) -> Result<(), Status> {
+    use proto::touch::Target;
+
+    let invalid = || Status::internal("invalid adapter changes page");
     let mut previous = page.after;
     let mut row_index = 0;
     for group in &page.groups {
@@ -533,14 +597,14 @@ pub(super) fn change_page(
             || group
                 .matched_ranges
                 .iter()
-                .any(|&index| index as usize >= request.ranges.len())
+                .any(|&index| index as usize >= ranges.len())
         {
             return Err(invalid());
         }
         previous = group.at;
         for touch in &group.touches {
             let key = match &touch.target {
-                Some(Target::Erase(scope)) if scope.table == request.table => continue,
+                Some(Target::Erase(scope)) if scope.table.as_ref() == table => continue,
                 Some(Target::Key(key)) if keys_only => key,
                 Some(Target::Put(key) | Target::Delete(key) | Target::Counter(key))
                     if !keys_only =>
@@ -551,7 +615,7 @@ pub(super) fn change_page(
             };
             if key.row as usize != row_index
                 || row_index >= rows.len()
-                || key.table != request.table
+                || key.table.as_ref() != table
                 || (keys_only && !key_only(rows, row_index))
             {
                 return Err(invalid());

@@ -87,19 +87,23 @@ pub enum AdapterChanges {
 
 /// The touches the request selects, read at the head.
 pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
+    read_adapter_changes_from_floor(head, storage, request, 0).await
+}
+
+/// The touches the request selects, read at the head, refusing any cursor strictly below `min_floor`.
+pub async fn read_adapter_changes_from_floor(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
+) -> Result<AdapterChanges> {
     let AdapterChangesRequest { table, ranges, after, through, scope } = request;
     let (after, through, scope) = (*after, *through, scope.as_ref());
     let current = head.cut();
     let seen = current.basis.position();
     let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(ADAPTER_CHANGE_WINDOW));
-    let time = |position: u64| async move {
-        match position {
-            0 => Ok(Timestamp::MIN),
-            position if position == seen => Ok(current.system_time),
-            position => storage.batch_time(head, position).await,
-        }
-    };
+    let time = |position: u64| batch_time_at(head, storage, current, position);
     let history = FeedHistory::from_head(head);
+    if after < min_floor {
+        return Ok(expired_floor(head, storage, &history, current, min_floor).await);
+    }
     if let Some(mark) = history.restore(after, upper.max(after)) {
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
@@ -108,22 +112,15 @@ pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, 
     let after_time = match time(after).await {
         Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
         _ => {
-            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1);
-            let last_restore = match history.coverage(floor) {
-                None => None,
-                Some(mark) => Some(ExpiredRestore {
-                    cap: mark.position,
-                    at: mark.at,
-                    cap_time: if mark.position == 0 { None } else { time(mark.position).await.ok() },
-                }),
-            };
-            let floor_time = time(floor).await.ok();
-            return Ok(AdapterChanges::Expired { floor, floor_time, last_restore });
+            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor);
+            return Ok(expired_floor(head, storage, &history, current, floor).await);
         }
     };
     if after > seen {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The cursor is past the applied head"));
     }
+    let from = rtdb_log::applied_cut::Cut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
+    head.require_erasures_masked(from, [table.clone()]).await?;
     let bound = history.bound(after, upper.max(after))?;
     let through = bound.through;
     let through_time = time(through).await?;
@@ -165,7 +162,7 @@ pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, 
                     erasures.hides(event) || erased_from.covers(event)
                 };
                 let (stamped, change) = match &event.operation {
-                    StoredOperation::Put(_) if hidden(event) => continue,
+                    StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted if hidden(event) => continue,
                     StoredOperation::Put(cells) => (written(cells), match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
                         (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
                         (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
@@ -220,6 +217,7 @@ pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, 
             if point.is_some() { continue; }
             for (key, events) in held {
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
+                if erasures.hides(event) { continue; }
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
                     (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
@@ -255,6 +253,36 @@ fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent]
 
 fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
     super::adapter_read::written(cells).map(Basis::position)
+}
+
+async fn batch_time_at(
+    head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_log::applied_cut::Cut, position: u64,
+) -> Result<Timestamp> {
+    match position {
+        0 => Ok(Timestamp::MIN),
+        position if position == current.basis.position() => Ok(current.system_time),
+        position => storage.batch_time(head, position).await,
+    }
+}
+
+async fn expired_floor(
+    head: &CapturedHead, storage: &DatabaseFiles, history: &FeedHistory<'_>,
+    current: rtdb_log::applied_cut::Cut, floor: u64,
+) -> AdapterChanges {
+    let last_restore = match history.coverage(floor) {
+        None => None,
+        Some(mark) => Some(ExpiredRestore {
+            cap: mark.position,
+            at: mark.at,
+            cap_time: if mark.position == 0 {
+                None
+            } else {
+                batch_time_at(head, storage, current, mark.position).await.ok()
+            },
+        }),
+    };
+    let floor_time = batch_time_at(head, storage, current, floor).await.ok();
+    AdapterChanges::Expired { floor, floor_time, last_restore }
 }
 
 /// The position of the batch whose system time is `time`, bisected once per distinct time.

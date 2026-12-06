@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor": "self\\.registers\\.shared\\(\\)\\.quarantines\\(\\)\\.require_clear\\(&self\\.cell,\\s+db\\)\\.await\\?;\\s+if\\s+reader\\.storage\\.disposed\\(database\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(SealedChangesError::Disposed\\);\\s+\\}[\\s\\S]*?Head::End\\s+\\{\\s+root:\\s+None,\\s+\\.\\.\\s+\\}\\s+=>\\s+return\\s+Err\\(SealedChangesError::Disposed\\),\\s+Head::End\\s+\\{\\s+end,\\s+root:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+end\\.0,[\\s\\S]*?let\\s+Some\\(retain_until\\)\\s+=\\s+kept\\.value\\.retain_until\\s+else\\s+\\{\\s+return\\s+Err\\(SealedChangesError::HoldExpired\\);\\s+\\};\\s+let\\s+now\\s+=\\s+KeeperWitness::new\\(&log\\)\\.bounded_time\\(\\)\\.await\\?;\\s+if\\s+now\\.lower\\s+>=\\s+retain_until\\s+\\{\\s+return\\s+Err\\(SealedChangesError::HoldExpired\\);\\s+\\}\\s+if\\s+reader\\.storage\\.disposed\\(database\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(SealedChangesError::Disposed\\);\\s+\\}\\s+let\\s+pinned_floor\\s+=\\s+RestorableFloor::from_head\\(&head\\)\\.map_err\\(keeper_refusal\\)\\?;",
+        "opening a sealed changes reader confirms the hold before opening the closing root": "let\\s+hold\\s+=\\s+self\\.confirm_sealed_hold\\(reader,\\s+pool,\\s+database\\)\\.await\\?;\\s+let\\s+log\\s+=\\s+self\\.logs\\.of\\(&reader\\.pool\\)\\?\\.database\\(database\\);\\s+let\\s+opened\\s+=\\s+reader\\.storage\\.sealed_reader_at_head\\(log\\.clone\\(\\),\\s+hold\\.head\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/seat.rs"
+      ],
+      "require": {
+        "opening a sealed reader refreshes erase and custody ledgers afresh": "let\\s+image\\s+=\\s+ColdImage::of_end_head\\(&head\\.value\\)[\\s\\S]*?database\\.install_committed\\(state\\);\\s+database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "cursors strictly below the pinned floor expire before reading history": "if\\s+after\\s+<\\s+min_floor\\s+\\{\\s+return\\s+Ok\\(expired_floor\\(head,\\s+storage,\\s+&history,\\s+current,\\s+min_floor\\)\\.await\\);\\s+\\}",
+        "erased puts and deletes are masked before projection and paging": "head\\.require_erasures_masked\\(from,\\s+\\[table\\.clone\\(\\)\\]\\)\\.await\\?;[\\s\\S]*?StoredOperation::Put\\(_\\)\\s+\\|\\s+StoredOperation::Delete\\s+\\|\\s+StoredOperation::Redacted\\s+if\\s+hidden\\(event\\)\\s+=>\\s+continue,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if\\s+request\\.after\\s+>\\s+terminal\\s+\\{\\s+return\\s+Err\\(unsealable\\(&request\\.database_id,\\s+request\\.after\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(requested\\)\\s+=\\s+request\\.through\\.filter\\(\\|&through\\|\\s+through\\s+>\\s+terminal\\)\\s+\\{\\s+return\\s+Err\\(unsealable\\(&request\\.database_id,\\s+requested\\)\\);\\s+\\}[\\s\\S]*?read_adapter_changes_from_floor\\(\\s*sealed\\.head\\(\\),\\s+&sealed\\.files\\(\\),\\s+&read,\\s+sealed\\.pinned_floor\\(\\)\\.position,?\\s*\\)\\.await[\\s\\S]*?if\\s+cut\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+exact\\s+=\\s+sealed\\.exact_seal\\(cut\\.position\\)\\.await[\\s\\S]*?page\\.sealed\\s+=\\s+Some\\(sealed_exactly\\(exact,\\s+&cut\\)\\?\\);\\s+\\}[\\s\\S]*?self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+id\\)\\.await\\.map_err\\(sealed_error\\)\\?;\\s+if\\s+self\\.sealed_changes_pool\\(id\\)\\.await\\?\\s+!=\\s+pool\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/validate.rs"
+      ],
+      "require": {
+        "sealed change page validation requires an Exact seal with inline genesis for positive cuts": "if\\s+through\\s+>\\s+0\\s+\\{\\s+sealed\\(page\\.sealed\\.as_ref\\(\\),\\s+through\\)\\?;\\s+seal_kind\\(page\\.sealed\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\?;\\s+\\}\\s+else\\s+if\\s+page\\.sealed\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/process.rs"
+      ],
+      "require": {
+        "production node attaches sealed changes reader from the configured writer storage": "let\\s+databases\\s+=\\s+rtdb_cell::databases::writer_databases\\([\\s\\S]*?\\);\\s+settings\\.heads\\.attach_sealed_changes_reader\\(rtdb_cell::head_access::SealedChangesReader::new\\(\\s*pool\\.clone\\(\\),\\s+databases\\.storage\\(\\)\\.clone\\(\\),?\\s*\\)\\);"
+      }
+    }
+  ]
+}

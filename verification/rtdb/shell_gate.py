@@ -2258,6 +2258,33 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))
 
+    def test_sealed_changes_enforce_hold_floor_masking_and_exact_seals(self):
+        for law, original, replacement in (
+            ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
+             "if now.lower >= retain_until {", "if now.upper >= retain_until {"),
+            ("opening a sealed changes reader confirms the hold before opening the closing root",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();"),
+            ("opening a sealed reader refreshes erase and custody ledgers afresh",
+             "database.erasure_work().refresh_ledgers_now().await?;",
+             "let _ = database.erasure_work();"),
+            ("cursors strictly below the pinned floor expire before reading history",
+             "if after < min_floor {", "if after > 0 && after < min_floor {"),
+            ("erased puts and deletes are masked before projection and paging",
+             "StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted if hidden(event) => continue,",
+             "StoredOperation::Put(_) if hidden(event) => continue,"),
+            ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
+             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;",
+             "let _ = (reader, &pool, id);"),
+            ("sealed change page validation requires an Exact seal with inline genesis for positive cuts",
+             "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;",
+             "seal_kind(page.sealed.as_ref(), proto::SealKind::Covering)?;"),
+            ("production node attaches sealed changes reader from the configured writer storage",
+             "pool.clone(), databases.storage().clone(),",
+             "pool.clone(), storage.clone(),"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

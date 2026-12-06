@@ -340,6 +340,8 @@ contract DomainCollection {
         -- Covered custody destroy runs on its own deadline during the hold.
         -- A fork admitted within the hold uses the retained floor and an ordinary lineage edge, and its birth leaves the terminal deadline unchanged.
         -- After expiry, the parent's collection keeps each page that the child's roots reach and retires the parent's unshared data.
+        -- While the retention hold is active by keeper witness, a unary `rtdb.adapter.v1.sealed_changes` read serves paged, Exact changes over `(after, terminal]` from the closing root, including after a drop during the hold.
+        -- Sealed changes refresh erase and custody masking afresh before paging so nothing masked is revealed, carry an Exact writer seal with inline genesis for every positive-cut page, and refuse below the pinned floor, above terminal, outside the hold, or once disposed.
         -- A replay answers the decision from `Sealed` or `Dropped` alike, and no decision from anything else.
         -- Replay looks up the terminal register by database id and authorizes against the pool recorded with the original decision.
         -- A dropped name supplies its recorded database id for replay, which returns the same kept evidence while the terminal register is retained.

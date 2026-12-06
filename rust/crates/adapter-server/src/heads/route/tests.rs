@@ -1422,3 +1422,33 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     assert_eq!(first.row_changes.len(), 1);
     assert_eq!(first.row_changes[0].row_key, Bytes::from_static(b"m/seat-2"));
 }
+
+#[tokio::test]
+async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader() {
+    let fixture = Fixture::new();
+    let db = fixture.create("sealed", 9).await;
+    let request = proto::SealedChangesRequest {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+        after: 0,
+        through: None,
+        ranges: vec![],
+        projection: proto::ChangeProjection::Full.into(),
+        limit_groups: 10,
+        table: Some(proto::Table { schema: "public".into(), name: "bytes".into() }),
+    };
+
+    let bound_epoch = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: Some(1) };
+    assert_eq!(bound_epoch.sealed_changes(request.clone()).await.err(), Some(Reason::Forbidden(Empty {})));
+
+    let wrong_grant = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["other"]).await, writer_epoch: None };
+    assert_eq!(wrong_grant.sealed_changes(request.clone()).await.err(), Some(Reason::Unauthorized(Empty {})));
+
+    let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
+    assert_eq!(authorized.sealed_changes(request.clone()).await.err(), Some(Reason::Unavailable(Empty {})));
+
+    let missing_table = proto::SealedChangesRequest { table: None, ..request.clone() };
+    assert_eq!(authorized.sealed_changes(missing_table).await.err(), Some(Reason::UnknownTable(Empty {})));
+
+    let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
+    assert!(matches!(authorized.sealed_changes(bad_id).await.err(), Some(Reason::Unsupported(_))));
+}

@@ -319,7 +319,7 @@ async fn exact_evidence<D: AdapterAttachment>(call: &AdapterReadCall<D>, cut: &p
 }
 
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
-fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+pub(crate) fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
     Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
@@ -714,45 +714,12 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
                 Wait::Immediate | Wait::Expired => Err(Reason::Unindexed(proto::Empty {})),
             };
         }
-        let after = request.after;
-        let incomplete = || Reason::IncompleteHistory(proto::Empty {});
-        let mut entries: Vec<Option<Vec<Effect<'_, FeedValue<'_>>>>> =
-            (after..through).map(|_| None).collect();
-        // A touch the scope cannot see is left out of the history, as the kernel would skip it; every other admission
-        // field is the key's own, so the kernel's admission looks it up by key.
-        let mut admissions = std::collections::BTreeMap::<&[u8], GroupAdmission>::new();
-        for touch in &touches {
-            let Some(offset) = touch.at.checked_sub(after + 1).filter(|_| touch.at <= through && touch.visible) else { continue };
-            let effect = match &touch.change {
-                AdapterChange::Put(bytes) => Effect::Key { key: &touch.key, group: FeedValue::Put(bytes) },
-                AdapterChange::Counter(counter) => Effect::Key { key: &touch.key, group: FeedValue::Counter(*counter) },
-                AdapterChange::Delete => Effect::Key { key: &touch.key, group: FeedValue::Delete },
-                AdapterChange::Erase { end } => Effect::Erase {
-                    scope: KeyRange::new(&touch.key, end.as_deref()).ok_or_else(incomplete)?,
-                },
-            };
-            entries[offset as usize].get_or_insert_with(Vec::new).push(effect);
-            admissions.insert(&touch.key, GroupAdmission { visible: true, withheld: touch.withheld, latest_erasure: touch.latest_erasure });
-        }
-        let history = Retained { trimmed_through: after, history_floor: after, entries: &entries };
-        let mut bounded = request.clone();
-        bounded.through = Some(through);
-        let max_groups = std::num::NonZeroUsize::new(MAX_CHANGE_GROUPS).expect("a positive group limit");
-        let page = match select_changes(history, &bounded, through, wait, max_groups, |_, effect| {
-            let key = match effect {
-                Effect::Key { key, .. } => *key,
-                Effect::Erase { scope } => scope.bounds().0,
-            };
-            admissions.get(key).copied().unwrap_or(GroupAdmission { visible: false, withheld: false, latest_erasure: None })
-        })? {
-            Poll::Ready(page) => page,
-            Poll::Pending { .. } => return Ok(Poll::Pending { observed: seen }),
+        let (mut page, rows) = match project_adapter_changes(database, table, request, seen, through, &touches, &times, wait)? {
+            Poll::Ready(selected) => selected,
+            Poll::Pending { observed } => return Ok(Poll::Pending { observed }),
         };
-        let inspected = page.inspected_through();
-        let time = times.get(&inspected).ok_or_else(incomplete)?;
-        let cut = proto::Cut { database_id: database.to_wire(), position: inspected, time_micros: (inspected > 0).then_some(time.0) };
-        let (mut page, rows) = page.into_wire(table, cut)?;
         if request.require_seal_evidence {
+            let incomplete = || Reason::IncompleteHistory(proto::Empty {});
             let through = page.through.clone().ok_or_else(incomplete)?;
             page.sealed = match request.seal_evidence() {
                 proto::SealKind::Covering => tip_evidence(call.adapter(), &call.cancellation).await,
@@ -768,8 +735,72 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
     }
 }
 
+/// Applies visibility, custody withholding, and erase masking through the retained-changes kernel before paging.
+pub(crate) fn project_adapter_changes(
+    database: DatabaseId,
+    table: &proto::Table,
+    request: &ChangesRequest,
+    seen: u64,
+    through: u64,
+    touches: &[rtdb_session::feeds::AdapterTouch],
+    times: &BTreeMap<u64, rtdb_value::timestamp::Timestamp>,
+    wait: Wait,
+) -> Outcome<Poll<(proto::ChangePage, Rows)>> {
+    use rtdb_session::feeds::AdapterChange;
+
+    let after = request.after;
+    let incomplete = || Reason::IncompleteHistory(proto::Empty {});
+    let mut entries: Vec<Option<Vec<Effect<'_, FeedValue<'_>>>>> =
+        (after..through).map(|_| None).collect();
+    // A touch the scope cannot see is left out of the history, as the kernel would skip it; every other admission
+    // field is the key's own, so the kernel's admission looks it up by key without erase-range aliasing.
+    let mut admissions = BTreeMap::<&[u8], GroupAdmission>::new();
+    let mut erase_withheld = false;
+    for touch in touches {
+        let Some(offset) = touch.at.checked_sub(after + 1).filter(|_| touch.at <= through && touch.visible) else { continue };
+        let effect = match &touch.change {
+            AdapterChange::Put(bytes) => {
+                admissions.insert(&touch.key, GroupAdmission { visible: true, withheld: touch.withheld, latest_erasure: touch.latest_erasure });
+                Effect::Key { key: &touch.key, group: FeedValue::Put(bytes) }
+            }
+            AdapterChange::Counter(counter) => {
+                admissions.insert(&touch.key, GroupAdmission { visible: true, withheld: touch.withheld, latest_erasure: touch.latest_erasure });
+                Effect::Key { key: &touch.key, group: FeedValue::Counter(*counter) }
+            }
+            AdapterChange::Delete => {
+                admissions.insert(&touch.key, GroupAdmission { visible: true, withheld: touch.withheld, latest_erasure: touch.latest_erasure });
+                Effect::Key { key: &touch.key, group: FeedValue::Delete }
+            }
+            AdapterChange::Erase { end } => {
+                erase_withheld |= touch.withheld;
+                Effect::Erase {
+                    scope: KeyRange::new(&touch.key, end.as_deref()).ok_or_else(incomplete)?,
+                }
+            }
+        };
+        entries[offset as usize].get_or_insert_with(Vec::new).push(effect);
+    }
+    let history = Retained { trimmed_through: after, history_floor: after, entries: &entries };
+    let mut bounded = request.clone();
+    bounded.through = Some(through);
+    let max_groups = std::num::NonZeroUsize::new(MAX_CHANGE_GROUPS).expect("a positive group limit");
+    let page = match select_changes(history, &bounded, through, wait, max_groups, |_, effect| match effect {
+        Effect::Key { key, .. } => admissions.get(*key).copied().unwrap_or(GroupAdmission { visible: false, withheld: false, latest_erasure: None }),
+        Effect::Erase { .. } => GroupAdmission { visible: true, withheld: erase_withheld, latest_erasure: None },
+    })? {
+        Poll::Ready(page) => page,
+        Poll::Pending { .. } => return Ok(Poll::Pending { observed: seen }),
+    };
+    let inspected = page.inspected_through();
+    let time = times.get(&inspected).ok_or_else(incomplete)?;
+    let cut = proto::Cut { database_id: database.to_wire(), position: inspected, time_micros: (inspected > 0).then_some(time.0) };
+    let (mut page, rows) = page.into_wire(table, cut)?;
+    page.seen = seen;
+    Ok(Poll::Ready((page, rows)))
+}
+
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
-fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::feeds::ExpiredRestore>) -> Reason {
+pub(crate) fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::feeds::ExpiredRestore>) -> Reason {
     use proto::refusal::cursor_expired::Restores;
     let restores = match last_restore {
         Some(restore) => Restores::LastRestore(proto::ChangesRestored {
@@ -1020,7 +1051,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
                 ).await.map_err(|error| call.error(status(error)))?)
             }
-            Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
+            Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
                 matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)
             }) => None,
@@ -1037,7 +1068,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if watch_session {
             return self.adapter_watch_session(call, first, requests);
         }
-        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
+        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::ForkFilterOpening
             | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes))
         {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
