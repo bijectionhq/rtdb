@@ -1,9 +1,6 @@
-use bytes::Bytes;
 use logkeeper_contract::{Head, Lsn, Refusal, Versioned, WriteError, WriteResult};
 
-use crate::{DatabaseLog, scoped_head::HeadObservation};
-
-const TAG: &[u8] = b"rtdb/restorable-floor/v1\0";
+use crate::{DatabaseLog, head_annex::HeadAnnex, scoped_head::HeadObservation};
 
 /// The inclusive restore boundary in the head annex.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,22 +15,7 @@ impl RestorableFloor {
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.is_empty() { return Some(Self::default()); }
-        let (position, time) = bytes.strip_prefix(TAG)?.split_first_chunk::<8>()?;
-        let position = u64::from_be_bytes(*position);
-        if position == 0 { return None; }
-        let time_micros = match time {
-            [] => None,
-            bytes => Some(i64::from_be_bytes(bytes.try_into().ok()?)),
-        };
-        Some(Self { position, time_micros })
-    }
-
-    fn encode(self) -> Bytes {
-        let mut bytes = TAG.to_vec();
-        bytes.extend_from_slice(&self.position.to_be_bytes());
-        if let Some(time) = self.time_micros { bytes.extend_from_slice(&time.to_be_bytes()); }
-        bytes.into()
+        Some(HeadAnnex::decode(bytes)?.floor)
     }
 }
 
@@ -69,7 +51,9 @@ impl DatabaseLog {
             if matches!(head.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through < Lsn(floor.position)) {
                 return Err(Refusal::InvalidBasis.into());
             }
-            match self.heads.set_annex(&self.db, head.version, floor.encode()).await {
+            let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+            annex.floor = floor;
+            match self.heads.set_annex(&self.db, head.version, annex.encode()).await {
                 Ok(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
                 Ok(_) => return Err(Refusal::Corrupted.into()),
                 Err(WriteError::Definite(Refusal::HeadMoved { .. })) => observed = self.observe_head().await?,

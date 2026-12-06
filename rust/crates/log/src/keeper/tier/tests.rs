@@ -118,7 +118,7 @@ async fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
 
 #[tokio::test(start_paused = true)]
 async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
-    use crate::{PoolLog, restorable_floor::RestorableFloor, scoped_head::ROLLING_FROM};
+    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, restorable_floor::RestorableFloor, scoped_head::ROLLING_FROM};
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
@@ -131,6 +131,9 @@ async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll(
     let before_raise = log.observe_head().await.unwrap();
     let floor = RestorableFloor { position: 1, time_micros: Some(5) };
     log.raise_restorable_floor(before_raise, floor).await.unwrap();
+    let roots = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
+    let with_roots = log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&with_roots), Ok(floor));
 
     let from = hot.value.segment().unwrap().id;
     let before_roll = log.observe_head().await.unwrap();
@@ -144,6 +147,37 @@ async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll(
     assert_eq!(current.head.value, rolled.value);
     assert_eq!(current.writer_epoch, hot.version.0);
     assert_eq!(RestorableFloor::from_head(&current.head), Ok(higher));
+    assert_eq!(RowDeadlineHead::from_head(&current.head), Ok(RowDeadlineHead::Open(roots)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publication() {
+    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
+    use logkeeper_contract::{Ending, Lsn};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), None, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads());
+    let log = logs.database(uuid::Uuid::from_u128(7));
+    let child = logs.database(uuid::Uuid::from_u128(8));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let roots = RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) };
+    let before_split = log.compare_row_deadline_roots(cold.clone(), roots).await.unwrap();
+    assert_eq!(RowDeadlineHead::from_head(&log.head().await.unwrap()), Ok(RowDeadlineHead::Open(roots)));
+
+    log.seal(cold.version, Next::End(Ending::Split {
+        successors: vec![(child.db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
+        expected_end: Lsn(0),
+    })).await.unwrap();
+    let late = RowDeadlineRoots { slots: None, fired: Some([3; 32]) };
+    assert!(matches!(log.compare_row_deadline_roots(before_split, late).await,
+        Err(WriteError::Definite(Refusal::Ended { .. } | Refusal::HeadMoved { .. }))));
+    let ended = log.head().await.unwrap();
+    assert_eq!(RowDeadlineHead::from_head(&ended), Ok(RowDeadlineHead::Frozen { through: Lsn(0), fired: roots.fired }));
+    assert!(matches!(log.compare_row_deadline_roots(ended, late).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
 }
 
 fn now_ms() -> u64 {

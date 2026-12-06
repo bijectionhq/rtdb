@@ -1804,6 +1804,19 @@ rule NamedDeadlineFires {
     ensures: PublishDue(database, role, generation)
 }
 
+rule PublishRowDeadlineIndexRoots {
+    -- The open head names the durable row-deadline slot and fired indexes in one version with the restorable floor.
+    when: RowDeadlineIndexRootsPublished(database, observed_head, roots)
+    requires: CurrentOpenHead(database, observed_head)
+    ensures: RowDeadlineIndexRootsPublishedAtNextHead(database, roots)
+}
+
+rule RetireRowDeadlineIndexes {
+    -- A terminal seal, including a split, retires the slot index and fixes the fired index at the terminal cut.
+    when: TerminalSealCommitted(database, cut)
+    ensures: RowDeadlineSlotsRetired(database) and RowDeadlineFiredIndexFrozen(database, cut)
+}
+
 rule UpstreamAdvanceWakesParkedSource {
     -- Before parking, the writer registers the folded cursor against the new head version.
     -- Each shard of the versioned stream index has a ring-ranked owner that observes its upstreams while they have waiters.

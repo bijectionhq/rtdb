@@ -2205,6 +2205,14 @@ class ShellTests(unittest.TestCase):
             path.write_text("let next = state;\n")
             self.assertEqual(check_shell(root, manifest), ["driver: missing fold decision in *.rs"])
 
+    def test_a_terminal_head_cannot_keep_live_slots_or_discard_the_frozen_fired_index(self):
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "terminal and split heads expose the frozen fired index",
+            "Self::Frozen { through: *end, fired: roots.fired }",
+            ("Self::Open(roots)", "Self::Frozen { through: *end, fired: None }"),
+        )
+
     def test_row_prefix_feed_cannot_skip_or_reorder_custody_and_erase_masking(self):
         predicate = (
             "rtdb_fold_persisted::snapshot::hides_stored_event(masks, table, event)\n"
