@@ -162,33 +162,120 @@ impl Drop for PendingGlobal {
     }
 }
 
-impl Home {
-    /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
-    /// fold metadata `meta` of its head (its placement map) and its stream map `stream`. `streams` is the last version
-    /// each stream holds in the log, which replay read; a stream it does not name holds none above `last`'s stream.
-    pub fn new(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, last: Version, meta: FoldMeta) -> Arc<Self> {
-        Self::resuming(log, stream, home_epoch, last, meta, BTreeMap::new())
+/// Where a new or reseated home resumes over a log that already holds frames (SHARD-v1 §5 "After home failover", §9
+/// "Home dies", V1, V6): above the maximum `(v, t)` the log holds, each stream after its last version, and with the
+/// global records of home's stream that a shard may not have applied yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HomeResume {
+    /// The highest version the log holds, of any stream.
+    pub last: Version,
+    /// The highest system time a transaction of the log took, of any stream: every later grant's time lies above it.
+    pub last_time: Option<Timestamp>,
+    /// The last version each stream holds; a stream it does not name holds none.
+    pub streams: BTreeMap<ShardId, Version>,
+    /// The committed global records of home's stream, in version order, which home ships to every shard whose
+    /// `globals_through` lies below them.
+    pub globals: Vec<GlobalRecord>,
+    /// The highest home epoch a shard frame of the log names, 0 for none: a resuming home runs under a later one, or
+    /// this one where the same seat resumes.
+    pub home_epoch: u64,
+}
+
+impl HomeResume {
+    /// A home over a log that holds nothing above `last`, whose last transaction took `last_time`.
+    pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
+        Self { last, last_time, streams: BTreeMap::new(), globals: Vec::new(), home_epoch: 0 }
     }
 
-    /// [`Home::new`], resuming each stream after the last version `streams` names for it.
-    pub fn resuming(
-        log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, last: Version, meta: FoldMeta,
-        streams: BTreeMap<ShardId, Version>,
-    ) -> Arc<Self> {
+    /// Where a home over `frames`, every frame of its log at its log position, resumes, and the placement map their
+    /// `Place` records leave over `meta`, applied in version order.
+    pub fn of_frames(frames: &[(Lsn, LoggedFrame)], meta: FoldMeta) -> Result<(Self, FoldMeta)> {
+        let mut resume = Self::after(Version(0), None);
+        let mut home_frames = Vec::new();
+        for (lsn, frame) in frames {
+            let version = frame.version(*lsn)?;
+            resume.last = resume.last.max(version);
+            let shard = super::stream_shard(frame.coordinates.stream);
+            if let FrameStream::Shard { home_epoch, .. } = frame.coordinates.stream {
+                resume.home_epoch = resume.home_epoch.max(home_epoch);
+            }
+            let head = resume.streams.entry(shard).or_insert(version);
+            *head = (*head).max(version);
+            resume.observe(&frame.record)?;
+            if shard == ShardId::HOME {
+                home_frames.push((version, frame.record.clone()));
+            }
+        }
+        home_frames.sort_by_key(|(version, _)| *version);
+        let mut meta = meta;
+        for (version, record) in &home_frames {
+            if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = record {
+                meta = meta.apply(place_effect(places, *shard, *epoch, version.0))?;
+            }
+        }
+        resume.globals = global_records(&home_frames);
+        Ok((resume, meta))
+    }
+
+    /// Raises `last_time` to the time `record` took, where it is a transaction.
+    fn observe(&mut self, record: &Record) -> Result<()> {
+        if let Record::Tx { payload, .. } = record
+            && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(payload)?
+        {
+            let time = tx.receipt().system_time;
+            self.last_time = Some(self.last_time.map_or(time, |last| last.max(time)));
+        }
+        Ok(())
+    }
+}
+
+/// The global records among `frames`, home's stream in version order: each record of the visible class (V6), as home
+/// classifies a record it appends, a record it cannot classify without its settled effects included.
+fn global_records(frames: &[(Version, Record)]) -> Vec<GlobalRecord> {
+    frames.iter()
+        .filter(|(_, record)| rtdb_tx::log_entry::gates_shard_grants(record, None).unwrap_or(true))
+        .map(|(version, record)| GlobalRecord { version: *version, record: record.clone() })
+        .collect()
+}
+
+impl Home {
+    /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
+    /// fold metadata `meta` of its head (its placement map) and its stream map `stream`: a home whose log holds no frame
+    /// of another stream and no transaction above `last`.
+    pub fn new(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, last: Version, meta: FoldMeta) -> Arc<Self> {
+        Self::open(log, stream, home_epoch, meta, HomeResume::after(last, None))
+    }
+
+    /// A new or reseated home over a log that already holds frames (SHARD-v1 §9 "Home dies", stage 1): its sequencer
+    /// resumes above the maximum `(v, t)` of `resume`, each stream after its last version, and it ships `resume`'s
+    /// global records to every shard that has not applied them. `home_epoch` must be at least every home epoch the log
+    /// names, and above them for a home that takes over from another, so that every grant and frame of the old home is
+    /// refused (V9); [`HomeResume::home_epoch`] is the highest the log names.
+    pub fn resuming(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, meta: FoldMeta, resume: HomeResume) -> Result<Arc<Self>> {
+        if home_epoch.0 < resume.home_epoch {
+            return Err(Anomaly::fault("rtdb/transaction-order", format!(
+                "Home resumes under home epoch {}, below the home epoch {} its log names", home_epoch.0, resume.home_epoch,
+            )));
+        }
+        Ok(Self::open(log, stream, home_epoch, meta, resume))
+    }
+
+    fn open(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
+        let HomeResume { last, last_time, streams, globals, .. } = resume;
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
             log,
             stream,
             state: Mutex::new(HomeState {
                 sequencer: Sequencer::home(home_epoch, last),
-                previous: None,
+                previous: last_time,
                 meta,
                 appended: last,
                 streams,
                 outstanding: BTreeMap::new(),
                 armed: BTreeSet::new(),
                 begun: BTreeSet::new(),
-                globals: Vec::new(),
+                globals,
                 globals_applied: BTreeMap::new(),
                 forwarded: BTreeMap::new(),
                 queue: Vec::new(),
@@ -201,6 +288,27 @@ impl Home {
     }
 
     pub fn home_epoch(&self) -> Epoch { self.lock().sequencer.home_epoch() }
+
+    /// Raises the database-wide predecessor to `time`, a time a stream of the log took that home's own state did not
+    /// see: every later grant's time lies above it (V1, SHARD-v1 §5). A shard opened from its root after home resumed
+    /// reports its own last time here.
+    pub fn raise_time(&self, time: Timestamp) {
+        let mut state = self.lock();
+        state.previous = Some(state.previous.map_or(time, |previous| previous.max(time)));
+    }
+
+    /// Adds the global records among `frames`, committed frames of home's own stream read from the log, to those home
+    /// ships (V6), so a shard whose applied global records lie below them still receives them after home resumed.
+    pub fn restore_globals(&self, frames: &[CommittedFrame]) {
+        let mut ordered: Vec<(Version, Record)> = frames.iter().map(|frame| (frame.version, frame.record.clone())).collect();
+        ordered.sort_by_key(|(version, _)| *version);
+        let mut state = self.lock();
+        let mut globals: BTreeMap<Version, GlobalRecord> = state.globals.drain(..).map(|global| (global.version, global)).collect();
+        for global in global_records(&ordered) {
+            globals.entry(global.version).or_insert(global);
+        }
+        state.globals = globals.into_values().collect();
+    }
 
     /// The placement map as of home's committed global records.
     pub fn placement(&self) -> ShardPlacement { self.lock().meta.shard_placement().clone() }

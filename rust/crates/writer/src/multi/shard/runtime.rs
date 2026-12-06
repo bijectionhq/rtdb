@@ -11,7 +11,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 
 use super::super::{MultiDatabase, Role};
-use super::{ClaimOpener, Home, HomeLog, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
+use super::{ClaimOpener, Home, HomeLog, HomeResume, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
 
 /// Home over the database's seated log, home's own shard writer, and what every other shard's writer is built from.
 pub struct ShardRuntime {
@@ -103,8 +103,12 @@ impl MultiDatabase {
         };
         let durable = self.durable_transactions().clone();
         let meta = durable.head().meta.as_ref().clone();
+        // Home's own state holds the newest time of its stream; a shard opened later reports its own
+        // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
+        let resume = HomeResume { streams, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
         let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, Arc::clone(&self.clock), head)?);
-        let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, last, meta, streams);
+        // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
+        let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
         let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims(self.custody.tokens().clone()));
         let home_writer = ShardWriter::new(ShardWriterParts {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,

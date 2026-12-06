@@ -42,7 +42,7 @@ mod tests;
 
 use std::sync::Arc;
 
-pub use home::{Home, PendingGlobal};
+pub use home::{Home, HomeResume, PendingGlobal};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_MOVED, SHARD_STALE,
@@ -70,7 +70,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::replay::StreamMap;
-use rtdb_value::position::Version;
+use rtdb_value::{error::Result, position::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
 /// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard testkit builds on it.
@@ -78,4 +78,14 @@ pub fn in_memory_home(home_epoch: Epoch, meta: FoldMeta) -> (Arc<Home>, Arc<Memo
     let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, home_epoch, Version(0), meta);
     (home, log)
+}
+
+/// Home reseated over `log`, the log `previous` appended in memory, after `previous` died (SHARD-v1 §9 "Home dies",
+/// stage 1): under the next home epoch, so every grant and frame of the old home is refused (V9), resuming above the
+/// maximum `(v, t)` the log holds, each stream after its last version, with the placement map its `Place` records leave
+/// over `meta` and the global records of its stream (V6).
+pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: FoldMeta) -> Result<Arc<Home>> {
+    let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
+    let epoch = Epoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
+    Home::resuming(Arc::clone(log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, epoch, meta, resume)
 }

@@ -586,3 +586,41 @@ async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame
     one.close_holes().await.unwrap();
     assert_eq!(database.log.frames().len(), frames, "with no outcome unknown there is no hole to close");
 }
+
+#[tokio::test]
+async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_ships_its_global_records() {
+    let database = Database::new();
+    let placed = database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let written = one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
+
+    let reseated = reseat_in_memory_home(&database.home, &database.log, FoldMeta::new([1; 16])).unwrap();
+    assert_eq!(reseated.home_epoch(), Epoch(HOME_EPOCH.0 + 1), "a reseated home runs under the next home epoch");
+    assert_eq!(reseated.route(ONE), database.home.route(ONE), "the placement map its log's Place records leave");
+    assert_eq!(reseated.stream_head(ShardId(1)), Some(Version(written.basis.position())));
+    assert!(is_stale(&reseated.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err()), "the old home's epoch is refused");
+
+    // A shard whose clock lags the log's last time is still granted a later time and a later version (V1).
+    let mut lagging = ask(ShardId(1), 1, reseated.home_epoch());
+    lagging.asks[0].floor = Timestamp(1);
+    lagging.asks[0].time = TimeReq::Observed(1);
+    let granted = reseated.grant(lagging).await.unwrap();
+    assert!(granted.grants[0].version.0 > written.basis.position());
+    assert!(granted.grants[0].time.unwrap() > written.system_time, "home resumes above the log's maximum time (SHARD-v1 §5)");
+    assert_eq!(granted.globals.iter().map(|global| global.version).collect::<Vec<_>>(), vec![placed.through],
+        "the reseated home ships the global records a shard has not applied (V6)");
+}
+
+#[tokio::test]
+async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
+    let (resume, meta) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+    assert_eq!(resume.home_epoch, HOME_EPOCH.0);
+    let log = Arc::clone(&database.log) as Arc<dyn HomeLog>;
+    assert!(Home::resuming(Arc::clone(&log), rtdb_tx::replay::StreamMap::NEVER_SPLIT, Epoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
+    assert!(Home::resuming(log, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
+}
+

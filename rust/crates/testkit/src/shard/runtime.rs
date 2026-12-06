@@ -38,13 +38,12 @@ use rtdb_format::log_record::Record;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
-use rtdb_fold_persisted::meta::{FoldMeta, place_effect};
+use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_fold_persisted::pages::PageCache;
 use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
 use rtdb_fold_persisted::table_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_log::segment_log::Epoch;
-use rtdb_tx::replay::StreamMap;
 use rtdb_tx::transact::{
     Cell, Declaration, Guard, Op as Write_, Receipt, Row, Transact, TransactState, TransactionRecord, Version as RowVersion, Window,
 };
@@ -61,7 +60,7 @@ use rtdb_value::value::Value;
 use rtdb_writer::shard::{
     Bound, FrameBatch, Forwarded, GIVER_INCOMPLETE, GrantAsk, Granted, Handoff, Home, HomeLog, MemoryHomeLog, SHARD_MOVED,
     ShardPort, ShardReader, ShardWriter, ShardWriterParts, StreamRound, adopt, fail_over, fresh_across, give_back,
-    in_memory_home, is_stale, retire, split, take_back,
+    in_memory_home, is_stale, reseat_in_memory_home, retire, split, take_back,
 };
 
 use super::harness::Faults;
@@ -798,39 +797,12 @@ impl Runtime {
         }
     }
 
-    /// §9 "Home dies", stage 1: a new home over the same log under the next home epoch, resuming above its last version
-    /// with the placement map its `Place` records leave, and every writer reopened under the new home epoch.
+    /// §9 "Home dies", stage 1: a new home over the same log under the next home epoch, resuming above the log's
+    /// maximum `(v, t)` with the placement map its `Place` records leave and its global records
+    /// ([`reseat_in_memory_home`]), and every writer reopened under the new home epoch.
     async fn reseat_home(&mut self) -> Result<()> {
-        let frames = self.log.frames();
-        let (mut last, mut time) = (Version(0), i64::MIN);
-        let mut streams = BTreeMap::new();
-        let mut places = Vec::new();
-        for (lsn, frame) in &frames {
-            let version = frame.version(*lsn)?;
-            last = last.max(version);
-            let stream = match frame.coordinates.stream {
-                FrameStream::Home => ShardId::HOME,
-                FrameStream::Shard { shard, .. } => ShardId(shard.get()),
-            };
-            let head = streams.entry(stream).or_insert(version);
-            *head = (*head).max(version);
-            match &frame.record {
-                Record::Shard(ShardRecord::Place { places: ranges, shard, epoch }) => places.push((version, ranges.clone(), *shard, *epoch)),
-                Record::Tx { payload, .. } => {
-                    if let Ok(TransactionRecord::Tx(tx)) = TransactionRecord::decode(payload) { time = time.max(tx.receipt().system_time.0); }
-                }
-                _ => {}
-            }
-        }
-        places.sort_by_key(|(version, ..)| *version);
-        let mut meta = FoldMeta::new(META);
-        for (version, ranges, shard, epoch) in places {
-            meta = meta.apply(place_effect(&ranges, shard, epoch, version.0))?;
-        }
-        // `Home::resuming` takes no time: the clock is raised above the log's last time instead.
-        self.clock.fetch_max(time.saturating_add(1), Ordering::SeqCst);
-        let epoch = Epoch(self.home.home_epoch().0 + 1);
-        self.home = Home::resuming(Arc::clone(&self.log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, epoch, last, meta, streams);
+        self.home = reseat_in_memory_home(&self.home, &self.log, FoldMeta::new(META))?;
+        let epoch = self.home.home_epoch();
         self.history.seals.push((HomeLog::next(self.log.as_ref()), epoch.0));
         self.zombies.clear();
         self.failovers += 1;

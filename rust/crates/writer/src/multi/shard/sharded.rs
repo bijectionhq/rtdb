@@ -241,7 +241,8 @@ impl Sharded {
         }
         let failed_over = fail_over(&self.home, self.database, shard, nodes, failed).await?;
         if let Some(old) = self.writers.remove(&shard) {
-            let globals_through = old.applied_through();
+            // The global records the old writer's state applied, which its successor goes on from (V6).
+            let globals_through = old.globals_through();
             let durable = old.end();
             let successor = ShardWriter::open(self.parts(shard, failed_over.epoch, durable, globals_through)?).await?;
             self.writers.insert(shard, successor);
@@ -344,6 +345,8 @@ impl MultiDatabase {
             let committed = Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home_head, shard).await
                 .map_err(replay_failure)?;
             let mut writer = ShardWriter::open(sharded.parts(shard, epoch, committed.transactions, globals_through)?).await?;
+            // Home resumes above the log's maximum time, which this shard's stream may hold (SHARD-v1 §5).
+            home.raise_time(writer.head().cut().system_time);
             if let Some(root) = listed.iter().find(|root| root.shard == shard) {
                 // Its next root resumes no earlier than this one; frames above it the replay skips at or below the frontier.
                 writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
