@@ -652,7 +652,7 @@ impl SeatStorage for FakeStorage {
                     },
                     filter_digest: selected.map(|image| image.filter_digest),
                 };
-                let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control,
+                let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(),
                     digest: [3; 32], birth: Some(birth) }, record_leaf: [7; 32] };
                 let commit = opening.commitment()?;
                 let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode()?;

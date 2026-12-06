@@ -1263,7 +1263,7 @@ mod tests {
         assert!(feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap().iter()
             .flat_map(|page| &page.entries).all(|event| event.kind != ChangeKind::Forked));
 
-        let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, digest: [3; 32],
+        let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(), digest: [3; 32],
             birth: Some(ForkBirth {
                 cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 1, time_micros: Some(40) },
                 filter_digest: None,

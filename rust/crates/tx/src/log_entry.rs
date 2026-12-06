@@ -17,7 +17,10 @@ pub trait RecordLog {
     /// The entry takes the witnesses the log folds into it.
     /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
     /// after folding the entry's witness, so the next entry carries the witness instead.
-    async fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64) -> Result<PreparedFrame>;
+    /// `stream` is the writer's map, which places the frame at `lsn` on the version line (SHARD-v1 §11 F2).
+    async fn encode(
+        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+    ) -> Result<PreparedFrame>;
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
 
@@ -28,7 +31,10 @@ pub trait RecordLog {
 
 #[async_trait::async_trait]
 impl RecordLog for SegmentLog {
-    async fn encode(&self, lsn: Lsn, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64) -> Result<PreparedFrame> {
+    async fn encode(
+        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+    ) -> Result<PreparedFrame> {
+        let coordinates = stream.coordinates(lsn)?;
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
         let (kind, time) = frame_kind(&entry.record, now)?;
@@ -38,8 +44,9 @@ impl RecordLog for SegmentLog {
         } else {
             None
         };
-        let frame = self.frame(lsn, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth).await?;
+        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth).await?;
         entry.witnessed = frame.witnessed.clone();
+        entry.coordinates = coordinates;
         entry.fork_filter_digest = frame.fork_filter_digest;
         Ok(frame)
     }
@@ -47,10 +54,11 @@ impl RecordLog for SegmentLog {
     fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
         let framed = unframe(bytes)?;
         let record = Record::decode(&framed.record)?;
+        let header = StoredFrame::opening(bytes)?.header;
         let fork_filter_digest = if matches!(record, Record::Forked { .. }) {
-            StoredFrame::opening(bytes)?.header.birth.and_then(|birth| birth.filter_digest)
+            header.birth.and_then(|birth| birth.filter_digest)
         } else { None };
-        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest })
+        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest, coordinates: header.coordinates })
     }
 }
 
@@ -63,7 +71,10 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], rtdb_log::scoped_head::
         FrameKind::Control => FrameTime::Control,
         FrameKind::Batch => FrameTime::Batch(header.recorded_micros),
         FrameKind::Pending => FrameTime::Pending(header.recorded_micros),
-        FrameKind::Terminal(original) => FrameTime::Terminal(Lsn(original)),
+        // The terminal and the transaction it names are frames of one aligned stream, so the terminal's own offset
+        // maps the original's version to its log position (SHARD-v1 A32).
+        FrameKind::Terminal(original) => FrameTime::Terminal(Lsn(original.0.checked_sub(header.coordinates.offset)
+            .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A terminal names a version below its stream's offset"))?)),
     };
     Ok((header.digest, time))
 }
@@ -77,9 +88,8 @@ fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
             }
             _ => Ok((FrameKind::Control, now)),
         },
-        // The header names the original by its log position, which a reader of the log alone follows. The frame carries
-        // no stream map until F2, so a terminal's original is found in a stream that never split.
-        Record::Settle { tx } | Record::Refuse { tx } => Ok((FrameKind::Terminal(StreamMap::NEVER_SPLIT.own_lsn(*tx)?.0), now)),
+        // The header names the original by its version; a reader of the log alone maps it through the frame's offset.
+        Record::Settle { tx } | Record::Refuse { tx } => Ok((FrameKind::Terminal(*tx), now)),
         _ => Ok((FrameKind::Control, now)),
     }
 }
@@ -224,13 +234,31 @@ mod tests {
 
         let beacon = Record::Beacon;
         let (kind, recorded_micros) = frame_kind(&beacon, 29).unwrap();
-        let header = FrameHeader { recorded_micros, kind, digest: [3; 32], birth: None };
+        let header = FrameHeader { recorded_micros, kind, coordinates: Default::default(), digest: [3; 32], birth: None };
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         assert_eq!(StoredFrame::decode(&frame).unwrap().opening.header.recorded_micros, 29);
         let (digest, time) = frame_evidence(&frame).unwrap();
         assert_eq!(digest, [3; 32]);
         assert!(matches!(time, FrameTime::Control));
+    }
+
+    #[test]
+    fn a_terminal_names_its_original_by_version_and_its_evidence_maps_it_through_the_frames_offset() {
+        use rtdb_log::frame_header::{FrameCoordinates, FrameOpening};
+        use rtdb_log::scoped_head::FrameTime;
+
+        let (kind, _) = frame_kind(&Record::Settle { tx: Version(14) }, 29).unwrap();
+        assert_eq!(kind, FrameKind::Terminal(Version(14)));
+        for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
+            let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], birth: None };
+            let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
+            let (_, time) = frame_evidence(&frame).unwrap();
+            assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
+        }
+        let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], birth: None };
+        let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
+        assert_eq!(frame_evidence(&frame).unwrap_err().code, "rtdb/version-unmapped");
     }
 
     #[test]

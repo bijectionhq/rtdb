@@ -113,7 +113,7 @@ fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_log::frame_header
         (FrameKind::Batch, i64::from_be_bytes(bytes))
     });
     let salt = [6; 32];
-    let header = FrameHeader { recorded_micros, kind, digest: hiding_digest(&salt, bytes), birth };
+    let header = FrameHeader { recorded_micros, kind, coordinates: Default::default(), digest: hiding_digest(&salt, bytes), birth };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
     let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode().unwrap();

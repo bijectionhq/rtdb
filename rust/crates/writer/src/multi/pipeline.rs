@@ -587,6 +587,8 @@ pub(super) struct Authority {
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub(super) writer_epoch: WriterEpoch,
     next: Lsn,
+    /// The writer's stream map, which places each frame it appends on the version line.
+    stream: StreamMap,
     budget: LogBudget,
 }
 
@@ -623,7 +625,7 @@ impl Authority {
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
             }
-            let frame = self.db_log.encode(write.at, &mut write.entry, write.settled.as_deref(), (self.clock)().0)
+            let frame = self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref(), (self.clock)().0)
                 .await.map_err(AttemptError::Local)?;
             frame_digests.push(frame.digest);
             tail = Sha256::digest(&frame.accepted).into();
@@ -1724,6 +1726,7 @@ impl Writes<'_> {
                     record,
                     fork_filter_digest: None,
                     witnessed: Vec::new(),
+                    coordinates: Default::default(),
                 },
             },
             redecide,
@@ -2133,6 +2136,7 @@ impl WriteView<'_> {
             quarantine_registers: self.database.options.domain_storage.directory_registers().cloned(),
             writer_epoch,
             next: next(writer.acknowledged)?,
+            stream: self.database.state().stream,
             budget: self.log_budget(),
         })
     }
@@ -2228,8 +2232,9 @@ impl Writes<'_> {
             record,
             fork_filter_digest: None,
             witnessed: Vec::new(),
+            coordinates: Default::default(),
         };
-        let frame = self.database.db_log.encode(at, &mut entry, None, (self.database.clock)().0).await?;
+        let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None, (self.database.clock)().0).await?;
         let tail: [u8; 32] = Sha256::digest(&frame.accepted).into();
         let exact = frame.digest;
         let encoded = frame.record;
@@ -2321,6 +2326,7 @@ impl Writes<'_> {
                 record,
                 fork_filter_digest: None,
                 witnessed: Vec::new(),
+                coordinates: Default::default(),
             },
         })
     }
@@ -2412,6 +2418,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, stream: Stream
                 record: log_record(record)?,
                 fork_filter_digest: None,
                 witnessed: Vec::new(),
+                coordinates: Default::default(),
             },
         }),
     })

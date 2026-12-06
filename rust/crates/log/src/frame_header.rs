@@ -3,7 +3,8 @@
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter};
+use logkeeper_contract::Lsn;
+use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, position::Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkBirthCut {
@@ -40,8 +41,81 @@ pub enum FrameKind {
     Control,
     Batch,
     Pending,
-    Terminal(u64),
+    /// A timed transaction's `Settle` or `Refuse`, naming the transaction by its version (SHARD-v1 A32).
+    Terminal(Version),
 }
+
+/// The stream a frame belongs to (SHARD-v1 §1, V9).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameStream {
+    /// Home's stream, whose authority is the writer epoch its entry carries: the only stream at N = 1.
+    #[default]
+    Home,
+    /// Another shard's stream, with the `(shard, epoch, home epoch)` its grant named.
+    Shard { shard: std::num::NonZeroU32, epoch: u64, home_epoch: u64 },
+}
+
+impl FrameStream {
+    /// The stream's ordinal: 0 for home.
+    pub fn ordinal(self) -> u32 {
+        match self {
+            Self::Home => 0,
+            Self::Shard { shard, .. } => shard.get(),
+        }
+    }
+}
+
+/// Where a frame sits on its database's version line (SHARD-v1 §3 step 4, §11 F2): its stream, its version as an
+/// offset from its own log position, and its ordinal among its stream's frames at that version.
+/// The header elides each one while it holds its N = 1 value, so a database that never split writes none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameCoordinates {
+    pub stream: FrameStream,
+    /// `version − lsn`.
+    pub offset: u64,
+    pub ordinal: u32,
+}
+
+impl FrameCoordinates {
+    /// Home's frame in a stream whose versions are the log positions plus `offset`: in that aligned stream every frame
+    /// has a version of its own, so its ordinal is 0.
+    pub fn aligned(offset: u64) -> Self {
+        Self { stream: FrameStream::Home, offset, ordinal: 0 }
+    }
+
+    /// The version of the frame at `at`.
+    pub fn version(&self, at: Lsn) -> Result<Version> {
+        at.0.checked_add(self.offset).map(Version).ok_or_else(malformed)
+    }
+
+    /// What the frame at `at` binds besides its database.
+    pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
+        Ok(FrameAddress { stream: self.stream.ordinal(), version: self.version(at)?, ordinal: self.ordinal })
+    }
+}
+
+/// What a frame's associated data and its keyring unit name bind besides its database (SHARD-v1 §3 step 4, §11 F3).
+/// It never names the frame's log position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FrameAddress {
+    pub stream: u32,
+    pub version: Version,
+    pub ordinal: u32,
+}
+
+impl FrameAddress {
+    /// A fork child's birth frame at `at`. The child is born at N = 1 with its versions at its log positions
+    /// (SHARD-v1 §8), so its first frame is home's at version `at`.
+    pub fn birth(at: Lsn) -> Self {
+        Self { stream: 0, version: Version(at.0), ordinal: 0 }
+    }
+}
+
+const HEADER_VERSION: u8 = 3;
+const KIND: u8 = 0x0f;
+const OFFSET: u8 = 0x10;
+const SHARD: u8 = 0x20;
+const ORDINAL: u8 = 0x40;
 
 /// The recorded time is write metadata. The digest is hiding, and the header carries
 /// no subject or user identifier. Fork metadata identifies databases and the parent cut.
@@ -49,24 +123,38 @@ pub enum FrameKind {
 pub struct FrameHeader {
     pub recorded_micros: i64,
     pub kind: FrameKind,
+    pub coordinates: FrameCoordinates,
     pub digest: [u8; 32],
     pub birth: Option<ForkBirth>,
 }
 
 impl FrameHeader {
+    /// The version byte, the time and the digest, then one byte whose low bits are the kind and whose high bits flag
+    /// each coordinate present; then the terminal's original, the offset, the shard with its epochs and the ordinal,
+    /// each only where present; then the fork birth.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut bytes = vec![2];
+        let mut bytes = vec![HEADER_VERSION];
         bytes.extend(self.recorded_micros.to_be_bytes());
         bytes.extend(self.digest);
-        match self.kind {
-            FrameKind::Control => bytes.push(0),
-            FrameKind::Batch => bytes.push(1),
-            FrameKind::Pending => bytes.push(2),
-            FrameKind::Terminal(original) => {
-                bytes.push(3);
-                bytes.extend(original.to_be_bytes());
-            }
+        let FrameCoordinates { stream, offset, ordinal } = self.coordinates;
+        let mut tag = match self.kind {
+            FrameKind::Control => 0,
+            FrameKind::Batch => 1,
+            FrameKind::Pending => 2,
+            FrameKind::Terminal(_) => 3,
+        };
+        if offset != 0 { tag |= OFFSET; }
+        if stream != FrameStream::Home { tag |= SHARD; }
+        if ordinal != 0 { tag |= ORDINAL; }
+        bytes.push(tag);
+        if let FrameKind::Terminal(original) = self.kind { bytes.extend(original.0.to_be_bytes()); }
+        if offset != 0 { bytes.extend(offset.to_be_bytes()); }
+        if let FrameStream::Shard { shard, epoch, home_epoch } = stream {
+            bytes.extend(shard.get().to_be_bytes());
+            bytes.extend(epoch.to_be_bytes());
+            bytes.extend(home_epoch.to_be_bytes());
         }
+        if ordinal != 0 { bytes.extend(ordinal.to_be_bytes()); }
         let Some(birth) = &self.birth else { return Ok(bytes); };
         bytes.extend(birth.cut.child.as_bytes());
         bytes.extend(birth.cut.parent.as_bytes());
@@ -83,19 +171,33 @@ impl FrameHeader {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let bytes = bytes.strip_prefix(&[2]).ok_or_else(malformed)?;
+        let bytes = bytes.strip_prefix(&[HEADER_VERSION]).ok_or_else(malformed)?;
         let (time, bytes) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
         let (digest, bytes) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
-        let (kind, bytes) = match bytes.split_first() {
-            Some((0, bytes)) => (FrameKind::Control, bytes),
-            Some((1, bytes)) => (FrameKind::Batch, bytes),
-            Some((2, bytes)) => (FrameKind::Pending, bytes),
-            Some((3, bytes)) => {
-                let (original, rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-                (FrameKind::Terminal(u64::from_be_bytes(*original)), rest)
-            }
+        let (&tag, mut bytes) = bytes.split_first().ok_or_else(malformed)?;
+        if tag & !(KIND | OFFSET | SHARD | ORDINAL) != 0 { return Err(malformed()); }
+        let kind = match tag & KIND {
+            0 => FrameKind::Control,
+            1 => FrameKind::Batch,
+            2 => FrameKind::Pending,
+            3 => FrameKind::Terminal(Version(u64::from_be_bytes(take(&mut bytes)?))),
             _ => return Err(malformed()),
         };
+        // A present coordinate differs from its elided value, so a header has one encoding.
+        let offset = if tag & OFFSET != 0 { nonzero(u64::from_be_bytes(take(&mut bytes)?))? } else { 0 };
+        let stream = if tag & SHARD != 0 {
+            let shard = std::num::NonZeroU32::new(u32::from_be_bytes(take(&mut bytes)?)).ok_or_else(malformed)?;
+            let epoch = u64::from_be_bytes(take(&mut bytes)?);
+            FrameStream::Shard { shard, epoch, home_epoch: u64::from_be_bytes(take(&mut bytes)?) }
+        } else {
+            FrameStream::Home
+        };
+        let ordinal = if tag & ORDINAL != 0 {
+            match u32::from_be_bytes(take(&mut bytes)?) { 0 => return Err(malformed()), ordinal => ordinal }
+        } else {
+            0
+        };
+        let coordinates = FrameCoordinates { stream, offset, ordinal };
         let birth = if bytes.is_empty() {
             None
         } else {
@@ -118,7 +220,12 @@ impl FrameHeader {
                 filter_digest: if digest.is_empty() { None } else { Some(digest.try_into().map_err(|_| malformed())?) },
             })
         };
-        Ok(Self { recorded_micros: i64::from_be_bytes(*time), kind, digest: *digest, birth })
+        Ok(Self { recorded_micros: i64::from_be_bytes(*time), kind, coordinates, digest: *digest, birth })
+    }
+
+    /// What the frame at `at` binds besides its database.
+    pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
+        self.coordinates.address(at)
     }
 
     pub fn commitment(&self, record_leaf: &[u8; 32]) -> Result<[u8; 32]> {
@@ -169,6 +276,16 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     hash.finalize().into()
 }
 
+fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
+    let (value, rest) = bytes.split_first_chunk::<N>().ok_or_else(malformed)?;
+    *bytes = rest;
+    Ok(*value)
+}
+
+fn nonzero(value: u64) -> Result<u64> {
+    if value == 0 { Err(malformed()) } else { Ok(value) }
+}
+
 fn malformed() -> Anomaly {
     Anomaly::fault("rtdb.adapter/frame-header", "Invalid committed frame header")
 }
@@ -180,7 +297,7 @@ mod tests {
     #[test]
     fn public_header_contains_only_time_and_a_hiding_digest_for_a_data_frame() {
         let plaintext = b"subject=patient-123;value=yes";
-        let first = FrameHeader { recorded_micros: -17, kind: FrameKind::Batch, digest: hiding_digest(&[1; 32], plaintext), birth: None };
+        let first = FrameHeader { recorded_micros: -17, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: hiding_digest(&[1; 32], plaintext), birth: None };
         let second = FrameHeader { digest: hiding_digest(&[2; 32], plaintext), ..first.clone() };
         let bytes = first.encode().unwrap();
         assert_eq!(bytes.len(), 1 + 8 + 32 + 1);
@@ -195,7 +312,7 @@ mod tests {
             cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: Some(-7) },
             filter_digest: Some([5; 32]),
         };
-        let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, digest: [3; 32], birth: Some(birth) };
+        let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth) };
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
@@ -217,5 +334,84 @@ mod tests {
         bytes.push(0);
         bytes.extend(ForkFilter::Prefix(b"orders/".to_vec()).split_bytes().unwrap());
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+    }
+
+    fn shard(ordinal: u32) -> FrameStream {
+        FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 5, home_epoch: 9 }
+    }
+
+    #[test]
+    fn a_home_frame_at_its_own_position_elides_every_coordinate_and_a_terminal_names_its_original_by_version() {
+        let header = FrameHeader {
+            recorded_micros: 3, kind: FrameKind::Terminal(Version(41)), coordinates: FrameCoordinates::aligned(0),
+            digest: [1; 32], birth: None,
+        };
+        let bytes = header.encode().unwrap();
+        assert_eq!(bytes.len(), 1 + 8 + 32 + 1 + 8);
+        assert_eq!(bytes[1 + 8 + 32], 3, "the kind byte flags no coordinate");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
+        assert_eq!(header.address(Lsn(42)).unwrap(), FrameAddress { stream: 0, version: Version(42), ordinal: 0 });
+    }
+
+    #[test]
+    fn a_frame_round_trips_with_each_coordinate_present_or_elided() {
+        let birth = ForkBirth {
+            cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: None },
+            filter_digest: None,
+        };
+        for offset in [0, 7] {
+            for stream in [FrameStream::Home, shard(3)] {
+                for ordinal in [0, 1] {
+                    for (kind, birth) in [(FrameKind::Batch, None), (FrameKind::Terminal(Version(12)), None), (FrameKind::Control, Some(birth.clone()))] {
+                        let coordinates = FrameCoordinates { stream, offset, ordinal };
+                        let header = FrameHeader { recorded_micros: 3, kind, coordinates, digest: [1; 32], birth };
+                        let bytes = header.encode().unwrap();
+                        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header, "{coordinates:?} {kind:?}");
+                        let elided = FrameHeader { coordinates: FrameCoordinates::default(), ..header.clone() }.encode().unwrap();
+                        let carried = (offset != 0) as usize * 8 + (stream != FrameStream::Home) as usize * 20 + (ordinal != 0) as usize * 4;
+                        assert_eq!(bytes.len(), elided.len() + carried, "{coordinates:?}");
+                        assert_eq!(header.address(Lsn(10)).unwrap(),
+                            FrameAddress { stream: stream.ordinal(), version: Version(10 + offset), ordinal });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_coordinate_flagged_at_its_elided_value_or_an_unknown_flag_is_refused() {
+        let header = FrameHeader {
+            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [1; 32], birth: None,
+        };
+        let mut bytes = header.encode().unwrap();
+        bytes[1 + 8 + 32] |= OFFSET;
+        bytes.extend(0_u64.to_be_bytes());
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        let mut bytes = header.encode().unwrap();
+        bytes[1 + 8 + 32] |= ORDINAL;
+        bytes.extend(0_u32.to_be_bytes());
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        let mut bytes = header.encode().unwrap();
+        bytes[1 + 8 + 32] |= SHARD;
+        bytes.extend(0_u32.to_be_bytes());
+        bytes.extend([0; 16]);
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        let mut bytes = header.encode().unwrap();
+        bytes[1 + 8 + 32] |= 0x80;
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+    }
+
+    #[test]
+    fn the_commitment_binds_each_coordinate() {
+        let header = FrameHeader {
+            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [1; 32], birth: None,
+        };
+        let leaf = [4; 32];
+        let commit = header.commitment(&leaf).unwrap();
+        for coordinates in [FrameCoordinates::aligned(1), FrameCoordinates { ordinal: 1, ..FrameCoordinates::default() },
+            FrameCoordinates { stream: shard(1), ..FrameCoordinates::default() }]
+        {
+            assert_ne!(FrameHeader { coordinates, ..header.clone() }.commitment(&leaf).unwrap(), commit, "{coordinates:?}");
+        }
     }
 }

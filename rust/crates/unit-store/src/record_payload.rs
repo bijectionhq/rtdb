@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_log::frame_header::{ForkBirth, ForkBirthRecord, ForkFilterOpening, FrameHeader, FrameKind, FrameOpening, fork_filter_digest, hiding_digest, record_leaf};
+use rtdb_log::frame_header::{ForkBirth, ForkBirthRecord, ForkFilterOpening, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, fork_filter_digest, hiding_digest, record_leaf};
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -34,13 +34,15 @@ impl RecordPayload {
         &self.0[32..]
     }
 
-    pub fn opening(&self, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>) -> Result<FrameOpening> {
+    pub fn opening(
+        &self, recorded_micros: i64, kind: FrameKind, coordinates: FrameCoordinates, birth: Option<ForkBirthRecord<'_>>,
+    ) -> Result<FrameOpening> {
         let birth = birth.map(|birth| {
             Ok::<_, Anomaly>(ForkBirth {
                 cut: birth.cut, filter_digest: birth.filter.map(|filter| self.fork_filter_digest(filter)).transpose()?,
             })
         }).transpose()?;
-        let header = FrameHeader { recorded_micros, kind, digest: self.digest(), birth };
+        let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth };
         Ok(FrameOpening { header, record_leaf: self.leaf() })
     }
 
@@ -120,7 +122,7 @@ mod tests {
         let position = 1;
         let plain = b"record".as_slice();
         let payload = RecordPayload::new(plain).unwrap();
-        let opening = payload.opening(10, FrameKind::Batch, None).unwrap();
+        let opening = payload.opening(10, FrameKind::Batch, FrameCoordinates::default(), None).unwrap();
         let commit = opening.commitment().unwrap();
         let ciphertext = keys.seal(position, &payload).await.unwrap();
 
@@ -145,7 +147,7 @@ mod tests {
             },
             filter: Some(&filter),
         };
-        let frame = payload.opening(50, FrameKind::Control, Some(birth)).unwrap();
+        let frame = payload.opening(50, FrameKind::Control, FrameCoordinates::default(), Some(birth)).unwrap();
         let birth = frame.header.birth.as_ref().unwrap();
         assert_eq!(birth.filter_digest, Some(digest));
         assert!(keys.open_staged_fork_filter(3, &staged).await.unwrap().unwrap().verifies(birth).unwrap());
@@ -161,7 +163,7 @@ mod tests {
         let mut batch = Vec::new();
         for (ordinal, bytes) in [b"first".as_slice(), b"erased", b"last"].into_iter().enumerate() {
             let payload = RecordPayload::new(bytes).unwrap();
-            let header = payload.opening(10 + ordinal as i64, FrameKind::Batch, None).unwrap().header;
+            let header = payload.opening(10 + ordinal as i64, FrameKind::Batch, FrameCoordinates::default(), None).unwrap().header;
             let leaf = payload.leaf();
             let commit = header.commitment(&leaf).unwrap();
             let (seal, name) = coordinate(ordinal as u16);
@@ -205,7 +207,7 @@ mod tests {
     fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
         let keys = Keyring::new().unwrap();
         let payload = RecordPayload::new(b"actual").unwrap();
-        let header = payload.opening(11, FrameKind::Batch, None).unwrap().header;
+        let header = payload.opening(11, FrameKind::Batch, FrameCoordinates::default(), None).unwrap().header;
         let (seal, name) = coordinate(0);
         let bytes = payload.seal(&keys, seal, &name).unwrap();
         let wrong = header.commitment(&record_leaf(payload.salt(), b"claimed")).unwrap();

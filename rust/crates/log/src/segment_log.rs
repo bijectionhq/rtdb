@@ -247,6 +247,9 @@ pub struct Entry<R> {
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
     /// decode, and set on encode to what the seat folded.
     pub witnessed: Vec<crate::FoldedWitness>,
+    /// Where the frame sits on the version line, which its signed header carries: read on decode, and set on encode
+    /// from the writer's stream map (SHARD-v1 §11 F2).
+    pub coordinates: crate::frame_header::FrameCoordinates,
 }
 
 /// An entry as the log holds it: the writer epoch, the witnesses folded into its signed header, and the writer's record,
@@ -521,12 +524,13 @@ impl SegmentLog {
     }
 
     /// The log record carrying `record`, a writer's encoded record, under `epoch` at `lsn`, with the witnesses it folds.
+    /// `coordinates` place it on the version line; its header carries them, and its seal binds them.
     /// A seated writer's entry folds its seat's unfolded witness, which the writer applies too, so it applies the same
     /// witness replay will; one that does not `fold_witness` carries none.
     /// `masking` is the writer's classification of the record (CONTRACT §5a), which the log marks on the entry.
     pub async fn frame(
-        &self, lsn: Lsn, epoch: Epoch, record: &[u8], fold_witness: bool, masking: bool,
-        time: i64, kind: crate::frame_header::FrameKind, birth: Option<crate::frame_header::ForkBirthRecord<'_>>,
+        &self, lsn: Lsn, coordinates: crate::frame_header::FrameCoordinates, epoch: Epoch, record: &[u8], fold_witness: bool,
+        masking: bool, time: i64, kind: crate::frame_header::FrameKind, birth: Option<crate::frame_header::ForkBirthRecord<'_>>,
     ) -> Result<PreparedFrame> {
         let record = pack_record(record)?;
         let witnessed = match &self.seat {
@@ -536,7 +540,7 @@ impl SegmentLog {
         let plain = encode_entry(epoch.0, &witnessed, &record);
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         let staged = birth.as_ref().and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
-        let (opening, ciphertext) = protection.seal(lsn, time, kind, birth, staged, &plain).await?;
+        let (opening, ciphertext) = protection.seal(lsn, coordinates, time, kind, birth, staged, &plain).await?;
         let fork_filter_digest = opening.header.birth.as_ref().and_then(|birth| birth.filter_digest);
         let commit = opening.commitment()?;
         let digest = opening.header.digest;

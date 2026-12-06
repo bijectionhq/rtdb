@@ -225,6 +225,8 @@ pub enum FrameTime {
     Control,
     Batch(i64),
     Pending(i64),
+    /// The log position of the timed transaction a terminal settles or refuses, which its header names by version and
+    /// the terminal's own offset maps.
     Terminal(Lsn),
 }
 

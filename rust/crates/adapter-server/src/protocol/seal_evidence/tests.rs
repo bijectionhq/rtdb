@@ -175,7 +175,7 @@ pub(crate) fn birth_evidence(
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
-        header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, digest: [3; 32],
+        header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(), digest: [3; 32],
             birth: Some(ForkBirth {
                 cut: ForkBirthCut { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros },
                 filter_digest: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap()),

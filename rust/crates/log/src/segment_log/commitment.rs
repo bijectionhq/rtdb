@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{ForkBirthRecord, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
+use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{ForkBirthRecord, FrameCoordinates, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
@@ -11,7 +11,8 @@ const OPENED: &[u8] = b"RTDB-OPENED\x01";
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
     async fn seal(
-        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>, staged_filter: Option<&[u8]>, plain: &[u8],
+        &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>,
+        staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)>;
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;

@@ -251,13 +251,13 @@ impl Forks<'_> {
                 };
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let mut entry = Entry {
-                    epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None,
+                    epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None, coordinates: Default::default(),
                     record: Record::Restored {
                         cap: cap.unwrap_or(Timestamp::MIN).0, position: rtdb_value::position::Version(to.position), at: parked.root_publish.through,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
                     },
                 };
-                let frame = self.database.db_log.encode(at, &mut entry, None, (self.database.clock)().0).await?;
+                let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None, (self.database.clock)().0).await?;
                 (frame.record, frame.accepted)
             }
         };

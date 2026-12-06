@@ -1,5 +1,5 @@
 {
- "format_version": 180,
+ "format_version": 181,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1177,6 +1177,7 @@
    "rtdb/segment-needed",
    "rtdb/selection-allocation-bound",
    "rtdb/serialization-failure",
+   "rtdb/shard-frame-unsupported",
    "rtdb/shared-allocation-reservation",
    "rtdb/slice-bounds",
    "rtdb/snapshot-token-overlay",
