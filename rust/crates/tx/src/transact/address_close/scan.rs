@@ -487,8 +487,11 @@ impl PreparedScan {
         Ok(Some(Self { route, predecessor, page, marker_retirements, presence_receipts, presence_updates }))
     }
 
-    pub(in crate::transact) fn stage(self, index: &View<'_>, writer: StoreWriterClaim, position: u64, now: Timestamp)
-        -> Result<(ResolvedTransact, Cut)>
+    /// Stages the scan at `position`, at the time its grant assigned (SHARD-v1 §5), or, where none did, at `now` past
+    /// the predecessor's time: the grant's own rule, whose floor is `now`.
+    pub(in crate::transact) fn stage(
+        self, index: &View<'_>, writer: StoreWriterClaim, position: u64, time: Option<crate::transact::GrantedTime>, now: Timestamp,
+    ) -> Result<(ResolvedTransact, Cut)>
     {
         let format = CANONICAL;
         let predecessor = self.predecessor;
@@ -502,7 +505,11 @@ impl PreparedScan {
         let request = CanonicalRequest([format, &payload].concat());
         let fingerprint: [u8; 32] = Sha256::digest(request.as_bytes()).into();
         let key = fingerprint.to_vec();
-        let cut = Cut { basis: Basis::new(predecessor.basis.database_id(), position), system_time: now.max(predecessor.system_time.next()?) };
+        let system_time = match time {
+            Some(granted) => granted.map_err(crate::system_time::time_refusal)?,
+            None => now.max(predecessor.system_time.next()?),
+        };
+        let cut = Cut { basis: Basis::new(predecessor.basis.database_id(), position), system_time };
         let progress = encoding::encode(&self.page.through).map_err(|_| invalid())?;
         let scanned = self.route.scan_key(SCANNED);
         let scanned_key = [scanned.as_slice(), &self.page.through.closure, &position.to_be_bytes()].concat();

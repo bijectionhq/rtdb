@@ -573,6 +573,9 @@ struct Staged {
 }
 
 pub(super) struct Append {
+    /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
+    pub(super) version: Version,
+    /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
     pub(super) at: Lsn,
     pub(super) entry: Entry<Record>,
     pub(super) admit_before: Option<Timestamp>,
@@ -627,6 +630,9 @@ impl Authority {
                 return Err(AttemptError::Local(order_error(
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
+            }
+            if !places_version(self.stream, write) {
+                return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
             let frame = self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref(), (self.clock)().0)
                 .await.map_err(AttemptError::Local)?;
@@ -1520,7 +1526,7 @@ impl Writes<'_> {
         let decision = loop {
             let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
             let grant = writer.grant(stream, GrantRequest::observed(now, false))?;
-            match writer.pipeline.decide_closure_scan(grant.version.0, route, claim, &reads, now)? {
+            match writer.pipeline.decide_closure_scan(grant.frame(), route, claim, &reads, now)? {
                 None => return Ok(ScanStep::Stalled(route)),
                 Some(Decision::NeedReads(more)) => reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
                 Some(decision) => {
@@ -1724,6 +1730,7 @@ impl Writes<'_> {
         }
         Ok((
             Append {
+                version: Version(position),
                 at,
                 admit_before: None,
                 _admission: None,
@@ -2330,6 +2337,7 @@ impl Writes<'_> {
         }
         let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
         Ok(Append {
+            version: self.database.state().stream.version(at)?,
             at,
             admit_before: None,
             _admission: None,
@@ -2419,11 +2427,14 @@ impl WriteView<'_> {
     }
 }
 
+/// The append a decision plans. The entry carries the version the grant gave it (SHARD-v1 A17); its log position is
+/// where the stream holds that version, which at N = 1 is the next one the writer reserved.
 pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, stream: StreamMap) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, record } => Planned::Append(Append {
+            version: Version(position),
             at: stream.own_lsn(Version(position))?,
             admit_before: None,
             _admission: None,
@@ -2437,6 +2448,11 @@ pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, stream: Stream
             },
         }),
     })
+}
+
+/// Whether `write`'s append position holds the version its grant gave it on `stream`.
+fn places_version(stream: StreamMap, write: &Append) -> bool {
+    stream.version(write.at).is_ok_and(|version| version == write.version)
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
@@ -2566,6 +2582,22 @@ mod waiting_tests {
     fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
         let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
         assert!(waiting.offer(class, Box::new(Derived { record: *record, planned: rtdb_fold_core::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_ok());
+    }
+
+    #[test]
+    fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_position_holds_it() {
+        let epoch = WriterEpoch { epoch: rtdb_log::segment_log::Epoch(4) };
+        let record = Bytes::from(TransactionRecord::Settle { tx: 6 }.encode().unwrap());
+        for offset in [0, 9] {
+            let stream = StreamMap::aligned(offset);
+            let Planned::Append(write) = plan(Decision::Append { position: 7 + offset, record: record.clone() }, epoch, stream).unwrap()
+            else { panic!("an append decision plans an append") };
+            assert_eq!(write.version, Version(7 + offset));
+            assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");
+            assert!(places_version(stream, &write));
+            let moved = Append { at: Lsn(8), ..write };
+            assert!(!places_version(stream, &moved), "a position that holds another version is refused at append");
+        }
     }
 
     #[test]

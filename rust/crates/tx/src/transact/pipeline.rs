@@ -312,9 +312,11 @@ impl TransactPipeline {
     /// Stage one private bounded closure inventory page and its exact marker tombstones at the
     /// acknowledged predecessor. The record's acknowledgement advances scan progress while the
     /// serving fence remains in place.
-    pub fn decide_closure_scan(&mut self, position: u64, route: ClosureRoute, writer: StoreWriterClaim, reads: &ReadSet,
+    /// Decides the closure scan of `route` at `frame`'s version and the time its grant assigned (SHARD-v1 §5).
+    pub fn decide_closure_scan(&mut self, frame: Frame, route: ClosureRoute, writer: StoreWriterClaim, reads: &ReadSet,
         now: Timestamp) -> Result<Option<Decision>>
     {
+        let position = frame.position.0;
         if !self.in_flight.is_empty() || !self.timed.is_empty() || self.durable.pending.is_some() {
             return Ok(None);
         }
@@ -326,7 +328,7 @@ impl TransactPipeline {
         let staged = (|| {
             address_close::scan::require_writer(&view, writer)?;
             let Some(scan) = address_close::scan::PreparedScan::take(&view, route)? else { return Ok(None); };
-            let (tx, cut) = scan.stage(&view, writer, position, now)?;
+            let (tx, cut) = scan.stage(&view, writer, position, frame.time, now)?;
             if view.receipt_at(tx.anchor(), tx.receipt_namespace, &tx.receipt.key)?.is_some() {
                 return Err(invalid_record());
             }
@@ -1153,6 +1155,35 @@ mod reclaim_tests {
         assert_eq!(forced.predecessor().system_time, Timestamp(77), "the decision assigns no time of its own");
         let refused = decide_at(&mut pipeline(&store), &store,
             Frame::at(Version(1)).granted(Err(crate::system_time::TimeRefusal::Exhausted)), &delete(&[1; 16])).await;
+        assert_eq!(refused.err().map(|error| error.code), Some("xtdb/time-overflow".into()));
+    }
+
+    /// SHARD-v1 §5: a Store append takes its grant's time, which is its own rule's (after `last_sql_time`, at the
+    /// sample), so a granted Store append decides at N = 1 exactly what an ungranted one does.
+    #[tokio::test]
+    async fn a_store_append_takes_the_time_its_grant_assigned() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let append = |key: u8| transact(&[key; 16], vec![Op::Store(StoreAppend {
+            writes: Vec::new(), bounds: Vec::new(), derives: Vec::new(), window: Window::default(), alternative: None,
+        })]);
+        let mut ungranted = pipeline(&store);
+        let mut granted = pipeline(&store);
+        for position in 1..=3u8 {
+            let previous = granted.predecessor();
+            let time = crate::system_time::assign(
+                None, (previous.basis.position() > 0).then_some(previous.system_time.0),
+                crate::system_time::TimeReq::Observed(1_000),
+            ).map(Timestamp);
+            let version = Version(position.into());
+            assert!(matches!(decide_at(&mut ungranted, &store, Frame::at(version), &append(position)).await.unwrap(), Decision::Append { .. }));
+            assert!(matches!(decide_at(&mut granted, &store, Frame::at(version).granted(time), &append(position)).await.unwrap(), Decision::Append { .. }));
+            assert_eq!(granted.predecessor(), ungranted.predecessor(), "the granted time is today's time at {position}");
+        }
+        let mut forced = pipeline(&store);
+        decide_at(&mut forced, &store, Frame::at(Version(1)).granted(Ok(Timestamp(77))), &append(1)).await.unwrap();
+        assert_eq!(forced.predecessor().system_time, Timestamp(77), "the Store append assigns no time of its own");
+        let refused = decide_at(&mut pipeline(&store), &store,
+            Frame::at(Version(1)).granted(Err(crate::system_time::TimeRefusal::Exhausted)), &append(1)).await;
         assert_eq!(refused.err().map(|error| error.code), Some("xtdb/time-overflow".into()));
     }
 }

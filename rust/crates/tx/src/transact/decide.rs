@@ -113,7 +113,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(store_append_shape());
         }
         let resolve = store_resolve::StoreResolve {
-            request, append, fingerprint, canonical_request, position, now, timed_store, derive_work_capacity,
+            request, append, fingerprint, canonical_request, position, time, now, timed_store, derive_work_capacity,
         };
         return store_resolve::resolve_store(view, resolve, claims);
     }

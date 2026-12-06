@@ -25,13 +25,16 @@ pub(super) struct StoreResolve<'a> {
     pub(super) fingerprint: [u8; 32],
     pub(super) canonical_request: CanonicalRequest,
     pub(super) position: u64,
+    /// The time the grant assigned against the database-wide predecessor at the writer's sample (SHARD-v1 §5); `None`
+    /// where no grant assigned one.
+    pub(super) time: Option<crate::transact::GrantedTime>,
     pub(super) now: Timestamp,
     pub(super) timed_store: Option<TimedStoreEvidence>,
     pub(super) derive_work_capacity: u64,
 }
 
 pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: &dyn ClaimVerifier) -> Result<Decision> {
-    let StoreResolve { request, append, fingerprint, canonical_request, position, now, timed_store, derive_work_capacity } = resolve;
+    let StoreResolve { request, append, fingerprint, canonical_request, position, time, now, timed_store, derive_work_capacity } = resolve;
     let meta = view.meta();
     let store = &view.reads.store(meta, view.cut);
     let (guards, writer) = match request.guards.split_last() {
@@ -326,6 +329,12 @@ pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: 
     let system_time = crate::system_time::automatic_time(last_sql_time, sample.0)
         .filter(|&time| time < i64::MAX).map(Timestamp)
         .ok_or_else(|| crate::system_time::time_refusal(crate::system_time::TimeRefusal::Exhausted))?;
+    // The grant's time is this rule's: its floor is the sample and its predecessor the database-wide one, which at
+    // N = 1 is `last_sql_time` (SHARD-v1 §5). At N > 1 it is at or above this shard's.
+    let system_time = match time {
+        Some(granted) => granted.map_err(crate::system_time::time_refusal)?,
+        None => system_time,
+    };
     // A timed Store effect is a before-T write: pending until its terminal, which the writer decides on the `hi` the
     // keepers witnessed at the effect's own append, so its receipt takes the terminal's position.
     let receipt_position = if timed_store.is_some() {
