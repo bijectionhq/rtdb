@@ -27,6 +27,88 @@ impl Iid {
         }
         Ok((self.0[depth / 4] >> (6 - (depth % 4) * 2)) & 3)
     }
+
+    /// The iid of a placed row: its place's four bytes, then the first twelve of its entity digest.
+    pub fn placed(place: [u8; 4], entity: &[u8]) -> Self {
+        let mut bytes = [0; 16];
+        bytes[..4].copy_from_slice(&place);
+        bytes[4..].copy_from_slice(&entity[..12]);
+        Self(bytes)
+    }
+}
+
+/// The unit of ownership a row's iid names (SHARD-v1 §1, §7): `Home`, the place of every row of a table declared with
+/// no placement, or a placed table's four-byte iid prefix.
+/// Every row of a database that never placed a table is at `Home`, and its iid is the whole 16-byte keyed digest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Place {
+    #[default]
+    Home,
+    At([u8; 4]),
+}
+
+impl Place {
+    pub fn is_home(&self) -> bool { matches!(self, Self::Home) }
+}
+
+/// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
+/// the table holds a declaration or a row.
+pub const PLACEMENT_IMMUTABLE: &str = "rtdb.place/immutable";
+/// The refusal of a write to a placed table that names no usable locality value: a put whose locality column is absent,
+/// null or of a type no id takes, or a delete or erase by id alone of a table placed by another column.
+pub const PLACEMENT_LOCALITY: &str = "rtdb.place/locality";
+/// The refusal of a malformed placement class: an empty or internal locality column, or an empty group name.
+pub const PLACEMENT_INVALID: &str = "rtdb.place/invalid";
+
+/// A table's placement class (SHARD-v1 §7), fixed when the table is declared.
+/// `Home` is the class of every table that declares none, whose rows keep the 16-byte iid at `Home`.
+/// `PlaceBy` places each row at `HMAC(K_place, locality value)[..4]`; `Group` places it the same way under the group's
+/// name, so the rows of the group's tables with one locality value share one place.
+/// The locality value is part of a placed row's identity: two rows with one `_id` and two locality values are two
+/// entities, so a placed table's writes always carry it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum PlacementClass {
+    #[default]
+    Home,
+    PlaceBy { column: String },
+    Group { name: String, column: String },
+}
+
+impl PlacementClass {
+    pub fn is_home(&self) -> bool { matches!(self, Self::Home) }
+
+    /// The column whose value places a row, `None` at `Home`.
+    pub fn column(&self) -> Option<&str> {
+        match self {
+            Self::Home => None,
+            Self::PlaceBy { column } | Self::Group { column, .. } => Some(column),
+        }
+    }
+
+    /// The name the place digest is taken under: a group's name, or the empty name of an ungrouped `PlaceBy`.
+    pub fn group(&self) -> &str {
+        match self {
+            Self::Group { name, .. } => name,
+            Self::Home | Self::PlaceBy { .. } => "",
+        }
+    }
+
+    /// Whether a row's place follows from its `_id` alone, so a delete or erase by id can address it.
+    pub fn placed_by_id(&self) -> bool { self.column() == Some("_id") }
+
+    /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id`, or an empty
+    /// group name.
+    pub fn validate(&self) -> Result<()> {
+        let invalid = |message: &str| Anomaly::incorrect(PLACEMENT_INVALID, message.to_owned());
+        if let Self::Group { name, .. } = self && name.is_empty() {
+            return Err(invalid("A locality group needs a name"));
+        }
+        match self.column() {
+            Some("") => Err(invalid("A placement needs a locality column")),
+            Some(column) if column.starts_with('_') && column != "_id" => Err(invalid("A table cannot be placed by an internal column")),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Indexed rows must keep the same IID for every operation sharing those rows.
@@ -445,5 +527,47 @@ mod typed_range_tests {
         for (start, end) in [(vec![2], vec![2]), (vec![3], vec![2]), (vec![2, 0], vec![2])] {
             assert_eq!(TypedRange::new(start, Some(end)).unwrap_err().code, INVALID_TYPED_RANGE);
         }
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    #[test]
+    fn a_placed_iid_is_its_place_then_twelve_bytes_of_its_entity_digest() {
+        let digest: Vec<u8> = (0..32).collect();
+        let iid = Iid::placed([0xaa, 0xbb, 0xcc, 0xdd], &digest);
+        assert_eq!(iid.to_string(), "aabbccdd000102030405060708090a0b");
+    }
+
+    #[test]
+    fn the_default_class_is_home_and_names_no_column() {
+        assert_eq!(PlacementClass::default(), PlacementClass::Home);
+        assert_eq!(Place::default(), Place::Home);
+        assert_eq!(PlacementClass::Home.column(), None);
+        assert!(PlacementClass::Home.validate().is_ok());
+    }
+
+    #[test]
+    fn a_class_names_its_column_and_group() {
+        let by = PlacementClass::PlaceBy { column: "customer".into() };
+        let group = PlacementClass::Group { name: "accounts".into(), column: "customer".into() };
+        assert_eq!((by.column(), by.group()), (Some("customer"), ""));
+        assert_eq!((group.column(), group.group()), (Some("customer"), "accounts"));
+        assert!(PlacementClass::PlaceBy { column: "_id".into() }.placed_by_id());
+        assert!(!by.placed_by_id());
+    }
+
+    #[test]
+    fn a_malformed_class_is_refused() {
+        for class in [
+            PlacementClass::PlaceBy { column: String::new() },
+            PlacementClass::PlaceBy { column: "_valid_from".into() },
+            PlacementClass::Group { name: String::new(), column: "customer".into() },
+        ] {
+            assert_eq!(class.validate().unwrap_err().code, PLACEMENT_INVALID, "{class:?}");
+        }
+        assert!(PlacementClass::PlaceBy { column: "_id".into() }.validate().is_ok());
     }
 }

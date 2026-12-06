@@ -1,14 +1,16 @@
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, StatsSeed, TableRef}};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, PlacementClass, StatsSeed, TableRef}};
 use std::fmt;
 
 /// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
-/// key behind its iids, the seeds of its value statistics, the key behind its object names and the key behind the
-/// names of its counted groups.
+/// key behind its iids, the key behind its places, the seeds of its value statistics, the key behind its object names
+/// and the key behind the names of its counted groups.
 #[derive(Clone)]
 pub struct LineageKeys(std::sync::Arc<DerivedKeys>);
 
 struct DerivedKeys {
     iid: LineageKeyMaterial,
+    /// `K_place` (SHARD-v1 §7).
+    place: LineageKeyMaterial,
     stats: StatsSeed,
     object_names: ObjectNameKey,
     counted_groups: LineageKeyMaterial,
@@ -35,10 +37,13 @@ impl ring::hkdf::KeyType for SubkeyLength {
 impl LineageKeys {
     const INFO: &'static [u8] = b"rtdb/iid/v1";
     const COUNTED_GROUP_INFO: &'static [u8] = b"rtdb/counted-group/v1";
+    const PLACE_INFO: &'static [u8] = b"rtdb/place/v1";
+    const PLACE_DOMAIN: &'static [u8; 14] = b"rtdb/place/v1\0";
 
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
         Ok(Self(std::sync::Arc::new(DerivedKeys {
             iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
+            place: LineageKeyMaterial::derive(lineage_secret, Self::PLACE_INFO)?,
             stats: derive_stats_seed(lineage_secret)?,
             object_names: ObjectNameKey::derive(lineage_secret)?,
             counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
@@ -49,6 +54,33 @@ impl LineageKeys {
     pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
 
     pub fn table(&self, table: &TableRef) -> TableIids { TableIids { key: self.clone(), table: table.clone() } }
+
+    /// The place of a locality value in a group (SHARD-v1 §7):
+    /// `HMAC-SHA256(K_place, domain ‖ len(group) ‖ group ‖ len(handle) ‖ typed handle)[..4]`, every length a big-endian
+    /// `u64`, with `K_place = HKDF(lineage secret, "rtdb/place/v1")` and the empty group for an ungrouped `PLACE BY`.
+    /// No table enters it, so the rows of every table placed under one group with one locality value share a place.
+    pub fn place(&self, group: &str, locality: &EntityId) -> [u8; 4] {
+        let mut integer = [0; 8];
+        let (tag, payload) = locality.handle_parts(&mut integer);
+        let mut context = ring::hmac::Context::with_key(&self.0.place.hmac);
+        context.update(Self::PLACE_DOMAIN);
+        context.update(&(group.len() as u64).to_be_bytes());
+        context.update(group.as_bytes());
+        context.update(&(payload.len() as u64 + 1).to_be_bytes());
+        context.update(&[tag]);
+        context.update(payload);
+        let mut place = [0; 4];
+        place.copy_from_slice(&context.sign().as_ref()[..4]);
+        place
+    }
+
+    /// Where `class` puts a row whose locality value is `locality`: `Home` for the `Home` class.
+    pub fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
+        match class {
+            PlacementClass::Home => Place::Home,
+            PlacementClass::PlaceBy { .. } | PlacementClass::Group { .. } => Place::At(self.place(class.group(), locality)),
+        }
+    }
 
     /// The seeds this lineage's value statistics are hashed under.
     pub fn stats_seed(&self) -> StatsSeed { self.0.stats }
@@ -158,6 +190,28 @@ impl TableIids {
 
     /// The iid of a complete typed handle, split as `EntityId::handle_parts` splits it.
     pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
+        let mut iid = [0; 16];
+        iid.copy_from_slice(&self.digest(tag, payload).as_ref()[..16]);
+        Iid(iid)
+    }
+
+    /// The iid of `id` at `place`: [`Self::of`] at `Home`, [`Self::placed`] elsewhere.
+    pub fn at(&self, place: Place, id: &EntityId) -> Iid {
+        match place {
+            Place::Home => self.of(id),
+            Place::At(place) => self.placed(place, id),
+        }
+    }
+
+    /// The iid of `id` in a placed table (SHARD-v1 §7): `place ‖ HMAC-SHA256(iid key, …)[..12]`, the digest
+    /// [`Self::of`] takes, so a placed iid's last twelve bytes are the first twelve of the row's iid at `Home`.
+    pub fn placed(&self, place: [u8; 4], id: &EntityId) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = id.handle_parts(&mut integer);
+        Iid::placed(place, self.digest(tag, payload).as_ref())
+    }
+
+    fn digest(&self, tag: u8, payload: &[u8]) -> ring::hmac::Tag {
         let mut context = ring::hmac::Context::with_key(&self.key.0.iid.hmac);
         context.update(Self::DOMAIN);
         for part in [self.table.schema.as_bytes(), self.table.table.as_bytes()] {
@@ -167,9 +221,7 @@ impl TableIids {
         context.update(&(payload.len() as u64 + 1).to_be_bytes());
         context.update(&[tag]);
         context.update(payload);
-        let mut iid = [0; 16];
-        iid.copy_from_slice(&context.sign().as_ref()[..16]);
-        Iid(iid)
+        context.sign()
     }
 }
 
@@ -255,6 +307,54 @@ mod iid_tests {
             assert_eq!(derived.table(&docs()).of(&id).to_string(), expected, "{id:?}");
             assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().table(&docs()).of(&id), derived.table(&docs()).of(&id));
         }
+    }
+
+    #[test]
+    fn a_place_is_stable_for_its_secret_group_and_locality_value() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        for (group, locality, expected) in [
+            ("", EntityId::String("acme".into()), "15b7459a"),
+            ("", EntityId::Integer(5), "4b59b2ae"),
+            ("", EntityId::String("foo".into()), "c9f83d9b"),
+            ("regions", EntityId::String("acme".into()), "f6eba39b"),
+        ] {
+            let place: String = keys.place(group, &locality).iter().map(|byte| format!("{byte:02x}")).collect();
+            assert_eq!(place, expected, "{group:?} {locality:?}");
+        }
+        assert_ne!(keys.place("", &EntityId::Integer(5)), LineageKeys::derive(&[1; 32]).unwrap().place("", &EntityId::Integer(5)),
+            "another lineage places the value apart");
+    }
+
+    #[test]
+    fn a_placed_iid_is_its_place_then_twelve_bytes_of_the_entity_digest() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let orders = keys.table(&TableRef::new("public", "orders"));
+        let id = EntityId::String("o-1".into());
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        let place = keys.place_of(&class, &EntityId::String("acme".into()));
+        assert_eq!(place, Place::At([0x15, 0xb7, 0x45, 0x9a]));
+        assert_eq!(orders.at(place, &id).to_string(), "15b7459a606b835a4b2f1f70871ce2b3");
+        assert_eq!(orders.of(&id).to_string(), "606b835a4b2f1f70871ce2b3ee688910", "the row's iid at home is unchanged");
+        assert_eq!(&orders.at(place, &id).0[4..], &orders.of(&id).0[..12]);
+    }
+
+    #[test]
+    fn a_home_table_keeps_its_sixteen_byte_iid() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let id = EntityId::String("foo".into());
+        assert_eq!(keys.place_of(&PlacementClass::Home, &id), Place::Home);
+        assert_eq!(keys.table(&docs()).at(Place::Home, &id).to_string(), "4555b782ce52fd5fa99e9871671f6b21");
+    }
+
+    #[test]
+    fn a_group_places_one_locality_value_alike_in_every_table() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let customer = EntityId::String("acme".into());
+        let orders = PlacementClass::Group { name: "accounts".into(), column: "customer".into() };
+        let invoices = PlacementClass::Group { name: "accounts".into(), column: "account".into() };
+        assert_eq!(keys.place_of(&orders, &customer), keys.place_of(&invoices, &customer));
+        assert_ne!(keys.place_of(&orders, &customer), keys.place_of(&PlacementClass::PlaceBy { column: "customer".into() }, &customer),
+            "an ungrouped placement is its own group");
     }
 
     #[test]
