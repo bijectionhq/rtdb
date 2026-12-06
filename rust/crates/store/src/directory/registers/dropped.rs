@@ -9,7 +9,7 @@ use crate::directory::Pool;
 use crate::directory::RegisterObjects;
 use crate::{PutOutcome};
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 
 /// The value of `dropped/<pool>/<db>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,17 +53,6 @@ impl DropRegisters<'_> {
     /// `db`'s recorded drop in `pool`, read now.
     pub async fn dropped(&self, pool: &Pool, db: Db) -> Result<Option<DropRecord>> {
         Ok(read::<DropRecord>(self.store, &Self::drop_key(pool, db)?).await?.map(|record| record.value))
-    }
-
-    /// One page of this pool's drop record ids, in key order.
-    pub async fn drop_ids(&self, pool: &Pool, after: Option<Db>, limit: usize) -> Result<Vec<Db>> {
-        component("pool", pool.as_str())?;
-        let prefix = format!("dropped/{pool}/");
-        let after = after.map(|db| Self::drop_key(pool, db)).transpose()?;
-        self.store.list(&prefix, after.as_deref(), limit).await?.into_iter().map(|key| {
-            key.strip_prefix(&prefix).and_then(|id| uuid::Uuid::try_parse(id).ok()).map(Db)
-                .ok_or_else(|| Anomaly::incorrect("rtdb.directory/key", format!("Not a drop register key: {key:?}")))
-        }).collect()
     }
 
     /// Records `record` create-only and answers the drop that stands: `record`, or an earlier drop's.

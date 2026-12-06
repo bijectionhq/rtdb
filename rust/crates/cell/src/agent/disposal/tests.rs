@@ -93,7 +93,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
 
     let drop = DropRecord { unreadable_by_micros: 10, origin: Default::default() };
     shared.drops().record_drop(&pool, db, &drop).await.unwrap();
-    fixture_logs.log().lock().unwrap().set_time(drop_deadline_retained_through(drop) + 60_000_000);
+    fixture_logs.log().lock().unwrap().set_time(crate::timers::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
     let runner = DisposalRunner::new(&TestHostClock, cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());

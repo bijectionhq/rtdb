@@ -1,14 +1,13 @@
 use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::{Db, Pool};
 use rtdb_tx::external_source::SourceFactories;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::error::Anomaly, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{lifecycle::DueTimers, registers::{Registers, due::{DueKind, DueMarker}}};
+use crate::{lifecycle::DueTimers, registers::due::DueKind};
 
-use super::{AgentOptions, disposal::{DisposalRunner, drop_deadline_retained_through}, member::MemberPresence, residency::Residency};
+use super::{AgentOptions, disposal::DisposalRunner, member::MemberPresence, residency::Residency};
 
 const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
 pub const TIMER_FAILURE_SERIES: usize = DueKind::ALL.len() * FAILURE_BUCKETS.len();
@@ -83,7 +82,6 @@ impl TimerHost {
     pub(super) async fn run(&self, cancellation: CancellationToken) {
         tokio::join!(
             self.runner.run(self.every, self.clock, self.presence.membership(), &self.timer_dialer, cancellation.clone()),
-            self.restore_drop_timers(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
             self.run_head_repair(cancellation.clone(), HeadRepair::Publication),
             self.run_head_repair(cancellation.clone(), HeadRepair::Summary),
@@ -222,28 +220,6 @@ impl TimerHost {
         }
     }
 
-    /// Restores timers for drop records left by nodes that cleared the timer as soon as the files went.
-    async fn restore_drop_timers(&self, cancellation: CancellationToken) {
-        let mut after = None;
-        loop {
-            let restored = tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                result = restore_drop_timer_page(&self.runner.registers, &self.runner.pool, self.runner.me.node.as_str(), after, 64) => result,
-            };
-            match restored {
-                Ok(Some(last)) => after = Some(last),
-                Ok(None) => return,
-                Err(error) => tracing::warn!(code = %error.code, "Could not restore a page of drop timers; retrying"),
-            }
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(self.every) => {}
-            }
-        }
-    }
-
     async fn run_audit(&self, cancellation: CancellationToken) {
         let every = jittered(self.audit_every);
         let mut cursor = None;
@@ -265,20 +241,6 @@ impl TimerHost {
             }
         }
     }
-}
-
-async fn restore_drop_timer_page(
-    registers: &Registers, pool: &Pool, node: &str, after: Option<Db>, limit: usize,
-) -> Result<Option<Db>> {
-    let drops = registers.shared().drops();
-    let ids = drops.drop_ids(pool, after, limit).await?;
-    for &db in &ids {
-        let Some(record) = drops.dropped(pool, db).await? else { continue };
-        let at = drop_deadline_retained_through(record).div_euclid(1_000) + 1;
-        let marker = DueMarker::of_db(pool.clone(), at, DueKind::Dispose, db);
-        registers.timers().arm(&marker, node).await?;
-    }
-    Ok(ids.last().copied().filter(|_| ids.len() == limit))
 }
 
 fn audit_delay(every: Duration, holdings: usize) -> Duration {
@@ -312,7 +274,6 @@ mod drop_record_tests {
     use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
-    use super::restore_drop_timer_page;
     use crate::control::RETRY_FOR;
 
     struct Witness(Option<Timestamp>);
@@ -351,26 +312,26 @@ mod drop_record_tests {
     }
 
     #[tokio::test]
-    async fn restoring_drop_timers_pages_only_the_local_pools_records() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+    async fn drop_expiry_marker_matches_collection_deadline_and_rebuilds_from_the_durable_shard_index() {
+        let store = Arc::new(MemoryStore::default());
+        let registers = Registers::new(store.clone());
         let pool = Pool::new("p");
         let other_pool = Pool::new("other");
-        let [first, second, other] = [1, 2, 3].map(|id| Db(uuid::Uuid::from_u128(id)));
+        let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
-        for (pool, db) in [(&pool, first), (&pool, second), (&other_pool, other)] {
-            registers.shared().drops().record_drop(pool, db, &record).await.unwrap();
-        }
-        let next = restore_drop_timer_page(&registers, &pool, "node", None, 1).await.unwrap();
-        assert_eq!(next, Some(first));
-        assert_eq!(restore_drop_timer_page(&registers, &pool, "node", next, 2).await.unwrap(), None);
-        assert_eq!(restore_drop_timer_page(&registers, &pool, "node", None, 64).await.unwrap(), None);
-        for db in [first, second] {
-            let timers = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
-            assert_eq!(timers.len(), 1);
-            assert_eq!(timers[0].kind, DueKind::Dispose);
-            assert_eq!(timers[0].at, 10 + crate::lifecycle::millis(RETRY_FOR) + 1);
-        }
-        assert!(registers.timers().markers_of(&other_pool, &other.to_string()).await.unwrap().is_empty());
+        registers.shared().drops().record_drop(&pool, db, &record).await.unwrap();
+        let expiry = crate::timers::drop_expiry_marker(&pool, db, &record);
+        registers.timers().arm(&expiry, "node").await.unwrap();
+
+        let next = collect_drop_record(&registers, &pool, db, expiry.at - 1, &Witness(None)).await.unwrap();
+        assert_eq!(next, Some(expiry.at));
+        assert_eq!(expiry.at, 10 + crate::lifecycle::millis(RETRY_FOR) + 1);
+
+        let restarted = Registers::new(store);
+        let rebuilt = restarted.timers().rebuild(&pool, &expiry.prefix()).await.unwrap();
+        assert_eq!(rebuilt.into_iter().map(|work| work.marker).collect::<Vec<_>>(), vec![expiry.clone()]);
+        assert_eq!(restarted.timers().markers_of(&pool, &db.to_string()).await.unwrap(), vec![expiry]);
+        assert!(restarted.timers().markers_of(&other_pool, &db.to_string()).await.unwrap().is_empty());
     }
 }
 
@@ -385,7 +346,7 @@ mod tests {
     use rtdb_store::directory::log_ended::LogEnded;
     use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
     use crate::registers::due::{DueKind, DueMarker};
-    use rtdb_store::directory::{Millis, Pool};
+    use rtdb_store::directory::{Db, Millis, Pool};
     use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_identity::{Clock as _, SystemClock};
@@ -698,6 +659,8 @@ mod tests {
         let db = Db(uuid::Uuid::new_v4());
         x.log.heads.birth(&x.db(db).db, logkeeper_contract::Birth::empty(x.db(db).db.db, bytes::Bytes::from_static(b"empty"))).await.expect("head");
         x.lifecycle.end_unbound(db, None).await.expect("a create abandoned before its name bound ends its head");
+        let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("the drop recorded its deadline");
+        let expiry = crate::timers::drop_expiry_marker(&p, db, &record);
         let dispose = |registers: &Registers| {
             let (registers, p) = (registers.clone(), p.clone());
             async move {
@@ -706,7 +669,7 @@ mod tests {
             }
         };
         let armed = dispose(&registers).await;
-        assert_eq!(armed.len(), 1, "the End armed its disposal marker");
+        assert_eq!(armed, vec![crate::timers::disposal_marker(&p, db), expiry.clone()], "the End armed its immediate and expiry disposal markers");
         let requests = Arc::new(DisposesOnceDischarged::default());
         let runner = DueTimers {
             registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
@@ -717,14 +680,15 @@ mod tests {
         let first = SystemClock.unix_millis();
         assert_eq!(runner.pass_prefix(prefix.clone(), first).await.unwrap(), 1, "the deferral settles the marker that fired");
         let retry = dispose(&registers).await;
-        assert_eq!(retry.len(), 1, "and arms the next one");
+        assert_eq!(retry.len(), 2, "and arms the next one beside the expiry marker");
         assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=SystemClock.unix_millis() + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
+        assert_eq!(retry[1], expiry);
         assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at - 1).await.unwrap(), 0, "not before then");
 
         requests.discharged.store(true, Ordering::SeqCst);
         assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at).await.unwrap(), 1, "it fires again then");
         assert_eq!(*requests.disposed.lock(), vec![db], "and, the destroy discharged, the disposal goes ahead");
-        assert!(dispose(&registers).await.is_empty(), "with no marker left");
+        assert_eq!(dispose(&registers).await, vec![expiry], "with only the drop-expiry marker left");
     }
 }

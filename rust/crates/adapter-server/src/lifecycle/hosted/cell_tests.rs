@@ -1502,7 +1502,7 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
     let mut kinds: Vec<String> = registers.timers().markers_of(&pool("p"), &successor.to_string()).await.unwrap()
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
     kinds.sort();
-    assert_eq!(kinds, ["Dispose", "ForkEdge"], "only its disposal and edge timers are left");
+    assert_eq!(kinds, ["Dispose", "Dispose", "ForkEdge"], "only its immediate disposal, drop expiry, and edge timers are left");
     let runner = local.node.lifecycle.due_timers(100);
     cell::fire_disposals(registers, &runner, &pool("p"), *successor).await;
     assert_eq!(*storage.disposed.lock(), vec![*successor], "D′ is disposed");

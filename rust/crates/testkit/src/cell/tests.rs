@@ -17,6 +17,16 @@ use rtdb_cell::wire::{self, Act, TerminalAnswer};
 /// Logkeeper's id of `db`.
 fn log_db(db: Db) -> logkeeper_contract::DbId { logkeeper_contract::DbId(db.0.as_u128()) }
 
+fn disposal_marker(pool: &Pool, db: Db) -> DueMarker {
+    DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db)
+}
+
+fn drop_expiry_marker(pool: &Pool, db: Db, record: &rtdb_store::directory::registers::dropped::DropRecord) -> DueMarker {
+    let retry_micros = i64::try_from(rtdb_cell::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
+    let at = record.unreadable_by_micros.saturating_add(retry_micros).div_euclid(1_000).saturating_add(1);
+    DueMarker::of_db(pool.clone(), at, DueKind::Dispose, db)
+}
+
 #[tokio::test]
 async fn a_cold_source_timer_reinstalls_the_watch_at_the_observed_epoch() {
     use rtdb_cell::seam::SourceWatch;
@@ -377,17 +387,19 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     assert!(matches!(ended.value, Head::End { basis: RootBasis::Checkpoint(_), cause: EndCause::Terminal { .. }, .. }), "an end from Hot records its certificate");
     forged.forge(forged_minority);
     let runner = |node: &Node| node.lifecycle.due_timers(100);
+    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let expiry = drop_expiry_marker(&p, db, &record);
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
-    assert_eq!(armed.len(), 1, "the drop armed its dispose timer");
+    assert_eq!(armed, vec![disposal_marker(&p, db), expiry.clone()], "the drop armed its immediate and expiry dispose timers");
 
     assert_eq!(runner(&y).fire(&armed[0], SystemClock.unix_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(storage.disposed.lock().is_empty(), "nothing was disposed");
-    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the marker fires again");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, armed, "the marker fires again");
     assert_eq!(head(&x.log, db).await, ended);
 
     runner(&x).fire(&armed[0], SystemClock.unix_millis()).await.expect("dispose");
     assert_eq!(*storage.disposed.lock(), vec![db]);
-    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry]);
 }
 
 /// A drop sent to a node that does not write the database arms its `dispose` marker and redirects: the head stays
@@ -421,17 +433,54 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop at x"), Outcome::Done);
     let ended = head(&x.log, db).await;
     assert!(matches!(ended.value, Head::End { basis: RootBasis::Checkpoint(_), cause: EndCause::Terminal { .. }, .. }));
+    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let expiry = drop_expiry_marker(&p, db, &record);
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
-    assert_eq!(armed.len(), 1, "the marker armed after the seal replaces the one before it");
+    assert_eq!(armed, vec![disposal_marker(&p, db), expiry.clone()], "the post-seal disposal marker and durable expiry marker replace the pre-seal one");
 
     forged.forge(forged_signature);
     assert_eq!(runner(&y).fire(&armed[0], SystemClock.unix_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(storage.disposed.lock().is_empty(), "a forged End disposes nothing");
-    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the marker fires again");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, armed, "the marker fires again");
 
     runner(&x).fire(&armed[0], SystemClock.unix_millis()).await.expect("dispose");
     assert_eq!(*storage.disposed.lock(), vec![db]);
-    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry]);
+}
+
+#[tokio::test]
+async fn a_drop_arms_its_durable_expiry_dispose_marker_with_the_drop_record_and_repairs_an_interrupted_arm() {
+    use rtdb_store::directory::registers::dropped::DropRecord;
+
+    let store = Arc::new(MemoryStore::default());
+    let registers = Registers::new(store.clone());
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let other_pool = pool("other");
+    let shared = SharedLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
+
+    let fresh = created(&x, "fresh").await;
+    assert_eq!(x.lifecycle.drop_name("fresh").await.expect("drop"), Outcome::Done);
+    let fresh_record = registers.shared().drops().dropped(&p, fresh).await.unwrap().expect("drop record");
+    let fresh_expiry = drop_expiry_marker(&p, fresh, &fresh_record);
+
+    let interrupted = created(&x, "interrupted").await;
+    let prior = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
+    registers.shared().drops().record_drop(&p, interrupted, &prior).await.unwrap();
+    assert!(markers(&registers, &p, interrupted, DueKind::Dispose).await.is_empty());
+    assert_eq!(x.lifecycle.end(interrupted).await.expect("retry end"), Outcome::Done);
+    assert_eq!(registers.shared().drops().dropped(&p, interrupted).await.unwrap(), Some(prior.clone()));
+    let prior_expiry = drop_expiry_marker(&p, interrupted, &prior);
+
+    let restarted = Registers::new(store);
+    for (db, expiry) in [(fresh, fresh_expiry), (interrupted, prior_expiry)] {
+        assert_eq!(markers(&restarted, &p, db, DueKind::Dispose).await, vec![disposal_marker(&p, db), expiry.clone()]);
+        assert!(restarted.timers().armed(&expiry).await.unwrap());
+        let due_at_expiry = restarted.timers().due(&p, &expiry.prefix(), expiry.at, 10).await.unwrap();
+        assert!(due_at_expiry.iter().any(|work| work.marker == expiry));
+        assert!(markers(&restarted, &other_pool, db, DueKind::Dispose).await.is_empty());
+    }
 }
 
 /// A pool move's `End` keeps the database's id alive in the successor pool, so a `dispose` marker beside it disposes
@@ -479,15 +528,17 @@ async fn an_unbound_end_is_disposed_and_the_sweep_rearms_a_lost_disposal_marker(
     x.log.heads.birth(&x.db(db).db, logkeeper_contract::Birth::empty(x.db(db).db.db, Bytes::from_static(b"empty"))).await.expect("head");
     assert_eq!(x.lifecycle.end_unbound(db, None).await.expect("end unbound"), Outcome::Gone);
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
+    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let expiry = drop_expiry_marker(&p, db, &record);
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
-    assert_eq!(armed.len(), 1, "the unbound End armed its disposal marker");
+    assert_eq!(armed, vec![disposal_marker(&p, db), expiry], "the unbound End armed its immediate and expiry disposal markers");
 
     // The marker is lost; a sweep reading the End arms it again, and it disposes.
     registers.timers().clear(&armed[0]).await.expect("lose the marker");
     let sweep = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Sweep, db);
     registers.timers().arm(&sweep, "x").await.expect("arm");
     runner.fire(&sweep, SystemClock.unix_millis()).await.expect("sweep");
-    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the sweep armed the disposal marker");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, armed, "the sweep armed the disposal marker");
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
 }
@@ -666,14 +717,16 @@ async fn a_sweep_beside_a_disposed_drop_arms_nothing() {
     let runner = x.lifecycle.due_timers(100);
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop"), Outcome::Done);
+    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let expiry = drop_expiry_marker(&p, db, &record);
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
-    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry.clone()]);
 
     let sweep = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Sweep, db);
     registers.timers().arm(&sweep, "x").await.expect("arm");
     runner.fire(&sweep, SystemClock.unix_millis()).await.expect("sweep");
-    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty(), "a disposed database gets no new marker");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry], "a disposed database gets no new marker");
     assert!(markers(&registers, &p, db, DueKind::Sweep).await.is_empty(), "the sweep settled");
 }
 
@@ -920,7 +973,12 @@ async fn a_declared_loss_with_a_reachable_quorum_fails_over_and_disposes_of_its_
     let orphan = successors[0];
     assert!(matches!(head(&o.log, orphan).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }), "D′ was ended");
     assert!(markers(&registers, &p, orphan, DueKind::Fork).await.is_empty(), "its fork timer settled");
-    assert_eq!(markers(&registers, &p, orphan, DueKind::Dispose).await.len(), 1, "D′ carries its disposal marker");
+    let orphan_record = registers.shared().drops().dropped(&p, orphan).await.unwrap().expect("orphan drop record");
+    assert_eq!(
+        markers(&registers, &p, orphan, DueKind::Dispose).await,
+        vec![disposal_marker(&p, orphan), drop_expiry_marker(&p, orphan, &orphan_record)],
+        "D′ carries its immediate and expiry disposal markers",
+    );
     fire_disposals(&registers, &runner, &p, orphan).await;
     assert_eq!(*storage.disposed.lock(), vec![orphan], "no D′ is left undisposed");
 

@@ -8,7 +8,8 @@
         "the awake operator and API drop records the deadline before the terminal seal": "self\\.record_drop_with_origin\\(db,\\s*origin,\\s*None\\)\\.await\\?;\\s+let\\s+parked\\s+=\\s+self\\.park_locked\\(db\\)\\.await\\?;\\s+let\\s+Head::Cold\\(logkeeper_contract::ColdImage\\s+\\{\\s+cut:\\s+logkeeper_contract::Cut\\s+\\{\\s+through,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+=\\s+parked\\.value\\s+else\\s+\\{[\\s\\S]*?ended\\(self\\.seal\\(db,\\s+parked\\.version,\\s+decide::end\\(through\\)\\)\\.await\\?\\)\\?;",
         "a parked drop records the deadline before its terminal seal": "self\\.record_drop_with_origin\\(db,\\s*origin,\\s*None\\)\\.await\\?;\\s+ended\\(self\\.seal\\(db,\\s+version,\\s+decide::end\\(current\\.value\\.recorded\\(\\)\\)\\)\\.await\\?\\)\\?;",
         "dropping a terminal decision records the deadline before enabling disposal": "if\\s+!memo\\.is_empty\\(\\)\\)\\s+\\|\\|\\s+matches!\\(\\&current\\.value,\\s+Head::End\\s+\\{\\s+cause:\\s+logkeeper_contract::EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*let\\s+terminals\\s*=\\s*self\\.registers\\.shared\\(\\)\\.terminals\\(\\);\\s*if\\s+terminals\\.terminal_dropped\\(\\&self\\.options\\.cell,\\s*db\\)\\.await\\?\\.is_none\\(\\)\\s*\\{\\s*let kept = terminals\\.terminal\\(&self\\.options\\.cell, db\\)\\.await\\?\\s*\\.filter\\(\\|kept\\| kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\| decision\\.matches_head\\(&current\\.value\\)\\)\\)[\\s\\S]*?self\\.record_drop_with_origin\\(db,\\s*origin,\\s*kept\\.value\\.retain_until\\)\\.await\\?;\\s*terminals\\.drop_terminal\\(\\&self\\.options\\.cell,\\s*db\\)\\.await\\?\\s*\\.ok_or_else\\(\\|\\|\\s+Anomaly::new\\(AnomalyCategory::Unavailable,\\s*\"rtdb/terminal\\-undecided\",\\s*\"The\\s*terminal\\s*decision\\s*is\\s*still\\s*settling;\\s*retry\\s*the\\s*drop\"\\)\\)\\?;",
-        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+nonce\\s+=\\s+fresh_nonce\\(\\);\\s+let\\s+witnessed\\s+=\\s+self\\.own\\.clock\\.witness\\(\\&self\\.own\\.scope,\\s+nonce\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+time\\s+=\\s+witnessed\\.check\\(\\&self\\.own\\.scope\\.cell,\\s+\\&nonce,\\s+self\\.own\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{[\\s\\S]*?let\\s+bound\\s+=\\s+i64::try_from\\(rtdb_fold_persisted::meta::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let effective = retain_until\\.map_or\\(time\\.lo, \\|until\\| time\\.lo\\.max\\(until\\.0\\)\\);\\s+let\\s+record\\s+=\\s+DropRecord\\s+\\{\\s+unreadable_by_micros:\\s+effective\\.saturating_add\\(bound\\),\\s+origin:\\s*origin\\.clone\\(\\)\\s*\\};\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.record_drop\\(\\&self\\.options\\.pool,\\s+db,\\s+\\&record\\)\\.await"
+        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+nonce\\s+=\\s+fresh_nonce\\(\\);\\s+let\\s+witnessed\\s+=\\s+self\\.own\\.clock\\.witness\\(\\&self\\.own\\.scope,\\s+nonce\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+time\\s+=\\s+witnessed\\.check\\(\\&self\\.own\\.scope\\.cell,\\s+\\&nonce,\\s+self\\.own\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{[\\s\\S]*?let\\s+bound\\s+=\\s+i64::try_from\\(rtdb_fold_persisted::meta::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let effective = retain_until\\.map_or\\(time\\.lo, \\|until\\| time\\.lo\\.max\\(until\\.0\\)\\);\\s+let\\s+record\\s+=\\s+DropRecord\\s+\\{\\s+unreadable_by_micros:\\s+effective\\.saturating_add\\(bound\\),\\s+origin:\\s*origin\\.clone\\(\\)\\s*\\};\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.record_drop\\(\\&self\\.options\\.pool,\\s+db,\\s+\\&record\\)\\.await",
+        "recording a drop arms its durable expiry dispose marker before returning": "self\\.arm\\(\\&drop_expiry_marker\\(\\&self\\.options\\.pool,\\s*db,\\s*\\&recorded\\),\\s*None\\)\\.await\\?;\\s*Ok\\(recorded\\)"
       }
     },
     {
@@ -25,6 +26,17 @@
       ],
       "require": {
         "the per-pool drop CAS preserves and returns its first record": "Ok\\(format!\\(\"dropped/\\{pool\\}/\\{db\\}\"\\)\\)[\\s\\S]*?let\\s+key\\s+=\\s+Self::drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+cas\\(self\\.store,\\s+\\&key,\\s+None,\\s+record\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+PutOutcome::Conflict\\s+=>\\s+read::<DropRecord>\\(self\\.store,\\s+\\&key\\)\\.await\\?\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
+      },
+      "forbid": {
+        "dropped registers do not expose a full-pool listing scan": "\\bfn\\s+drop_ids\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/timer_host.rs"
+      ],
+      "forbid": {
+        "node startup does not scan drop records to restore timers": "restore_drop_timers|restore_drop_timer_page|drop_ids"
       }
     },
     {

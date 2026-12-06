@@ -12,7 +12,6 @@ use parking_lot::Mutex;
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use crate::memory_store::MemoryStore;
-#[cfg(test)]
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_cell::registers::due::{DueKind, DueMarker};
 #[cfg(test)]
@@ -1237,10 +1236,13 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 // -------------------------------------------------------------------------------------------------
 // Timers and declared loss
 
-/// Fires every `dispose` marker of `db`, once each.
+/// Fires every due `dispose` marker of `db`, once each.
 pub async fn fire_disposals(registers: &Registers, runner: &DueTimers, pool: &Pool, db: Db) {
+    let now = SystemClock.unix_millis();
     for marker in markers(registers, pool, db, DueKind::Dispose).await {
-        runner.fire(&marker, SystemClock.unix_millis()).await.expect("dispose");
+        if marker.at <= now {
+            runner.fire(&marker, now).await.expect("dispose");
+        }
     }
 }
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::Head;
 use rtdb_identity::Clock as _;
 use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
-use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded, registers::dropped::DropRecord};
+use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded};
 use {rtdb_budget::runtime::HostClock, rtdb_value::{error::Result, timestamp::Timestamp, lineage::LineageDbId}};
 use rtdb_writer::domain::DisposalStep;
 
@@ -138,8 +138,8 @@ pub(super) async fn collect_drop_record(
     }) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
-    let retain_through = drop_deadline_retained_through(record);
-    let next = retain_through.div_euclid(1_000) + 1;
+    let retain_through = crate::timers::drop_deadline_retained_through(&record);
+    let next = crate::timers::drop_expiry_at(&record);
     if now < next { return Ok(Some(next)); }
     if witnesses.bounded_time().await?.lower.0 <= retain_through {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
@@ -148,11 +148,6 @@ pub(super) async fn collect_drop_record(
     registers.timers().arm(&marker, "disposal").await?;
     drops.forget_drop(pool, db).await?;
     Ok(None)
-}
-
-pub(super) fn drop_deadline_retained_through(record: DropRecord) -> i64 {
-    let retry_micros = i64::try_from(crate::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
-    record.unreadable_by_micros.saturating_add(retry_micros)
 }
 
 pub(super) fn disposal_retry(step: DisposalStep, now: Millis) -> Option<Millis> {

@@ -9,7 +9,7 @@ use rtdb_log::{log_error, write_error};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
 use crate::decide::{self, Outcome, Place};
-use crate::timers::{awake_marker, disposal_marker, fresh_nonce};
+use crate::timers::{awake_marker, disposal_marker, drop_expiry_marker, fresh_nonce};
 
 use super::{CellLifecycle, ended};
 
@@ -172,16 +172,22 @@ impl CellLifecycle {
     }
 
     async fn record_drop_with_origin(&self, db: Db, origin: &DropOrigin, retain_until: Option<Timestamp>) -> Result<DropRecord> {
-        if let Some(recorded) = self.registers.shared().drops().dropped(&self.options.pool, db).await? { return Ok(recorded); }
-        let nonce = fresh_nonce();
-        let witnessed = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
-        let time = witnessed.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
-                format!("The keepers' time witness for {db}'s drop does not check ({error}); retry"))
-        })?;
-        let bound = i64::try_from(rtdb_fold_persisted::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let effective = retain_until.map_or(time.lo, |until| time.lo.max(until.0));
-        let record = DropRecord { unreadable_by_micros: effective.saturating_add(bound), origin: origin.clone() };
-        self.registers.shared().drops().record_drop(&self.options.pool, db, &record).await
+        let recorded = match self.registers.shared().drops().dropped(&self.options.pool, db).await? {
+            Some(recorded) => recorded,
+            None => {
+                let nonce = fresh_nonce();
+                let witnessed = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
+                let time = witnessed.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
+                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+                        format!("The keepers' time witness for {db}'s drop does not check ({error}); retry"))
+                })?;
+                let bound = i64::try_from(rtdb_fold_persisted::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+                let effective = retain_until.map_or(time.lo, |until| time.lo.max(until.0));
+                let record = DropRecord { unreadable_by_micros: effective.saturating_add(bound), origin: origin.clone() };
+                self.registers.shared().drops().record_drop(&self.options.pool, db, &record).await?
+            }
+        };
+        self.arm(&drop_expiry_marker(&self.options.pool, db, &recorded), None).await?;
+        Ok(recorded)
     }
 }

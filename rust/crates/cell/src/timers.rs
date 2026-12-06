@@ -22,7 +22,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::directory::{Db, Millis, Pool};
+use rtdb_store::directory::{Db, Millis, Pool, registers::dropped::DropRecord};
 use crate::registers::Registers;
 use crate::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
@@ -72,6 +72,21 @@ pub fn awake_marker(pool: &Pool, db: Db, now: Millis, cover: Duration) -> DueMar
 /// it (`CellLifecycle::end` after its seal, `CellLifecycle::end_unbound`, a runner's backstop) is the same create-only
 /// marker. It is never armed beside a head that is not `End`, so a runner that clears it never clears a later drop's.
 pub fn disposal_marker(pool: &Pool, db: Db) -> DueMarker { DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db) }
+
+pub(crate) fn drop_deadline_retained_through(record: &DropRecord) -> i64 {
+    let retry_micros = i64::try_from(crate::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
+    record.unreadable_by_micros.saturating_add(retry_micros)
+}
+
+pub(crate) fn drop_expiry_at(record: &DropRecord) -> Millis {
+    drop_deadline_retained_through(record).div_euclid(1_000).saturating_add(1)
+}
+
+/// The `dispose` marker that collects `db`'s `dropped/<pool>/<db>` record once its legal erasure deadline and
+/// lifecycle retry window have elapsed, armed in the same step as the drop record.
+pub fn drop_expiry_marker(pool: &Pool, db: Db, record: &DropRecord) -> DueMarker {
+    DueMarker::of_db(pool.clone(), drop_expiry_at(record), DueKind::Dispose, db)
+}
 
 /// The subject a segment timer of `db`'s segment `genesis` carries: the members a runner asks for the genesis.
 pub fn segment_subject(db: Db, genesis: &SegmentGenesis) -> SegmentSubject {
