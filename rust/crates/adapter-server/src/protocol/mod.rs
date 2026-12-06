@@ -29,6 +29,7 @@ mod native;
 mod retention;
 pub mod seal_evidence;
 mod validate;
+pub(crate) use validate::pool_watch_position;
 
 use logkeeper_contract::MAX_APPEND_RECORDS;
 use logkeeper_proto::kwire::MAX_FRAME_BYTES;

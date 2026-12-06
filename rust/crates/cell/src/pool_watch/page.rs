@@ -132,6 +132,41 @@ pub async fn drain<E, C: Send>(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_partial_page_keeps_the_issuing_cursor_until_translated_entries_are_consumed() {
+        use logkeeper_contract::{AdvanceStream, CellId, FeedKeyRange, KeeperId, PoolId, Scope};
+
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let stream = AdvanceStream { scope, range: FeedKeyRange::default() };
+        let held = OwnerCursor { stream: stream.clone(), owner: KeeperId(1), generation: 7, seq: 900 };
+        let next = OwnerCursor { stream, owner: KeeperId(2), generation: 8, seq: 3 };
+        let range = FeedInterval::root(b'a');
+        let source = |entries| PageSource {
+            entries, more: false,
+            position: SourcePosition::Keeper { range: range.clone(), held: Some(held.clone()), complete: next.clone() },
+        };
+        let make_entries = || (2..=3).map(|sequence| Entry::Head(HeadChange {
+            shard: "61".into(), sequence,
+            db: DbRef { cell: next.stream.scope.cell.clone(), pool: next.stream.scope.pool.clone(), db: logkeeper_contract::DbId(1) },
+            feed_key: Bytes::from_static(b"a"), kind: super::super::ChangeKind::Created, previous_writer_epoch: None,
+            head: None, detail: Bytes::new(), encoded_bytes: 1,
+        })).collect();
+
+        assert!(matches!(source(make_entries()).position(), Some(Position::Keeper { cursor, .. }) if cursor == held));
+
+        let mut partial = source(make_entries());
+        partial.advance(2);
+        assert!(matches!(
+            partial.position(),
+            Some(Position::Keeper { cursor, .. }) if cursor == (OwnerCursor { seq: 2, ..next.clone() })
+        ));
+
+        let mut consumed = source(make_entries());
+        consumed.advance(2);
+        consumed.advance(3);
+        assert!(matches!(consumed.position(), Some(Position::Keeper { cursor, .. }) if cursor == next));
+    }
+
     #[tokio::test]
     async fn drain_preserves_the_first_entry_that_does_not_fit() {
         let mut sources = [PageSource::head(HeadFeedPage {

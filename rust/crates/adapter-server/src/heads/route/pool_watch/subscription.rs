@@ -59,7 +59,7 @@ impl PoolWatch {
         let interval = self.confirm_interval(&node, &principal, id).await?;
         let signal = node.access.database_feed_signal(&self.pool, &interval.start, id)
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
-        let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;
+        let resume = decode_resume(&self.pool, request.resume_cursor)?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
             || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
         {
@@ -74,6 +74,15 @@ impl PoolWatch {
             subscriber.next().await.map(|event| event.map(|event| (event, subscriber)))
         }).boxed())
     }
+}
+
+fn decode_resume(pool: &str, bytes: Bytes) -> Result<Resume> {
+    let resume = Resume::decode(bytes).map_err(|_| invalid("Invalid subscription cursor"))?;
+    if let Some(position) = &resume.position {
+        crate::protocol::pool_watch_position(pool, position)
+            .map_err(|_| invalid("Invalid subscription pool position"))?;
+    }
+    Ok(resume)
 }
 
 fn database_interval(start: Vec<u8>) -> FeedInterval {
@@ -294,6 +303,20 @@ mod tests {
         let event = subscriber.pending.pop_front().unwrap();
         assert_eq!(event.database_id, database_id);
         assert!(matches!(event.event, Some(Event::Changed(_))));
+    }
+
+    #[test]
+    fn subscription_refuses_a_position_with_retired_keeper_cursor_fields() {
+        let selection = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
+        let resume = Resume {
+            position: Some(proto::PoolWatchPosition {
+                cell: "cell".into(), pool: "pool".into(), intervals: vec![selection],
+                keeper_streams: vec![proto::KeeperFeedCursor::default()], ..Default::default()
+            }),
+            database: None,
+        };
+        assert!(decode_resume("pool", resume.encode_to_vec().into()).is_err());
+        assert!(decode_resume("pool", Bytes::new()).is_ok());
     }
 
     #[test]

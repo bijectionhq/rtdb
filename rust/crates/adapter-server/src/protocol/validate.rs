@@ -826,7 +826,7 @@ fn feed_covers(outer: &proto::FeedKeyInterval, inner: &proto::FeedKeyInterval) -
         && outer.end.as_ref().is_none_or(|end| inner.end.as_ref().is_some_and(|inner_end| inner_end <= end))
 }
 
-fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
+pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
         && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
