@@ -40,7 +40,7 @@ use tokio::sync::{oneshot, watch};
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
 use super::home_log::{HomeLog, LoggedFrame};
 use super::port::{
-    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ShardGrant, ShardPort, stale,
+    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ShardGrant, ShardPort, StreamRound, stale,
 };
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
@@ -584,5 +584,23 @@ impl ShardPort for Home {
         let frames = state.forwarded.get(&shard).into_iter().flatten().filter(|frame| frame.version > after).cloned().collect();
         let globals = state.globals.iter().filter(|global| global.version > globals_after).cloned().collect();
         Ok(Forwarded { frames, globals })
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+        let state = self.lock();
+        if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {
+            return Err(stale("The read's shard epoch or home epoch is no longer current"));
+        }
+        Ok(StreamRound { head: state.streams.get(&shard).copied() })
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
+        let state = self.lock();
+        // A frame at or above `through` makes every lower version of the stream final: home appends a stream's frames
+        // only above its last (V1), so an unwritten lower grant can only be a hole.
+        let streamed = state.streams.get(&shard).is_some_and(|head| *head >= through);
+        let unwritten = state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=through).next().is_some());
+        // A version not yet taken may still be granted at or below `through`.
+        Ok(streamed || (through <= state.sequencer.last() && !unwritten))
     }
 }

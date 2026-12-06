@@ -77,6 +77,7 @@ impl ShardWriter {
             applied_through: self.applied_through(),
             asks: vec![Ask { floor, time: TimeReq::Observed(floor.0), framed: false, global: false }],
         };
+        let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;
         for global in &granted.globals {
             self.apply_global(global)?;

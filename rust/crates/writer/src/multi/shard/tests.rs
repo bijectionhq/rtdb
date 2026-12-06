@@ -17,6 +17,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, posi
 
 use super::*;
 
+mod reads;
 mod topology;
 
 const HOME_EPOCH: Epoch = Epoch(7);
@@ -43,6 +44,11 @@ impl Database {
 
     /// A writer for `shard` under `epoch`, over an empty head, caught up on what home forwards it.
     async fn writer(&self, shard: ShardId, epoch: u64) -> ShardWriter {
+        self.writer_on(shard, epoch, Arc::clone(&self.home) as Arc<dyn ShardPort>).await
+    }
+
+    /// A writer for `shard` under `epoch` over an empty head, reaching home through `port`.
+    async fn writer_on(&self, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>) -> ShardWriter {
         let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, &rtdb_testkit::TestHostClock));
@@ -52,7 +58,7 @@ impl Database {
             durable: TransactState::new(head, MemoryBudget::new(1 << 24)),
             unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
             buffers,
-            port: Arc::clone(&self.home) as Arc<dyn ShardPort>,
+            port,
             claims: Arc::new(NoClaims),
             clock: Arc::new(move || Timestamp(clock_start)),
             globals_through: Version(0),

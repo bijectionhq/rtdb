@@ -31,6 +31,7 @@ mod adoption;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 
+use super::read::{ShardProgress, ShardReader};
 use super::port::{
     Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale, moved, stale,
 };
@@ -74,6 +75,8 @@ pub struct ShardWriter {
     globals_through: Version,
     /// The versions of the `Place` records whose tails this shard has adopted: an `Adopted` is keyed by its `Place`.
     adopted: BTreeSet<u64>,
+    /// The head and the grant requests in flight that this shard's fresh reads wait on (SHARD-v1 §4).
+    progress: Arc<ShardProgress>,
 }
 
 /// One request of a batch, admitted and granted.
@@ -92,10 +95,11 @@ enum Planned {
 impl ShardWriter {
     pub fn new(parts: ShardWriterParts) -> Result<Self> {
         let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through } = parts;
+        let progress = ShardProgress::new(Version(durable.cut().basis.position()));
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline: TransactPipeline::new(durable, BATCH)?,
-            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(),
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress,
         })
     }
 
@@ -109,6 +113,11 @@ impl ShardWriter {
     pub fn shard(&self) -> ShardId { self.shard }
 
     pub fn epoch(&self) -> u64 { self.epoch }
+
+    /// This shard's read side, for fresh reads while the writer runs (SHARD-v1 §4).
+    pub fn reader(&self) -> ShardReader {
+        ShardReader::new(self.shard, self.epoch, self.home_epoch, Arc::clone(&self.port), Arc::clone(&self.progress))
+    }
 
     /// The shard's acknowledged head.
     pub fn head(&self) -> &HeadState { self.pipeline.durable().head() }
@@ -190,6 +199,8 @@ impl ShardWriter {
             }
         }
         let mut receipts = Vec::new();
+        // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
+        let _requested = (!admitted.is_empty()).then(|| self.progress.request());
         if !admitted.is_empty() {
             let asks = admitted.iter().map(|admitted| Ask {
                 floor: admitted.floor, time: TimeReq::Observed(admitted.floor.0), framed: false,
@@ -348,8 +359,10 @@ impl ShardWriter {
     }
 
     /// The shard's `U` counts its live index once a batch is in it.
+    /// Its fresh reads see the head it applied.
     fn settle_live(&self) {
         self.unpublished.set_live(self.pipeline.durable().head().live().live_batch_bytes());
+        self.progress.applied_through(Version(self.pipeline.durable().cut().basis.position()));
     }
 }
 

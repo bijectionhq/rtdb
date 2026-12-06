@@ -24,6 +24,7 @@ mod home;
 mod home_log;
 mod park;
 mod port;
+mod read;
 mod runtime;
 mod topology;
 mod writer;
@@ -36,10 +37,11 @@ pub use home::{Home, PendingGlobal};
 pub use home_log::{HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
-    SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale,
+    SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, is_stale,
 };
 pub use flush::{ShardFlush, TrimGate, TrimLedger};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
+pub use read::{GrantRequested, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardProgress, ShardReader, fresh_across};
 pub use runtime::ShardRuntime;
 pub use park::{merge_for_park, wake_stream};
 pub use topology::{

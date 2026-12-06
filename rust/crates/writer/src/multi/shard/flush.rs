@@ -15,9 +15,10 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::pages::ShardRoot;
+use rtdb_log::segment_log::Epoch;
 use rtdb_value::{error::{Anomaly, OverloadCause, Result}, position::{Lsn, Version}};
 
-use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, ShardPort, ShardWriter};
+use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, ShardPort, ShardWriter, StreamRound};
 
 /// Flushes one shard writer into its own catalog (SHARD-v1 §8 "Flush").
 #[async_trait::async_trait]
@@ -189,6 +190,12 @@ impl ShardPort for TrimGate {
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
         self.port.forwarded(shard, after, globals_after).await
     }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+        self.port.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 }
 
 #[cfg(test)]

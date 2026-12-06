@@ -165,6 +165,9 @@ impl Sequencer {
     /// Home's writer epoch, which every grant names.
     pub(super) fn home_epoch(&self) -> Epoch { self.home_epoch }
 
+    /// The highest version taken: every later grant lies above it.
+    pub(super) fn last(&self) -> Version { self.last }
+
     fn grant_on(&self, line: Line, seat: Seat, stream: StreamMap, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
     {

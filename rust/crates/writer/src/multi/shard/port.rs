@@ -135,6 +135,14 @@ pub struct Forwarded {
     pub globals: Vec<GlobalRecord>,
 }
 
+/// What home answers a fresh read's round on one shard's stream (SHARD-v1 §4), sent after the read began: the last
+/// version appended for the stream, `None` while it holds none. Home refuses the round [`SHARD_STALE`] when the shard's
+/// `(shard, epoch)` or home epoch is no longer current, so only a current writer answers a fresh read (V9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamRound {
+    pub head: Option<Version>,
+}
+
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
 pub trait ShardPort: Send + Sync {
@@ -148,4 +156,13 @@ pub trait ShardPort: Send + Sync {
 
     /// `shard`'s committed frames above `after`, and every global record above `globals_after`.
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded>;
+
+    /// The round of a fresh read on `shard`'s stream (SHARD-v1 §4), or [`SHARD_STALE`] when `(shard, epoch)` or
+    /// `home_epoch` is no longer current.
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound>;
+
+    /// Whether `shard` is complete through `through` (V5): its stream holds a frame at or above `through`, or every
+    /// version at or below `through` home granted it is in its stream or voided by an epoch fence, and no later grant
+    /// can fall at or below `through`. The sequencer's side of completeness: one query.
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool>;
 }
