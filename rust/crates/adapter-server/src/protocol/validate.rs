@@ -665,6 +665,52 @@ pub(super) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
         "invalid adapter pool feed intervals")
 }
 
+pub(super) fn row_selections(selections: &[proto::RowFeedSelection]) -> Result<(), Status> {
+    require(
+        selections.len() <= rtdb_log::feed_key::MAX_ROW_SELECTIONS,
+        "adapter pool watch exceeds max_row_selections",
+    )?;
+    let mut seen = BTreeSet::new();
+    for selection in selections {
+        require(
+            selection.key_space == proto::RowKeySpace::Data as i32,
+            "adapter row selection requires a supported key space",
+        )?;
+        require(
+            selection.prefix.len() <= rtdb_log::feed_key::MAX_ROW_PREFIX,
+            "adapter row selection prefix is too long",
+        )?;
+        if let Some(selected_table) = &selection.table {
+            table(Some(selected_table))?;
+        }
+        let key = (
+            selection.key_space,
+            selection.table.as_ref().map(|t| (t.schema.as_str(), t.name.as_str())),
+            selection.prefix.as_slice(),
+        );
+        require(seen.insert(key), "adapter pool watch repeats a row selection")?;
+    }
+    Ok(())
+}
+
+pub(super) fn feed_position(request: &proto::FeedPositionRequest) -> Result<(), Status> {
+    row_selections(&request.row_selections)?;
+    if let Some(database_id) = &request.database_id {
+        database(database_id)?;
+        require(
+            !request.row_selections.is_empty(),
+            "adapter feed_position database filter requires row_selections",
+        )?;
+        if request.intervals.is_empty() {
+            require(feed_component(&request.pool), "adapter pool feed requires a pool name")
+        } else {
+            pool_feed_scope(&request.pool, &request.intervals)
+        }
+    } else {
+        pool_feed_scope(&request.pool, &request.intervals)
+    }
+}
+
 pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     let through = request.through.as_ref().ok_or_else(|| Status::invalid_argument("missing seal history cut"))?;
@@ -722,9 +768,41 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
 }
 
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
-    pool_feed_scope(&request.pool, &request.intervals)?;
+    row_selections(&request.row_selections)?;
+    if let Some(database_id) = &request.database_id {
+        database(database_id)?;
+        require(
+            !request.row_selections.is_empty(),
+            "adapter pool watch database filter requires row_selections",
+        )?;
+        if request.intervals.is_empty() {
+            require(feed_component(&request.pool), "adapter pool feed requires a pool name")?;
+        } else {
+            pool_feed_scope(&request.pool, &request.intervals)?;
+        }
+    } else {
+        pool_feed_scope(&request.pool, &request.intervals)?;
+    }
     if let Some(position) = &request.position {
         pool_watch_position(&request.pool, position)?;
+        row_selections(&position.row_selections)?;
+        if let Some(database_id) = &position.database_id {
+            database(database_id)?;
+        }
+        require(
+            position.row_selections == request.row_selections && position.database_id == request.database_id,
+            "adapter pool watch cursor does not bind the requested row selection",
+        )?;
+        let mut row_dbs = BTreeSet::new();
+        for cursor in &position.row_databases {
+            database(&cursor.database_id)?;
+            require(row_dbs.insert(&cursor.database_id), "adapter pool watch repeats a row database cursor")?;
+        }
+        if let Some(snapshot) = &position.row_snapshot {
+            require(!request.row_selections.is_empty(), "row snapshot cursor requires row_selections")?;
+            database(&snapshot.database_id)?;
+            table(snapshot.table.as_ref())?;
+        }
     }
     let mut ids = BTreeSet::new();
     for cursor in &request.databases {

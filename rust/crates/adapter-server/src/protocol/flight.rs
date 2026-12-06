@@ -696,7 +696,8 @@ where
                             Some(WatchRequest::Database(request))
                         }
                         Some(Command::PoolFeed(request)) if id > high => {
-                            let selection = request.selection.filter(|selection| selection.position.is_some())
+                            let selection = request.selection
+                                .filter(|selection| selection.position.is_some() || !selection.row_selections.is_empty())
                                 .ok_or_else(|| Status::invalid_argument("Pool feed requires a selection with a starting position"))?;
                             validate::pool_watch(&selection)?;
                             Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
@@ -1310,7 +1311,7 @@ async fn feed_position(
 ) -> Result<FlightData, Status> {
     use proto::feed_position_reply::Outcome;
     let request: proto::FeedPositionRequest = decode_control(frame)?;
-    validate::pool_feed_scope(&request.pool, &request.intervals)?;
+    validate::feed_position(&request)?;
     let outcome = match backend.feed_position(request).await {
         Ok(position) => Outcome::Position(position),
         Err(reason) => Outcome::Refusal(refusal(reason)),
@@ -1335,7 +1336,10 @@ async fn grant_roots(
 
 fn capabilities(frame: FlightData, options: &IpcWriteOptions) -> Result<FlightData, Status> {
     let _: proto::Empty = decode_control(frame)?;
-    let reply = proto::Capabilities { append_envelope: Some(APPEND_ENVELOPE) };
+    let reply = proto::Capabilities {
+        append_envelope: Some(APPEND_ENVELOPE),
+        max_row_selections: crate::protocol::MAX_ROW_SELECTIONS,
+    };
     encode_frame(reply, Rows::empty(), options)
 }
 

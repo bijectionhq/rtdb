@@ -762,9 +762,12 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
     let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
     assert!(backend.pool_head_replay(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).await.is_err());
-    let position = backend.feed_position(proto::FeedPositionRequest { pool: "pool".into(), intervals: intervals.clone() }).await.unwrap();
+    let position = backend.feed_position(proto::FeedPositionRequest {
+        pool: "pool".into(), intervals: intervals.clone(), row_selections: Vec::new(), database_id: None,
+    }).await.unwrap();
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
+        row_selections: Vec::new(), database_id: None,
     }, MemoryBudget::new(32 << 20)).await.unwrap();
     let next = subscription.next();
     tokio::pin!(next);
@@ -1225,4 +1228,183 @@ fn refused_scope(db: Db, epoch: u64) -> Kind {
             proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: epoch }, "pool", "cell",
         )),
     }))
+}
+
+#[tokio::test(start_paused = true)]
+async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_cursor_expiry() {
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_cell::pool_watch::row_feed::{
+        RowChangesOutcome, RowDelta, RowFeedReader, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor, RowSnapshotPage,
+    };
+    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_log::feed_key::FeedInterval;
+    use rtdb_value::id::TableRef;
+
+    struct FakeRowFeed {
+        databases: Vec<(Vec<u8>, uuid::Uuid)>,
+        snapshot_rows: std::sync::Mutex<Vec<RowDelta>>,
+        deltas_outcome: std::sync::Mutex<RowChangesOutcome>,
+    }
+
+    #[async_trait::async_trait]
+    impl RowFeedReader for FakeRowFeed {
+        async fn databases(
+            &self, _pool: &str, intervals: &[FeedInterval], database: Option<uuid::Uuid>,
+        ) -> rtdb_value::error::Result<Vec<(Vec<u8>, uuid::Uuid)>> {
+            Ok(self.databases.iter()
+                .filter(|(key, id)| intervals.iter().any(|range| range.contains(key)) && database.is_none_or(|db| db == *id))
+                .cloned()
+                .collect())
+        }
+
+        async fn snapshot(
+            &self, _pool: &str, database: uuid::Uuid, selections: &[RowSelection], _after: Option<&RowSnapshotCursor>, _byte_budget: usize,
+        ) -> rtdb_value::error::Result<Option<RowSnapshotPage>> {
+            let rows: Vec<_> = self.snapshot_rows.lock().unwrap().iter()
+                .filter(|row| row.database == database && selections.iter().any(|sel| row.row_key.starts_with(&sel.prefix)))
+                .cloned()
+                .collect();
+            let cut_position = rows.iter().map(|row| row.position).max().unwrap_or(1);
+            Ok(Some(RowSnapshotPage { cut_position, cut_time_micros: Some(100), rows, resume: None }))
+        }
+
+        async fn deltas(
+            &self, _pool: &str, _database: uuid::Uuid, _selections: &[RowSelection], _after: u64,
+        ) -> rtdb_value::error::Result<RowChangesOutcome> {
+            Ok(self.deltas_outcome.lock().unwrap().clone())
+        }
+    }
+
+    let store = Arc::new(MemoryStore::default());
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let pool = Pool::new("pool");
+    let key = NodeKey::generate().unwrap();
+    let range = Scope::FeedKey { start: b"a".to_vec(), end: b"z".to_vec() };
+    let definition = RootDefinition {
+        maximum_scope: range.clone(),
+        rule: RootRule::Single { key: PublicKey {
+            algorithm: Algorithm::EcdsaP256Sha256,
+            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
+        }},
+    };
+    roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    let now = (&watch.clock).now();
+    let due = DueSigner::new(2, &[1; 32]);
+    let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
+    chain.root_id = "range-reader".into();
+    chain.root_version = 1;
+    chain.links[0].scope = range;
+    let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
+    chain.links[0].signatures = vec![Signature { key_id: None, signature }];
+    let auth = Authenticator::open(
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+    ).await.unwrap();
+    let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
+
+    let db = fixture.create("machine", 0x6100_0000_0000_0000_0000_0000_0000_0001).await;
+    let table = TableRef::new("bijection", "store");
+    let fake = Arc::new(FakeRowFeed {
+        databases: vec![(db.0.as_bytes().to_vec(), db.0)],
+        snapshot_rows: std::sync::Mutex::new(vec![
+            RowDelta {
+                database: db.0, key_space: RowKeySpace::Data, table: table.clone(),
+                row_key: b"m/seat-1".to_vec(), position: 3, time_micros: Some(100), ordinal: 0,
+                op: RowOp::Put(b"active".to_vec()),
+            },
+            RowDelta {
+                database: db.0, key_space: RowKeySpace::Data, table: table.clone(),
+                row_key: b"other/seat-2".to_vec(), position: 3, time_micros: Some(100), ordinal: 1,
+                op: RowOp::Put(b"hidden".to_vec()),
+            },
+        ]),
+        deltas_outcome: std::sync::Mutex::new(RowChangesOutcome::Deltas {
+            through: 4, through_time_micros: Some(200),
+            deltas: vec![RowDelta {
+                database: db.0, key_space: RowKeySpace::Data, table: table.clone(),
+                row_key: b"m/seat-1".to_vec(), position: 4, time_micros: Some(200), ordinal: 0,
+                op: RowOp::Delete,
+            }],
+        }),
+    });
+    fixture.heads.attach_row_feed_reader(fake.clone());
+
+    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
+    let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"z")) }];
+    let selections = vec![proto::RowFeedSelection {
+        key_space: proto::RowKeySpace::Data as i32,
+        prefix: Bytes::from_static(b"m/"),
+        table: Some(proto::Table { schema: "bijection".into(), name: "store".into() }),
+    }];
+
+    // feed_position binds row_selections into the returned PoolWatchPosition.
+    let baseline = backend.feed_position(proto::FeedPositionRequest {
+        pool: "pool".into(), intervals: intervals.clone(), row_selections: selections.clone(), database_id: None,
+    }).await.unwrap();
+    assert_eq!(baseline.row_selections, selections);
+
+    // Cold start (position: None) returns the selected prefix snapshot with its continuation.
+    let cold_page = backend.pool_watch(proto::PoolWatchRequest {
+        pool: "pool".into(), intervals: intervals.clone(), position: None, databases: Vec::new(),
+        row_selections: selections.clone(), database_id: None,
+    }).await.unwrap();
+    assert!(cold_page.snapshot_reset);
+    assert!(cold_page.snapshot_complete);
+    assert!(cold_page.changes.is_empty());
+    assert_eq!(cold_page.row_changes.len(), 1);
+    assert_eq!(cold_page.row_changes[0].row_key, Bytes::from_static(b"m/seat-1"));
+    assert_eq!(cold_page.row_changes[0].op, Some(proto::row_change::Op::Put(Bytes::from_static(b"active"))));
+    let continuation = cold_page.position.clone().unwrap();
+    assert_eq!(continuation.row_selections, selections);
+    assert_eq!(continuation.row_databases.len(), 1);
+    assert_eq!(continuation.row_databases[0].through, 3);
+
+    // Publish an update and verify resumed incremental RowChange delivery.
+    fixture.feed.publish_due(&address(db), &rtdb_log::head_feed::DeadlineDue {
+        role: "tick".into(), at: 200, token: Uuid::from_u128(91),
+    }).await.unwrap();
+    let resumed = backend.pool_watch(proto::PoolWatchRequest {
+        pool: "pool".into(), intervals: intervals.clone(), position: Some(continuation),
+        databases: Vec::new(), row_selections: selections.clone(), database_id: None,
+    }).await.unwrap();
+    assert!(!resumed.snapshot_reset);
+    assert!(resumed.snapshot_complete);
+    assert_eq!(resumed.row_changes.len(), 1);
+    assert_eq!(resumed.row_changes[0].row_key, Bytes::from_static(b"m/seat-1"));
+    assert_eq!(resumed.row_changes[0].op, Some(proto::row_change::Op::Delete(Empty {})));
+    let after_delta = resumed.position.clone().unwrap();
+    assert_eq!(after_delta.row_databases[0].through, 4);
+
+    // Cursor expiry / rescan returns a fresh selected prefix snapshot with its new continuation.
+    *fake.deltas_outcome.lock().unwrap() = RowChangesOutcome::Rescan;
+    *fake.snapshot_rows.lock().unwrap() = vec![RowDelta {
+        database: db.0, key_space: RowKeySpace::Data, table: table.clone(),
+        row_key: b"m/seat-2".to_vec(), position: 9, time_micros: Some(500), ordinal: 0,
+        op: RowOp::Put(b"rebuilt".to_vec()),
+    }];
+    fixture.feed.publish_due(&address(db), &rtdb_log::head_feed::DeadlineDue {
+        role: "tick".into(), at: 500, token: Uuid::from_u128(92),
+    }).await.unwrap();
+    let reset = backend.pool_watch(proto::PoolWatchRequest {
+        pool: "pool".into(), intervals: intervals.clone(), position: Some(after_delta),
+        databases: Vec::new(), row_selections: selections.clone(), database_id: None,
+    }).await.unwrap();
+    assert!(reset.snapshot_reset);
+    assert!(reset.snapshot_complete);
+    assert_eq!(reset.row_changes.len(), 1);
+    assert_eq!(reset.row_changes[0].row_key, Bytes::from_static(b"m/seat-2"));
+    assert_eq!(reset.row_changes[0].op, Some(proto::row_change::Op::Put(Bytes::from_static(b"rebuilt"))));
+    assert_eq!(reset.position.as_ref().unwrap().row_databases[0].through, 9);
+
+    // A cold-start pool_feed subscription streams the snapshot page first and then waits quietly.
+    let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
+        pool: "pool".into(), intervals, position: None, databases: Vec::new(),
+        row_selections: selections, database_id: None,
+    }, MemoryBudget::new(32 << 20)).await.unwrap();
+    let first = subscription.next().await.unwrap().unwrap();
+    assert!(first.snapshot_reset);
+    assert!(first.snapshot_complete);
+    assert_eq!(first.row_changes.len(), 1);
+    assert_eq!(first.row_changes[0].row_key, Bytes::from_static(b"m/seat-2"));
 }

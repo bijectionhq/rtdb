@@ -229,6 +229,9 @@ message SubmitRequest {
 // rtdb.adapter.v1.capabilities takes Empty and returns Capabilities with no rows.
 message Capabilities {
   AppendEnvelope append_envelope = 1;
+  // Maximum number of RowFeedSelection entries accepted on a PoolWatchRequest
+  // or FeedPositionRequest.
+  uint32 max_row_selections = 2;
 }
 
 message AppendEnvelope {
@@ -950,10 +953,65 @@ message GrantRootsReply {
   }
 }
 
+// The native key space selected by a row-prefix pool watch.
+enum RowKeySpace {
+  ROW_KEY_SPACE_UNSPECIFIED = 0;
+  // Adapter data rows (bytes and counters).
+  ROW_KEY_SPACE_DATA = 1;
+}
+
+// Selects physical rows matching prefix within key_space on a pool watch.
+message RowFeedSelection {
+  RowKeySpace key_space = 1;
+  // Physical row key prefix in unsigned lexicographic byte order (at most 4096 bytes).
+  bytes prefix = 2;
+  // Optional adapter table. When omitted, selects every byte table in key_space.
+  Table table = 3;
+}
+
+// Per-database exclusive cut cursor for a row-prefix pool watch.
+message RowDatabaseCursor {
+  bytes database_id = 1;
+  uint64 through = 2;
+}
+
+// Exclusive resume point within a multi-page selected prefix snapshot.
+message RowSnapshotResume {
+  bytes database_id = 1;
+  Table table = 2;
+  bytes after_key = 3;
+}
+
+// One physical row change delivered by a row-prefix pool watch.
+message RowChange {
+  // 16-byte database id. A fork keeps the physical row key under its own database id.
+  bytes database_id = 1;
+  RowKeySpace key_space = 2;
+  Table table = 3;
+  // Physical row key bytes.
+  bytes row_key = 4;
+  // Cut at which the change committed, or the snapshot cut on a cold/reset snapshot.
+  Cut cut = 5;
+  // Zero-based deterministic ordinal within the commit cut (or snapshot).
+  uint32 ordinal = 6;
+  oneof op {
+    // Resulting row value bytes after a put.
+    bytes put = 7;
+    // The row was deleted.
+    Empty delete = 8;
+    // Resulting counter value after an adapter counter update.
+    sint64 counter = 9;
+  }
+}
+
 // rtdb.adapter.v1.feed_position. Unary, with no rows. Served by a node of pool.
 message FeedPositionRequest {
   string pool = 1;
   repeated FeedKeyInterval intervals = 2;
+  // Optional row-prefix selections bound into the returned PoolWatchPosition.
+  repeated RowFeedSelection row_selections = 3;
+  // Optional 16-byte database filter; when set, binds the selection to that database.
+  optional bytes database_id = 4;
 }
 
 message FeedPositionReply {
@@ -1012,6 +1070,11 @@ message PoolWatchRequest {
   // Echo the last database cursor returned for each relevant database.
   repeated PoolWatchDatabaseCursor databases = 5;
   repeated FeedKeyInterval intervals = 6;
+  // Row-prefix selections carried by the pool watch and watch_session's pool_feed arm.
+  // Capped at Capabilities.max_row_selections.
+  repeated RowFeedSelection row_selections = 8;
+  // Optional 16-byte database filter for addressed row-prefix watches.
+  optional bytes database_id = 9;
 }
 
 message FeedKeyInterval {
@@ -1028,6 +1091,14 @@ message PoolWatchPosition {
   string pool = 6;
   reserved 7 to 10;
   uint64 root_set_version = 11;
+  // Bound row-prefix selections for a row-prefix pool watch.
+  repeated RowFeedSelection row_selections = 12;
+  // Bound 16-byte database filter when the row-prefix watch targets one database.
+  optional bytes database_id = 13;
+  // Per-database exclusive cut cursor for incremental row-prefix delivery.
+  repeated RowDatabaseCursor row_databases = 14;
+  // Present while a cold-start or CursorExpired selected prefix snapshot spans multiple pages.
+  RowSnapshotResume row_snapshot = 15;
 }
 
 message HeadFeedCursor {
@@ -1067,6 +1138,12 @@ message PoolWatchPage {
   repeated PoolWatchChange changes = 2;
   PoolWatchPosition position = 3;
   repeated PoolWatchLifecycle pool_lifecycle = 4;
+  // Ordered row changes for a row-prefix pool watch.
+  repeated RowChange row_changes = 5;
+  // True once the selected prefix snapshot is complete (always true on incremental pages).
+  bool snapshot_complete = 6;
+  // True on the first page of a cold-start or CursorExpired selected prefix snapshot reset.
+  bool snapshot_reset = 7;
 }
 
 message PoolWatchChange {

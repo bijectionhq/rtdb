@@ -231,6 +231,7 @@ pub enum KeeperWatchError {
 pub use logkeeper_contract::KeeperId as PoolKeeperId;
 
 pub mod page;
+pub mod row_feed;
 
 #[derive(Debug)]
 pub struct IncompleteHistory;

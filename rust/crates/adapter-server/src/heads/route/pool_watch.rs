@@ -8,7 +8,7 @@ use prost::Message;
 
 use crate::protocol::seal_evidence::decode;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval, PoolKeeperId, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
+use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
 use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
 use rtdb_cell::grant_roots::GrantSource;
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
@@ -105,32 +105,22 @@ impl PoolWatch {
     pub(super) async fn position(
         &self, node: &NodeHeads, principal: &Principal, request: proto::FeedPositionRequest,
     ) -> Reply<proto::PoolWatchPosition> {
-        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+        if !request.row_selections.is_empty() {
+            row_feed::parse_selections(&request.row_selections)?;
+        }
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
-        let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
+        let (ranges, wire_intervals, database) = self
+            .resolve_row_scope(node, principal, &request.intervals, request.database_id.as_deref())
+            .await?;
+        let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
+        let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
         let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let heads = log.head_tails(&ranges).await.map_err(head_feed_refusal)?;
-        let mut keeper_streams = Vec::new();
-        if let Some(watch) = node.access.keeper_watch() {
-            let scope = log.scope();
-            let keepers = stream::iter(self.keepers(watch).await?)
-                .map(|keeper| async move {
-                    let cursor = watch.watch_keeper_tail(scope, PoolKeeperId(keeper)).await
-                        .map_err(|error| refusal(&keeper_refusal(error)))?;
-                    Ok((Bytes::copy_from_slice(&keeper.to_be_bytes()), cursor))
-                }).buffered(IN_FLIGHT).collect::<Vec<Reply<_>>>().await;
-            for keeper in keepers {
-                let (id, cursor) = keeper?;
-                keeper_streams.extend(ranges.iter().map(|range| keeper_cursor(&id, range, &cursor)));
-            }
-        }
+        let position = self
+            .sample_row_baseline(node, &log, &ranges, wire_intervals, request.row_selections, request.database_id)
+            .await?;
         capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
-        Ok(proto::PoolWatchPosition {
-            cell: node.access.cell().into(), pool: request.pool, intervals: request.intervals,
-            root_set_version: self.roots.version(), next_source: 0, keeper_streams,
-            head_shards: heads.into_iter().map(|(shard, sequence)| proto::HeadFeedCursor { shard, sequence, through: sequence }).collect(),
-        })
+        Ok(position)
     }
 
     async fn admit(
@@ -160,6 +150,9 @@ impl PoolWatch {
         database: Option<uuid::Uuid>, cursors: &'a DatabaseCursors,
     ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
+            if !request.row_selections.is_empty() {
+                return self.poll_row_feed(node, principal, request).await;
+            }
             let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
             let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
             let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
@@ -240,7 +233,14 @@ impl PoolWatch {
             }).into_iter().collect();
             position.root_set_version = version;
             let changes = changes.by_database.into_values().map(|change| change.value).collect();
-            let page = proto::PoolWatchPage { changes, position: Some(position), pool_lifecycle };
+            let page = proto::PoolWatchPage {
+                changes,
+                position: Some(position),
+                pool_lifecycle,
+                row_changes: Vec::new(),
+                snapshot_complete: false,
+                snapshot_reset: false,
+            };
             Ok(ReadPage { page, full })
         })
     }
@@ -653,6 +653,7 @@ fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::de
 
 mod pool_feed;
 mod replay;
+mod row_feed;
 mod subscription;
 
 

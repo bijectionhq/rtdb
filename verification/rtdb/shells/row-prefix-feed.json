@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_watch/row_feed.rs"
+      ],
+      "require": {
+        "custody and erase masking hides erased and custody-protected events": "(?s)pub fn is_masked_row_event\\b(?:(?!\\n\\}).)*?rtdb_fold_persisted::snapshot::hides_stored_event\\(masks, table, event\\)\\s*\\|\\| seen_erase\\.covers\\(event\\)\\s*\\|\\| rtdb_format::custody_group\\(event\\)\\.is_some\\(\\)",
+        "snapshot applies custody and erase masking before prefix filtering": "(?s)pub async fn snapshot_head_rows\\b(?:(?!\\n\\}).)*?read_capture::require_erasures_masked\\(head\\.fold\\(\\), current, tables\\.iter\\(\\)\\.cloned\\(\\)\\)\\.await\\?;\\s*let masks = rtdb_fold_persisted::read::masks\\(head\\.fold\\(\\)\\);(?:(?!\\n\\}).)*?let masked = mask_key_history\\(&masks, &table, events, None\\);(?:(?!\\n\\}).)*?if !matches_row_selections\\(selections, &table, key\\) \\{",
+        "delta projection applies custody and erase masking before prefix filtering": "(?s)pub async fn delta_head_rows\\b(?:(?!\\n\\}).)*?read_capture::require_erasures_masked\\(head\\.fold\\(\\), from_cut, tables\\.iter\\(\\)\\.cloned\\(\\)\\)\\.await\\?;\\s*let masks = rtdb_fold_persisted::read::masks\\(head\\.fold\\(\\)\\);(?:(?!\\n\\}).)*?if erasures\\.entries\\(\\)\\.any\\(\\|\\(_, t_e\\)\\| t_e > after_time && t_e <= through_time\\) \\{\\s*return Ok\\(RowChangesOutcome::Rescan\\);\\s*\\}(?:(?!\\n\\}).)*?let masked = mask_key_history\\(&masks, table, events, Some\\(\\(after_time, through_time\\)\\)\\);(?:(?!\\n\\}).)*?if !matches_row_selections\\(selections, table, key\\) \\{"
+      }
+    }
+  ]
+}

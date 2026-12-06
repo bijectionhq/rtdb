@@ -181,6 +181,18 @@ A refusal ends that registration.
 Handle `CursorExpired` with the same interval recovery as for a unary pool watch, then register again with a fresh subscription ID.
 Waiting for range changes leaves databases eligible to park.
 
+#### Row-prefix selection
+
+`PoolWatchRequest.row_selections` selects physical row prefixes (`RowFeedSelection{key_space, prefix, table?}`), capped at `Capabilities.max_row_selections` (64).
+`PoolWatchRequest.database_id` optionally narrows a row-prefix selection to one database.
+`rtdb.adapter.v1.feed_position` binds the same `row_selections` and optional `database_id` into `PoolWatchPosition`.
+Row-prefix selections ride the watch session's `pool_feed` arm (and unary `pool_watch`), never `SubscribeRequest`.
+Pages carry ordered `RowChange` entries (`PoolWatchPage.row_changes`), with `snapshot_reset` and `snapshot_complete` marking selected prefix snapshots.
+A cold start (`position` absent) or `CursorExpired` (or an in-place restore or erase in the inspected window) returns a selected prefix snapshot with its continuation `position`; multi-page snapshots resume through `PoolWatchPosition.row_snapshot`.
+A fork keeps the physical row key under the child database ID.
+Custody and erase masking apply before prefix filtering so a masked row is never revealed by presence, absence, delete markers, or snapshot pagination.
+Idle row-prefix watches and snapshot/delta reads leave parked databases parked.
+
 ### Per-database subscriptions
 
 Each Subscribe command names the database ID and its exclusive starting cut.

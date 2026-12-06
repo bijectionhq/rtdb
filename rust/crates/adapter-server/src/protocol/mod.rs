@@ -50,6 +50,8 @@ pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
     max_bytes_per_operation: (MAX_SUBMIT_BYTES / 2) as u32,
 };
 
+pub const MAX_ROW_SELECTIONS: u32 = rtdb_log::feed_key::MAX_ROW_SELECTIONS as u32;
+
 /// A named position always carries Exact evidence. A head lookup can opt into either kind.
 pub(crate) fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
     if request.at.is_some() {

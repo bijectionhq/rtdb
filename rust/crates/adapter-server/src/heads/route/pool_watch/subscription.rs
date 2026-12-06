@@ -91,7 +91,7 @@ fn database_interval(start: Vec<u8>) -> FeedInterval {
     FeedInterval { start, end }
 }
 
-fn store_interval(interval: FeedInterval) -> proto::FeedKeyInterval {
+pub(super) fn store_interval(interval: FeedInterval) -> proto::FeedKeyInterval {
     proto::FeedKeyInterval { start: interval.start.into(), end: interval.end.map(Into::into) }
 }
 
@@ -117,6 +117,8 @@ impl Subscriber {
                 intervals: vec![self.interval.clone()],
                 position: self.resume.position.clone(),
                 databases: Vec::new(),
+                row_selections: Vec::new(),
+                database_id: None,
             };
             let cursors = database_cursors(self.resume.database.iter().cloned().collect());
             let read = self.memory.reserve(2 * CHANGE_BYTES)?;

@@ -36,6 +36,17 @@ impl ForkFilterReader {
     }
 }
 
+pub struct DomainRowFeed {
+    pool: Pool,
+    storage: DomainStorage,
+}
+
+impl DomainRowFeed {
+    pub fn new(pool: Pool, storage: DomainStorage) -> Self {
+        Self { pool, storage }
+    }
+}
+
 pub struct Binding {
     pub database: Uuid,
     pub pool: String,
@@ -143,6 +154,16 @@ impl HeadAccess {
 
     pub fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {
         Ok(SealHistoryRead(self.logs.of(&Pool::new(pool))?.database(database)))
+    }
+
+    pub fn domain_row_feed(&self, feed: DomainRowFeed) -> Arc<dyn crate::pool_watch::row_feed::RowFeedReader> {
+        Arc::new(crate::pool_watch::row_feed::DomainRowFeedReader::new(
+            feed.pool,
+            self.cell.clone(),
+            self.registers.clone(),
+            Arc::clone(&self.logs),
+            feed.storage,
+        ))
     }
 }
 

@@ -2191,6 +2191,98 @@ class ShellTests(unittest.TestCase):
             path.write_text("let next = state;\n")
             self.assertEqual(check_shell(root, manifest), ["driver: missing fold decision in *.rs"])
 
+    def test_row_prefix_feed_cannot_skip_or_reorder_custody_and_erase_masking(self):
+        predicate = (
+            "rtdb_fold_persisted::snapshot::hides_stored_event(masks, table, event)\n"
+            "        || seen_erase.covers(event)\n"
+            "        || rtdb_format::custody_group(event).is_some()"
+        )
+        self.check_rejected_replacements(
+            "row-prefix-feed",
+            "custody and erase masking hides erased and custody-protected events",
+            predicate,
+            (
+                "seen_erase.covers(event) || rtdb_format::custody_group(event).is_some()",
+                "rtdb_fold_persisted::snapshot::hides_stored_event(masks, table, event) || seen_erase.covers(event)",
+                "false",
+            ),
+        )
+        snapshot_mask = "let masked = mask_key_history(&masks, &table, events, None);"
+        snapshot_filter = "if !matches_row_selections(selections, &table, key) {"
+        snapshot_block = (
+            "                // Masking applies BEFORE prefix filtering so a masked row is never revealed.\n"
+            "                let masked = mask_key_history(&masks, &table, events, None);\n"
+            "                let visible = masked\n"
+            "                    .unmasked\n"
+            "                    .iter()\n"
+            "                    .copied()\n"
+            "                    .filter(|event| event.system_from <= current.system_time)\n"
+            "                    .find(|event| event.valid_time.contains(current.system_time));\n"
+            "                let Some(StoredOperation::Put(cells)) = visible.map(|event| &event.operation) else {\n"
+            "                    continue;\n"
+            "                };\n"
+            "                let Some(op) = row_op_of_cells(cells) else {\n"
+            "                    continue;\n"
+            "                };\n"
+            "                if !matches_row_selections(selections, &table, key) {\n"
+            "                    continue;\n"
+            "                }"
+        )
+        self.check_rejected_replacements(
+            "row-prefix-feed",
+            "snapshot applies custody and erase masking before prefix filtering",
+            snapshot_block,
+            (
+                "                if !matches_row_selections(selections, &table, key) {\n"
+                "                    continue;\n"
+                "                }\n"
+                "                let masked = mask_key_history(&masks, &table, events, None);\n"
+                "                let visible = masked\n"
+                "                    .unmasked\n"
+                "                    .iter()\n"
+                "                    .copied()\n"
+                "                    .filter(|event| event.system_from <= current.system_time)\n"
+                "                    .find(|event| event.valid_time.contains(current.system_time));\n"
+                "                let Some(StoredOperation::Put(cells)) = visible.map(|event| &event.operation) else {\n"
+                "                    continue;\n"
+                "                };\n"
+                "                let Some(op) = row_op_of_cells(cells) else {\n"
+                "                    continue;\n"
+                "                };",
+            ),
+        )
+        self.check_rejected_replacements(
+            "row-prefix-feed",
+            "snapshot applies custody and erase masking before prefix filtering",
+            snapshot_mask,
+            ("let masked = MaskedKeyHistory { unmasked: events.iter().collect(), saw_window_erase: false, had_masked_put: false };",),
+        )
+        self.check_rejected_replacements(
+            "row-prefix-feed",
+            "snapshot applies custody and erase masking before prefix filtering",
+            "read_capture::require_erasures_masked(head.fold(), current, tables.iter().cloned()).await?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "row-prefix-feed",
+            "snapshot applies custody and erase masking before prefix filtering",
+            snapshot_filter,
+            ("if false {",),
+        )
+        delta_mask = "let masked = mask_key_history(&masks, table, events, Some((after_time, through_time)));"
+        self.check_rejected_replacements(
+            "row-prefix-feed",
+            "delta projection applies custody and erase masking before prefix filtering",
+            delta_mask,
+            ("let masked = MaskedKeyHistory { unmasked: events.iter().collect(), saw_window_erase: false, had_masked_put: false };",),
+        )
+        self.check_rejected_replacements(
+            "row-prefix-feed",
+            "delta projection applies custody and erase masking before prefix filtering",
+            "if erasures.entries().any(|(_, t_e)| t_e > after_time && t_e <= through_time) {\n            return Ok(RowChangesOutcome::Rescan);\n        }",
+            ("",),
+        )
+
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "matched no files"):

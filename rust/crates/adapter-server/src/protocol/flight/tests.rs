@@ -2106,7 +2106,13 @@ impl HeadsBackend for ParkedHeads {
     }
 
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> {
-        Ok(proto::PoolWatchPosition { pool: request.pool, intervals: request.intervals, ..Default::default() })
+        Ok(proto::PoolWatchPosition {
+            pool: request.pool,
+            intervals: request.intervals,
+            row_selections: request.row_selections,
+            database_id: request.database_id,
+            ..Default::default()
+        })
     }
 
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
@@ -2119,7 +2125,7 @@ impl HeadsBackend for ParkedHeads {
 
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> {
         assert_eq!(request.pool, "p");
-        Ok(proto::PoolWatchPage { position: request.position, changes: Vec::new(), pool_lifecycle: Vec::new() })
+        Ok(proto::PoolWatchPage { position: request.position, ..Default::default() })
     }
 
     async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> {
@@ -2180,6 +2186,7 @@ async fn append_envelope_capability_returns_the_admission_contract() {
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::Capabilities = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));
+    assert_eq!(reply.max_row_selections, crate::protocol::MAX_ROW_SELECTIONS);
     assert!(output.next().await.is_none());
 }
 
@@ -2217,6 +2224,7 @@ async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database(
 async fn feed_position_uses_the_directory_exchange() {
     let request = proto::FeedPositionRequest {
         pool: "p".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
+        row_selections: Vec::new(), database_id: None,
     };
     let command = schema("rtdb.adapter.v1.feed_position");
     let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
@@ -2235,7 +2243,7 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
             head_shards: vec![proto::HeadFeedCursor { shard: "610".into(), sequence: 3, through: 8 }],
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
-        }), intervals, databases: Vec::new(),
+        }), intervals, databases: Vec::new(), row_selections: Vec::new(), database_id: None,
     };
     let command = || schema("rtdb.adapter.v1.pool_watch");
     assert_eq!(exchange(BOUND, TestBackend::new(), command(), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
@@ -2243,7 +2251,7 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::PoolWatchReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.outcome, Some(proto::pool_watch_reply::Outcome::Page(proto::PoolWatchPage {
-        position: request.position.clone(), changes: Vec::new(), pool_lifecycle: Vec::new(),
+        position: request.position.clone(), ..Default::default()
     })));
     assert!(output.next().await.is_none());
 
@@ -2497,6 +2505,8 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
             ..Default::default()
         }),
         intervals,
+        row_selections: Vec::new(),
+        database_id: None,
     }
 }
 
@@ -2561,6 +2571,69 @@ fn changed_event(byte: u8, position: u64) -> proto::SubscriptionEvent {
             sealed: None,
         })),
     }
+}
+
+#[tokio::test]
+async fn watch_session_admits_cold_start_row_selection_pool_feed_and_enforces_cap() {
+    use proto::watch_session_reply::Outcome as Reply;
+
+    let row_selection = |prefix: &[u8]| proto::RowFeedSelection {
+        key_space: proto::RowKeySpace::Data as i32,
+        prefix: Bytes::copy_from_slice(prefix),
+        table: None,
+    };
+    let cold_row_feed = proto::PoolWatchRequest {
+        pool: "p".into(),
+        intervals: vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }],
+        position: None,
+        databases: Vec::new(),
+        row_selections: vec![row_selection(b"m/1")],
+        database_id: None,
+    };
+    let (input, requests) = futures::channel::mpsc::unbounded();
+    let (_sender, pages) = futures::channel::mpsc::unbounded();
+    let mut pages = Some(pages);
+    let mut output = watch_session_exchange(
+        schema("rtdb.adapter.v1.watch_session"),
+        requests,
+        rtdb_budget::memory::MemoryBudget::new(1 << 20),
+        move |_, _| futures::future::ready(Ok(WatchSubscription::PoolFeed(pages.take().unwrap().boxed()))),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(frame(pool_feed_command(1, cold_row_feed.clone()), Rows::empty())).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
+
+    // Feed position binds row_selections and rejects selections past Capabilities.max_row_selections.
+    let at_cap: Vec<_> = (0..rtdb_log::feed_key::MAX_ROW_SELECTIONS)
+        .map(|i| row_selection(format!("p/{i}").as_bytes()))
+        .collect();
+    let position_req = proto::FeedPositionRequest {
+        pool: "p".into(),
+        intervals: cold_row_feed.intervals.clone(),
+        row_selections: at_cap.clone(),
+        database_id: None,
+    };
+    assert!(validate::feed_position(&position_req).is_ok());
+    let mut over_cap = at_cap;
+    over_cap.push(row_selection(b"p/overflow"));
+    let over_req = proto::FeedPositionRequest { row_selections: over_cap.clone(), ..position_req };
+    assert_eq!(validate::feed_position(&over_req).unwrap_err().code(), tonic::Code::InvalidArgument);
+    let over_watch = proto::PoolWatchRequest { row_selections: over_cap, ..cold_row_feed.clone() };
+    assert_eq!(validate::pool_watch(&over_watch).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+    // A resumed cursor must bind the exact same row_selections.
+    let mismatched_cursor = proto::PoolWatchRequest {
+        position: Some(proto::PoolWatchPosition {
+            cell: "c".into(),
+            pool: "p".into(),
+            intervals: cold_row_feed.intervals.clone(),
+            row_selections: vec![row_selection(b"m/other")],
+            ..Default::default()
+        }),
+        ..cold_row_feed
+    };
+    assert_eq!(validate::pool_watch(&mismatched_cursor).unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
 #[tokio::test]
