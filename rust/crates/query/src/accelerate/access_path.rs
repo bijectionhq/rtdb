@@ -75,7 +75,9 @@ impl AccessPathSelection<'_> {
         }
         let context = &execution.context;
         let database = context.catalog.database(&scan.table.name.database)?;
+        // A shard's partition serves only the rows its shard owns, which an index's ordered window does not know.
         let [snapshot] = database.partitions() else { return Ok(None); };
+        if database.is_shared() { return Ok(None); }
         let storage = &database.storage;
         let search_queries = SearchQueries::default();
         let constants = &ExecutionConstants { execution, search_queries: &search_queries };

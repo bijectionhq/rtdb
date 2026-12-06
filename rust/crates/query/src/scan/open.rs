@@ -109,7 +109,9 @@ impl ScanCursor {
             ScanKind::Table => pushdowns,
             ScanKind::Archive | ScanKind::RetainedMetadata => None,
         };
-        let accelerate = matches!(kind, ScanKind::Table) && scan.nullness.is_empty();
+        // A read across shards keeps each partition's scan to the rows its shard owns, which no index narrowing knows;
+        // without acceleration no fragmenter splits it either.
+        let accelerate = matches!(kind, ScanKind::Table) && scan.nullness.is_empty() && !database.is_shared();
         let rank_source = accelerate && scan.access.ranked().is_some();
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;
@@ -148,6 +150,8 @@ impl ScanCursor {
         let mut verified_counts = ScanCounts::default();
         for (partition, verifier) in verifiers.iter().enumerate() {
             let snapshot = verifier.partition;
+            // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
+            let Some(confined) = database.share(partition).of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let winners = winners.as_mut().map(|winners| winners.take_partition(partition));
             let bounds = bounds(&scan, snapshot, &execution).await?;
             let (path, opened) = if accelerate {
@@ -169,8 +173,9 @@ impl ScanCursor {
             };
             let split_allowed = primary.candidate_iids.is_none() && scan.access.points().is_none()
                 && scan.access.matches().is_empty() && primary.ranking.is_none();
-            let read = partition_read(scan.clone(), &execution, snapshot, storage, bounds, &primary,
+            let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds, &primary,
                 pushdowns.clone(), canonical_entity_iids)?;
+            read.confined = confined;
             // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
             let split = match (&fragmenter, snapshot.tx_basis()) {
                 (Some(fragmenter), Some(basis)) if split_allowed && database_partitions.len() == 1 && !snapshot.has_overlays() =>

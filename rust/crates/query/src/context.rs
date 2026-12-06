@@ -6,7 +6,7 @@ use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
-use rtdb_query_scan::CandidateIids;
+use rtdb_query_scan::{CandidateIids, PartitionShare};
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -25,10 +25,13 @@ use crate::{
 };
 
 /// One database as a query reads it.
-/// Each partition comes from a [`Read`].
+/// Each partition comes from a [`Read`], and serves the rows its [`PartitionShare`] names: every row, except in a read
+/// across shards (SHARD-v1 §4), where each partition serves the rows one shard owns.
 #[derive(Clone)]
 pub struct DatabaseSnapshot {
     partitions: Vec<Snapshot>,
+    /// Parallel to `partitions`.
+    shares: Vec<PartitionShare>,
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
@@ -40,8 +43,28 @@ impl DatabaseSnapshot {
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Self {
         let scan_source = scan_factory(&storage);
-        Self { partitions: reads.into_iter().map(Read::into_snapshot).collect(), storage, scan_factory, scan_source }
+        let partitions: Vec<Snapshot> = reads.into_iter().map(Read::into_snapshot).collect();
+        let shares = vec![PartitionShare::Whole; partitions.len()];
+        Self { partitions, shares, storage, scan_factory, scan_source }
     }
+
+    /// A database read across shards at one version (SHARD-v1 §4): each read with the rows it serves.
+    pub fn sharded(
+        parts: Vec<(Read, PartitionShare)>, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        let scan_source = scan_factory(&storage);
+        let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) =
+            parts.into_iter().map(|(read, share)| (read.into_snapshot(), share)).unzip();
+        Self { partitions, shares, storage, scan_factory, scan_source }
+    }
+
+    /// The rows the partition at `index` serves.
+    pub fn share(&self, index: usize) -> &PartitionShare { self.shares.get(index).unwrap_or(&PartitionShare::Whole) }
+
+    /// Whether some partition serves less than every row: a read across shards, whose scans keep to each share and
+    /// take neither an index's narrowing nor a split into fragments.
+    pub fn is_shared(&self) -> bool { self.shares.iter().any(|share| *share != PartitionShare::Whole) }
 
     pub fn from_read(
         read: Read, storage: Arc<BufferPool>,
@@ -53,9 +76,9 @@ impl DatabaseSnapshot {
     /// This database narrowed to `partition`, one of its own snapshots, so still under the reads that built it;
     /// `None` where `partition` is not one of them.
     pub fn narrowed_to(&self, partition: &Snapshot) -> Option<Self> {
-        let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
-        Some(Self { partitions: vec![partition.clone()], storage: Arc::clone(&self.storage),
-            scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
+        let index = self.partitions.iter().position(|held| std::ptr::eq(held, partition))?;
+        Some(Self { partitions: vec![self.partitions[index].clone()], shares: vec![self.share(index).clone()],
+            storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
     }
 
     /// A database with no partition, which holds no table.
@@ -79,8 +102,12 @@ impl DatabaseSnapshot {
     pub fn partitions(&self) -> &[Snapshot] { &self.partitions }
 
     /// The same database read through `reads`.
+    /// Each partition keeps its share where `reads` replaces the partitions one for one.
     pub(crate) fn set_reads(&mut self, reads: Vec<Read>) {
         self.partitions = reads.into_iter().map(Read::into_snapshot).collect();
+        if self.shares.len() != self.partitions.len() {
+            self.shares = vec![PartitionShare::Whole; self.partitions.len()];
+        }
     }
 
     pub(crate) fn set_partition_cap(&mut self, index: usize, cap: Option<Timestamp>) -> Result<()> {
@@ -103,7 +130,8 @@ impl DatabaseSnapshot {
             }
             snapshot.clone().with_system_time_cap(Some(time.as_micros()?))
         }).collect::<Result<_>>()?;
-        Ok(Self { partitions, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
+        Ok(Self { partitions, shares: self.shares.clone(), storage: Arc::clone(&self.storage), scan_factory: self.scan_factory,
+            scan_source: Arc::clone(&self.scan_source) })
     }
 
     /// The same database with each of `erasures` masking its iid through its mark in every partition.
