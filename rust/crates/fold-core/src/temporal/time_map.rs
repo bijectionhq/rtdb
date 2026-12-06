@@ -15,6 +15,8 @@ pub const RECEIPT_NAMESPACE: &str = "namespace";
 pub const RECEIPT_KEY: &str = "key";
 pub const RECEIPT_BODY: &str = "receipt";
 
+/// Stream-local ([`super::table_class::TableClass::StreamLocal`]): the stream that writes a batch holds its row, keyed by
+/// the batch's version, and placement never routes it.
 pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, "batches") }
 
 pub fn receipts_table() -> TableRef { TableRef::new(SCHEMA, "receipts") }

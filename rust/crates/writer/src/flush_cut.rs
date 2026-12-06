@@ -18,6 +18,7 @@ use rtdb_unit_store::{ObjectStore, StoredUnit};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_columnar::object_keys::legacy_database_id;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
+use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, position::{TxId, Pos}, value::Value},
@@ -87,7 +88,8 @@ pub async fn flush_cut(
         .filter(|(_, table)| table.row_count() != 0)
         .map(|(name, table)| (name, table.as_ref()))
         .collect::<BTreeMap<_, _>>();
-    if tables.contains_key(&batch_table) {
+    // Only the cutting stream writes its stream-local rows, from its own batches below; a frozen table never holds them.
+    if tables.keys().any(|&table| table_class(table) == TableClass::StreamLocal) {
         return Err(invalid(
             "The frozen data contains the reserved batch-time table",
         ));
@@ -138,6 +140,7 @@ pub async fn flush_cut(
     Ok(publications)
 }
 
+/// The stream-local `rtdb$batches` rows of this stream's own frozen batches, keyed by each batch's version.
 fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<LiveTable> {
     let table = batches_table();
     let schema = batches_columns();

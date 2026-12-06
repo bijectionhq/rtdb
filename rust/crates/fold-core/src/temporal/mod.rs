@@ -15,6 +15,7 @@ mod ceiling_step;
 mod event_step;
 mod order_step;
 pub mod repr;
+pub mod table_class;
 pub mod time_map;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
