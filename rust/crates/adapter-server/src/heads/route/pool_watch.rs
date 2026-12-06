@@ -263,10 +263,10 @@ impl PoolWatch {
             log.heads(ranges, &cursors, PER_SOURCE).await
         }.map_err(head_feed_refusal)?;
         let queries = owner_queries(heads.iter().map(|page| page.shard.as_str()), ranges);
-        let mut sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
+        let sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
         let Some(watch) = node.access.keeper_watch() else { return Ok(sources) };
         let now = self.membership_time();
-        let mut pages = stream::iter(queries)
+        let pages = stream::iter(queries)
             .map(|(shard, range)| async move {
                 let stream = AdvanceStream { scope: log.scope().clone(), range: keeper_range(&shard)? };
                 let cursor = saved_owner(prior, &stream, &range);
@@ -277,8 +277,7 @@ impl PoolWatch {
                     })?;
                 Ok::<_, Reason>(PageSource::keeper(range, cursor, page, PER_SOURCE))
             }).buffered(IN_FLIGHT);
-        while let Some(page) = pages.next().await { sources.push(page?); }
-        Ok(sources)
+        collect_owner_pages(sources, pages).await
     }
 
     async fn apply(
@@ -605,6 +604,24 @@ fn interval(range: &proto::FeedKeyInterval) -> FeedInterval {
     FeedInterval { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) }
 }
 
+async fn collect_owner_pages(
+    mut sources: Vec<PageSource>, pages: impl futures::Stream<Item = Reply<PageSource>>,
+) -> Reply<Vec<PageSource>> {
+    futures::pin_mut!(pages);
+    // Row watches recover from expiry by sampling a new position for the
+    // whole selection. A sibling still backfilling must force a retry from
+    // the old position, even when its reply follows a scoped expiry.
+    let mut expired = None;
+    while let Some(page) = pages.next().await {
+        match page {
+            Ok(source) => sources.push(source),
+            Err(reason @ Reason::CursorExpired(_)) => { expired.get_or_insert(reason); }
+            Err(reason) => return Err(reason),
+        }
+    }
+    expired.map_or(Ok(sources), Err)
+}
+
 fn owner_queries<'a>(
     shards: impl IntoIterator<Item = &'a str>, ranges: &[FeedInterval],
 ) -> Vec<(FeedInterval, FeedInterval)> {
@@ -715,6 +732,28 @@ mod page_changes_tests {
         assert_eq!(floor.owner_id, id);
         assert_eq!(owner_cursor(&scope, &floor), Some(cursor));
         assert_eq!(interval(floor.interval.as_ref().unwrap()), range);
+    }
+
+    #[tokio::test]
+    async fn pool_watch_retries_a_busy_shard_before_recovering_an_expired_sibling() {
+        let range = FeedInterval::root(b'a');
+        let stream = AdvanceStream {
+            scope: Scope {
+                cell: logkeeper_contract::CellId::new("cell").unwrap(),
+                pool: logkeeper_contract::PoolId::new("pool").unwrap(),
+            },
+            range: keeper_range(&range).unwrap(),
+        };
+        let floor = OwnerCursor { stream, owner: KeeperId(7), generation: 9, seq: 42 };
+        let expired = keeper_expired(&range, &floor);
+        let busy = refusal(&keeper_refusal(logkeeper_contract::Refusal::Busy));
+        assert_eq!(busy, Reason::Unavailable(Empty {}));
+        for replies in [[expired.clone(), busy.clone()], [busy.clone(), expired.clone()]] {
+            let pages = stream::iter(replies.map(Err));
+            assert_eq!(collect_owner_pages(Vec::new(), pages).await.err(), Some(busy.clone()));
+        }
+        let pages = stream::iter([Err(expired.clone())]);
+        assert_eq!(collect_owner_pages(Vec::new(), pages).await.err(), Some(expired));
     }
 
     #[test]

@@ -1385,3 +1385,11 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 - obligation: for every predecessor time `p` (or none), requested time `r`, observed time `o` and lead `l`: `granted_time` of the sequencer's grant `(time, fallback)` for `Explicit{r, o}` with lead `l` after `p` equals `assign_time(l, p, r, o)` (same time, same recorded refusal, same unrecorded refusal); the sequencer's predecessor after the grant is the time the submission takes (the fallback where the explicit time was refused beyond the lead, unchanged where it was refused not after the predecessor); a grant beyond the lead never yields the requested time. At N = 1 the grant's predecessor is the pipeline head's time, the adapter's own `Head::time`, so `resolve_adapter` decides exactly as before.
 - maps-to: SHARD-v1 §5 (the grant carries an explicit time within its lead), V1 (per-stream time order holds through grants).
 - mutation-controls: grant with lead `None` (a request beyond the lead is then honoured); advance the predecessor by the refused explicit time (a later observed time then exceeds the adapter rule); leave the predecessor at the refused grant (the next grant can then fall below the fallback); fall back on `NotAfterPredecessor` (an unrecorded refusal is then recorded).
+
+## AUDIT4-B4: a busy shard preserves the pool watch position
+
+- status: todo
+- files: `rust/crates/adapter-server/src/heads/route/pool_watch.rs`, `pool_watch/row_feed.rs`.
+- obligation: If any selected keeper shard replies Busy, the selection yields a retryable refusal and publishes no cursor or snapshot reset, even if a sibling's cursor expired. Recovery from a keeper expiry can start only after all selected shards have answered without a retryable refusal.
+- maps-to: `collect_owner_pages`, `PoolWatch::sources`, `PoolWatch::poll_row_feed`.
+- mutation-controls: return the first expiry before collecting later shard replies, turn Busy into an empty page, or rebaseline the selection on an unavailable shard.
