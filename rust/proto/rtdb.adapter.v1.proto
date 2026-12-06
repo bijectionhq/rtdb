@@ -1022,14 +1022,14 @@ message FeedPositionReply {
 }
 
 // rtdb.adapter.v1.pool_head_replay. Unary, with no rows. Served by a node of pool.
-// Read the current heads in one interval. Capture the live feed horizon before
-// the walk and verify addressed evidence before advancing a held feed cursor.
+// Replay the retained public transitions in (after, through] for one exact interval.
+// Through is a sampled feed_position. Omit after to establish an initial baseline.
 message PoolHeadReplayRequest {
   string pool = 1;
   FeedKeyInterval interval = 2;
-  // An admitted initial selection can omit both positions. Repair supplies both.
   PoolWatchPosition after = 3;
   PoolWatchPosition through = 4;
+  // This build refuses keeper repair with Unsupported.
   KeeperFeedCursor keeper_floor = 5;
   optional bytes continuation = 6;
 }
@@ -1044,7 +1044,7 @@ message PoolHeadReplayReply {
 message PoolHeadReplayPage {
   PoolWatchPosition from = 1;
   PoolWatchPosition through = 2;
-  // Ordered by feed key and then by database id for keys shared by databases.
+  // A database can appear more than once. Its transitions are in publication order.
   repeated PoolWatchChange changes = 3;
   oneof remainder {
     bytes continuation = 4;
@@ -1053,12 +1053,29 @@ message PoolHeadReplayPage {
   FeedKeyInterval interval = 6;
 }
 
-// The encoded continuation body. Its point is exclusive and its digest binds
-// the cell and original request with the continuation omitted.
+message PoolHeadReplayShardFloor {
+  string shard = 1;
+  uint64 sequence = 2;
+}
+
+// Opaque to clients. The binding covers the original request, point and floor.
 message PoolHeadReplayContinuation {
-  bytes feed_key = 1;
-  bytes database_id = 2;
+  reserved 1, 2;
+  reserved "feed_key", "database_id";
+  message SnapshotPoint {
+    bytes feed_key = 1;
+    bytes database_id = 2;
+  }
+  message TransitionPoint {
+    uint32 fragment = 1;
+    uint64 sequence = 2;
+  }
   bytes selection_digest = 3;
+  oneof point {
+    SnapshotPoint snapshot = 4;
+    TransitionPoint transition = 5;
+  }
+  bytes floor_digest = 6;
 }
 
 // rtdb.adapter.v1.pool_watch. Unary, with no rows. Served by a node of pool.
@@ -1107,6 +1124,8 @@ message HeadFeedCursor {
   // The exclusive resume position and the observed tail of this range.
   uint64 sequence = 2;
   uint64 through = 3;
+  // On a sampled head horizon, the exclusive base of the active shard run.
+  optional uint64 replay_base = 4;
 }
 
 message KeeperFeedCursor {
@@ -1187,6 +1206,8 @@ message PoolWatchLifecycle {
     PoolRootsRotated roots_rotated = 7;
     ForkBirthEvidence forked = 8;
   }
+  // Previous public writer scope when a head transition changes it.
+  ServingScope previous_scope = 9;
 }
 
 // Committed with the pool's grant trust root set.
@@ -2016,11 +2037,12 @@ message ResumeReply {
 }
 
 message Refusal {
-  message PoolHeadReplayHistoryLost {
+  message PoolHeadReplayHistoryLoss {
     FeedKeyInterval interval = 1;
-    KeeperFeedCursor keeper_floor = 2;
-    PoolWatchPosition through = 3;
+    repeated PoolHeadReplayShardFloor floor = 2;
   }
+  reserved 55;
+  reserved "pool_head_replay_history_lost";
   message RetryUnverifiable { uint64 position = 1; }
   // A changes cursor below the retained history, whose oldest position is
   // floor. floor's time is absent once the batch at floor is no longer
@@ -2261,7 +2283,7 @@ message Refusal {
     Empty append_envelope_exceeded = 52;
     Empty fork_attach_selected = 53;
     Empty fork_discard_selected = 54;
-    PoolHeadReplayHistoryLost pool_head_replay_history_lost = 55;
+    PoolHeadReplayHistoryLoss pool_head_replay_history_loss = 56;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

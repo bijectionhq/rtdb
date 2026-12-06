@@ -139,7 +139,7 @@ mod tests {
             entries: (1..=100).map(|sequence| HeadChange {
                 shard: "61".into(), sequence,
                 db: DbRef { cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: logkeeper_contract::PoolId::new("pool").unwrap(), db: logkeeper_contract::DbId(1) },
-                feed_key: Bytes::from_static(b"a"), kind: super::super::ChangeKind::Created, head: None, detail: Bytes::new(), encoded_bytes: 1,
+                feed_key: Bytes::from_static(b"a"), kind: super::super::ChangeKind::Created, previous_writer_epoch: None, head: None, detail: Bytes::new(), encoded_bytes: 1,
             }).collect(),
         })];
         let mut count = 0;

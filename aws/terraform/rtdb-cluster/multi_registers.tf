@@ -2,11 +2,11 @@
 # docs/endgame/SPEC-r4-authority.md §5.1, §5.2): the only mutable state that decides anything, replacing the DynamoDB
 # P4 table and the reconciler. Keys and writers:
 #   head/<pool>/<hh>/<db>           Hot | Cold | End and writer epoch  that pool's nodes; create-only or if-match
-#   headfeed/<pool>/<range>/<seq>     evidence of a head transition      that pool's nodes; create-only, then delete
+#   headfeed/<pool>/<range>/<seq>     head transition or shard fold      that pool's nodes; create-only, delete at the replay floor
 #   grant-roots/<pool>/current      grant trust roots                   control; CAS through the head feed
-#   headfeed-current/<pool>/<root>/  current heads in feed-key order    that pool's nodes; create-only or if-match
-#   headfeed-state/<pool>/<range>     tail and in-flight feed batch       that pool's nodes; create-only or if-match
-#   headfeed-pending/<pool>/v2/<point>/<id> pending head publications     that pool's nodes; CAS until published, then delete
+#   headfeed-current/<pool>/<root>/  initial baseline in feed-key order    that pool's nodes; create-only or if-match
+#   headfeed-state/<pool>/<range>     tail, replay floor and feed batch       that pool's nodes; create-only or if-match
+#   headfeed-pending/<pool>/v3/<point>/<id> pending head publications     that pool's nodes; CAS until published, then delete
 #   headfeed-summary/<pool>/          root watermarks, changed keys and merge samples   that pool's nodes; CAS summary, delete updates
 #   name/<pool>/v2/<hh>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   membership/<pool>/snapshot     versioned pool membership          that pool's nodes; create-only or if-match

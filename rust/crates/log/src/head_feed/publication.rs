@@ -5,11 +5,11 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::scoped_head::{publication_id, with_publication};
 
-const PUBLICATION_TAG: &[u8] = b"rtdb/headfeed-pending/v2\0";
+const PUBLICATION_TAG: &[u8] = b"rtdb/headfeed-pending/v3\0";
 pub(super) const BATCH_SIZE: usize = 64;
 
 pub fn repair_prefix(pool: &PoolId) -> String {
-    format!("headfeed-pending/{pool}/v2/")
+    format!("headfeed-pending/{pool}/v3/")
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -104,7 +104,7 @@ pub(super) struct Batch {
 impl HeadFeed {
     pub(crate) async fn put_head(
         &self, db: &DbRef, feed_key: &[u8], bytes: Bytes, condition: Condition, previous: Option<PublicationId>,
-        (kind, detail): (ChangeKind, &[u8]), second: u64,
+        (kind, previous_epoch, detail): (ChangeKind, Option<u64>, &[u8]), second: u64,
     ) -> Result<Tag, RegisterError> {
         if feed_key.is_empty() || feed_key.len() > MAX_FEED_KEY { return Err(corrupted()); }
         if let Some(previous) = previous {
@@ -118,12 +118,8 @@ impl HeadFeed {
         }
         let id = PublicationId::new(&db.pool, &shard);
         let key = id.key(&db.pool);
-        let mut entry = db.db.0.to_be_bytes().to_vec();
-        field(&mut entry, feed_key)?;
-        entry.push(kind as u8);
-        field(&mut entry, &bytes)?;
-        entry.extend_from_slice(detail);
-        let intent = Publication { previous, expected: Some(condition.clone()), entry: entry.into() };
+        let entry = FeedEntry { database: db.db, key: feed_key, kind, previous_epoch, head: &bytes, detail }.bytes()?;
+        let intent = Publication { previous, expected: Some(condition.clone()), entry };
         self.0.put(&key, intent.bytes()?, Condition::Absent).await?;
 
         let authority = head_key(db);
@@ -192,7 +188,7 @@ impl HeadFeed {
     async fn ready(&self, scope: &Scope, key: &str) -> Result<Option<(PublicationId, String)>, RegisterError> {
         let Some((intent, _)) = self.publication(key).await? else { return Ok(None); };
         let id = PublicationId::from_key(&scope.pool, key).ok_or_else(corrupted)?;
-        let (db, feed_key, _, head, _) = decode_entry(&intent.entry).ok_or_else(corrupted)?;
+        let FeedEntry { database: db, key: feed_key, head, .. } = FeedEntry::decode(&intent.entry).ok_or_else(corrupted)?;
         let (record, _, _, _, _) = decode(head).ok_or_else(corrupted)?;
         if record.db.db != db || record.db.cell != scope.cell || record.db.pool != scope.pool
             || record.feed_key.as_bytes() != feed_key || feed_key.is_empty() || feed_key.len() > MAX_FEED_KEY
@@ -305,7 +301,7 @@ impl HeadFeed {
             let mut changes = Vec::new();
             for (intent, _) in items.into_iter().flatten() {
                 if intent.expected.is_some() { return Err(corrupted()); }
-                let (database, feed_key, _, _, _) = decode_entry(&intent.entry).ok_or_else(corrupted)?;
+                let FeedEntry { database, key: feed_key, .. } = FeedEntry::decode(&intent.entry).ok_or_else(corrupted)?;
                 changes.push((Bytes::copy_from_slice(feed_key), database.0));
                 state.tail = state.tail.checked_add(1).ok_or_else(corrupted)?;
                 state.record_at(shard, feed_key, batch.second);
@@ -317,6 +313,7 @@ impl HeadFeed {
             })).await?;
             if state.split { self.mark_split(pool, shard, state.tail).await?; }
             self.mark_summary(pool, shard, state.tail, changes.iter().map(|(key, _)| key.as_ref())).await?;
+            state.advance_replay_floor(shard);
             batch.visible = true;
             state.batch = Some(batch.clone());
             match self.0.put(key, state.bytes()?, condition).await {
@@ -329,10 +326,10 @@ impl HeadFeed {
         }
         self.advance_summary(pool, shard, state.tail).await?;
         let before = state.tail - batch.ids.len() as u64;
-        let old_floor = before.saturating_sub(RETAINED);
-        let floor = state.tail.saturating_sub(RETAINED);
-        futures::future::try_join_all((old_floor + 1..=floor).map(|sequence| async move {
-            self.0.delete(&entry_key(pool, shard, sequence)).await
+        let old_floor = before.saturating_sub(REPLAY_RETAINED);
+        let floor = state.tail.saturating_sub(REPLAY_RETAINED);
+        futures::future::try_join_all((old_floor.max(1)..=floor).map(|floor| {
+            self.prune_replay_entry(pool, shard, floor)
         })).await?;
         futures::future::try_join_all(batch.ids.into_iter().map(|id| async move {
             self.0.delete(&id.key(pool)).await

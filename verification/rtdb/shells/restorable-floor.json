@@ -93,7 +93,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "writes without events go directly to the per-database register": "let\\s+pending\\s+=\\s+prior\\.map\\(publication_id\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s+match\\s+\\(\\&self\\.feed,\\s+event\\)\\s+\\{\\s+\\(Some\\(\\(feed, second\\)\\),\\s+Some\\(event\\)\\)\\s+=>\\s+feed\\.put_head\\(\\&record\\.db,\\s+record\\.feed_key\\.as_bytes\\(\\),\\s+bytes,\\s+condition,\\s+pending,\\s+event,\\s+second\\(\\)\\)\\.await,\\s+_\\s+=>\\s+self\\.store\\.put\\(key,\\s+with_publication\\(bytes,\\s+pending\\)\\?,\\s+condition\\)\\.await,\\s+\\}"
+        "writes without events go directly to the per-database register": "(?s)let\\s+pending\\s+=\\s+prior\\.map\\(publication_id\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s+match\\s+\\(\\&self\\.feed,\\s+event\\)\\s+\\{\\s+\\(Some\\(\\(feed, second\\)\\),\\s+Some\\(\\(kind, detail\\)\\)\\)\\s+=>\\s+\\{(?:(?!\\n            \\}).)*?feed\\.put_head\\(\\&record\\.db,\\s+record\\.feed_key\\.as_bytes\\(\\),\\s+bytes,\\s+condition,\\s+pending,\\s+\\(kind, previous_epoch, detail\\),\\s+second\\(\\)\\)\\.await\\s+\\}\\s+_\\s+=>\\s+self\\.store\\.put\\(key,\\s+with_publication\\(bytes,\\s+pending\\)\\?,\\s+condition\\)\\.await,\\s+\\}"
       }
     },
     {

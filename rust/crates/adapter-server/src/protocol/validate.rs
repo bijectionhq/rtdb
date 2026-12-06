@@ -732,7 +732,9 @@ fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Resul
     let mut shards = BTreeSet::new();
     for cursor in &position.head_shards {
         require(rtdb_log::head_feed::valid_cursor(&cursor.shard)
-            && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str()), "invalid adapter pool watch shard cursor")?;
+            && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str())
+            && cursor.replay_base.is_none_or(|base| base <= cursor.sequence && rtdb_log::head_feed::valid_shard(&cursor.shard)),
+            "invalid adapter pool watch shard cursor")?;
     }
     let mut keepers = BTreeSet::new();
     for cursor in &position.keeper_streams {
@@ -746,25 +748,22 @@ fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Resul
 pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result<(), Status> {
     let interval = request.interval.as_ref().ok_or_else(|| Status::invalid_argument("missing head replay interval"))?;
     pool_feed_scope(&request.pool, std::slice::from_ref(interval))?;
-    match (&request.after, &request.through) {
-        (None, None) => require(request.keeper_floor.is_none(), "keeper repair needs both replay positions"),
-        (Some(after), Some(through)) => {
-            for position in [after, through] {
-                pool_watch_position(&request.pool, position)?;
-                require(position.intervals.as_slice() == std::slice::from_ref(interval)
-                    && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref() == Some(interval)),
-                    "replay position selects another interval")?;
-            }
-            require(after.cell == through.cell, "replay positions name different cells")?;
-            if let Some(floor) = &request.keeper_floor {
-                require(floor.interval.as_ref() == Some(interval) && through.keeper_streams.iter().any(|cursor| {
-                    cursor.keeper_id == floor.keeper_id && cursor.generation == floor.generation && cursor.sequence >= floor.sequence
-                }), "keeper floor is outside the replay horizon")?;
-            }
-            Ok(())
-        }
-        _ => Err(Status::invalid_argument("head repair needs both replay positions")),
+    let through = request.through.as_ref().ok_or_else(|| Status::invalid_argument("missing head replay horizon"))?;
+    for position in request.after.iter().chain(std::iter::once(through)) {
+        pool_watch_position(&request.pool, position)?;
+        require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(interval)
+            && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref() == Some(interval))
+            && position.row_selections.is_empty() && position.database_id.is_none()
+            && position.row_databases.is_empty() && position.row_snapshot.is_none(),
+            "replay requires positions for the exact pool head interval")?;
     }
+    let summary = rtdb_log::head_feed::summary_cursor(&rtdb_log::feed_key::FeedInterval {
+        start: interval.start.to_vec(), end: interval.end.as_ref().map(|end| end.to_vec()),
+    });
+    require(through.head_shards.iter().any(|cursor| cursor.shard == summary)
+        && through.head_shards.iter().all(|cursor| cursor.sequence == cursor.through
+            && (cursor.shard == summary || cursor.replay_base.is_some())),
+        "head replay through must be a sampled horizon")
 }
 
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {

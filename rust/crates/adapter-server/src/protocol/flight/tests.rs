@@ -2149,21 +2149,22 @@ async fn grant_roots_uses_the_directory_exchange_without_rows() {
 }
 
 #[tokio::test]
-async fn pool_head_replay_binds_one_interval_and_keeper_floor_to_the_horizon() {
+async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     let command = schema("rtdb.adapter.v1.pool_head_replay");
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
-    let floor = proto::KeeperFeedCursor {
-        keeper_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]),
-        sequence: 10, interval: Some(interval.clone()),
-    };
+    let range = rtdb_log::feed_key::FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
     let after = proto::PoolWatchPosition { cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()], ..Default::default() };
-    let through = proto::PoolWatchPosition { keeper_streams: vec![floor.clone()], ..after.clone() };
+    let through = proto::PoolWatchPosition {
+        head_shards: vec![proto::HeadFeedCursor { shard: rtdb_log::head_feed::summary_cursor(&range), ..Default::default() }],
+        ..after.clone()
+    };
     let request = proto::PoolHeadReplayRequest {
         pool: "p".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
-        keeper_floor: Some(floor), continuation: None,
+        keeper_floor: None, continuation: None,
     };
+    assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
     let mut invalid = request.clone();
-    invalid.keeper_floor.as_mut().unwrap().generation = Bytes::from_static(&[3; 16]);
+    invalid.through.as_mut().unwrap().head_shards.clear();
     assert!(validate::pool_head_replay(&invalid).is_err());
     let mut invalid = request.clone();
     invalid.through.as_mut().unwrap().intervals[0].start = Bytes::from_static(b"0");
@@ -2241,7 +2242,7 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
     let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
     let request = proto::PoolWatchRequest {
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
-            head_shards: vec![proto::HeadFeedCursor { shard: "610".into(), sequence: 3, through: 8 }],
+            head_shards: vec![proto::HeadFeedCursor { shard: "610".into(), sequence: 3, through: 8, replay_base: None }],
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), row_selections: Vec::new(), database_id: None,
     };
@@ -2501,7 +2502,7 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
         pool: "p".into(), databases: Vec::new(),
         position: Some(proto::PoolWatchPosition {
             cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),
-            head_shards: vec![proto::HeadFeedCursor { shard: format!("~{}", "0".repeat(64)), sequence: 3, through: 3 }],
+            head_shards: vec![proto::HeadFeedCursor { shard: format!("~{}", "0".repeat(64)), sequence: 3, through: 3, replay_base: None }],
             ..Default::default()
         }),
         intervals,

@@ -154,7 +154,9 @@ impl PoolWatch {
             keeper_streams,
             head_shards: heads
                 .into_iter()
-                .map(|(shard, sequence)| proto::HeadFeedCursor { shard, sequence, through: sequence })
+                .map(|tail| proto::HeadFeedCursor {
+                    shard: tail.shard, sequence: tail.sequence, through: tail.sequence, replay_base: tail.base,
+                })
                 .collect(),
             row_selections,
             database_id,
@@ -481,7 +483,7 @@ impl PoolWatch {
             for source in sources {
                 match source.position() {
                     Some(Position::Head { shard, sequence, through }) => {
-                        position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through });
+                        position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through, replay_base: None });
                     }
                     Some(Position::Keeper { keeper, range, cursor }) => {
                         position.keeper_streams.push(keeper_cursor(
@@ -511,6 +513,7 @@ impl PoolWatch {
             .then(|| proto::PoolWatchLifecycle {
                 kind: ChangeKind::RootsRotated as i32,
                 head: None,
+                previous_scope: None,
                 detail: Some(proto::pool_watch_lifecycle::Detail::RootsRotated(proto::PoolRootsRotated {
                     pool: self.pool.to_string(),
                     root_set_version: version,

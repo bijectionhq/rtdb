@@ -140,6 +140,20 @@ class ShellTests(unittest.TestCase):
             "        self.advance_summary(pool, shard, state.tail).await?;\n", ("",),
         )
 
+    def test_pool_head_replay_cannot_drop_replaced_writer_transitions(self):
+        selection = "if !interval.contains(entry.key) || entry.kind == ChangeKind::Due { continue; }"
+        self.check_rejected_replacements(
+            "pool-head-replay", "every selected head or lifecycle transition reaches the replay page",
+            selection, (selection.replace("ChangeKind::Due", "ChangeKind::Due || entry.kind == ChangeKind::Continued"),),
+        )
+
+    def test_pool_head_replay_cannot_treat_history_loss_as_a_proven_empty_span(self):
+        self.check_rejected_replacements(
+            "pool-head-replay", "the pinned span refuses a position below its durable replay floor",
+            "if start < floor { return Err(history_loss(&shard, floor)); }",
+            ("if start < floor { return Ok(HeadReplayPlan { fragments: Vec::new(), floors: BTreeMap::new() }); }",),
+        )
+
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(
             "change-feed", "a later feed hold deadline is passed to the pin append",

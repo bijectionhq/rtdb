@@ -2,10 +2,10 @@
 //!
 //! | Key | Value | Only writer | Write |
 //! | --- | --- | --- | --- |
-//! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
-//! | `headfeed-state/<pool>/<range>` | The feed tail and an in-flight batch | that pool's nodes | create-only, then CAS |
-//! | `headfeed-current/<pool>/<root>/<key>-<db>` | Latest published head for interval replay | that pool's nodes | create-only, then CAS |
-//! | `headfeed-pending/<pool>/v2/<point>/<id>` | Unpublished head transition | that pool's nodes | create-only, then CAS and delete on publication |
+//! | `headfeed/<pool>/<range>/<seq>` | A public head transition or shard fold | that pool's nodes | create-only, then delete at or below the durable replay floor |
+//! | `headfeed-state/<pool>/<range>` | The feed tail, replay floor and in-flight batch | that pool's nodes | create-only, then CAS |
+//! | `headfeed-current/<pool>/<root>/<key>-<db>` | Latest published head for an initial baseline | that pool's nodes | create-only, then CAS |
+//! | `headfeed-pending/<pool>/v3/<point>/<id>` | Unpublished head transition | that pool's nodes | create-only, then CAS and delete on publication |
 //! | `headfeed-summary/<pool>/current/<root>` | Root publication watermark | that pool's nodes | create-only, then CAS |
 //! | `headfeed-summary/<pool>/pending/<range>/<seq>` | Changed feed keys awaiting summary publication | that pool's nodes | create-only, then delete |
 //! | `headfeed-summary/<pool>/merge/<range>/<seq>` | Tail sample for deciding when split children can fold | that pool's nodes | create-only, then CAS and delete on merge |

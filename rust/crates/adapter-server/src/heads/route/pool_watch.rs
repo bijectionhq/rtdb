@@ -210,7 +210,7 @@ impl PoolWatch {
                 for source in sources {
                     match source.position() {
                         Some(Position::Head { shard, sequence, through }) => {
-                            position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through });
+                            position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through, replay_base: None });
                         }
                         Some(Position::Keeper { keeper, range, cursor }) => {
                             position.keeper_streams.push(keeper_cursor(&Bytes::copy_from_slice(&keeper.to_be_bytes()), &range, &cursor));
@@ -226,7 +226,7 @@ impl PoolWatch {
             capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
             let version = self.roots.version();
             let pool_lifecycle = (database.is_none() && version > prior_root_version).then(|| proto::PoolWatchLifecycle {
-                kind: ChangeKind::RootsRotated as i32, head: None,
+                kind: ChangeKind::RootsRotated as i32, head: None, previous_scope: None,
                 detail: Some(proto::pool_watch_lifecycle::Detail::RootsRotated(proto::PoolRootsRotated {
                     pool: self.pool.to_string(), root_set_version: version,
                 })),
@@ -454,7 +454,12 @@ impl PoolWatch {
             _ if head.is_some() => None,
             _ => return Err(incomplete()),
         };
-        let event = proto::PoolWatchLifecycle { kind: change.kind as i32, head: head.clone(), detail };
+        let previous_scope = change.previous_writer_epoch
+            .filter(|epoch| change.head.as_ref().is_some_and(|head| head.writer_epoch != *epoch))
+            .map(|writer_epoch| proto::ServingScope::placed(
+                proto::ScopeRef { database_id: id.clone(), writer_epoch }, self.pool.as_str(), cell,
+            ));
+        let event = proto::PoolWatchLifecycle { kind: change.kind as i32, head: head.clone(), detail, previous_scope };
         Ok((event, head))
     }
 }
@@ -637,7 +642,7 @@ fn u128_of(bytes: &[u8]) -> Option<u128> {
 fn incomplete() -> Reason { Reason::IncompleteHistory(Empty {}) }
 fn head_feed_refusal(error: HeadFeedError) -> Reason {
     match error {
-        HeadFeedError::Retired => expired(),
+        HeadFeedError::Retired | HeadFeedError::HistoryLoss(_) => expired(),
         HeadFeedError::Refused(error) => refusal(&keeper_refusal(error)),
     }
 }

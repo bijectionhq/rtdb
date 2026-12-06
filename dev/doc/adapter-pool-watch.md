@@ -91,26 +91,35 @@ Each node opens one shared notification stream for a shard while it has watchers
 The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
 
 
-## Current-head replay
+## Pool head replay
 
-Use the unary `rtdb.adapter.v1.pool_head_replay` exchange to select database evidence for one half-open feed-key interval.
-The exchange takes the same certificate-bound interval capability as pool watch.
-Sample `feed_position` before the walk and resume the live feed from the sampled positions after verifying the selected evidence.
-An initial walk supplies the interval alone.
-A repair can supply the held `after` position and sampled `through` position for exactly that interval, plus the keeper floor being repaired when applicable.
-Pass the same selection and positions with every continuation.
+Use the unary `rtdb.adapter.v1.pool_head_replay` exchange with the certificate-bound feed capability for one exact half-open feed-key interval.
+Send the held `after` position and the `through` horizon sampled by `feed_position` for the same cell, pool and interval.
+Each page echoes both positions and the interval.
+Pass that same selection and both original positions with every continuation.
 
-The head-feed roots index the latest published head for each database, including terminal heads.
-Entries are ordered by feed key and database ID, so a page can end between two databases with the same feed key.
-The continuation resumes strictly after the last returned entry.
-The read visits intersecting index roots and their matching heads, with no keeper queries or database wake.
-It can select a database whose writer advanced without a public head transition, because the indexed head stays eligible until the walk visits it.
+The durable head feed returns the public transitions after `after` through the sampled horizon.
+Each returned change preserves its witnessed cut, head and lifecycle evidence, including ended, lost, moved, restored and replaced writers.
+When a head transition changes writer epoch, its lifecycle event identifies the previous scope as well as the new head.
+A database can appear multiple times in publication order, including across page boundaries.
+Replay follows stored shard fold boundaries and visits only ranges intersecting the selection.
+It reads the retained entries from those ranges without a writer or keeper query, database activation, or subscriber lease.
 
-The returned heads select addressed `heads` and `seals_after` reads.
-The supplied positions pin the recovery boundary while individual heads are read at their current versions.
-After a keeper gap, keep every other source and interval position and advance the affected keeper only after verifying the interval's evidence.
-`complete` means the interval walk is finished.
-`pool_head_replay_history_lost` carries the affected interval, any supplied keeper floor, and the sampled position when the index cannot serve the selection.
+The durable replay floor advances per intersecting shard and keeps up to 16,384 entries per shard.
+A normal watch retains 8,192 entries per shard.
+A replay below the floor returns `pool_head_replay_history_loss` with the interval and the blocking shard's exclusive floor.
+Missing evidence also returns history loss.
+A complete page with no changes means the selected span was proved empty.
+The continuation binds the original source vector and the replay floor observed at admission.
+Each page rechecks the held position against the current floor.
+
+Use the changes to select addressed `heads` and `seals_after` reads and verify their signed evidence before advancing the held positions.
+Requests carrying `keeper_floor` receive `Unsupported` with feature `rtdb.adapter/replay-keeper-floor`.
+Keeper-only advances remain on the keeper feed.
+
+A fresh installation can establish its initial baseline by sampling `feed_position` and sending that horizon with `after` omitted.
+This path selects the latest published heads, including terminal heads, in feed-key and database-ID order.
+After verifying the selected evidence, begin the live feed from the independently sampled horizon.
 
 ## Signed batch history
 

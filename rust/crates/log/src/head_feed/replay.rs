@@ -1,132 +1,196 @@
 use super::*;
-use logkeeper_contract::HeadVersion;
-use rtdb_value::ordered_hex::hex_bytes;
 
-const CURRENT_TAG: &[u8] = b"rtdb/headfeed-current/v1\0";
+pub struct HeadReplayTail {
+    pub shard: String,
+    pub sequence: u64,
+    pub base: Option<u64>,
+}
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HeadReplayCursor {
-    pub feed_key: Bytes,
-    pub database: DbId,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeadReplayPoint {
+    pub fragment: usize,
+    pub sequence: u64,
 }
 
 pub struct HeadReplayPage {
-    pub heads: Vec<HeadChange>,
+    pub changes: Vec<(HeadReplayPoint, HeadChange)>,
     pub more: bool,
 }
 
-fn prefix(pool: &PoolId, root: u8) -> String {
-    format!("headfeed-current/{pool}/{root:02x}/")
+#[derive(Debug)]
+pub struct ReplayHistoryLoss {
+    pub shard: String,
+    pub floor: u64,
 }
 
-fn slot(prefix: &str, feed_key: &[u8], database: DbId) -> String {
-    format!("{prefix}{}-{:032x}", hex_bytes(feed_key), database.0)
+pub struct HeadReplayPlan {
+    fragments: Vec<Fragment>,
+    floors: BTreeMap<String, u64>,
 }
 
-struct Current<'a> {
-    version: HeadVersion,
-    shard: &'a str,
-    sequence: u64,
-    entry: &'a [u8],
+struct Fragment {
+    shard: String,
+    after: u64,
+    through: u64,
 }
 
-impl<'a> Current<'a> {
-    fn decode(bytes: &'a [u8]) -> Option<Self> {
-        let mut bytes = bytes.strip_prefix(CURRENT_TAG)?;
-        let version = HeadVersion(u64::from_be_bytes(take_num(&mut bytes)?));
-        let shard = std::str::from_utf8(take_field(&mut bytes)?).ok()?;
-        let sequence = u64::from_be_bytes(take_num(&mut bytes)?);
-        (version.0 != 0 && sequence != 0 && valid_shard(shard)).then_some(Self { version, shard, sequence, entry: bytes })
-    }
-
-    fn bytes(&self) -> Result<Bytes, RegisterError> {
-        let mut bytes = CURRENT_TAG.to_vec();
-        bytes.extend_from_slice(&self.version.0.to_be_bytes());
-        field(&mut bytes, self.shard.as_bytes())?;
-        bytes.extend_from_slice(&self.sequence.to_be_bytes());
-        bytes.extend_from_slice(self.entry);
-        Ok(bytes.into())
-    }
+impl HeadReplayPlan {
+    pub fn floors(&self) -> &BTreeMap<String, u64> { &self.floors }
 }
 
 impl HeadFeed {
-    pub(super) async fn index_head(&self, pool: &PoolId, shard: &str, sequence: u64, entry: &Bytes) -> Result<(), RegisterError> {
-        let (database, feed_key, _, head, _) = decode_entry(entry).ok_or_else(corrupted)?;
-        let (record, _, _, _, _) = decode(head).ok_or_else(corrupted)?;
-        let &root = feed_key.first().ok_or_else(corrupted)?;
-        let name = slot(&prefix(pool, root), feed_key, database);
-        let current = Current { version: record.version, shard, sequence, entry };
-        let bytes = current.bytes()?;
-        loop {
-            let condition = match self.0.get(&name).await? {
-                Some((held, tag)) => {
-                    let held = Current::decode(&held).ok_or_else(corrupted)?;
-                    if held.version.0 > current.version.0 { return Ok(()); }
-                    if held.version == current.version {
-                        return if held.entry == current.entry { Ok(()) } else { Err(corrupted()) };
-                    }
-                    Condition::Matches(tag)
-                }
-                None => Condition::Absent,
-            };
-            match self.0.put(&name, bytes.clone(), condition).await {
-                Ok(_) => return Ok(()),
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(error),
+    pub async fn sample(&self, scope: &Scope, intervals: &[FeedInterval]) -> Result<Vec<HeadReplayTail>, HeadFeedError> {
+        let ranges = shard_ranges(intervals);
+        let mut visit: Vec<_> = root_shards().into_iter().map(|shard| (shard, 0)).collect();
+        let summary = self.summary(&scope.pool, intervals).await.map_err(refused)?;
+        let mut tails = Vec::new();
+        let mut expanded = Vec::new();
+        while let Some((shard, base)) = visit.pop() {
+            if !intersects(&shard, &ranges) { continue; }
+            let key = state_key(&scope.pool, &shard);
+            let (state, expected) = self.state(&key).await.map_err(refused)?;
+            if expected == Condition::Absent { continue; }
+            if state.split {
+                visit.extend([(format!("{shard}1"), state.child_base[1]), (format!("{shard}0"), state.child_base[0])]);
+                expanded.push((key, state.route));
             }
+            tails.push(HeadReplayTail { shard, sequence: state.tail, base: Some(base) });
         }
+        // A fold and reopen can reuse a child while the sample is descending.
+        for (key, route) in expanded.into_iter().rev() {
+            let (state, _) = self.state(&key).await.map_err(refused)?;
+            if !state.split || state.route != route { return Err(HeadFeedError::Refused(Refusal::Busy)); }
+        }
+        for interval in intervals {
+            let (shard, sequence) = summary.checkpoint(interval).map_err(refused)?;
+            tails.push(HeadReplayTail { shard, sequence, base: None });
+        }
+        Ok(tails)
     }
 
-    pub async fn replay_heads(
-        &self, scope: &Scope, interval: &FeedInterval, after: Option<&HeadReplayCursor>, limit: usize,
-    ) -> Result<HeadReplayPage, HeadFeedError> {
-        if limit == 0 || !interval.valid() || after.is_some_and(|point| {
-            point.feed_key.is_empty() || point.feed_key.len() > MAX_FEED_KEY || !interval.contains(&point.feed_key)
-        }) {
+    pub async fn plan_replay(
+        &self, scope: &Scope, interval: &FeedInterval, after: &BTreeMap<String, u64>, through: &[HeadReplayTail],
+    ) -> Result<HeadReplayPlan, HeadFeedError> {
+        let ranges = shard_ranges(std::slice::from_ref(interval));
+        let direct = through.iter().filter_map(|tail| tail.base.map(|base| (tail.shard.as_str(), (base, tail.sequence))))
+            .collect::<BTreeMap<_, _>>();
+        if direct.keys().any(|shard| !valid_shard(shard) || !intersects(shard, &ranges)
+            || shard.len() > 2 && !direct.contains_key(&shard[..shard.len() - 1]))
+            || direct.iter().any(|(shard, (base, through))| base > through || shard.len() == 2 && *base != 0
+                || after.get(*shard).is_some_and(|after| after > through))
+            || after.iter().any(|(shard, sequence)| *sequence != 0 && valid_shard(shard)
+                && (!intersects(shard, &ranges) || !direct.contains_key(&shard[..2])))
+        {
             return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
         }
-        let first = after.map_or(interval.start.as_slice(), |point| point.feed_key.as_ref()).first().copied().unwrap_or(0);
-        let last = match interval.end.as_deref() {
-            Some([0]) => return Ok(HeadReplayPage { heads: Vec::new(), more: false }),
-            Some([end]) => *end - 1,
-            Some([end, ..]) => *end,
-            _ => u8::MAX,
-        };
-        let mut heads = Vec::new();
-        for root in first..=last {
-            let Some((state, _)) = self.0.get(&state_key(&scope.pool, &format!("{root:02x}"))).await.map_err(refused)? else {
-                continue;
-            };
-            if State::decode(&state).is_none() {
-                return Err(HeadFeedError::Retired);
-            }
-            let prefix = prefix(&scope.pool, root);
-            let lower = match after.filter(|_| root == first) {
-                Some(point) => slot(&prefix, &point.feed_key, point.database),
-                None if root == first && !interval.start.is_empty() => format!("{prefix}{}", hex_bytes(&interval.start)),
-                None => format!("{prefix}00"),
-            };
-            let upper = interval.end.as_deref().filter(|end| end[0] == root)
-                .map(|end| format!("{prefix}{}", hex_bytes(end)));
-            let names = self.0.list_heads(&prefix, &lower, limit.saturating_sub(heads.len()).saturating_add(1)).await.map_err(refused)?;
-            let mut previous = lower;
-            for name in names {
-                if !name.starts_with(&prefix) || name <= previous { return Err(HeadFeedError::Retired); }
-                if upper.as_ref().is_some_and(|upper| &name >= upper) { break; }
-                if heads.len() == limit { return Ok(HeadReplayPage { heads, more: true }); }
-                let (bytes, _) = self.0.get(&name).await.map_err(refused)?.ok_or(HeadFeedError::Retired)?;
-                let current = Current::decode(&bytes).ok_or(HeadFeedError::Retired)?;
-                let change = decode_change(scope, current.shard, current.sequence, current.entry)?;
-                if change.feed_key.first() != Some(&root) || !interval.contains(&change.feed_key)
-                    || slot(&prefix, &change.feed_key, change.db.db) != name
-                    || change.head.as_ref().is_none_or(|head| head.head.version != current.version)
-                {
-                    return Err(HeadFeedError::Retired);
+        enum Visit {
+            Horizon(String),
+            Range(Fragment),
+            Emit(Fragment),
+        }
+
+        let mut visit: Vec<_> = root_shards().into_iter().map(Visit::Horizon).collect();
+        let mut states: BTreeMap<String, State> = BTreeMap::new();
+        let mut plan = HeadReplayPlan { fragments: Vec::new(), floors: BTreeMap::new() };
+        while let Some(work) = visit.pop() {
+            let fragment = match work {
+                Visit::Horizon(shard) => {
+                    let Some(&(base, through)) = direct.get(shard.as_str()) else { continue; };
+                    visit.extend([Visit::Horizon(format!("{shard}1")), Visit::Horizon(format!("{shard}0"))]);
+                    Fragment { shard, after: base, through }
                 }
-                heads.push(change);
-                previous = name;
+                Visit::Range(fragment) => {
+                    if fragment.after == fragment.through
+                        || after.get(&fragment.shard).is_some_and(|after| *after >= fragment.through)
+                    { continue; }
+                    fragment
+                }
+                Visit::Emit(fragment) => {
+                    plan.fragments.push(fragment);
+                    continue;
+                }
+            };
+            let Fragment { shard, after: base, through } = fragment;
+            if !intersects(&shard, &ranges) { continue; }
+            let start = after.get(&shard).copied().unwrap_or_default().max(base).min(through);
+            if let std::collections::btree_map::Entry::Vacant(slot) = states.entry(shard.clone()) {
+                let state = self.replay_state(&scope.pool, &shard).await?;
+                if state.is_none() && through != 0 { return Err(history_loss(&shard, 0)); }
+                let state = state.unwrap_or_default();
+                plan.floors.insert(shard.clone(), state.replay_floor);
+                slot.insert(state);
+            }
+            let state = &states[&shard];
+            let floor = state.replay_floor;
+            if start < floor { return Err(history_loss(&shard, floor)); }
+            if through > state.tail { return Err(HeadFeedError::Refused(Refusal::InvalidBasis)); }
+            let lost = || history_loss(&shard, floor);
+
+            let mut pieces = Vec::new();
+            let mut start = start;
+            let first_fold = state.replay_folds.partition_point(|fold| *fold <= start);
+            for &sequence in state.replay_folds[first_fold..].iter().take_while(|fold| **fold <= through) {
+                if sequence - 1 > start {
+                    pieces.push(Visit::Emit(Fragment { shard: shard.clone(), after: start, through: sequence - 1 }));
+                }
+                let (bytes, _) = self.0.get(&entry_key(&scope.pool, &shard, sequence)).await.map_err(refused)?
+                    .ok_or_else(&lost)?;
+                let fold = Folded::decode(&bytes).map_err(|_| lost())?.ok_or_else(&lost)?;
+                for side in 0..2 {
+                    pieces.push(Visit::Range(Fragment {
+                        shard: format!("{shard}{side}"), after: fold.after[side], through: fold.through[side],
+                    }));
+                }
+                start = sequence;
+            }
+            if start < through {
+                pieces.push(Visit::Emit(Fragment { shard, after: start, through }));
+            }
+            visit.extend(pieces.into_iter().rev());
+        }
+        Ok(plan)
+    }
+
+    pub async fn read_replay(
+        &self, scope: &Scope, interval: &FeedInterval, plan: &HeadReplayPlan, after: Option<HeadReplayPoint>, limit: usize,
+    ) -> Result<HeadReplayPage, HeadFeedError> {
+        if limit == 0 || after.is_some_and(|point| plan.fragments.get(point.fragment)
+            .is_none_or(|fragment| point.sequence <= fragment.after || point.sequence > fragment.through))
+        {
+            return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
+        }
+        let mut changes = Vec::new();
+        for (index, fragment) in plan.fragments.iter().enumerate().skip(after.map_or(0, |point| point.fragment)) {
+            let start = after.filter(|point| point.fragment == index).map_or(fragment.after, |point| point.sequence);
+            let shard = &fragment.shard;
+            for sequence in (start..fragment.through).map(|previous| previous + 1) {
+                let lost = || history_loss(shard, plan.floors[shard]);
+                let Some((bytes, _)) = self.0.get(&entry_key(&scope.pool, shard, sequence)).await.map_err(refused)? else {
+                    let floor = self.replay_state(&scope.pool, shard).await?
+                        .map_or(plan.floors[shard], |state| state.replay_floor);
+                    return Err(history_loss(shard, floor));
+                };
+                let entry = FeedEntry::decode(&bytes).ok_or_else(&lost)?;
+                if entry.key.is_empty() || entry.key.len() > MAX_FEED_KEY || !in_shard(entry.key, shard) {
+                    return Err(lost());
+                }
+                if !interval.contains(entry.key) || entry.kind == ChangeKind::Due { continue; }
+                if changes.len() == limit { return Ok(HeadReplayPage { changes, more: true }); }
+                let change = decode_change(scope, shard, sequence, &bytes).map_err(|_| lost())?;
+                changes.push((HeadReplayPoint { fragment: index, sequence }, change));
             }
         }
-        Ok(HeadReplayPage { heads, more: false })
+        Ok(HeadReplayPage { changes, more: false })
     }
+
+    async fn replay_state(&self, pool: &PoolId, shard: &str) -> Result<Option<State>, HeadFeedError> {
+        self.0.get(&state_key(pool, shard)).await.map_err(refused)?.map(|(bytes, _)| {
+            State::decode(&bytes).ok_or_else(|| history_loss(shard, 0))
+        }).transpose()
+    }
+
+}
+
+fn history_loss(shard: &str, floor: u64) -> HeadFeedError {
+    HeadFeedError::HistoryLoss(ReplayHistoryLoss { shard: shard.to_owned(), floor })
 }

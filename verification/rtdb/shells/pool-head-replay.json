@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/head_feed/replay.rs"
+      ],
+      "require": {
+        "the pinned span refuses a position below its durable replay floor": "(?s)pub async fn plan_replay\\b.*?let floor = state\\.replay_floor;\\s*if start < floor \\{ return Err\\(history_loss\\(&shard, floor\\)\\); \\}",
+        "every selected head or lifecycle transition reaches the replay page": "(?s)pub async fn read_replay\\b.*?for sequence in \\(start\\.\\.fragment\\.through\\)\\.map\\(\\|previous\\| previous \\+ 1\\) \\{(?:(?!\\bcontinue\\b|\\bbreak\\b).*?)if !interval\\.contains\\(entry\\.key\\) \\|\\| entry\\.kind == ChangeKind::Due \\{ continue; \\}\\s*if changes\\.len\\(\\) == limit \\{ return Ok\\(HeadReplayPage \\{ changes, more: true \\}\\); \\}\\s*let change = decode_change\\(scope, shard, sequence, &bytes\\)\\.map_err\\(\\|_\\| lost\\(\\)\\)\\?;\\s*changes\\.push\\(\\(HeadReplayPoint \\{ fragment: index, sequence \\}, change\\)\\);",
+        "a hole in retained entries refuses replay": "(?s)let Some\\(\\(bytes, _\\)\\) = self\\.0\\.get\\(&entry_key\\(&scope\\.pool, shard, sequence\\)\\)\\.await\\.map_err\\(refused\\)\\? else \\{\\s*let floor = self\\.replay_state\\(&scope\\.pool, shard\\)\\.await\\?\\s*\\.map_or\\(plan\\.floors\\[shard\\], \\|state\\| state\\.replay_floor\\);\\s*return Err\\(history_loss\\(shard, floor\\)\\);\\s*\\};"
+      },
+      "forbid": {
+        "a writer, keeper, or current head lookup in range replay": "\\.(current_head|snapshot_heads|watch_advances|watch_keeper_tail|wake)\\("
+      }
+    }
+  ]
+}

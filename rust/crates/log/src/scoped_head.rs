@@ -263,7 +263,19 @@ impl ScopedHeadRegisters {
     ) -> Result<Tag, RegisterError> {
         let pending = prior.map(publication_id).transpose()?.flatten();
         match (&self.feed, event) {
-            (Some((feed, second)), Some(event)) => feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, pending, event, second()).await,
+            (Some((feed, second)), Some((kind, detail))) => {
+                let previous_epoch = if kind == ChangeKind::Forked {
+                    None
+                } else {
+                    prior.map(|prior| {
+                        if let Some(restore) = PendingRestore::decode(prior) { return Ok(restore.predecessor_epoch); }
+                        visible(prior).map(|(_, epoch, _, _, _)| epoch)
+                    }).transpose()?
+                };
+                feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, pending,
+                    (kind, previous_epoch, detail), second()).await
+            }
+
             _ => self.store.put(key, with_publication(bytes, pending)?, condition).await,
         }
     }

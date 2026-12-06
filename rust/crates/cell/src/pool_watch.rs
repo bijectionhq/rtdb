@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
-use rtdb_log::head_feed::{HeadReplayCursor, HeadReplayPage};
+use rtdb_log::head_feed::{HeadReplayPage, HeadReplayPlan, HeadReplayPoint, HeadReplayTail, HeadSnapshotCursor, HeadSnapshotPage};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
 use {rtdb_value::error::Result, rtdb_log::{feed_key::FeedInterval, writer_seal::VerifiedSeal}};
@@ -45,14 +45,26 @@ impl PoolWatchLog {
         self.head_changes.key_pages(&self.log.scope, interval, cursors, limit).await
     }
 
-    pub async fn head_tails(&self, intervals: &[FeedInterval]) -> std::result::Result<Vec<(String, u64)>, HeadFeedError> {
-        self.head_changes.tails(&self.log.scope, intervals).await
+    pub async fn head_tails(&self, intervals: &[FeedInterval]) -> std::result::Result<Vec<HeadReplayTail>, HeadFeedError> {
+        self.head_changes.sample(&self.log.scope, intervals).await
     }
 
-    pub async fn replay_heads(&self, interval: &FeedInterval, after: Option<&HeadReplayCursor>, limit: usize)
+    pub async fn snapshot_heads(&self, interval: &FeedInterval, after: Option<&HeadSnapshotCursor>, limit: usize)
+        -> std::result::Result<HeadSnapshotPage, HeadFeedError>
+    {
+        self.head_changes.snapshot_heads(&self.log.scope, interval, after, limit).await
+    }
+
+    pub async fn plan_head_replay(&self, interval: &FeedInterval, after: &BTreeMap<String, u64>, through: &[HeadReplayTail])
+        -> std::result::Result<HeadReplayPlan, HeadFeedError>
+    {
+        self.head_changes.plan_replay(&self.log.scope, interval, after, through).await
+    }
+
+    pub async fn read_head_replay(&self, interval: &FeedInterval, plan: &HeadReplayPlan, after: Option<HeadReplayPoint>, limit: usize)
         -> std::result::Result<HeadReplayPage, HeadFeedError>
     {
-        self.head_changes.replay_heads(&self.log.scope, interval, after, limit).await
+        self.head_changes.read_replay(&self.log.scope, interval, plan, after, limit).await
     }
 
     pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> bool {

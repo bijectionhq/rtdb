@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
     BATCH_SIZE, Bytes, Condition, FeedInterval, HeadFeed, MAX_FEED_KEY, PoolId, ROOTS_SHARD, RegisterError, Tag,
-    TaggedSummary, corrupted, field, key_path, state_key, take_field, valid_shard,
+    TaggedSummary, corrupted, field, in_shard, state_key, take_field, valid_shard,
 };
 use super::notifier::interval_shards;
 
@@ -35,22 +35,26 @@ pub(super) fn valid_summary_cursor(key: &str) -> bool {
     })
 }
 
+pub fn summary_cursor(interval: &FeedInterval) -> String {
+    let mut digest = Sha256::new();
+    digest.update((interval.start.len() as u64).to_be_bytes());
+    digest.update(&interval.start);
+    if let Some(end) = &interval.end {
+        digest.update([1]);
+        digest.update(end);
+    } else {
+        digest.update([0]);
+    }
+    format!("~2{:x}", digest.finalize())
+}
+
 pub(super) struct Summary([u64; 256]);
 
 impl Summary {
     pub(super) fn checkpoint(&self, interval: &FeedInterval) -> Result<(String, u64), RegisterError> {
-        let mut digest = Sha256::new();
-        digest.update((interval.start.len() as u64).to_be_bytes());
-        digest.update(&interval.start);
-        if let Some(end) = &interval.end {
-            digest.update([1]);
-            digest.update(end);
-        } else {
-            digest.update([0]);
-        }
         let through = interval_shards(interval).try_fold(0_u64, |sum, root| sum.checked_add(self.0[usize::from(root)]))
             .ok_or_else(corrupted)?;
-        Ok((format!("~2{:x}", digest.finalize()), through))
+        Ok((summary_cursor(interval), through))
     }
 }
 
@@ -69,7 +73,7 @@ fn decode_mark(shard: &str, body: &[u8]) -> Option<Vec<Vec<u8>>> {
     let mut keys = Vec::new();
     while !input.is_empty() {
         let key = take_field(&mut input)?;
-        if keys.len() == BATCH_SIZE || key.len() > MAX_FEED_KEY || !key_path(key).starts_with(shard) {
+        if keys.len() == BATCH_SIZE || key.len() > MAX_FEED_KEY || key.is_empty() || !in_shard(key, shard) {
             return None;
         }
         keys.push(key.to_vec());

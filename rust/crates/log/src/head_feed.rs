@@ -13,11 +13,13 @@ use crate::scoped_head::{HeadObservation, decode, read_error};
 mod merge;
 mod publication;
 mod replay;
+mod snapshot;
 mod summary;
 
 pub use publication::repair_prefix;
 pub(crate) use publication::PublicationId;
-pub use replay::{HeadReplayCursor, HeadReplayPage};
+pub use replay::{HeadReplayPage, HeadReplayPlan, HeadReplayPoint, HeadReplayTail, ReplayHistoryLoss};
+pub use snapshot::{HeadSnapshotCursor, HeadSnapshotPage};
 use merge::{Folded, Join, read_pair};
 pub use merge::merge_repair_prefix;
 use publication::{BATCH_SIZE, Batch};
@@ -27,11 +29,13 @@ use summary::valid_summary_cursor;
 pub mod notifier;
 use notifier::FeedNotifier;
 
-const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v6\0";
+const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v7\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
 const DUE_TAG: &[u8] = b"rtdb/due/v3\0";
 const RETAINED: u64 = 8192;
+const REPLAY_RETAINED: u64 = 2 * RETAINED;
+const ENTRY_TAG: &[u8] = b"rtdb/headfeed-entry/v1\0";
 const SPLIT_RATE: u32 = 128;
 const MAX_SHARD_LEN: usize = 2 + 9 * MAX_FEED_KEY;
 
@@ -84,6 +88,7 @@ pub struct HeadChange {
     pub db: DbRef,
     pub feed_key: Bytes,
     pub kind: ChangeKind,
+    pub previous_writer_epoch: Option<u64>,
     pub head: Option<HeadObservation>,
     pub detail: Bytes,
     pub encoded_bytes: usize,
@@ -138,6 +143,7 @@ struct ReadShard {
 #[derive(Debug)]
 pub enum HeadFeedError {
     Retired,
+    HistoryLoss(ReplayHistoryLoss),
     Refused(Refusal),
 }
 
@@ -186,6 +192,8 @@ struct State {
     join: Option<Join>,
     child_base: [u64; 2],
     last_fold: u64,
+    replay_floor: u64,
+    replay_folds: Vec<u64>,
     pending: Option<Transition>,
     batch: Option<Batch>,
 }
@@ -240,6 +248,13 @@ impl State {
         self.split |= self.activity.count >= SPLIT_RATE && self.activity.distinct && shard.len() < MAX_SHARD_LEN;
     }
 
+    fn advance_replay_floor(&mut self, shard: &str) {
+        let retained = if shard == ROOTS_SHARD { RETAINED } else { REPLAY_RETAINED };
+        self.replay_floor = self.replay_floor.max(self.tail.saturating_sub(retained));
+        let retired = self.replay_folds.partition_point(|fold| *fold <= self.replay_floor);
+        self.replay_folds.drain(..retired);
+    }
+
     fn bytes(&self) -> Result<Bytes, RegisterError> {
         let mut bytes = STATE_TAG.to_vec();
         // A losing authority CAS can leave the tail unchanged. A helper must still lose the old state tag.
@@ -252,6 +267,9 @@ impl State {
         for value in [self.route, self.frozen.unwrap_or_default(), self.child_base[0], self.child_base[1], self.last_fold] {
             bytes.extend_from_slice(&value.to_be_bytes());
         }
+        bytes.extend_from_slice(&self.replay_floor.to_be_bytes());
+        bytes.extend_from_slice(&(self.replay_folds.len() as u32).to_be_bytes());
+        for fold in &self.replay_folds { bytes.extend_from_slice(&fold.to_be_bytes()); }
         match self.join {
             None => bytes.push(0),
             Some(Join::Freezing) => bytes.push(1),
@@ -294,6 +312,18 @@ impl State {
         let frozen = u64::from_be_bytes(take_num(&mut input)?);
         let child_base = read_pair(&mut input)?;
         let last_fold = u64::from_be_bytes(take_num(&mut input)?);
+        let replay_floor = u64::from_be_bytes(take_num(&mut input)?);
+        let fold_count = u32::from_be_bytes(take_num(&mut input)?) as usize;
+        if replay_floor > tail || fold_count as u64 > REPLAY_RETAINED { return None; }
+        let mut replay_folds = Vec::new();
+        let mut previous = replay_floor;
+        for _ in 0..fold_count {
+            let fold = u64::from_be_bytes(take_num(&mut input)?);
+            if fold <= previous || fold > last_fold { return None; }
+            replay_folds.push(fold);
+            previous = fold;
+        }
+        if last_fold > replay_floor && replay_folds.last() != Some(&last_fold) { return None; }
         let [phase] = take_num(&mut input)?;
         let join = match phase {
             0 => None,
@@ -305,7 +335,7 @@ impl State {
         if last_fold > tail || (frozen.is_some() && split) || ((frozen.is_some() || join.is_some()) && !input.is_empty()) {
             return None;
         }
-        let mut state = Self { tail, activity, split, route, frozen, join, child_base, last_fold, ..Self::default() };
+        let mut state = Self { tail, activity, split, route, frozen, join, child_base, last_fold, replay_floor, replay_folds, ..Self::default() };
         if let Some((&turn, rest)) = input.split_first() {
             input = rest;
             match turn {
@@ -339,12 +369,37 @@ fn corrupted() -> RegisterError { RegisterError::Failed("Invalid RTDB head feed"
 fn state_key(pool: &PoolId, shard: &str) -> String { format!("headfeed-state/{pool}/{shard}") }
 fn entry_key(pool: &PoolId, shard: &str, sequence: u64) -> String { format!("headfeed/{pool}/{shard}/{sequence:020}") }
 
-fn decode_entry(mut bytes: &[u8]) -> Option<(DbId, &[u8], ChangeKind, &[u8], &[u8])> {
-    let db = DbId(u128::from_be_bytes(take_num(&mut bytes)?));
-    let feed_key = take_field(&mut bytes)?;
-    let [kind] = take_num(&mut bytes)?;
-    let head = take_field(&mut bytes)?;
-    Some((db, feed_key, ChangeKind::decode(kind)?, head, bytes))
+struct FeedEntry<'a> {
+    database: DbId,
+    key: &'a [u8],
+    kind: ChangeKind,
+    previous_epoch: Option<u64>,
+    head: &'a [u8],
+    detail: &'a [u8],
+}
+
+impl FeedEntry<'_> {
+    fn decode(bytes: &[u8]) -> Option<FeedEntry<'_>> {
+        let mut bytes = bytes.strip_prefix(ENTRY_TAG)?;
+        let database = DbId(u128::from_be_bytes(take_num(&mut bytes)?));
+        let key = take_field(&mut bytes)?;
+        let [kind] = take_num(&mut bytes)?;
+        let kind = ChangeKind::decode(kind)?;
+        let previous_epoch = std::num::NonZeroU64::new(u64::from_be_bytes(take_num(&mut bytes)?)).map(std::num::NonZeroU64::get);
+        let head = take_field(&mut bytes)?;
+        Some(FeedEntry { database, key, kind, previous_epoch, head, detail: bytes })
+    }
+
+    fn bytes(&self) -> Result<Bytes, RegisterError> {
+        let mut bytes = ENTRY_TAG.to_vec();
+        bytes.extend_from_slice(&self.database.0.to_be_bytes());
+        field(&mut bytes, self.key)?;
+        bytes.push(self.kind as u8);
+        bytes.extend_from_slice(&self.previous_epoch.unwrap_or_default().to_be_bytes());
+        field(&mut bytes, self.head)?;
+        bytes.extend_from_slice(self.detail);
+        Ok(bytes.into())
+    }
 }
 
 impl HeadFeed {
@@ -385,13 +440,12 @@ impl HeadFeed {
         &self, pool: &PoolId, authority: String, value: Bytes, condition: Condition, version: u64,
     ) -> Result<Tag, RegisterError> {
         if authority != format!("grant-roots/{pool}/current") || version == 0 { return Err(corrupted()); }
-        let mut entry = vec![0; 16];
-        field(&mut entry, &[])?;
-        entry.push(ChangeKind::RootsRotated as u8);
-        field(&mut entry, &[])?;
-        entry.extend_from_slice(ROOTS_TAG);
-        entry.extend_from_slice(&version.to_be_bytes());
-        self.put_on(pool, ROOTS_SHARD, ROOTS_SHARD, Transition { condition, authority, value, entry: entry.into() }).await
+        let mut detail = ROOTS_TAG.to_vec();
+        detail.extend_from_slice(&version.to_be_bytes());
+        let entry = FeedEntry {
+            database: DbId(0), key: &[], kind: ChangeKind::RootsRotated, previous_epoch: None, head: &[], detail: &detail,
+        }.bytes()?;
+        self.put_on(pool, ROOTS_SHARD, ROOTS_SHARD, Transition { condition, authority, value, entry }).await
     }
 
     pub async fn roots_rotated_after(&self, pool: &PoolId, after: u64) -> Result<Option<(u64, u64)>, RegisterError> {
@@ -406,9 +460,9 @@ impl HeadFeed {
         }
         if state.tail <= after { return Ok(None); }
         let (bytes, _) = self.0.get(&entry_key(pool, ROOTS_SHARD, state.tail)).await?.ok_or_else(corrupted)?;
-        let (_, _, kind, _, detail) = decode_entry(&bytes).ok_or_else(corrupted)?;
-        if kind != ChangeKind::RootsRotated { return Err(corrupted()); }
-        Ok(Some((state.tail, decode_roots_rotated(detail).ok_or_else(corrupted)?)))
+        let entry = FeedEntry::decode(&bytes).ok_or_else(corrupted)?;
+        if entry.kind != ChangeKind::RootsRotated { return Err(corrupted()); }
+        Ok(Some((state.tail, decode_roots_rotated(entry.detail).ok_or_else(corrupted)?)))
     }
 
     async fn put(
@@ -416,15 +470,13 @@ impl HeadFeed {
     ) -> Result<Tag, RegisterError> {
         if feed_key.is_empty() || feed_key.len() > MAX_FEED_KEY { return Err(corrupted()); }
         let path = key_path(feed_key);
-        let mut entry = Vec::new();
-        if let Some((kind, head, detail)) = event {
-            entry.extend_from_slice(&db.db.0.to_be_bytes());
-            field(&mut entry, feed_key)?;
-            entry.push(kind as u8);
-            field(&mut entry, &head)?;
-            entry.extend_from_slice(detail);
-        }
-        let pending = Transition { condition, authority, value, entry: entry.into() };
+        let entry = match event {
+            Some((kind, head, detail)) => FeedEntry {
+                database: db.db, key: feed_key, kind, previous_epoch: None, head: &head, detail,
+            }.bytes()?,
+            None => Bytes::new(),
+        };
+        let pending = Transition { condition, authority, value, entry };
         self.put_on(&db.pool, &path, &path[..2], pending).await
     }
 
@@ -469,8 +521,8 @@ impl HeadFeed {
         let turn = state.pending.as_ref().ok_or_else(corrupted)?;
         let decision_already_durable = turn.authority.is_empty();
         let applied = if decision_already_durable {
-            let (_, _, kind, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
-            if kind != ChangeKind::Due { return Err(corrupted()); }
+            let entry = FeedEntry::decode(&turn.entry).ok_or_else(corrupted)?;
+            if entry.kind != ChangeKind::Due { return Err(corrupted()); }
             None
         } else {
             match self.0.put(&turn.authority, turn.value.clone(), turn.condition.clone()).await {
@@ -490,20 +542,20 @@ impl HeadFeed {
         let turn = state.pending.as_ref().ok_or_else(corrupted)?;
         let mut next = State {
             tail: state.tail, activity: state.activity.clone(), route: state.route,
-            child_base: state.child_base, last_fold: state.last_fold, ..State::default()
+            child_base: state.child_base, last_fold: state.last_fold, replay_floor: state.replay_floor,
+            replay_folds: state.replay_folds.clone(), ..State::default()
         };
         let mut change = None;
         if (applied.is_some() || decision_already_durable) && !turn.entry.is_empty() {
-            let (database, key, _, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
+            let FeedEntry { database, key, .. } = FeedEntry::decode(&turn.entry).ok_or_else(corrupted)?;
             if shard != ROOTS_SHARD { change = Some((key, database.0)); }
             next.tail = next.tail.checked_add(1).ok_or_else(corrupted)?;
             let entry = entry_key(pool, shard, next.tail);
             let published = self.write_entry(&entry, turn.entry.clone()).await?;
             if decision_already_durable { applied = Some(published); }
             self.mark_summary(pool, shard, next.tail, [key]).await?;
-            if next.tail > RETAINED {
-                self.0.delete(&entry_key(pool, shard, next.tail - RETAINED)).await?;
-            }
+            next.advance_replay_floor(shard);
+            self.prune_replay_entry(pool, shard, state.replay_floor).await?;
         }
         match self.0.put(state_key, next.bytes()?, expected).await {
             Ok(_) => {
@@ -526,24 +578,14 @@ impl HeadFeed {
         }
     }
 
-    pub async fn tails(&self, scope: &Scope, intervals: &[FeedInterval]) -> Result<Vec<(String, u64)>, HeadFeedError> {
-        let ranges = shard_ranges(intervals);
-        let mut visit = root_shards();
-        let summary = self.summary(&scope.pool, intervals).await.map_err(refused)?;
-        let mut tails = Vec::new();
-        while let Some(shard) = visit.pop() {
-            if !intersects(&shard, &ranges) { continue; }
-            let (state, expected) = self.state(&state_key(&scope.pool, &shard)).await.map_err(refused)?;
-            if expected == Condition::Absent { continue; }
-            if state.split {
-                visit.extend([format!("{shard}1"), format!("{shard}0")]);
-            }
-            tails.push((shard, state.tail));
-        }
-        for range in intervals {
-            tails.push(summary.checkpoint(range).map_err(refused)?);
-        }
-        Ok(tails)
+    async fn prune_replay_entry(&self, pool: &PoolId, shard: &str, floor: u64) -> Result<(), RegisterError> {
+        if floor > 0 { self.0.delete(&entry_key(pool, shard, floor)).await?; }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    async fn tails(&self, scope: &Scope, intervals: &[FeedInterval]) -> Result<Vec<(String, u64)>, HeadFeedError> {
+        Ok(self.sample(scope, intervals).await?.into_iter().map(|tail| (tail.shard, tail.sequence)).collect())
     }
 
     pub async fn pages(
@@ -652,8 +694,9 @@ impl HeadFeed {
 }
 
 fn decode_change(scope: &Scope, shard: &str, sequence: u64, value: &[u8]) -> Result<HeadChange, HeadFeedError> {
-    let (db, key, kind, head, detail) = decode_entry(value).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
-    let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db };
+    let FeedEntry { database, key, kind, previous_epoch, head, detail } =
+        FeedEntry::decode(value).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
+    let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: database };
     let head = if head.is_empty() {
         None
     } else {
@@ -661,7 +704,7 @@ fn decode_change(scope: &Scope, shard: &str, sequence: u64, value: &[u8]) -> Res
         if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
         Some(HeadObservation::from_parts(record.into(), writer_epoch, last_seal, cut))
     };
-    Ok(HeadChange { shard: shard.to_owned(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head, detail: Bytes::copy_from_slice(detail), encoded_bytes: value.len() })
+    Ok(HeadChange { shard: shard.to_owned(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, previous_writer_epoch: previous_epoch, head, detail: Bytes::copy_from_slice(detail), encoded_bytes: value.len() })
 }
 
 fn shard_ranges(intervals: &[FeedInterval]) -> Vec<(String, Option<String>)> {
@@ -674,6 +717,11 @@ fn root_shards() -> Vec<String> {
 
 fn side(path: &str, depth: usize) -> char {
     char::from(path.as_bytes().get(depth).copied().unwrap_or(b'0'))
+}
+
+fn in_shard(feed_key: &[u8], shard: &str) -> bool {
+    let path = key_path(feed_key);
+    path[..2] == shard[..2] && shard.bytes().enumerate().skip(2).all(|(depth, bit)| side(&path, depth) == char::from(bit))
 }
 
 fn refused(error: RegisterError) -> HeadFeedError { HeadFeedError::Refused(read_error(error)) }
@@ -898,7 +946,7 @@ mod tests {
         let pages = feed.pages(&scope, &[span(b"a", b"b")], &BTreeMap::new(), 4).await.unwrap();
         let versions = pages[0].entries.iter().map(|event| event.head.as_ref().unwrap().head.version.0).collect::<Vec<_>>();
         assert_eq!(versions, [1, 2]);
-        let replay = feed.replay_heads(&scope, &span(b"a", b"b"), None, 4).await.unwrap();
+        let replay = feed.snapshot_heads(&scope, &span(b"a", b"b"), None, 4).await.unwrap();
         assert_eq!(replay.heads.len(), 1);
         assert_eq!(replay.heads[0].head.as_ref().unwrap().head.version, HeadVersion(2));
     }
@@ -928,12 +976,12 @@ mod tests {
         raw.reads.lock().unwrap().clear();
 
         let interval = span(b"aa", b"ab");
-        let first = feed.replay_heads(&scope, &interval, None, 1).await.unwrap();
+        let first = feed.snapshot_heads(&scope, &interval, None, 1).await.unwrap();
         assert!(first.more);
         assert_eq!(first.heads.len(), 1);
         assert_eq!((first.heads[0].db.db, first.heads[0].feed_key.as_ref()), (DbId(2), b"aa".as_slice()));
-        let after = HeadReplayCursor { database: first.heads[0].db.db, feed_key: first.heads[0].feed_key.clone() };
-        let remaining = HeadFeed::new(raw.clone()).replay_heads(&scope, &interval, Some(&after), 2).await.unwrap();
+        let after = HeadSnapshotCursor { database: first.heads[0].db.db, feed_key: first.heads[0].feed_key.clone() };
+        let remaining = HeadFeed::new(raw.clone()).snapshot_heads(&scope, &interval, Some(&after), 2).await.unwrap();
         assert!(!remaining.more);
         assert_eq!(remaining.heads.iter().map(|entry| (entry.db.db, entry.feed_key.as_ref())).collect::<Vec<_>>(),
             [(DbId(3), b"aa".as_slice()), (DbId(4), b"aaa".as_slice())]);
@@ -962,7 +1010,7 @@ mod tests {
 
         let reopened = HeadFeed::new(raw.clone());
         repair(&reopened, &raw, &scope).await.unwrap();
-        let page = reopened.replay_heads(&scope, &interval, None, 1).await.unwrap();
+        let page = reopened.snapshot_heads(&scope, &interval, None, 1).await.unwrap();
         assert_eq!(page.heads.len(), 1);
         assert_eq!(page.heads[0].db, created.db);
         assert!(!page.more);
@@ -977,11 +1025,107 @@ mod tests {
         legacy[..STATE_TAG.len()].copy_from_slice(b"rtdb/headfeed-state/v5\0");
         raw.put(&state_key(&scope.pool, "61"), legacy.into(), Condition::Absent).await.unwrap();
         let feed = HeadFeed::new(raw.clone());
-        assert!(matches!(feed.replay_heads(&scope, &span(b"a", b"b"), None, 1).await, Err(HeadFeedError::Retired)));
+        assert!(matches!(feed.snapshot_heads(&scope, &span(b"a", b"b"), None, 1).await, Err(HeadFeedError::Retired)));
         assert!(raw.lists.lock().unwrap().is_empty());
-        let empty = feed.replay_heads(&scope, &span(b"b", b"c"), None, 1).await.unwrap();
+        let empty = feed.snapshot_heads(&scope, &span(b"b", b"c"), None, 1).await.unwrap();
         assert!(empty.heads.is_empty());
         assert!(!empty.more);
+    }
+
+    #[tokio::test]
+    async fn head_replay_keeps_both_replacements_of_the_same_writer() {
+        use logkeeper_contract::{KeeperId, LOG_FORMAT, Member, NodeId, Predecessor, SegmentGenesis, Signer, Zone};
+
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
+        let scope = scope();
+        let interval = span(b"a", b"b");
+        let mut record = head(&scope, 1, b"a", 1);
+        let signer = Signer::generate();
+        let genesis = SegmentGenesis {
+            format: LOG_FORMAT, db: record.db.clone(), feed_key: record.feed_key.clone(),
+            writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(), base: Lsn(1),
+            predecessor: Predecessor::Empty, members: (1..=3).map(|id| Member {
+                keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap(),
+            }).collect(), masking_base: Lsn(0), nonce: 1,
+        };
+        record.head = Head::hot(genesis.clone());
+        let key = head_key(&record.db);
+        let mut tag = registers.put(&key, record.bytes().into(), Condition::Absent).await.unwrap();
+        let after = feed.tails(&scope, std::slice::from_ref(&interval)).await.unwrap().into_iter().collect();
+        for writer in 2..=3_u8 {
+            record.version = HeadVersion(u64::from(writer));
+            record.nonce = u128::from(writer);
+            record.head = Head::hot(SegmentGenesis { writer: [writer; 32], nonce: u128::from(writer), ..genesis.clone() });
+            tag = registers.put(&key, record.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        }
+        let through = feed.sample(&scope, std::slice::from_ref(&interval)).await.unwrap();
+        record.version = HeadVersion(4);
+        record.nonce = 4;
+        record.head = Head::hot(SegmentGenesis { writer: [4; 32], nonce: 4, ..genesis });
+        registers.put(&key, record.bytes().into(), Condition::Matches(tag)).await.unwrap();
+
+        raw.reads.lock().unwrap().clear();
+        let reopened = HeadFeed::new(raw.clone());
+        let plan = reopened.plan_replay(&scope, &interval, &after, &through).await.unwrap();
+        let first = reopened.read_replay(&scope, &interval, &plan, None, 1).await.unwrap();
+        assert!(first.more);
+        assert_eq!(first.changes.len(), 1);
+        let last = reopened.read_replay(&scope, &interval, &plan, Some(first.changes[0].0), 1).await.unwrap();
+        assert!(!last.more);
+        assert_eq!(last.changes.len(), 1);
+        assert_eq!(first.changes.iter().chain(&last.changes).map(|(_, change)| (
+            change.kind, change.previous_writer_epoch, change.head.as_ref().unwrap().writer_epoch,
+        )).collect::<Vec<_>>(), [
+            (ChangeKind::Continued, Some(1), 2), (ChangeKind::Continued, Some(2), 3),
+        ]);
+        assert!(raw.reads.lock().unwrap().iter().all(|key| key.starts_with("headfeed/") || key.starts_with("headfeed-state/")));
+    }
+
+    #[tokio::test]
+    async fn head_replay_uses_the_durable_floor_and_refuses_a_missing_entry() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
+        let scope = scope();
+        let interval = span(b"a", b"b");
+        let key = state_key(&scope.pool, "61");
+        raw.put(&key, State { tail: 2, ..State::default() }.bytes().unwrap(), Condition::Absent).await.unwrap();
+        let record = head(&scope, 1, b"a", 1);
+        registers.put(&head_key(&record.db), record.bytes().into(), Condition::Absent).await.unwrap();
+        let (mut state, expected) = feed.state(&key).await.unwrap();
+        state.tail = REPLAY_RETAINED + 2;
+        state.advance_replay_floor("61");
+        raw.put(&key, state.bytes().unwrap(), expected).await.unwrap();
+        assert!(matches!(feed.key_pages(&scope, &interval, &BTreeMap::from([("61".into(), 2)]), 1).await,
+            Err(HeadFeedError::Retired)));
+        let archived = entry_key(&scope.pool, "61", 3);
+        let pinned = [HeadReplayTail { shard: "61".into(), sequence: 3, base: Some(0) }];
+        let reopened = HeadFeed::new(raw.clone());
+        let plan = reopened.plan_replay(&scope, &interval, &BTreeMap::from([("61".into(), 2)]), &pinned).await.unwrap();
+        let page = reopened.read_replay(&scope, &interval, &plan, None, 1).await.unwrap();
+        assert_eq!(page.changes[0].1.db, record.db);
+        assert!(!page.more);
+        assert!(matches!(reopened.plan_replay(&scope, &interval, &BTreeMap::from([("61".into(), 1)]), &pinned).await,
+            Err(HeadFeedError::HistoryLoss(ReplayHistoryLoss { floor: 2, .. }))));
+        raw.delete(&archived).await.unwrap();
+        assert!(matches!(reopened.read_replay(&scope, &interval, &plan, None, 1).await,
+            Err(HeadFeedError::HistoryLoss(ReplayHistoryLoss { floor: 2, .. }))));
+    }
+
+    #[test]
+    fn head_replay_refuses_the_previous_state_and_unscoped_entry_encodings() {
+        let mut state = State::default().bytes().unwrap().to_vec();
+        state[..STATE_TAG.len()].copy_from_slice(b"rtdb/headfeed-state/v6\0");
+        assert!(State::decode(&state).is_none());
+        let mut unscoped = vec![0; 16];
+        field(&mut unscoped, b"a").unwrap();
+        unscoped.push(ChangeKind::Continued as u8);
+        field(&mut unscoped, b"head").unwrap();
+        assert!(FeedEntry::decode(&unscoped).is_none());
     }
 
     #[tokio::test]
@@ -1252,6 +1396,13 @@ mod tests {
         let entries = pages.iter().flat_map(|page| &page.entries).collect::<Vec<_>>();
         assert_eq!(entries.len(), 1);
         assert_eq!((entries[0].shard.as_str(), entries[0].sequence, entries[0].db.db), ("610", 3, DbId(6)));
+        let through = feed.sample(&scope, &range).await.unwrap();
+        let plan = feed.plan_replay(&scope, &range[0], &BTreeMap::from([
+            ("61".into(), 0), ("610".into(), 1), ("611".into(), 1),
+        ]), &through).await.unwrap();
+        let replay = feed.read_replay(&scope, &range[0], &plan, None, 8).await.unwrap();
+        assert_eq!(replay.changes.iter().map(|(_, change)| change.db.db).collect::<Vec<_>>(), [DbId(2), DbId(4), DbId(5), DbId(6)]);
+        assert!(!replay.more);
         assert!(State::decode(b"rtdb/headfeed-state/v3\0").is_none());
     }
 

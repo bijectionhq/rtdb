@@ -171,6 +171,7 @@ impl HeadFeed {
             }
         };
         let sequence = parent.tail.checked_add(1).ok_or_else(corrupted)?;
+        self.prune_replay_entry(pool, shard, parent.replay_floor).await?;
         let fold = Folded { after: parent.child_base, through };
         self.write_entry(&entry_key(pool, shard, sequence), fold.bytes()).await?;
         self.mark_summary(pool, shard, sequence, []).await?;
@@ -178,15 +179,14 @@ impl HeadFeed {
         parent.split = false;
         parent.tail = sequence;
         parent.last_fold = sequence;
+        parent.replay_folds.push(sequence);
+        parent.advance_replay_floor(shard);
         parent.child_base = through;
         parent.route = parent.route.checked_add(1).ok_or_else(corrupted)?;
         parent.activity = Default::default();
         match self.0.put(key, parent.bytes()?, expected).await {
             Ok(_) => {
                 self.advance_summary(pool, shard, sequence).await?;
-                if sequence > super::RETAINED {
-                    self.0.delete(&entry_key(pool, shard, sequence - super::RETAINED)).await?;
-                }
                 Ok(())
             }
             Err(RegisterError::Lost) => Ok(()),

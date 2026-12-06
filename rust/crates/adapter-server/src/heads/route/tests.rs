@@ -756,15 +756,29 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
     let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
-    let replay = proto::PoolHeadReplayRequest { pool: "pool".into(), interval: intervals.first().cloned(), ..Default::default() };
-    let empty = backend.pool_head_replay(replay.clone()).await.unwrap();
-    assert_eq!(empty.interval, replay.interval);
-    assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
-    let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
-    assert!(backend.pool_head_replay(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).await.is_err());
     let position = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: intervals.clone(), row_selections: Vec::new(), database_id: None,
     }).await.unwrap();
+    let replay = proto::PoolHeadReplayRequest {
+        pool: "pool".into(), interval: intervals.first().cloned(), through: Some(position.clone()), ..Default::default()
+    };
+    let initial = backend.pool_head_replay(replay.clone()).await.unwrap();
+    assert_eq!(initial.interval, replay.interval);
+    assert_eq!(initial.through, replay.through);
+    assert_eq!(initial.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
+    let replay = proto::PoolHeadReplayRequest { after: Some(position.clone()), ..replay };
+    let empty = backend.pool_head_replay(replay.clone()).await.unwrap();
+    assert_eq!(empty.from, replay.after);
+    assert!(empty.changes.is_empty());
+    assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
+    let keeper = proto::KeeperFeedCursor {
+        keeper_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]), sequence: 10,
+        interval: intervals.first().cloned(),
+    };
+    assert_eq!(backend.pool_head_replay(proto::PoolHeadReplayRequest { keeper_floor: Some(keeper), ..replay.clone() }).await,
+        Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "rtdb.adapter/replay-keeper-floor".into() })));
+    let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
+    assert!(backend.pool_head_replay(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).await.is_err());
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
         row_selections: Vec::new(), database_id: None,

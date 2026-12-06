@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn head_repair_ranges_assign_each_shard_point_to_its_clockwise_node() {
-        let prefix = "headfeed-pending/pool/v2/";
+        let prefix = "headfeed-pending/pool/v3/";
         let watches = [
             HeadRepair::Publication.ranges(prefix, "edffffffffffffff", "1fffffffffffffff"),
             HeadRepair::Publication.ranges(prefix, "1fffffffffffffff", "edffffffffffffff"),
