@@ -6,12 +6,17 @@
 //!   frames and the global records, so no shard writer tails the whole log.
 //! - A [`ShardWriter`] owns a set of places, its own live index and its own `U`, and runs today's pipeline at the
 //!   versions and times home grants it, through a [`ShardPort`].
+//! - The topology moves places between shards with home's `Place` and the receiver's `Adopted`: a [`split`] gives
+//!   places to a new shard, a merge ([`merge_into_home`]) gives them back, and a park merges every shard into home
+//!   first ([`merge_for_park`]).
 //!
 //! At N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
+mod flush;
 mod home;
 mod home_log;
+mod park;
 mod port;
 mod topology;
 mod writer;
@@ -26,7 +31,12 @@ pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale,
 };
-pub use topology::{GIVER_INCOMPLETE, Handoff, StreamTail, TOPOLOGY_INVALID, adopt, split, stream_shard};
+pub use flush::ShardFlush;
+pub use park::{merge_for_park, wake_stream};
+pub use topology::{
+    GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, give_back, merge_into_home, retire, split, stream_shard,
+    take_back,
+};
 pub use writer::{SHARD_TAIL_BELOW_HEAD, ShardWriter, ShardWriterParts};
 
 use logkeeper_contract::Lsn;

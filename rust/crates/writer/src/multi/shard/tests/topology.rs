@@ -1,6 +1,27 @@
+use std::sync::Mutex;
+
+use rtdb_budget::kernel::ObjectRef;
 use rtdb_format::log_record::shard::AdoptedTail;
+use rtdb_fold_persisted::pages::{ShardRoot, root_name};
+use rtdb_tx::replay::StreamMap;
 
 use super::*;
+
+/// A shard flush this process cannot run: it records what it was asked and refuses.
+#[derive(Default)]
+struct NoFlush {
+    asked: Mutex<Vec<(ShardId, Version)>>,
+}
+
+const NO_FLUSH: &str = "rtdb.test/no-flush";
+
+#[async_trait::async_trait]
+impl ShardFlush for NoFlush {
+    async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
+        self.asked.lock().unwrap().push((writer.shard(), through));
+        Err(Anomaly::unsupported(NO_FLUSH, "No shard flush in this test"))
+    }
+}
 
 /// The parts of a writer for `shard` under `epoch` over an empty head: the state at the newest root of a shard that
 /// never flushed, whose version frontier is 0.
@@ -94,4 +115,104 @@ async fn a_receiver_does_not_adopt_before_the_giver_is_complete_through_the_plac
     };
     database.home.submit(release).await.unwrap();
     assert!(database.home.complete_through(ShardId(1), later.place), "a released version is a hole (V5)");
+}
+
+#[tokio::test]
+async fn a_merge_gives_a_shard_s_places_back_and_home_adopts_its_tail_before_it_ends() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    let written = ok(one.transact(&[delete(b"a", ONE), delete(b"b", ONE)]).await);
+
+    let handoff = give_back(&database.home, &mut one, &mut home).await.unwrap();
+    assert_eq!((handoff.giver, handoff.receiver), (ShardId(1), ShardId::HOME));
+    assert_eq!(database.home.route(ONE).shard, ShardId::HOME);
+    assert!(one.places().is_empty());
+    assert_eq!(one.transact(&[delete(b"c", ONE)]).await[0].as_ref().unwrap_err().code, SHARD_MOVED);
+
+    let adopted = take_back(&database.home, database.log.as_ref(), &handoff, &one, &mut home, None).await.unwrap().unwrap();
+    assert_eq!(home.applied_through(), Version(written), "home's state holds the merged shard's tail");
+    assert!(home.adopted(handoff.place));
+    assert_eq!(take_back(&database.home, database.log.as_ref(), &handoff, &one, &mut home, None).await.unwrap(), None,
+        "each step of a merge is idempotent");
+    let (_, frame) = database.log.frames().into_iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
+    assert_eq!(frame.coordinates.stream, FrameStream::Home, "home appends its Adopted on its own stream");
+
+    let refused = retire(database.writer(ShardId(1), 1).await, &mut one).unwrap_err();
+    assert_eq!(refused.code, TOPOLOGY_INVALID, "only home's writer keeps the root of roots");
+    let ended = retire(one, &mut home).unwrap();
+    assert_eq!(ended.cut().basis.position(), written);
+    let served = ok(home.transact(&[delete(b"c", ONE)]).await);
+    assert!(served > adopted.through.0, "home serves the merged places");
+}
+
+#[tokio::test]
+async fn a_merge_into_a_home_past_the_giver_s_tail_flushes_the_giver_first() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    ok(one.transact(&[delete(b"a", ONE)]).await);
+    ok(home.transact(&[delete(b"b", Place::Home)]).await);
+
+    let handoff = give_back(&database.home, &mut one, &mut home).await.unwrap();
+    let refused = take_back(&database.home, database.log.as_ref(), &handoff, &one, &mut home, None).await.unwrap_err();
+    assert_eq!(refused.code, SHARD_TAIL_BELOW_HEAD, "home's live index grows only at its head");
+    assert!(!home.adopted(handoff.place), "a refused adoption appends nothing");
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    ok(one.transact(&[delete(b"a", ONE)]).await);
+    ok(home.transact(&[delete(b"b", Place::Home)]).await);
+    let flush = NoFlush::default();
+    let refused = merge_into_home(&database.home, database.log.as_ref(), &flush, one, &mut home, None).await.err().unwrap();
+    assert_eq!(refused.code, NO_FLUSH);
+    let asked = flush.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].0, ShardId(1), "the giver is flushed through the Place before home takes its files");
+}
+
+#[tokio::test]
+async fn a_database_of_one_shard_parks_as_today_and_wakes_at_offset_zero() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    ok(home.transact(&[delete(b"a", Place::Home), delete(b"b", Place::Home)]).await);
+    let merged = merge_for_park(&database.home, database.log.as_ref(), &NoFlush::default(), &mut home, Vec::new(), &[]).await.unwrap();
+    assert!(merged.is_empty());
+    let frames = database.log.frames();
+    assert!(frames.iter().all(|(_, frame)| !matches!(frame.record, Record::Shard(_))), "no Place and no Adopted at N = 1");
+    let (_, last) = frames.last().unwrap();
+    assert_eq!(wake_stream(&last.coordinates).unwrap(), StreamMap::NEVER_SPLIT);
+}
+
+#[tokio::test]
+async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shard() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    ok(one.transact(&[delete(b"a", ONE)]).await);
+    let listed = ShardRoot {
+        shard: ShardId(1), places: vec![quarter(0x40)],
+        root: ObjectRef { name: root_name(home.head().catalog.database_id(), rtdb_value::position::Lsn(1)), digest: [7; 32] },
+        frontier: Version(1), through: rtdb_value::position::Lsn(1),
+    };
+    let catalog = home.head().catalog.with_shard_roots(vec![listed.clone()]).unwrap();
+    home.rebase_catalog(catalog).unwrap();
+
+    let merged = merge_for_park(&database.home, database.log.as_ref(), &NoFlush::default(), &mut home, vec![one], &[listed]).await.unwrap();
+    assert_eq!(merged.len(), 1);
+    assert!(database.home.placement().ranges_of(ShardId(1)).is_empty());
+    assert!(home.head().catalog.shard_roots().is_empty(), "the root of roots drops the merged shard");
+
+    let frames = database.log.frames();
+    let (_, last) = frames.last().unwrap();
+    let Record::Shard(ShardRecord::Adopted { from, root, .. }) = &last.record else { panic!("home's Adopted ends the log: {:?}", last.record) };
+    assert_eq!((*from, *root), (ShardId(1), Some([7; 32])), "the Adopted names the merged shard's root");
+    assert!(last.coordinates.offset >= 0, "once home alone appends, its frames lie at or above their log positions");
+    let map = wake_stream(&last.coordinates).unwrap();
+    assert_eq!(i64::try_from(map.offset()).unwrap(), last.coordinates.offset, "a wake reads d from the last frame");
 }
