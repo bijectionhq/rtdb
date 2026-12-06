@@ -529,6 +529,22 @@ impl BoundedCatalog {
     /// records, or else the version of the position it folded through, which at N = 1 is that position.
     pub fn frontier(&self) -> Version { self.root.fold.frontier(Lsn(self.root.at.0)) }
 
+    /// Installs `root`, another catalog of this one's database (a shard's root its root of roots lists, SHARD-v1 §8),
+    /// through this catalog's store, lineage key and page cache, following the successors this one follows.
+    pub async fn install_listed(&self, root: ObjectRef) -> Result<Self> {
+        let installed = Self::install(root, Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache)).await?;
+        Ok(installed.with_successors(Arc::clone(&self.successors)))
+    }
+
+    /// This image named under the catalog id `database_id`: the same tables, files and fold metadata, whose next root is
+    /// written under that id. A shard split off another takes over the giver's files under its own catalog id
+    /// ([`shard_catalog_id`]), and no file is copied (SHARD-v1 §9 step 6).
+    pub fn with_catalog_id(&self, database_id: DatabaseId) -> Self {
+        let mut next = self.clone();
+        next.root.database_id = database_id;
+        next
+    }
+
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
     pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
 

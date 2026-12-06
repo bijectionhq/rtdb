@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
-use rtdb_fold_persisted::{head::HeadState, pages::BoundedCatalog};
+use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
+use rtdb_fold_persisted::{head::HeadState, meta::PlacedRange, pages::BoundedCatalog};
 use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, position::Version, timestamp::Timestamp};
 
 use super::ShardWriter;
 use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};
@@ -28,10 +28,14 @@ impl ShardWriter {
 
     /// Takes over `frames`, committed frames of another stream in version order, and `globals`, home's global records
     /// over the same versions, interleaved by version, through `through` (SHARD-v1 §9 step 2). A frame's transaction is
-    /// applied whole, and a `Place` among the frames folds as the global record it is. Every global record at or
-    /// below `through` is then applied, since the tail carries each one. Refuses [`SHARD_TAIL_BELOW_HEAD`], applying
-    /// nothing, when a transaction lies at or below this shard's head.
-    pub(crate) fn apply_tail(&mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, through: Version) -> Result<()> {
+    /// applied restricted to the places this shard owns once the handoff lands, `moved` and those it owned already
+    /// (V8), as a replay of its `Adopted` restricts it ([`rtdb_tx::transact::ResolvedTransact::retaining_places`]); a
+    /// `Place` among the frames folds as the global record it is. Every global record at or below `through` is then
+    /// applied, since the tail carries each one. Refuses [`SHARD_TAIL_BELOW_HEAD`], applying nothing, when a
+    /// transaction lies at or below this shard's head.
+    pub(crate) fn apply_tail(
+        &mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, through: Version, moved: &[PlaceRange],
+    ) -> Result<()> {
         let applied = self.applied_through();
         if frames.iter().any(|frame| frame.version <= applied && matches!(frame.record, Record::Tx { .. })) {
             return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_TAIL_BELOW_HEAD,
@@ -45,7 +49,17 @@ impl ShardWriter {
             }
             match &frame.record {
                 Record::Tx { payload, .. } => {
-                    self.pipeline.durable_mut().apply(frame.version.0, TransactionRecord::decode(payload)?)?;
+                    let record = match TransactionRecord::decode(payload)? {
+                        TransactionRecord::Tx(tx) => {
+                            let head = self.pipeline.durable().head().clone();
+                            let placement = head.meta.shard_placement().clone();
+                            let moved: Vec<PlacedRange> = moved.iter().map(PlacedRange::from).collect();
+                            let owns = |place: Place| moved.iter().any(|range| range.holds(place)) || placement.owner(place).shard == self.shard;
+                            TransactionRecord::Tx(tx.retaining_places(&head, owns)?)
+                        }
+                        record => record,
+                    };
+                    self.pipeline.durable_mut().apply(frame.version.0, record)?;
                 }
                 Record::Shard(ShardRecord::Place { .. }) => {
                     self.apply_global(&GlobalRecord { version: frame.version, record: frame.record.clone() })?;

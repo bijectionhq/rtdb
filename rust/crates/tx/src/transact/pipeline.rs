@@ -1061,6 +1061,36 @@ mod reclaim_tests {
     }
 
     #[tokio::test]
+    async fn a_transaction_retains_only_the_rows_at_the_places_a_receiving_shard_owns() {
+        use rtdb_value::id::{Place, PlacementClass};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        committed(&mut pipeline, &store, Frame::at(Version(1)),
+            &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class) }])).await;
+        let both = transact(&[2; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(1, Some("acme"))], if_absent: false },
+            Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: false },
+        ]);
+        let head = pipeline.read_head(&both).unwrap();
+        let Decision::Append { record, .. } = decide_at(&mut pipeline, &store, Frame::at(Version(2)), &both).await.unwrap() else {
+            panic!("the transaction appends");
+        };
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("a resolved transaction") };
+        let puts = |tx: &ResolvedTransact| tx.effects().iter().filter_map(|effect| match effect {
+            Effect::Put { table, .. } => Some(table.clone()),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(puts(&tx).len(), 2);
+        assert_eq!(tx.retaining_places(&head, |_| true).unwrap().effects().len(), tx.effects().len(),
+            "a receiver owning every place keeps the whole transaction");
+        assert_eq!(puts(&tx.retaining_places(&head, |place: Place| place.is_home()).unwrap()), vec![seats()],
+            "a home table's row lies at Home");
+        assert_eq!(puts(&tx.retaining_places(&head, |place: Place| !place.is_home()).unwrap()), vec![orders()],
+            "a placed row lies at its locality value's place");
+    }
+
+    #[tokio::test]
     async fn a_home_table_that_holds_rows_keeps_its_class() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);

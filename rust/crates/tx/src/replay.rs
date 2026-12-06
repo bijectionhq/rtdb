@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
 
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_store::read::KeyRange;
@@ -314,6 +314,9 @@ pub struct Committed {
     pub streams: StreamIndexes,
     /// The streams this replay folds.
     scope: FoldScope,
+    /// The version frontier of the shard root a [`FoldScope::Shard`] replay opened from: its frames at or below it are
+    /// in the root already.
+    shard_frontier: Option<Version>,
     pub store_purge_floor: u64,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
@@ -415,6 +418,7 @@ impl Committed {
             multiplexed: false,
             streams: StreamIndexes::default(),
             scope: FoldScope::Home,
+            shard_frontier: None,
             store_purge_floor: 0,
             root,
             root_publishes,
@@ -630,6 +634,14 @@ impl Committed {
         };
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root);
         state.expected_fork_filter_digest = expected_fork_filter_digest;
+        // A log home appended for more than one shard reads as home's multiplexed log, whatever shard count the node is
+        // configured with: its root lists the other shards' roots, or it retains another shard's frame (SHARD-v1 §8).
+        // A log of one stream reads as it always did.
+        if !state.transactions.head().catalog.shard_roots().is_empty()
+            || decoded.iter().any(|decoded| decoded.entry.0.coordinates.stream != FrameStream::Home)
+        {
+            state.read_multiplexed(FoldScope::Home);
+        }
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
@@ -650,6 +662,55 @@ impl Committed {
         }
         Ok(state)
     }
+
+    /// Opens shard `shard`'s state over home's multiplexed log at `end` (SHARD-v1 §8, stage 1), where `home` is home's
+    /// head: the shard's root as home's root of roots lists it, then every retained frame in log order, folding the
+    /// shard's own stream and home's global records ([`FoldScope::Shard`]); its frames at or below the root's frontier
+    /// are in the root already. A shard no root lists has never flushed, and opens from the empty state of its catalog
+    /// over a log retained from its first record. Refused where the log is trimmed above the shard's replay start.
+    pub async fn open_shard(
+        db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn, home: &HeadState, shard: ShardId,
+    ) -> std::result::Result<Self, ReplayError> {
+        if shard == ShardId::HOME {
+            return Err(ReplayError::failed(invalid("Home's state opens from home's root"), None));
+        }
+        let listed = home.catalog.shard_roots().iter().find(|root| root.shard == shard).cloned();
+        let head = match &listed {
+            Some(root) => home.shard_root_head(root).await.map_err(|error| ReplayError::failed(error, None))?,
+            None => {
+                let empty = rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs);
+                let catalog = empty.catalog.with_catalog_id(rtdb_fold_persisted::pages::shard_catalog_id(home.catalog.database_id(), shard));
+                HeadState { catalog: Arc::new(catalog), ..empty }
+            }
+        };
+        let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| {
+            let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
+            Ok((entry, charge, crate::log_entry::frame_evidence(bytes)?.0))
+        }).await
+            .map_err(|error| ReplayError::failed(error, None))?;
+        let replay_start = listed.as_ref().map_or(Lsn(1), |root| Lsn(root.through.0.saturating_add(1)));
+        if floor > replay_start {
+            return Err(ReplayError::failed(segment_log_error(SegmentLogError::Trimmed { base: floor }), None));
+        }
+        let mut state = Self::over(head, catalogs, receipt_retention, floor, None);
+        state.shard_frontier = listed.as_ref().map(|root| root.frontier);
+        state.read_multiplexed(FoldScope::Shard(shard));
+        for Retained { at, entry: (entry, charge, exact), digest } in decoded {
+            state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
+            state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
+            state.read_back(digest, exact);
+        }
+        if state.head < end {
+            return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(state)));
+        }
+        Ok(state)
+    }
+
+    /// The streams this replay folds.
+    pub fn scope(&self) -> FoldScope { self.scope }
+
+    /// Whether this replay reads home's multiplexed log.
+    pub fn multiplexed(&self) -> bool { self.multiplexed }
 
     /// Drops the records a trim below `floor` removed.
     fn trim_to(&mut self, floor: Lsn) {
@@ -683,7 +744,7 @@ impl Committed {
 
     /// The position through which the opened root already holds every record's effect.
     fn rooted_through(&self) -> Option<u64> {
-        self.root.as_ref().map(|root| root.root_publish.frontier.0)
+        self.root.as_ref().map(|root| root.root_publish.frontier.0).or(self.shard_frontier.map(|frontier| frontier.0))
     }
 
     pub fn retained_bytes(&self) -> Option<u64> {
@@ -809,6 +870,55 @@ impl Committed {
         Ok(())
     }
 
+    /// Folds an `Adopted` of this scope's own stream (SHARD-v1 §8 step 2, §9 step 5, V8): the giver `from`'s frames
+    /// that the stage-1 reference names, read where they lie in the retained log, each at a version at or below the
+    /// `Place` at `place` and above what this state holds, restricted to the places this scope owns once the `Place`
+    /// applied, in version order. The `Place` precedes the `Adopted` on the version line, so its scope already folded
+    /// it. A merge (`merged`: the record names the giver's root) re-admitted the giver's files ahead of this in
+    /// [`Committed::make_resident`], and the giver's entry then leaves the root of roots. A copied tail is stage 2's.
+    fn fold_adopted(&mut self, place: Version, from: ShardId, merged: bool, tail: &AdoptedTail) -> Result<()> {
+        let AdoptedTail::Reference { first, last } = tail else {
+            return Err(Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, "A copied adopted tail belongs to stage 2"));
+        };
+        let own = match self.scope {
+            FoldScope::Home => ShardId::HOME,
+            FoldScope::Shard(shard) => shard,
+        };
+        let mut frames = Vec::new();
+        if let Some(giver) = self.streams.stream(from.0) {
+            for at in *first..=*last {
+                let Some(held) = giver.version(Lsn(at)).filter(|held| *held <= place) else { continue };
+                let record = at.checked_sub(self.floor.0).and_then(|index| usize::try_from(index).ok())
+                    .and_then(|index| self.records.get(index))
+                    .ok_or_else(|| invalid("An Adopted names a frame below the retained log"))?;
+                if let Record::Tx { payload, .. } = record {
+                    frames.push((held, payload.clone()));
+                }
+            }
+        }
+        for (held, payload) in frames {
+            if self.rooted(held) || held.0 <= self.transactions.head().cut().basis.position() {
+                continue;
+            }
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? else {
+                return Err(invalid("A Tx envelope must contain a resolved transaction"));
+            };
+            let head = self.transactions.head().clone();
+            let placement = head.meta.shard_placement().clone();
+            let retained = tx.retaining_places(&head, |at| placement.owner(at).shard == own)?;
+            self.transactions.apply(held.0, TransactionRecord::Tx(retained))?;
+        }
+        if merged {
+            let head = self.transactions.head().clone();
+            if head.catalog.shard_roots().iter().any(|root| root.shard == from) {
+                let roots = head.catalog.shard_roots().iter().filter(|root| root.shard != from).cloned().collect();
+                let catalog = head.catalog.with_shard_roots(roots)?;
+                self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
+            }
+        }
+        Ok(())
+    }
+
     /// Moves the applied position past the record at `lsn`.
     fn advance(&mut self, lsn: Lsn, epoch: Epoch, record: Record, charge: u64) {
         self.epoch = epoch;
@@ -871,6 +981,23 @@ impl Committed {
                 self.transactions.rebase(localized)?;
             }
         }
+        // A merge's catalog-only re-admission of the giver's files (SHARD-v1 §8 step 3), read ahead of the synchronous
+        // apply: the giver's root as the root of roots lists it, every live file of which becomes this catalog's own at
+        // the `Adopted`'s version.
+        if self.multiplexed
+            && let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record
+            && self.folds(entry.coordinates.stream) == Folds::All
+        {
+            let version = self.version_of(lsn, entry)?;
+            if !self.rooted(version) {
+                let head = self.transactions.head().clone();
+                let listed = head.catalog.shard_roots().iter().find(|root| root.shard == *from && root.root.digest == *digest).cloned()
+                    .ok_or_else(|| invalid("An Adopted names a merged shard's root the root of roots does not list"))?;
+                let giver = head.shard_root_head(&listed).await?;
+                let readmitted = head.readmitted(version, &giver).await?;
+                self.transactions.rebase(readmitted)?;
+            }
+        }
         if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
             let root = ObjectRef { name: rtdb_fold_persisted::pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
@@ -893,7 +1020,11 @@ impl Committed {
     fn read_stream(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
         let coordinates = &entry.coordinates;
         if self.multiplexed {
-            check_epochs(self.transactions.head().meta.shard_placement(), entry.epoch, lsn, coordinates)?;
+            // A frame the opened root covers was checked by the replay that built the root, against the placement map
+            // of its own time, which a shard root's newer map no longer holds.
+            if !self.rooted(coordinates.version(lsn)?) {
+                check_epochs(self.transactions.head().meta.shard_placement(), entry.epoch, lsn, coordinates)?;
+            }
             return self.streams.push(lsn, coordinates);
         }
         let stream = StreamMap::of_frame(coordinates)?;
@@ -1048,9 +1179,13 @@ impl Committed {
                     self.transactions.fold_control(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, frame_version.0))?;
                 }
             }
-            // The adopted frames are in the log already, read where they lie by the replay of the stream that adopted
-            // them; the record itself folds nothing into this stream's state.
-            Record::Shard(ShardRecord::Adopted { .. }) => {}
+            // The adopted frames are in the log already, read where they lie (SHARD-v1 §9 step 2). A database of one
+            // stream never writes one.
+            Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
+                if self.multiplexed && !self.rooted(frame_version) {
+                    self.fold_adopted(Version(*place), *from, root.is_some(), tail)?;
+                }
+            }
             Record::Shard(record) => return Err(record.unsupported()),
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}

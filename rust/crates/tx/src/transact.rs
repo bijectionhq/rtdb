@@ -771,6 +771,28 @@ pub enum TransactionRecord {
     Refuse { #[serde(rename = "tx_lsn")] tx: u64 },
 }
 
+/// `table`'s placement class: the one the transaction declared, else `head`'s.
+fn class_of(
+    declared: &BTreeMap<TableRef, rtdb_value::id::PlacementClass>, head: &HeadState, table: &TableRef,
+) -> rtdb_value::id::PlacementClass {
+    declared.get(table).cloned().unwrap_or_else(|| head.snapshot.placement(table).clone())
+}
+
+/// The place of `id`'s row of `table`, whose placement class is `class` (SHARD-v1 §7): `Home` for a table not placed,
+/// otherwise its iid's four-byte prefix, from its locality value, which `cells` holds for a put.
+fn row_place(
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &rtdb_value::id::PlacementClass, id: &EntityId,
+    cells: Option<&StructFields<Value>>,
+) -> Result<Place> {
+    if class.is_home() {
+        return Ok(Place::Home);
+    }
+    let iid = rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?;
+    let mut place = [0; 4];
+    place.copy_from_slice(&iid.0[..4]);
+    Ok(Place::At(place))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResolvedTransact {
     fingerprint: [u8; 32],
@@ -804,6 +826,47 @@ impl ResolvedTransact {
     pub fn adapter_frame(&self) -> Option<&[u8]> { self.adapter_frame.as_deref() }
 
     pub fn effects(&self) -> &[Effect] { &self.effects }
+
+    /// This transaction as a shard taking over places from another stream applies it (SHARD-v1 V8, §9 step 2): each row
+    /// effect whose row lies at a place `owns` holds, every definition and placement class, which every shard applies,
+    /// and the Store and erase-scope effects only where `owns` holds `Home`, where every Store and the erase ledger
+    /// are. A row's place is its iid's prefix for a placed table and `Home` otherwise, its class read from `head`, or
+    /// from the transaction's own `Place` effect where it declares one. A transaction whose rows all lie in `owns` is
+    /// unchanged.
+    pub fn retaining_places(&self, head: &HeadState, owns: impl Fn(Place) -> bool) -> Result<Self> {
+        let keys = head.snapshot.lineage_keys();
+        let mut declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = BTreeMap::new();
+        let mut effects = Vec::with_capacity(self.effects.len());
+        for effect in &self.effects {
+            let class = |table: &TableRef| class_of(&declared, head, table);
+            let keep = match effect {
+                Effect::Meta(_) => true,
+                Effect::Place { .. } => true,
+                Effect::Put { table, cells, .. } => {
+                    let id = cells.get("_id")
+                        .ok_or_else(|| Anomaly::incorrect("rtdb/transaction-row", "A put has no _id"))?.owned_entity_id()?;
+                    owns(row_place(keys, table, &class(table), &id, Some(cells))?)
+                }
+                Effect::Delete { table, id, .. } | Effect::Erase { table, id } => owns(row_place(keys, table, &class(table), id, None)?),
+                Effect::EraseIid { table, iid } => owns(if class(table).is_home() {
+                    Place::Home
+                } else {
+                    let mut place = [0; 4];
+                    place.copy_from_slice(&iid.0[..4]);
+                    Place::At(place)
+                }),
+                Effect::StoreReading(_) | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. }
+                | Effect::EraseScope { .. } => owns(Place::Home),
+            };
+            if keep {
+                effects.push(effect.clone());
+            }
+            if let Effect::Place { table, placement } = effect {
+                declared.insert(table.clone(), placement.clone());
+            }
+        }
+        Ok(Self { effects, ..self.clone() })
+    }
 
     /// The rows its puts and deletes write; a put without an `_id` is refused.
     pub fn written_rows(&self) -> Result<BTreeSet<(TableRef, EntityId)>> {

@@ -133,7 +133,7 @@ pub async fn adopt(
     } else {
         global_records(log, frontier.max(applied), handoff.place).await?
     };
-    receiver.apply_tail(&unapplied, globals, handoff.place)?;
+    receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places)?;
     receiver.append_adopted(handoff.place, handoff.giver, None, reference(&frames, handoff.place_lsn)).await
 }
 
@@ -180,7 +180,7 @@ pub async fn take_back(
         None
     } else {
         let frames = log.tail(handoff.giver, giver.head().catalog.frontier(), handoff.place).await?;
-        receiver.apply_tail(&frames, Vec::new(), handoff.place)?;
+        receiver.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places)?;
         let root = giver_root.map(|root| root.root.digest);
         receiver.append_adopted(handoff.place, handoff.giver, root, reference(&frames, handoff.place_lsn)).await?
     };
