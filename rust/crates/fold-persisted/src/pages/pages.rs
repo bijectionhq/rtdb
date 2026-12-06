@@ -570,6 +570,21 @@ impl BoundedCatalog {
         decision
     }
 
+    /// The catalog-only `Publish` of a merge (SHARD-v1 §8 step 3) folded at `at`: re-admits every live file of `table` in
+    /// `giver`, the catalog of the shard merging into this one, as this catalog's own ([`TableCat::readmit`]).
+    /// `giver`'s table must be resident, as [`BoundedCatalog::tries`] leaves it, and so must this catalog's. This
+    /// catalog's registry holds the table, since definitions are global records every shard applies.
+    pub fn readmit(&self, at: Pos, table: &TableRef, giver: &BoundedCatalog) -> std::result::Result<Self, CatalogRefusal> {
+        let mut next = self.clone();
+        next.root.at = at;
+        next.require_registered(std::iter::once(table))?;
+        let given = giver.tables.table_cat(table, &giver.store, &giver.cache)?;
+        let cat = self.tables.table_cat(table, &self.store, &self.cache)?
+            .readmit(at, self.root.database_id, &given, giver.root.database_id)?;
+        next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+        Ok(next)
+    }
+
     /// Folds `e` at `at`, the version of the record carrying it under the database's stream map: what the catalog then
     /// covers. Each check below compares versions: an erase's own (`accepts_erase_position`), and a table floor.
     pub fn step(&self, at: Pos, e: &CatalogEvent) -> std::result::Result<Self, CatalogRefusal> {
@@ -1835,6 +1850,21 @@ mod tests {
         let database = uuid::Uuid::from_u128(7);
         assert_eq!(catalog_id(database, ShardId::HOME), super::database_id(database), "home names its pages as before shards");
         assert_ne!(catalog_id(database, ShardId(1)), super::database_id(database));
+    }
+
+    #[tokio::test]
+    async fn a_merge_re_admits_the_giver_s_files_as_this_catalog_s_own() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_testkit::keys::object_name_key();
+        let giver = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache))
+            .step(Pos(3), &flush(0, 1, 100)).unwrap();
+        assert_eq!(giver.tries(&table()).await.unwrap().admitted(), &[Pos(3)]);
+        let home = BoundedCatalog::empty(database_id(), registry(), store.clone(), names, cache);
+        let merged = home.readmit(Pos(5), &table(), &giver).unwrap();
+        assert_eq!(merged.at(), Pos(5));
+        assert_eq!(merged.tries(&table()).await.unwrap().admitted(), &[Pos(5)], "the giver's file is admitted here at the merge");
+        assert_eq!(merged.readmit(Pos(6), &table(), &giver).unwrap_err(), CatalogRefusal(Decision::AlreadyApplied));
     }
 
     #[tokio::test]

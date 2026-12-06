@@ -334,6 +334,49 @@ impl TableCat {
         Ok(next)
     }
 
+    /// The catalog-only step of a merge (SHARD-v1 §8 step 3, E-FD6): re-admits at `at` every live file of `giver`, this
+    /// table in the catalog of the shard `giver_id` merging into this one, with `producer = own` and `first` unchanged.
+    /// The producer-relative checks ([`Life::admitted_in`], `erase_witness_covers_input`) then judge each as a file of
+    /// this catalog admitted at the merge, not as an inherited one admitted at 0, which every earlier erase of this
+    /// catalog would taint though the file holds no row of this shard's places.
+    ///
+    /// A file an erase of the giver still taints there keeps admission 0 here, so it stays tainted against the later of
+    /// the two catalogs' erases until a rewrite witnesses it. A file a custody revocation taints there is judged by
+    /// revocation position 0, and the giver's revocations join this catalog's. This catalog's scalars stay its own: the
+    /// giver's unflushed tail comes over as `Adopted`, not through these files.
+    /// Refuses `AlreadyApplied` when every file is already re-admitted, so a replayed step changes nothing.
+    pub fn readmit(&self, at: Pos, own: DatabaseId, giver: &TableCat, giver_id: DatabaseId) -> std::result::Result<Self, CatalogRefusal> {
+        if self.retired.is_some() { return Err(CatalogRefusal(Decision::TableRetired)); }
+        let given: Vec<(&LiveFile, &Life)> = giver.live_files()
+            .filter_map(|file| Some((file, giver.life_of(&file.meta().object.name)?))).collect();
+        if given.is_empty() { return Err(CatalogRefusal(Decision::Empty)); }
+        let readmitted = |file: &LiveFile| self.live_file(&file.meta().object.name).is_some()
+            && self.life_of(&file.meta().object.name).is_some_and(|life| life.producer == own);
+        if given.iter().all(|&(file, _)| readmitted(file)) { return Err(CatalogRefusal(Decision::AlreadyApplied)); }
+        if let Some((file, _)) = given.iter().find(|(file, _)| self.life_of(&file.meta().object.name).is_some()) {
+            return Err(CatalogRefusal(Decision::OutputNotFresh(file.meta().object.name)));
+        }
+        let mut next = self.clone();
+        for (file, life) in given {
+            let name = file.meta().object.name;
+            let erased = giver.last_erase
+                .is_some_and(|erase| !erase_witness_covers_input(life.admitted_in(giver_id).0, erase.0, None));
+            let revoked = giver.revoked_by(&name, giver_id).is_some();
+            let leaf = Arc::make_mut(next.leaves.entry(file.meta().part.clone()).or_default());
+            leaf.life.insert(name, Life {
+                admitted: if erased { Pos(0) } else { at }, removed: None, first: life.first, producer: own,
+                carried: revoked.then_some(Pos(0)),
+            });
+            leaf.live.insert(name, file.clone());
+        }
+        next.last_erase = self.last_erase.max(giver.last_erase);
+        let mut revocations = self.revocations.clone();
+        revocations.extend(giver.revocations.iter().filter(|revocation| !self.revocations.contains(revocation)));
+        revocations.sort_by_key(|revocation| revocation.at());
+        next.revocations = next.outstanding(&revocations, own);
+        Ok(next)
+    }
+
     /// Drops every derived file each retirement names from every live trie, rewriting only the leaves that held one, then
     /// records each derivation's derived files on the trie it extends, beside the files it already holds.
     /// A derived file is identified by its object name, so a trie may hold several of one definition version.
@@ -496,6 +539,47 @@ mod tests {
         let next = catalog.publish(Pos(10), PRODUCER, &record(witnessed)).unwrap();
         assert_eq!(next.life_of(&name(1)).unwrap().removed, Some(Pos(10)));
         assert!(next.live_file(&name(2)).is_some());
+    }
+
+    const GIVER: DatabaseId = DatabaseId([9; 32]);
+
+    #[test]
+    fn re_admission_makes_a_merged_shard_s_files_this_catalog_s_own() {
+        let giver = TableCat::default().publish(Pos(6), GIVER, &record(flush(0, 5, 1))).unwrap();
+        let mut home = TableCat::default();
+        home.last_erase = Some(Pos(8));
+        let inherited = TableCat { leaves: giver.leaves.clone(), ..home.clone() };
+        assert_eq!(inherited.life_of(&name(1)).unwrap().admitted_in(PRODUCER), Pos(0), "another catalog's file is inherited");
+        assert_eq!(inherited.decide(Pos(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::TaintedInput { name: name(1), erase: Pos(8) },
+            "an inherited file is tainted by an erase of this catalog that holds none of its rows");
+
+        let merged = home.readmit(Pos(10), PRODUCER, &giver, GIVER).unwrap();
+        let life = merged.life_of(&name(1)).unwrap();
+        assert_eq!((life.producer, life.admitted_in(PRODUCER), life.first), (PRODUCER, Pos(10), giver.life_of(&name(1)).unwrap().first));
+        assert_eq!(merged.live_file(&name(1)), giver.live_file(&name(1)));
+        assert_eq!((merged.flushed, merged.last_erase), (home.flushed, Some(Pos(8))), "this catalog's scalars stay its own");
+        assert_eq!(merged.decide(Pos(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::Applied);
+        assert_eq!(merged.readmit(Pos(11), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::AlreadyApplied)));
+        assert_eq!(home.readmit(Pos(10), PRODUCER, &TableCat::default(), GIVER), Err(CatalogRefusal(Decision::Empty)));
+    }
+
+    #[test]
+    fn a_file_an_erase_of_the_giver_still_taints_stays_tainted_after_re_admission() {
+        let mut giver = TableCat::default().publish(Pos(6), GIVER, &record(flush(0, 5, 1))).unwrap();
+        giver.last_erase = Some(Pos(7));
+        let merged = TableCat::default().readmit(Pos(10), PRODUCER, &giver, GIVER).unwrap();
+        assert_eq!(merged.life_of(&name(1)).unwrap().admitted_in(PRODUCER), Pos(0));
+        assert_eq!(merged.last_erase, Some(Pos(7)), "the giver's erase joins this catalog's");
+        assert_eq!(merged.decide(Pos(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::TaintedInput { name: name(1), erase: Pos(7) });
+        let witnessed = Publication { absorbs_erase: Some(Pos(7)), ..compact(11, &[1], 2) };
+        assert_eq!(merged.decide(Pos(12), PRODUCER, &record(witnessed)), Decision::Applied);
+
+        let retired = TableCat::default().retire(TableRetirement { at: Pos(9), as_of: Timestamp(0) });
+        assert_eq!(retired.readmit(Pos(10), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::TableRetired)));
+        let clashing = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(8), PRODUCER, &record(compact(7, &[1], 2))).unwrap();
+        assert_eq!(clashing.readmit(Pos(10), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::OutputNotFresh(name(1)))),
+            "a name this catalog already holds is never re-admitted over");
     }
 
     /// One input `1` replaced under each job kind's publication shape, planned at `base`.
