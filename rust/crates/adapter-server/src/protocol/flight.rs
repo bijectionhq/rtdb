@@ -51,6 +51,7 @@ pub enum Verb {
     Erase,
     Heads,
     PoolWatch,
+    PoolHeadReplay,
     FeedPosition,
     SealsAfter,
     ForkFilterOpening,
@@ -105,6 +106,7 @@ impl Verb {
             b"rtdb.adapter.v1.capabilities" => Some(Self::Capabilities),
             b"rtdb.adapter.v1.feed_position" => Some(Self::FeedPosition),
             b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
+            b"rtdb.adapter.v1.pool_head_replay" => Some(Self::PoolHeadReplay),
             b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
             b"rtdb.adapter.v1.confirm_scopes" => Some(Self::ConfirmScopes),
             b"rtdb.adapter.v1.watch_session" => Some(Self::WatchSession),
@@ -357,6 +359,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
         Err(rtdb_value::error::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
+    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage>;
     async fn subscribe_feed(
         &self, _selection: proto::PoolWatchRequest, _memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Outcome<PoolFeedSubscription> {
@@ -380,6 +383,7 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
         (**self).subscribe(request, memory).await
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
+    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> { (**self).pool_head_replay(request).await }
     async fn subscribe_feed(
         &self, selection: proto::PoolWatchRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Outcome<PoolFeedSubscription> {
@@ -535,7 +539,7 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
-    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
+    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
         | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes)
     {
         return Err(Status::unimplemented("expected an adapter directory read"));
@@ -550,6 +554,7 @@ pub fn heads_exchange(
             Verb::Capabilities => capabilities(frame, &options),
             Verb::FeedPosition => feed_position(&backend, frame, &options).await,
             Verb::PoolWatch => pool_watch(&backend, frame, &options).await,
+            Verb::PoolHeadReplay => pool_head_replay(&backend, frame, &options).await,
             _ => heads(&backend, frame, &options).await,
         }
     }))
@@ -576,7 +581,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -995,7 +1000,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots
+        Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
@@ -1342,6 +1347,19 @@ async fn pool_watch(
     let request: proto::PoolWatchRequest = decode_control(frame)?;
     validate::pool_watch(&request)?;
     encode_frame(pool_watch_reply(backend.pool_watch(request).await), Rows::empty(), options)
+}
+
+async fn pool_head_replay(
+    backend: &impl HeadsBackend, frame: FlightData, options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::pool_head_replay_reply::Outcome;
+    let request: proto::PoolHeadReplayRequest = decode_control(frame)?;
+    validate::pool_head_replay(&request)?;
+    let outcome = match backend.pool_head_replay(request).await {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(proto::PoolHeadReplayReply { outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::PoolWatchReply {

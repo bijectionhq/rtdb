@@ -1328,6 +1328,14 @@ rule DisposeNativeApplication {
 -- A keeper whose hint expires leaves the source vector.
 -- The client can resume from that vector after obtaining its database evidence.
 -- Each page checks a certificate-bound v8 feed grant for the cell, pool and intervals, then checks every change against that grant.
+-- Before exposing a public head publication, the shard records its newest head under the immutable feed key and database id within its root.
+-- The current-head index keeps terminal heads and survives the retirement of numbered feed entries and the folding of child ranges.
+-- A pool head replay checks a certificate-bound feed capability for one exact interval and seeks its current heads in feed-key and database-id order.
+-- The continuation is exclusive and binds the cell, pool, interval and supplied source positions.
+-- The initial walk starts after an independently sampled feed position.
+-- A repair page selects current heads for the consumer's addressed evidence reads and echoes the held and sampled source positions.
+-- The consumer verifies the database evidence for the entire interval before advancing the repaired positions.
+-- A head index from an unreadable format or an unreadable indexed head yields a history-loss refusal for that interval.
 -- The pool grant trust register carries a strictly increasing version and the activation version of each named root.
 -- Any current grant for the pool authorizes reading the public roots and their scope ceilings from a fresh node cache.
 -- An operator certificate of the cell authorizes registering a root, removing a root and widening a root's maximum scope on the cell control listener.

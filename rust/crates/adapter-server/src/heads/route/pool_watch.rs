@@ -652,6 +652,7 @@ fn keeper_expired(id: &Bytes, interval: &FeedInterval, floor: &KeeperWatchCursor
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
 mod pool_feed;
+mod replay;
 mod subscription;
 
 

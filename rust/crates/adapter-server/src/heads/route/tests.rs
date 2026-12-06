@@ -73,6 +73,12 @@ impl RegisterStore for ChangingRegisters {
 impl rtdb_log::head_feed::FeedRegisters for ChangingRegisters {
     fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
 
+    fn list_heads<'a>(&'a self, prefix: &'a str, after: &'a str, limit: usize) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        Box::pin(async move {
+            Ok(self.inner.keys().into_iter().filter(|name| name.starts_with(prefix) && name.as_str() > after).take(limit).collect())
+        })
+    }
+
     fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, std::result::Result<rtdb_log::head_feed::TaggedSummary, RegisterError>> {
         use rtdb_log::head_feed::TaggedSummary;
         Box::pin(async move {
@@ -710,6 +716,8 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     };
     let answer = backend.pool_watch(selection.clone()).await;
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
+    let replay = proto::PoolHeadReplayRequest { pool: selection.pool.clone(), interval: selection.intervals.first().cloned(), ..Default::default() };
+    assert_eq!(backend.pool_head_replay(replay).await, Err(Reason::Forbidden(Empty {})));
     assert!(matches!(backend.subscribe_feed(selection, MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
@@ -748,6 +756,12 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
     let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
+    let replay = proto::PoolHeadReplayRequest { pool: "pool".into(), interval: intervals.first().cloned(), ..Default::default() };
+    let empty = backend.pool_head_replay(replay.clone()).await.unwrap();
+    assert_eq!(empty.interval, replay.interval);
+    assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
+    let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
+    assert!(backend.pool_head_replay(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).await.is_err());
     let position = backend.feed_position(proto::FeedPositionRequest { pool: "pool".into(), intervals: intervals.clone() }).await.unwrap();
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),

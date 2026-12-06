@@ -309,10 +309,11 @@ impl HeadFeed {
                 changes.push((Bytes::copy_from_slice(feed_key), database.0));
                 state.tail = state.tail.checked_add(1).ok_or_else(corrupted)?;
                 state.record_at(shard, feed_key, batch.second);
-                writes.push((entry_key(pool, shard, state.tail), intent.entry));
+                writes.push((state.tail, intent.entry));
             }
-            futures::future::try_join_all(writes.into_iter().map(|(key, entry)| async move {
-                self.write_entry(&key, entry).await
+            futures::future::try_join_all(writes.into_iter().map(|(sequence, entry)| async move {
+                self.write_entry(&entry_key(pool, shard, sequence), entry.clone()).await?;
+                self.index_head(pool, shard, sequence, &entry).await
             })).await?;
             if state.split { self.mark_split(pool, shard, state.tail).await?; }
             self.mark_summary(pool, shard, state.tail, changes.iter().map(|(key, _)| key.as_ref())).await?;

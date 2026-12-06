@@ -57,6 +57,10 @@ impl RegisterStore for LogRegisters {
 impl rtdb_log::head_feed::FeedRegisters for LogRegisters {
     fn runtime_now(&self) -> std::time::Instant { self.clock.runtime_now() }
 
+    fn list_heads<'a>(&'a self, prefix: &'a str, after: &'a str, limit: usize) -> BoxFuture<'a, Result<Vec<String>, RegisterError>> {
+        Box::pin(async move { self.objects.list(prefix, Some(after), limit).await.map_err(register_error) })
+    }
+
     fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, std::result::Result<TaggedSummary, RegisterError>> {
         Box::pin(async move {
             let tag = rtdb_store::Tag::new(tag.0.clone());

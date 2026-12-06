@@ -679,23 +679,52 @@ pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Stat
     }
 }
 
+fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
+    require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
+    require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
+        && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
+    let mut shards = BTreeSet::new();
+    for cursor in &position.head_shards {
+        require(rtdb_log::head_feed::valid_cursor(&cursor.shard)
+            && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str()), "invalid adapter pool watch shard cursor")?;
+    }
+    let mut keepers = BTreeSet::new();
+    for cursor in &position.keeper_streams {
+        let interval = cursor.interval.as_ref().ok_or_else(|| Status::invalid_argument("missing keeper feed interval"))?;
+        require(feed_interval(interval) && cursor.keeper_id.len() == 16 && cursor.generation.len() == 16
+            && keepers.insert((&cursor.keeper_id, &interval.start, &interval.end)), "invalid adapter pool watch keeper cursor")?;
+    }
+    Ok(())
+}
+
+pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result<(), Status> {
+    let interval = request.interval.as_ref().ok_or_else(|| Status::invalid_argument("missing head replay interval"))?;
+    pool_feed_scope(&request.pool, std::slice::from_ref(interval))?;
+    match (&request.after, &request.through) {
+        (None, None) => require(request.keeper_floor.is_none(), "keeper repair needs both replay positions"),
+        (Some(after), Some(through)) => {
+            for position in [after, through] {
+                pool_watch_position(&request.pool, position)?;
+                require(position.intervals.as_slice() == std::slice::from_ref(interval)
+                    && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref() == Some(interval)),
+                    "replay position selects another interval")?;
+            }
+            require(after.cell == through.cell, "replay positions name different cells")?;
+            if let Some(floor) = &request.keeper_floor {
+                require(floor.interval.as_ref() == Some(interval) && through.keeper_streams.iter().any(|cursor| {
+                    cursor.keeper_id == floor.keeper_id && cursor.generation == floor.generation && cursor.sequence >= floor.sequence
+                }), "keeper floor is outside the replay horizon")?;
+            }
+            Ok(())
+        }
+        _ => Err(Status::invalid_argument("head repair needs both replay positions")),
+    }
+}
+
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
     pool_feed_scope(&request.pool, &request.intervals)?;
     if let Some(position) = &request.position {
-        require(feed_component(&position.cell) && position.pool == request.pool, "invalid adapter pool watch position scope")?;
-        require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
-            && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
-        let mut shards = BTreeSet::new();
-        for cursor in &position.head_shards {
-            require(rtdb_log::head_feed::valid_cursor(&cursor.shard)
-                && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str()), "invalid adapter pool watch shard cursor")?;
-        }
-        let mut keepers = BTreeSet::new();
-        for cursor in &position.keeper_streams {
-            let interval = cursor.interval.as_ref().ok_or_else(|| Status::invalid_argument("missing keeper feed interval"))?;
-            require(feed_interval(interval) && cursor.keeper_id.len() == 16 && cursor.generation.len() == 16
-                && keepers.insert((&cursor.keeper_id, &interval.start, &interval.end)), "invalid adapter pool watch keeper cursor")?;
-        }
+        pool_watch_position(&request.pool, position)?;
     }
     let mut ids = BTreeSet::new();
     for cursor in &request.databases {

@@ -2121,6 +2121,14 @@ impl HeadsBackend for ParkedHeads {
         assert_eq!(request.pool, "p");
         Ok(proto::PoolWatchPage { position: request.position, changes: Vec::new(), pool_lifecycle: Vec::new() })
     }
+
+    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> {
+        assert_eq!(request.pool, "p");
+        Ok(proto::PoolHeadReplayPage {
+            from: request.after, through: request.through, interval: request.interval,
+            changes: Vec::new(), remainder: Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})),
+        })
+    }
 }
 
 #[tokio::test]
@@ -2131,6 +2139,36 @@ async fn grant_roots_uses_the_directory_exchange_without_rows() {
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let answer: proto::GrantRootsReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(answer.outcome, Some(proto::grant_roots_reply::Outcome::Roots(proto::GrantRootSet { version: 3, roots: vec![] })));
+    assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn pool_head_replay_binds_one_interval_and_keeper_floor_to_the_horizon() {
+    let command = schema("rtdb.adapter.v1.pool_head_replay");
+    let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
+    let floor = proto::KeeperFeedCursor {
+        keeper_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]),
+        sequence: 10, interval: Some(interval.clone()),
+    };
+    let after = proto::PoolWatchPosition { cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()], ..Default::default() };
+    let through = proto::PoolWatchPosition { keeper_streams: vec![floor.clone()], ..after.clone() };
+    let request = proto::PoolHeadReplayRequest {
+        pool: "p".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
+        keeper_floor: Some(floor), continuation: None,
+    };
+    let mut invalid = request.clone();
+    invalid.keeper_floor.as_mut().unwrap().generation = Bytes::from_static(&[3; 16]);
+    assert!(validate::pool_head_replay(&invalid).is_err());
+    let mut invalid = request.clone();
+    invalid.through.as_mut().unwrap().intervals[0].start = Bytes::from_static(b"0");
+    assert!(validate::pool_head_replay(&invalid).is_err());
+
+    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request, Rows::empty())])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::PoolHeadReplayReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let Some(proto::pool_head_replay_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a replay page") };
+    assert_eq!((page.interval, page.from, page.through), (Some(interval), Some(after), Some(through)));
+    assert_eq!(page.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})));
     assert!(output.next().await.is_none());
 }
 

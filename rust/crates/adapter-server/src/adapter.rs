@@ -1020,7 +1020,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
                 ).await.map_err(|error| call.error(status(error)))?)
             }
-            Some(Verb::PoolWatch | Verb::FeedPosition | Verb::WatchSession) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
+            Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
                 matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)
             }) => None,
@@ -1037,7 +1037,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if watch_session {
             return self.adapter_watch_session(call, first, requests);
         }
-        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
+        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
             | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes))
         {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;

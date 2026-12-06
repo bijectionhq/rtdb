@@ -12,10 +12,12 @@ use crate::scoped_head::{HeadObservation, decode, read_error};
 
 mod merge;
 mod publication;
+mod replay;
 mod summary;
 
 pub use publication::repair_prefix;
 pub(crate) use publication::PublicationId;
+pub use replay::{HeadReplayCursor, HeadReplayPage};
 use merge::{Folded, Join, read_pair};
 pub use merge::merge_repair_prefix;
 use publication::{BATCH_SIZE, Batch};
@@ -25,7 +27,7 @@ use summary::valid_summary_cursor;
 pub mod notifier;
 use notifier::FeedNotifier;
 
-const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v5\0";
+const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v6\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
 const DUE_TAG: &[u8] = b"rtdb/due/v3\0";
@@ -44,6 +46,7 @@ pub trait FeedRegisters: RegisterStore {
     fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, Result<TaggedSummary, RegisterError>>;
     fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), RegisterError>>;
     fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>>;
+    fn list_heads<'a>(&'a self, prefix: &'a str, after: &'a str, limit: usize) -> BoxFuture<'a, Result<Vec<String>, RegisterError>>;
 }
 
 pub struct HeadFeed(Arc<dyn FeedRegisters>, Arc<FeedNotifier>);
@@ -688,7 +691,9 @@ mod tests {
         objects: Mutex<BTreeMap<String, (Bytes, Tag)>>,
         reads: Mutex<Vec<String>>,
         conditional_reads: Mutex<Vec<(String, Tag)>>,
+        lists: Mutex<Vec<(String, String)>>,
         fail_append: AtomicBool,
+        fail_current: AtomicBool,
         fail_head: AtomicBool,
         fail_summary: AtomicBool,
         lose_head_reply: AtomicBool,
@@ -710,6 +715,9 @@ mod tests {
                 if key.starts_with("headfeed/") && self.fail_append.swap(false, Ordering::SeqCst) {
                     return Err(RegisterError::Busy);
                 }
+                if key.starts_with("headfeed-current/") && self.fail_current.swap(false, Ordering::SeqCst) {
+                    return Err(RegisterError::Busy);
+                }
                 if key.starts_with("headfeed-summary/pool/current/") && self.fail_summary.swap(false, Ordering::SeqCst) {
                     return Err(RegisterError::Busy);
                 }
@@ -728,6 +736,15 @@ mod tests {
 
     impl FeedRegisters for Registers {
         fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
+
+        fn list_heads<'a>(&'a self, prefix: &'a str, after: &'a str, limit: usize) -> BoxFuture<'a, Result<Vec<String>, RegisterError>> {
+            use std::ops::Bound::{Excluded, Unbounded};
+            Box::pin(async move {
+                self.lists.lock().unwrap().push((prefix.to_owned(), after.to_owned()));
+                Ok(self.objects.lock().unwrap().range((Excluded(after.to_owned()), Unbounded))
+                    .take_while(|(name, _)| name.starts_with(prefix)).take(limit).map(|(name, _)| name.clone()).collect())
+            })
+        }
 
         fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, Result<TaggedSummary, RegisterError>> {
             Box::pin(async move {
@@ -881,6 +898,90 @@ mod tests {
         let pages = feed.pages(&scope, &[span(b"a", b"b")], &BTreeMap::new(), 4).await.unwrap();
         let versions = pages[0].entries.iter().map(|event| event.head.as_ref().unwrap().head.version.0).collect::<Vec<_>>();
         assert_eq!(versions, [1, 2]);
+        let replay = feed.replay_heads(&scope, &span(b"a", b"b"), None, 4).await.unwrap();
+        assert_eq!(replay.heads.len(), 1);
+        assert_eq!(replay.heads[0].head.as_ref().unwrap().head.version, HeadVersion(2));
+    }
+
+    #[tokio::test]
+    async fn head_replay_seeks_the_interval_and_resumes_shared_keys_after_feed_retirement() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((feed.clone(), Arc::new(|| 1000)));
+        let scope = scope();
+        for (database, key) in [(1, b"a".as_slice()), (2, b"aa"), (3, b"aa"), (4, b"aaa"), (5, b"ab"), (6, b"b")] {
+            let created = head(&scope, database, key, 1);
+            registers.put(&head_key(&created.db), created.bytes().into(), Condition::Absent).await.unwrap();
+        }
+        let terminal = HeadRecord {
+            head: Head::End {
+                end: Lsn(0), chain: EMPTY_CHAIN, root: None, basis: RootBasis::Empty, last_masking: Lsn(0),
+                cause: logkeeper_contract::EndCause::Moved { to: (PoolId::new("other").unwrap(), DbId(10)) },
+            },
+            ..head(&scope, 3, b"aa", 2)
+        };
+        let key = head_key(&terminal.db);
+        let (_, tag) = registers.get(&key).await.unwrap().unwrap();
+        registers.put(&key, terminal.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        raw.objects.lock().unwrap().retain(|key, _| !(key.starts_with("headfeed/") || key.starts_with("head/")));
+        raw.reads.lock().unwrap().clear();
+
+        let interval = span(b"aa", b"ab");
+        let first = feed.replay_heads(&scope, &interval, None, 1).await.unwrap();
+        assert!(first.more);
+        assert_eq!(first.heads.len(), 1);
+        assert_eq!((first.heads[0].db.db, first.heads[0].feed_key.as_ref()), (DbId(2), b"aa".as_slice()));
+        let after = HeadReplayCursor { database: first.heads[0].db.db, feed_key: first.heads[0].feed_key.clone() };
+        let remaining = HeadFeed::new(raw.clone()).replay_heads(&scope, &interval, Some(&after), 2).await.unwrap();
+        assert!(!remaining.more);
+        assert_eq!(remaining.heads.iter().map(|entry| (entry.db.db, entry.feed_key.as_ref())).collect::<Vec<_>>(),
+            [(DbId(3), b"aa".as_slice()), (DbId(4), b"aaa".as_slice())]);
+        assert_eq!(remaining.heads[0].kind, ChangeKind::Moved);
+        assert_eq!(remaining.heads[0].head.as_ref().unwrap().head.value, terminal.head);
+        assert!(raw.reads.lock().unwrap().iter().all(|key| key == "headfeed-state/pool/61"
+            || key.starts_with("headfeed-current/pool/61/6161")));
+        assert_eq!(*raw.lists.lock().unwrap(), [
+            (String::from("headfeed-current/pool/61/"), String::from("headfeed-current/pool/61/6161")),
+            (String::from("headfeed-current/pool/61/"), String::from("headfeed-current/pool/61/6161-00000000000000000000000000000002")),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn head_replay_recovers_a_failed_index_write_before_exposing_the_feed_tail() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((feed.clone(), Arc::new(|| 1000)));
+        let scope = scope();
+        let created = head(&scope, 1, b"a", 1);
+        let interval = span(b"a", b"b");
+        raw.fail_current.store(true, Ordering::SeqCst);
+        assert_eq!(registers.put(&head_key(&created.db), created.bytes().into(), Condition::Absent).await, Err(RegisterError::Ambiguous));
+        assert!(feed.tails(&scope, std::slice::from_ref(&interval)).await.unwrap().iter().all(|(_, tail)| *tail == 0));
+
+        let reopened = HeadFeed::new(raw.clone());
+        repair(&reopened, &raw, &scope).await.unwrap();
+        let page = reopened.replay_heads(&scope, &interval, None, 1).await.unwrap();
+        assert_eq!(page.heads.len(), 1);
+        assert_eq!(page.heads[0].db, created.db);
+        assert!(!page.more);
+        assert!(reopened.tails(&scope, &[interval]).await.unwrap().contains(&("61".into(), 1)));
+    }
+
+    #[tokio::test]
+    async fn head_replay_refuses_a_shard_that_predates_the_index() {
+        let raw = Arc::new(Registers::default());
+        let scope = scope();
+        let mut legacy = State { tail: 1, ..State::default() }.bytes().unwrap().to_vec();
+        legacy[..STATE_TAG.len()].copy_from_slice(b"rtdb/headfeed-state/v5\0");
+        raw.put(&state_key(&scope.pool, "61"), legacy.into(), Condition::Absent).await.unwrap();
+        let feed = HeadFeed::new(raw.clone());
+        assert!(matches!(feed.replay_heads(&scope, &span(b"a", b"b"), None, 1).await, Err(HeadFeedError::Retired)));
+        assert!(raw.lists.lock().unwrap().is_empty());
+        let empty = feed.replay_heads(&scope, &span(b"b", b"c"), None, 1).await.unwrap();
+        assert!(empty.heads.is_empty());
+        assert!(!empty.more);
     }
 
     #[tokio::test]

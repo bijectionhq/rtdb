@@ -175,6 +175,14 @@ impl HeadsBackend for BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
+    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Reply<proto::PoolHeadReplayPage> {
+        if self.writer_epoch.is_some() {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        watch.replay_heads(&self.heads, &self.principal, request).await
+    }
+
     async fn subscribe_feed(
         &self, selection: proto::PoolWatchRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Reply<crate::protocol::PoolFeedSubscription> {

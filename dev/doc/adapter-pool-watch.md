@@ -83,6 +83,27 @@ Each node opens one shared notification stream for a shard while it has watchers
 The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
 
 
+## Current-head replay
+
+Use the unary `rtdb.adapter.v1.pool_head_replay` exchange to select database evidence for one half-open feed-key interval.
+The exchange takes the same certificate-bound interval capability as pool watch.
+Sample `feed_position` before the walk and resume the live feed from the sampled positions after verifying the selected evidence.
+An initial walk supplies the interval alone.
+A repair can supply the held `after` position and sampled `through` position for exactly that interval, plus the keeper floor being repaired when applicable.
+Pass the same selection and positions with every continuation.
+
+The head-feed roots index the latest published head for each database, including terminal heads.
+Entries are ordered by feed key and database ID, so a page can end between two databases with the same feed key.
+The continuation resumes strictly after the last returned entry.
+The read visits intersecting index roots and their matching heads, with no keeper queries or database wake.
+It can select a database whose writer advanced without a public head transition, because the indexed head stays eligible until the walk visits it.
+
+The returned heads select addressed `heads` and `seals_after` reads.
+The supplied positions pin the recovery boundary while individual heads are read at their current versions.
+After a keeper gap, keep every other source and interval position and advance the affected keeper only after verifying the interval's evidence.
+`complete` means the interval walk is finished.
+`pool_head_replay_history_lost` carries the affected interval, any supplied keeper floor, and the sampled position when the index cannot serve the selection.
+
 ## Signed batch history
 
 `rtdb.adapter.v1.seals_after` takes a database ID, an exclusive starting anchor, and an upper cut for the same database.

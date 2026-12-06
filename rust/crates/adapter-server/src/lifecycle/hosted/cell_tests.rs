@@ -658,6 +658,10 @@ async fn a_fired_deadline_publishes_due_without_waking_and_its_role_can_be_reuse
     impl FeedRegisters for Feed {
         fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
 
+        fn list_heads<'a>(&'a self, _: &'a str, _: &'a str, _: usize) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+            panic!("firing a deadline does not list current heads")
+        }
+
         fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a KeeperTag) -> BoxFuture<'a, Result<rtdb_log::head_feed::TaggedSummary, RegisterError>> {
             use rtdb_log::head_feed::TaggedSummary;
             Box::pin(async move {
