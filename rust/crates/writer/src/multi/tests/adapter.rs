@@ -523,6 +523,26 @@ async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_ser
 }
 
 #[tokio::test]
+async fn home_appends_a_place_and_its_head_folds_the_placement_map() {
+    use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+    use rtdb_value::id::Place;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writer_epoch = writer.authority().unwrap();
+    assert!(writer.head().meta.shard_placement().is_absent(), "a database of one shard has no placement");
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    let place = Record::Shard(ShardRecord::Place { places, shard: ShardId(1), epoch: 1 });
+    let at = writer.writes().append_group(writer_epoch, vec![place]).await.unwrap();
+    let placement = writer.head().meta.shard_placement().clone();
+    assert_eq!(placement.version(), at.0, "the map's version is the Place's, at offset 0");
+    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
+    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).epoch, Some(1));
+    assert_eq!(placement.owner(Place::Home).shard, ShardId::HOME);
+    writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_submit_and_a_read_at_its_cut_get_the_exact_seal_of_its_batch_while_the_tip_seal_covers_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

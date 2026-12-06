@@ -22,7 +22,7 @@ use rtdb_log::SegmentLogError;
 use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_log::segment_log::Epoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
-use rtdb_format::{PublishRecord, log_record::Record};
+use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
@@ -2320,8 +2320,11 @@ impl Writes<'_> {
 
     fn reserve_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Append> {
         self.database.authority()?;
-        // Refused before a position is reserved for it: a database of one stream writes no reserved shard record.
-        if let Record::Shard(record) = &record {
+        // Refused before a position is reserved for it: a database of one stream writes no reserved shard record but
+        // home's `Place`, which a split or a shard's failover appends (SHARD-v1 §9).
+        if let Record::Shard(record) = &record
+            && !matches!(record, ShardRecord::Place { .. })
+        {
             return Err(record.unsupported());
         }
         let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
@@ -2354,7 +2357,9 @@ impl Writes<'_> {
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: WriterEpoch, records: Vec<Record>) -> Result<Lsn> {
-        if let Some(Record::Shard(record)) = records.iter().find(|record| matches!(record, Record::Shard(_))) {
+        if let Some(Record::Shard(record)) = records.iter()
+            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. })))
+        {
             return Err(record.unsupported());
         }
         let mut writes = Vec::with_capacity(records.len());
@@ -2490,6 +2495,9 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
             after: after.map(|after| after.0),
         }),
         Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),
+        Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
+            Some(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, position))
+        }
         _ => None,
     }
 }

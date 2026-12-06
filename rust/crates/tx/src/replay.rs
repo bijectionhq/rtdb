@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
 
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_store::read::KeyRange;
@@ -686,8 +686,11 @@ impl Committed {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
-        // Refused before its header's witness folds, so a refused record leaves the replay as it was.
-        if let Record::Shard(record) = &entry.record {
+        // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
+        // into the placement map, which a database of one shard never writes (SHARD-v1 §9).
+        if let Record::Shard(record) = &entry.record
+            && !matches!(record, ShardRecord::Place { .. })
+        {
             return Err(record.unsupported());
         }
         self.read_stream(lsn, &entry.coordinates)?;
@@ -800,6 +803,12 @@ impl Committed {
             Record::HistoryPinReleased { name } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::ReleasePin { name: name.clone() })?;
+                }
+            }
+            Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
+                if !self.rooted(lsn)? {
+                    let at = self.stream.version(lsn)?.0;
+                    self.transactions.fold_control(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, at))?;
                 }
             }
             Record::Shard(record) => return Err(record.unsupported()),

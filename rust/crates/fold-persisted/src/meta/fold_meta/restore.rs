@@ -101,6 +101,7 @@ impl FoldMeta {
             format_floor,
             erasure,
             source,
+            shard_placement,
             limits,
             read_masks: _,
         } = pinned;
@@ -137,6 +138,7 @@ impl FoldMeta {
             source,
             limits,
             read_masks: super::ReadMaskMemo::default(),
+            shard_placement,
         })
     }
 }

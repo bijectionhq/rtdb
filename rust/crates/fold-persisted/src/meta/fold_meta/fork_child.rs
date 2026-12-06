@@ -80,6 +80,7 @@ impl FoldMeta {
             format_floor: FormatFloor(format_floor), // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
             source, // (1): its owner stays the parent, so the child runs none of it
+            shard_placement: _, // (2): the child is born at one shard (SHARD-v1 §8)
             limits: _, // (2)
             read_masks: _, // (2)
         } = parent;

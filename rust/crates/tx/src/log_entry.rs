@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
@@ -165,6 +165,8 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
         Record::Commissioned | Record::Beacon => false,
+        // A placement moves who writes a place, never a version a cut reads.
+        Record::Shard(ShardRecord::Place { .. }) => false,
         // A database of one stream never appends one, so its masking class is never asked for.
         Record::Shard(record) => return Err(record.unsupported()),
     })
@@ -198,6 +200,7 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
         FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
         FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::UnbindSource => false,
+        FoldMetaEffect::PlaceShard { .. } => false,
     }
 }
 
@@ -215,6 +218,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
+        Record::Shard(ShardRecord::Place { .. }) => true,
         Record::Shard(record) => return Err(record.unsupported()),
     })
 }
@@ -299,6 +303,14 @@ mod tests {
         assert!(masking(&settle, Some(&[Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })][..])).unwrap());
         assert_eq!(masking(&settle, None).unwrap_err().code, "rtdb/log-settle-unclassified");
         assert!(!masking(&Record::Refuse { tx: Version(1) }, None).unwrap());
+    }
+
+    #[test]
+    fn a_place_is_classified_unmasking_and_committing_beyond_erasure() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1 });
+        assert!(!masking(&place, None).unwrap());
+        assert!(commits_beyond_erasure(&place).unwrap());
     }
 
     #[test]

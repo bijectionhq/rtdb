@@ -27,6 +27,7 @@ mod retention;
 mod group_counts;
 mod schema;
 mod scoped_hold;
+mod shard_placement;
 mod source;
 mod store_fence;
 mod store_floor;
@@ -39,6 +40,7 @@ pub use fork_child::fork_depth_overflow;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
+pub use shard_placement::{Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, place_effect};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyInventory};
@@ -381,6 +383,9 @@ pub enum FoldMetaEffect {
     Witnessed { lo: Timestamp },
     /// Stops the database's external source.
     UnbindSource,
+    /// A `Place` record at version `at`: from it, `places` belong to the shard numbered `shard` under `epoch`
+    /// (SHARD-v1 §9, V9); logged, never in a transaction.
+    PlaceShard { places: Vec<PlacedRange>, shard: u32, epoch: u64, at: u64 },
 }
 
 impl FoldMetaEffect {
@@ -488,6 +493,7 @@ pub struct FoldMeta {
     format_floor: FormatFloor,
     erasure: Erasure,
     source: Source,
+    shard_placement: ShardPlacement,
     #[serde(skip)]
     limits: FoldMetaLimits,
     #[serde(skip)]
@@ -548,19 +554,21 @@ struct FoldMetaWire {
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     source_reinstated: Map<(TableRef, Iid), BTreeSet<EraseRef>>,
     changed_catalog: Option<Basis>,
+    #[serde(default, skip_serializing_if = "ShardPlacement::is_absent")]
+    shard_placement: ShardPlacement,
 }
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, .. } = meta;
-        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog }
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, .. } = meta;
+        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement }
     }
 }
 
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
-        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
-        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, limits: Default::default(), read_masks: Default::default() }
+        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement } = wire;
+        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, limits: Default::default(), read_masks: Default::default() }
     }
 }
 
@@ -594,6 +602,7 @@ impl FoldMeta {
             definitions: Definitions::default(), custody: Custody::default(),
             retention: Retention::default(),
             format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
+            shard_placement: ShardPlacement::default(),
             limits: FoldMetaLimits::default(), read_masks: ReadMaskMemo::default(),
         }
     }
@@ -635,6 +644,9 @@ impl FoldMeta {
     pub(crate) fn source(&self) -> &Source { &self.source }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
+
+    /// The placement map (SHARD-v1 §1), absent in a database of one shard.
+    pub fn shard_placement(&self) -> &ShardPlacement { &self.shard_placement }
 
     /// This fold, marked as the successor of `lost`'s declared loss.
     pub fn succeeding_loss(mut self, lost: [u8; 16]) -> Self {
@@ -749,6 +761,9 @@ impl FoldMeta {
             FoldMetaEffect::BindSource { binding, cursor } => self.source.bind(binding, cursor, head)?,
             FoldMetaEffect::AdvanceSource { bound_at, end, reinstated } => self.source.advance(own, bound_at, end, reinstated)?,
             FoldMetaEffect::UnbindSource => self.source.unbind(own)?,
+            FoldMetaEffect::PlaceShard { places, shard, epoch, at } => {
+                self.shard_placement.place(&places, rtdb_format::log_record::shard::ShardId(shard), epoch, at)?;
+            }
         }
         Ok(())
     }
