@@ -20,6 +20,12 @@
       "require": {
         "the fired slot is included in the prepared index roots": "let Some\\(slot\\) = slots\\.fire\\(role, event_id, witnessed_millis\\) else \\{ return Ok\\(None\\) \\};\\s+let roots = self\\.stage_rows\\(roots, BTreeMap::from\\(\\[\\(row\\.clone\\(\\), slots\\)\\]\\)\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": ["rust/crates/log/src/scoped_head.rs"],
+      "require": {
+        "the row due notice shares the fired roots' head CAS": "let event = fire\\.as_ref\\(\\)\\.map\\(\\|detail\\| \\(ChangeKind::RowDue, detail\\.as_slice\\(\\)\\)\\);\\s+return self\\.write_head\\(\\&next, key, annex, condition, prior\\.as_deref\\(\\), event\\)\\.await;"
+      }
     }
   ]
 }

@@ -7,7 +7,7 @@ use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord
 use crate::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
 use uuid::Uuid;
 
-use crate::head_feed::{ChangeKind, HeadFeed, PublicationId};
+use crate::head_feed::{ChangeKind, HeadFeed, PublicationId, RowDueNotice};
 use crate::restorable_floor::RestorableFloor;
 
 const TAG: &[u8] = b"rtdb/head-scope/v9\0";
@@ -87,6 +87,7 @@ tokio::task_local! {
     pub(crate) static ROLLING_FROM: SegmentId;
     pub(crate) static PARK_CUT: (DbRef, HeadVersion, Lsn, RecordedCut);
     pub(crate) static ADOPT: AdoptedHead;
+    pub(crate) static ROW_DUE: (DbRef, HeadVersion, RowDueNotice);
     static SEAL_READ_HEAD: ObservedRegister;
 }
 
@@ -755,7 +756,11 @@ impl RegisterStore for ScopedHeadRegisters {
                     return Err(RegisterError::Busy);
                 }
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);
-                return self.write_head(&next, key, annex, condition, prior.as_deref(), None).await;
+                let fire = ROW_DUE.try_with(|(db, expected, notice)| {
+                    (*db == next.db && *expected == current.version).then(|| notice.bytes())
+                }).ok().flatten();
+                let event = fire.as_ref().map(|detail| (ChangeKind::RowDue, detail.as_slice()));
+                return self.write_head(&next, key, annex, condition, prior.as_deref(), event).await;
             }
             let cut = self.cut(&next, before.as_ref()).await?;
             if let Some((turn, prior)) = turn.zip(prior.as_deref()) {

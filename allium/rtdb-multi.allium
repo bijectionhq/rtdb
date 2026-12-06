@@ -1826,10 +1826,11 @@ rule PublishRowDeadlineIndexRoots {
 rule FireRowDeadlineSlot {
     -- Each row counts its armed and fired slots against its own eight-role limit.
     -- Firing compares the invitation to the current armed event identity and keeps the slot pending at witnessed time.
+    -- The same head CAS publishes a repairable row-feed notice for the pending identity.
     -- Row deletion, a re-arm, or cancellation naming the current event identity removes the fired index entry.
     when: RowDeadlineFiringRequested(database, row, role, event_id)
     requires: CurrentArmedRowDeadline(database, row, role, event_id) and DeadlineWitnessed(database, row, role)
-    ensures: RowDeadlineFiredPending(database, row, role, event_id)
+    ensures: RowDeadlineFiredPending(database, row, role, event_id) and RowDueNoticePublished(database, event_id)
 }
 
 rule RetireRowDeadlineIndexes {

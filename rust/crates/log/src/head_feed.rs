@@ -57,14 +57,14 @@ pub struct HeadFeed(Arc<dyn FeedRegisters>, Arc<FeedNotifier>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum ChangeKind { Created = 1, Forked, Parked, Woken, Restored, Dropped, Lost, Moved, Suspended, Resumed, Continued, Due, RootsRotated, Split }
+pub enum ChangeKind { Created = 1, Forked, Parked, Woken, Restored, Dropped, Lost, Moved, Suspended, Resumed, Continued, Due, RootsRotated, Split, RowDue }
 
 impl ChangeKind {
     fn decode(value: u8) -> Option<Self> {
         use ChangeKind::*;
         Some(match value {
             1 => Created, 2 => Forked, 3 => Parked, 4 => Woken, 5 => Restored, 6 => Dropped,
-            7 => Lost, 8 => Moved, 9 => Suspended, 10 => Resumed, 11 => Continued, 12 => Due, 13 => RootsRotated, 14 => Split, _ => return None,
+            7 => Lost, 8 => Moved, 9 => Suspended, 10 => Resumed, 11 => Continued, 12 => Due, 13 => RootsRotated, 14 => Split, 15 => RowDue, _ => return None,
         })
     }
 
@@ -99,6 +99,30 @@ pub struct DeadlineDue {
     pub role: String,
     pub at: i64,
     pub token: Uuid,
+}
+
+const ROW_DUE_TAG: &[u8] = b"rtdb/row-due/v1\0";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RowDueNotice {
+    pub fired_at_millis: i64,
+    pub event_id: Uuid,
+}
+
+impl RowDueNotice {
+    pub fn valid(self) -> bool { self.fired_at_millis >= 0 && !self.event_id.is_nil() }
+
+    pub(crate) fn bytes(self) -> Vec<u8> {
+        [ROW_DUE_TAG, self.fired_at_millis.to_be_bytes().as_slice(), self.event_id.as_bytes()].concat()
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let mut bytes = bytes.strip_prefix(ROW_DUE_TAG)?;
+        let fired_at_millis = i64::from_be_bytes(take_num(&mut bytes)?);
+        let event_id = Uuid::from_bytes(take_num(&mut bytes)?);
+        let notice = Self { fired_at_millis, event_id };
+        (bytes.is_empty() && notice.valid()).then_some(notice)
+    }
 }
 
 impl DeadlineDue {
@@ -906,6 +930,54 @@ mod tests {
         let idle = feed.pages(&scope, &intervals, &positions, 1).await.unwrap();
         assert!(idle.iter().all(|page| page.entries.is_empty()));
         assert!(raw.reads.lock().unwrap().iter().all(|read| read.starts_with("headfeed-state/") || read.starts_with("headfeed-summary/")));
+    }
+
+    #[tokio::test]
+    async fn a_crash_after_a_row_due_cas_leaves_the_fired_root_and_repairs_the_same_notice() {
+        use crate::{deadline::{RowDeadlineHead, RowDeadlineRoots}, head_annex::HeadAnnex, scoped_head::ROW_DUE};
+
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
+        let scope = scope();
+        let mut initial = head(&scope, 1, b"a", 1);
+        let armed = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
+        initial.annex = HeadAnnex { row_deadlines: armed, ..HeadAnnex::default() }.encode();
+        let key = head_key(&initial.db);
+        let tag = registers.put(&key, initial.bytes().into(), Condition::Absent).await.unwrap();
+
+        let pending = RowDeadlineRoots { slots: Some([2; 32]), fired: Some([3; 32]) };
+        let next = HeadRecord {
+            version: HeadVersion(2),
+            annex: HeadAnnex { row_deadlines: pending, ..HeadAnnex::default() }.encode(),
+            ..initial.clone()
+        };
+        let notice = RowDueNotice { fired_at_millis: 20, event_id: Uuid::from_u128(42) };
+        raw.fail_append.store(true, Ordering::SeqCst);
+        let result = ROW_DUE.scope((initial.db.clone(), initial.version, notice),
+            registers.put(&key, next.bytes().into(), Condition::Matches(tag))).await;
+        assert_eq!(result, Err(RegisterError::Ambiguous));
+
+        let cold = ScopedHeadRegisters::new(raw.clone());
+        let observed = cold.read(&initial.db).await.unwrap().head;
+        assert_eq!(RowDeadlineHead::from_head(&observed), Ok(RowDeadlineHead::Open(pending)));
+        let recovered = HeadFeed::new(raw.clone());
+        repair(&recovered, &raw, &scope).await.unwrap();
+        repair(&recovered, &raw, &scope).await.unwrap();
+        let range = span(b"a", b"b");
+        let pages = recovered.pages(&scope, std::slice::from_ref(&range), &BTreeMap::new(), 4).await.unwrap();
+        let notices = pages.iter().flat_map(|page| &page.entries).filter(|entry| entry.kind == ChangeKind::RowDue).collect::<Vec<_>>();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(RowDueNotice::decode(&notices[0].detail), Some(notice));
+        let heads = recovered.snapshot_heads(&scope, &range, None, 4).await.unwrap().heads;
+        assert_eq!(heads[0].kind, ChangeKind::Created);
+    }
+
+    #[test]
+    fn a_row_due_notice_refuses_a_named_deadline_encoding() {
+        let bytes = DeadlineDue { role: "expire".into(), at: 1, token: Uuid::from_u128(1) }.bytes().unwrap();
+        assert_eq!(RowDueNotice::decode(&bytes), None);
     }
 
     #[tokio::test]

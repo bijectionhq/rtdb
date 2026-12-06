@@ -1,6 +1,6 @@
 use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Refusal, Versioned, WriteResult};
 
-use crate::{DatabaseLog, head_annex::HeadAnnex};
+use crate::{DatabaseLog, head_annex::HeadAnnex, head_feed::RowDueNotice, scoped_head::ROW_DUE};
 
 pub mod row;
 
@@ -71,6 +71,23 @@ impl DatabaseLog {
         if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
         annex.row_deadlines = next;
         self.heads.set_annex(&self.db, observed.version, annex.encode()).await
+    }
+
+    /// Commits the firing and its repairable row-feed notice through the same head CAS.
+    pub async fn publish_row_deadline_fire(
+        &self, observed: Versioned<Head>, next: RowDeadlineRoots, notice: RowDueNotice,
+    ) -> WriteResult<Versioned<Head>> {
+        if self.scoped_heads.as_ref().and_then(|registers| registers.head_feed()).is_none() {
+            return Err(Refusal::Unreachable.into());
+        }
+        if matches!(observed.value, Head::End { .. }) {
+            return Err(Refusal::Ended { current: Box::new(observed) }.into());
+        }
+        let current = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?.row_deadlines;
+        if next.fired.is_none() || next.fired == current.fired || next.slots == current.slots || !notice.valid() {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        ROW_DUE.scope((self.db.clone(), observed.version, notice), self.compare_row_deadline_roots(observed, next)).await
     }
 
     /// Reserves the exact frame that decides a row-deadline edit before sending it to the keepers.

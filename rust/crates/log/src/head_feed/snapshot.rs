@@ -51,7 +51,8 @@ impl<'a> Current<'a> {
 
 impl HeadFeed {
     pub(super) async fn index_head(&self, pool: &PoolId, shard: &str, sequence: u64, entry: &Bytes) -> Result<(), RegisterError> {
-        let FeedEntry { database, key: feed_key, head, .. } = FeedEntry::decode(entry).ok_or_else(corrupted)?;
+        let FeedEntry { database, key: feed_key, head, kind, .. } = FeedEntry::decode(entry).ok_or_else(corrupted)?;
+        if kind == ChangeKind::RowDue { return Ok(()); }
         let (record, _, _, _, _) = decode(head).ok_or_else(corrupted)?;
         let &root = feed_key.first().ok_or_else(corrupted)?;
         let name = slot(&prefix(pool, root), feed_key, database);

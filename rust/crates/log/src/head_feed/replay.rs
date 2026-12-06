@@ -174,7 +174,7 @@ impl HeadFeed {
                 if entry.key.is_empty() || entry.key.len() > MAX_FEED_KEY || !in_shard(entry.key, shard) {
                     return Err(lost());
                 }
-                if !interval.contains(entry.key) || entry.kind == ChangeKind::Due { continue; }
+                if !interval.contains(entry.key) || matches!(entry.kind, ChangeKind::Due | ChangeKind::RowDue) { continue; }
                 if changes.len() == limit { return Ok(HeadReplayPage { changes, more: true }); }
                 let change = decode_change(scope, shard, sequence, &bytes).map_err(|_| lost())?;
                 changes.push((HeadReplayPoint { fragment: index, sequence }, change));

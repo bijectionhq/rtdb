@@ -141,10 +141,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_pool_head_replay_cannot_drop_replaced_writer_transitions(self):
-        selection = "if !interval.contains(entry.key) || entry.kind == ChangeKind::Due { continue; }"
+        selection = "if !interval.contains(entry.key) || matches!(entry.kind, ChangeKind::Due | ChangeKind::RowDue) { continue; }"
         self.check_rejected_replacements(
             "pool-head-replay", "every selected head or lifecycle transition reaches the replay page",
-            selection, (selection.replace("ChangeKind::Due", "ChangeKind::Due || entry.kind == ChangeKind::Continued"),),
+            selection, (selection.replace("ChangeKind::Due |", "ChangeKind::Due | ChangeKind::Continued |"),),
         )
 
     def test_pool_head_replay_cannot_treat_history_loss_as_a_proven_empty_span(self):
@@ -2282,6 +2282,12 @@ class ShellTests(unittest.TestCase):
             "the fired slot is included in the prepared index roots",
             "self.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await?",
             ("self.stage_rows(roots, BTreeMap::from([(row.clone(), Slots::default())])).await?",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "the row due notice shares the fired roots' head CAS",
+            "let event = fire.as_ref().map(|detail| (ChangeKind::RowDue, detail.as_slice()));",
+            ("let event = None;",),
         )
 
     def test_row_prefix_feed_cannot_skip_or_reorder_custody_and_erase_masking(self):

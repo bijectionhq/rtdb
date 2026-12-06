@@ -321,6 +321,7 @@ impl PoolWatch {
         let mut scope = state.head.as_ref().and_then(|head| head.scope.clone());
         match entry {
             Entry::Head(change) => {
+                if change.kind == ChangeKind::RowDue { return Ok(Applied::Consumed); }
                 let (mut event, latest) = self.lifecycle(log, change, &id)?;
                 if let Some(proto::pool_watch_lifecycle::Detail::Due(due)) = &mut event.detail {
                     let certificate = grant.client_certificate().ok_or(Reason::Forbidden(Empty {}))?;
