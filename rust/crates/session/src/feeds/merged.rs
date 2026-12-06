@@ -1,0 +1,184 @@
+//! The change feed of a database of several shards (SHARD-v1 §4, §7): a k-way merge of its streams' feeds by version.
+//!
+//! - Each stream reads its own applied batches and its own `rtdb$batches`, which is stream-local; the feed unions them.
+//! - A version two streams both hold (a cross-shard version, §6) is emitted once, as one group.
+//! - Progress is the minimum completeness of the merged streams: the feed passes no version a stream may still write
+//!   below.
+//! - Cursors are versions, so a feed resumes across a split: a stream contributes only the versions it owns, above the
+//!   version it was born at, and a receiver's adopted tail is never emitted twice.
+//!
+//! A database of one shard reads one stream, which is [`change_page`] itself.
+
+use std::collections::{BTreeSet, BinaryHeap};
+
+use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::WireBasis as Basis};
+
+use super::feed::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, change_page};
+
+/// One stream of a merged feed.
+pub struct StreamFeed<'a> {
+    /// The stream's head and files: its batches, its `rtdb$batches` and its before images.
+    pub source: ChangeSource<'a>,
+    /// The version the stream was born at: it contributes only versions above it (0 for home). A split's receiver is
+    /// born at its `Place`, so the giver's tail it adopted is the giver's to emit.
+    pub born: u64,
+    /// The version the stream is complete through (V5), which its head has applied: no frame of it at or below this
+    /// lands later, and every one is in `source`.
+    pub complete: u64,
+}
+
+/// Merges `streams`, each ascending by version, into one ascending sequence, with every version two streams both hold
+/// emitted once, holding each stream's item in stream order.
+pub fn merge_by_version<T>(streams: Vec<Vec<(u64, T)>>) -> Vec<(u64, Vec<T>)> {
+    struct Next(u64, usize);
+    impl PartialEq for Next { fn eq(&self, other: &Self) -> bool { (self.0, self.1) == (other.0, other.1) } }
+    impl Eq for Next {}
+    impl PartialOrd for Next { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }
+    // A min-heap on (version, stream).
+    impl Ord for Next { fn cmp(&self, other: &Self) -> std::cmp::Ordering { (other.0, other.1).cmp(&(self.0, self.1)) } }
+
+    let mut streams: Vec<std::iter::Peekable<std::vec::IntoIter<(u64, T)>>> =
+        streams.into_iter().map(|stream| stream.into_iter().peekable()).collect();
+    let mut heap: BinaryHeap<Next> = streams.iter_mut().enumerate()
+        .filter_map(|(index, stream)| stream.peek().map(|(version, _)| Next(*version, index))).collect();
+    let mut merged: Vec<(u64, Vec<T>)> = Vec::new();
+    while let Some(Next(version, index)) = heap.pop() {
+        let Some((_, item)) = streams[index].next() else { continue };
+        if let Some(next) = streams[index].peek() {
+            heap.push(Next(next.0, index));
+        }
+        match merged.last_mut() {
+            Some((last, items)) if *last == version => items.push(item),
+            _ => merged.push((version, vec![item])),
+        }
+    }
+    merged
+}
+
+/// The versions in `(after, upper]` each stream contributes: those above the stream's birth.
+pub fn owned_window(after: u64, upper: u64, born: u64) -> Option<(u64, u64)> {
+    let after = after.max(born);
+    (after < upper).then_some((after, upper))
+}
+
+/// A page of the feed of a database of several shards (SHARD-v1 §4). `streams[0]` is home's, whose database id the
+/// cursors name and whose head carries the restore boundaries (global records). One stream is [`change_page`].
+pub async fn merged_change_page(streams: &[StreamFeed<'_>], request: &Changes) -> Result<ChangePage> {
+    let home = match streams {
+        [] => return Err(Anomaly::incorrect("rtdb.shard/read-empty", "A feed reads at least one stream")),
+        [one] => {
+            let source = ChangeSource { head: one.source.head, storage: one.source.storage, memory: one.source.memory,
+                floor: one.source.floor, generation: one.source.generation };
+            return change_page(source, request).await;
+        }
+        [home, ..] => home,
+    };
+    let database_id = home.source.head.cut().basis.database_id();
+    let position = |basis: Basis| {
+        if basis.database_id() != database_id {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+        }
+        Ok(basis.position())
+    };
+    request.require_limit()?;
+    let after = request.after.map(position).transpose()?.unwrap_or(0);
+    if streams.iter().any(|stream| after < stream.source.floor) {
+        return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The changes cursor is below the retained floor"));
+    }
+    let until = request.until.map(position).transpose()?;
+    if until.is_some_and(|until| until < after) {
+        return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
+    }
+    // Progress: no stream may still write at or below it.
+    let head = streams.iter().map(|stream| stream.complete).min().unwrap_or(0);
+    if after > head {
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis is not complete on every shard"));
+    }
+    let bound = FeedHistory::from_head(home.source.head).bound(after, until.unwrap_or(u64::MAX).min(head))?;
+    let upper = bound.through;
+    let mut read = Vec::with_capacity(streams.len());
+    for (index, stream) in streams.iter().enumerate() {
+        let Some((from, to)) = owned_window(after, upper, stream.born) else {
+            read.push(Vec::new());
+            continue;
+        };
+        let batches = stream.source.batches(&request.tables, from, to).await?;
+        read.push(batches.into_iter().map(|batch| (batch.cut.basis.position(), (index, batch))).collect());
+    }
+    let merged = merge_by_version::<(usize, AppliedBatch)>(read);
+    let descending = request.order == ChangeOrder::Descending;
+    let order: Box<dyn Iterator<Item = &(u64, Vec<(usize, AppliedBatch)>)> + Send> =
+        if descending { Box::new(merged.iter().rev()) } else { Box::new(merged.iter()) };
+    let mut page = Vec::new();
+    let mut next = None;
+    for (version, parts) in order {
+        if page.len() == request.limit {
+            next = Some(*version);
+            break;
+        }
+        let mut rows = Vec::new();
+        for (index, batch) in parts {
+            let source = &streams[*index].source;
+            let before = source.storage.point_histories(
+                source.head, batch.previous, batch.writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+                CHANGE_IMAGE_READ_BYTES,
+            ).await?;
+            for write in &batch.writes {
+                let previous = before.point(&write.table, write.event.iid)?;
+                append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
+            }
+        }
+        let cut = parts.first().map(|(_, batch)| batch.cut)
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A merged version holds a batch"))?;
+        page.push(ChangeGroup { cut, rows });
+    }
+    let through = match (descending, next, page.last()) {
+        (true, Some(next), _) => next,
+        (false, Some(_), Some(group)) => group.cut.basis.position(),
+        (true, None, _) => after,
+        _ => upper.max(after),
+    };
+    Ok(ChangePage {
+        restored: bound.restored,
+        scoped_custody: None,
+        groups: page,
+        through: Basis::new(database_id, through),
+        complete: next.is_none() && until.is_none_or(|until| until <= head),
+        custody_groups: BTreeSet::new(),
+        key_generation: home.source.generation,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_feed_merges_its_streams_by_version_and_emits_a_version_two_streams_hold_once() {
+        let merged = merge_by_version(vec![vec![(1, 'a'), (4, 'a'), (6, 'a')], vec![(2, 'b'), (4, 'b')], vec![], vec![(3, 'c')]]);
+        assert_eq!(merged, vec![(1, vec!['a']), (2, vec!['b']), (3, vec!['c']), (4, vec!['a', 'b']), (6, vec!['a'])]);
+        assert_eq!(merge_by_version(vec![vec![(5, ())]]), vec![(5, vec![()])], "one stream is itself");
+    }
+
+    /// A feed read in pages over a split at version 6: the giver holds 3, 5 and 9; the receiver, born at the split,
+    /// adopted the giver's 5 and then wrote 7 and 10.
+    fn page(after: u64, upper: u64, limit: usize) -> Vec<u64> {
+        let streams = [(vec![3, 5, 9], 0), (vec![5, 7, 10], 6)];
+        let read = streams.iter().map(|(versions, born)| match owned_window(after, upper, *born) {
+            Some((from, to)) => versions.iter().filter(|version| from < **version && **version <= to).map(|version| (*version, ())).collect(),
+            None => Vec::new(),
+        }).collect();
+        merge_by_version(read).into_iter().map(|(version, _)| version).take(limit).collect()
+    }
+
+    #[test]
+    fn a_feed_resumes_across_a_split_from_a_version_cursor_and_never_emits_an_adopted_version_twice() {
+        assert_eq!(page(0, 10, 100), vec![3, 5, 7, 9, 10], "the adopted 5 is the giver's alone");
+        let first = page(0, 10, 2);
+        assert_eq!(first, vec![3, 5]);
+        let resumed = page(*first.last().unwrap(), 10, 100);
+        assert_eq!(resumed, vec![7, 9, 10], "the version cursor resumes on both sides of the split");
+        assert_eq!(page(4, 8, 100), vec![5, 7], "progress bounds the page: nothing above the minimum completeness");
+    }
+}
