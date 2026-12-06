@@ -122,7 +122,9 @@ enum Planned {
 impl ShardWriter {
     pub fn new(parts: ShardWriterParts) -> Result<Self> {
         let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through } = parts;
-        let progress = ShardProgress::new(Version(durable.cut().basis.position()));
+        let applied = Version(durable.cut().basis.position());
+        let progress = ShardProgress::new(applied);
+        progress.publish(durable.head(), applied);
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline: TransactPipeline::new(durable, BATCH)?,
@@ -548,10 +550,14 @@ impl ShardWriter {
     }
 
     /// The shard's `U` counts its live index once a batch is in it.
-    /// Its fresh reads see the head it applied.
+    /// Its fresh reads see the head it applied, and the serving layer the state it applied there.
+    /// The frames of its own stream that fold no batch, a global record on home's stream or a root's publication, move
+    /// the head too: the stream holds them, so the one reader rule's round finds the head at them.
     fn settle_live(&self) {
-        self.unpublished.set_live(self.pipeline.durable().head().live().live_batch_bytes());
-        self.progress.applied_through(Version(self.pipeline.durable().cut().basis.position()));
+        let durable = self.pipeline.durable();
+        self.unpublished.set_live(durable.head().live().live_batch_bytes());
+        let applied = Version(durable.cut().basis.position()).max(self.last_frame.map_or(Version(0), |(version, _)| version));
+        self.progress.publish(durable.head(), applied);
     }
 }
 

@@ -188,8 +188,9 @@ impl CatalogFlush {
             Ok((appended, (published, (root, image))))
         }).await?;
         let (root, image) = root;
-        writer.rebase(published)?;
+        // Noted first: the rebase publishes the head its fresh reads see, which the `RootPublish` moved.
         writer.note_frame(bound.through, bound.lsn);
+        writer.rebase(published)?;
         self.rooted(ShardId::HOME, image);
         let beacon = Version(bound.through.0 - 1);
         Ok(ShardRoot { shard: ShardId::HOME, places: vec![PlaceRange::Home], root, frontier: beacon, through: Lsn(bound.lsn.0 - 1) })

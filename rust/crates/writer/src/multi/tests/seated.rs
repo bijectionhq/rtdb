@@ -2316,3 +2316,59 @@ async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard
     let next = second.shard_transact(&placed_put(2, 2, "after the wake", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     assert!(next.basis.position() > written, "shard 1 resumes above its stream's last version");
 }
+
+/// A database of two shards, shard 1 split off home, holding one write on shard 1 and a later one at home: the two
+/// versions and the split's handoff, with the log handle the writer was woken from.
+async fn two_shards_written(cell: &Cell, log: &Mem) -> (DatabaseLog, MultiDatabase, u64, u64, crate::multi::shard::Handoff) {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let (handle, cold) = born(cell, log).await;
+    let mut writer = wake(cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
+    let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap().basis.position();
+    assert!(placed < homed);
+    (handle, writer, placed, homed, handoff)
+}
+
+#[tokio::test]
+async fn a_read_at_two_shards_bounded_to_one_place_reads_that_shard_alone() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::position::Version;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, writer, placed, _, handoff) = two_shards_written(&cell, &log).await;
+    let reads = writer.shard_reads().expect("a database of two shards serves its shard heads");
+    assert_eq!(reads.every_shard(), std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]));
+    assert_eq!((reads.born(ShardId(1)), reads.born(ShardId::HOME)), (handoff.place, Version(0)), "the receiver is born at its Place");
+
+    let read = reads.fresh(&std::collections::BTreeSet::from([ShardId(1)]), None).await.unwrap();
+    assert_eq!(read.version, Version(placed), "a read of shard 1 answers at shard 1's head, whatever home wrote later");
+    assert_eq!(read.heads.iter().map(|part| part.shard).collect::<Vec<_>>(), vec![ShardId(1)], "home is not read");
+    assert_eq!(read.heads[0].head.cut().basis.position(), placed, "the published head holds the shard's write");
+}
+
+#[tokio::test]
+async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::position::Version;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, writer, placed, homed, _) = two_shards_written(&cell, &log).await;
+    let reads = writer.shard_reads().unwrap();
+    let read = reads.fresh(&reads.every_shard(), None).await.unwrap();
+    assert_eq!(read.version, Version(homed), "v_r is the highest head of the shards read");
+    let cuts: Vec<(ShardId, u64)> = read.heads.iter().map(|part| (part.shard, part.head.cut().basis.position())).collect();
+    assert_eq!(cuts, vec![(ShardId::HOME, homed), (ShardId(1), placed)],
+        "each shard's head holds every frame of its stream at or below v_r, and shard 1 has none above its own write");
+
+    let mut one = MultiDatabase::shard_reads(&writer).unwrap();
+    one.readers.remove(&ShardId(1));
+    assert_eq!(one.fresh(&reads.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
+        "a shard no writer serves here is refused, never skipped");
+}

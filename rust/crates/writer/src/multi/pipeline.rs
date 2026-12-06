@@ -204,6 +204,9 @@ pub struct WritePipeline {
     status: watch::Receiver<WriterStatus>,
     applied: rtdb_log::AppliedWatch,
     witnessed: Arc<rtdb_log::WitnessedTime>,
+    /// Whether the database is configured with more than one shard (`MultiOptions::shards`): only then does a read ask
+    /// the pipeline for its shard runtime's read side.
+    sharded: bool,
 }
 
 #[derive(Clone)]
@@ -336,11 +339,21 @@ impl WritePipeline {
         let fresh = database.seat_status().fresh_probe();
         let applied = database.watch_applied();
         let witnessed = Arc::clone(&database.seat.witnessed);
+        let sharded = database.options.shards.get() > 1;
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
         let task = tokio::spawn(run(database, Observations(observations), receive, controls));
-        Self { input, control, _task: AbortOnDropHandle::new(task), tokens, fresh, status, applied, witnessed }
+        Self { input, control, _task: AbortOnDropHandle::new(task), tokens, fresh, status, applied, witnessed, sharded }
+    }
+
+    /// The read side of the database's shard runtime (SHARD-v1 §4), taken between two of its requests: `None` for a
+    /// database of one shard, without a hop through the pipeline, and while no runtime runs.
+    pub async fn shard_reads(&self) -> Result<Option<super::shard::ShardReads>> {
+        if !self.sharded {
+            return Ok(None);
+        }
+        self.ordered(|database| Box::pin(async move { Ok(database.shard_reads()) })).await
     }
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {

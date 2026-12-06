@@ -31,7 +31,7 @@ use super::runtime::ShardFactory;
 use super::writer::home_only;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, Merged, SHARD_MOVED, SHARD_UNSUPPORTED, SegmentHomeLog, ShardFlush, ShardPort,
-    ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, TrimGate, TrimLedger, adopt, child_catalog, fail_over, merge_for_park,
+    ShardReads, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, TrimGate, TrimLedger, adopt, child_catalog, fail_over, merge_for_park,
     merge_into_home, restore, roots_for_fork, split,
 };
 
@@ -68,6 +68,8 @@ pub struct Sharded {
     writers: BTreeMap<ShardId, ShardWriter>,
     /// The newest root of each shard other than home, which home's next root lists.
     roots: BTreeMap<ShardId, ShardRoot>,
+    /// The `Place` version of each receiver split off here: the change feed takes from it only the versions above.
+    born: BTreeMap<ShardId, Version>,
     policy: Option<Box<dyn PlacementPolicy>>,
     memory: Arc<MemoryBudget>,
     limits: Limits,
@@ -96,6 +98,16 @@ impl Sharded {
 
     /// The trim gate over home's log.
     pub fn trim(&self) -> &TrimGate { &self.trim }
+
+    /// What the serving layer reads this database through (SHARD-v1 §4): every running writer's reader, home's
+    /// placement map, and each split receiver's birth version.
+    pub fn reads(&self) -> ShardReads {
+        ShardReads {
+            readers: self.writers.iter().map(|(shard, writer)| (*shard, writer.reader())).collect(),
+            placement: self.home.placement(),
+            born: self.born.clone(),
+        }
+    }
 
     /// The parts of a new writer of `shard` under `epoch` over `durable`, sending its frames through the trim gate.
     fn parts(&self, shard: ShardId, epoch: u64, durable: TransactState, globals_through: Version) -> Result<ShardWriterParts> {
@@ -196,6 +208,7 @@ impl Sharded {
         let mut writer = ShardWriter::new(self.parts(receiver, handoff.epoch, durable, frontier)?)?;
         adopt(&self.home, self.log.as_ref(), &handoff, &mut writer, frontier).await?;
         self.writers.insert(receiver, writer);
+        self.born.insert(receiver, handoff.place);
         self.flush_shard(receiver).await?;
         if giver != ShardId::HOME {
             self.flush_shard(giver).await?;
@@ -212,6 +225,7 @@ impl Sharded {
         }
         let giver = self.writers.remove(&shard).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let root = self.roots.remove(&shard);
+        self.born.remove(&shard);
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let merged = merge_into_home(&self.home, self.log.as_ref(), &self.flush, giver, home_writer, root).await?;
         self.publish().await?;
@@ -241,6 +255,7 @@ impl Sharded {
         let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();
         let givers: Vec<ShardWriter> = shards.iter().filter_map(|shard| self.writers.remove(shard)).collect();
         let roots: Vec<ShardRoot> = std::mem::take(&mut self.roots).into_values().collect();
+        self.born.clear();
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let merged = merge_for_park(&self.home, self.log.as_ref(), &self.flush, home_writer, givers, &roots).await?;
         self.publish().await?;
@@ -319,7 +334,7 @@ impl MultiDatabase {
         let flush = CatalogFlush::new(self.options.database, Arc::clone(&home), publications, Arc::clone(&self.options.memory));
         let mut sharded = Sharded {
             database: self.options.database, home: Arc::clone(&home), log, factory, trim, flush,
-            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), roots: BTreeMap::new(), policy: None,
+            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), limits: self.options.limits,
         };
         let placement = home.placement();
@@ -345,6 +360,9 @@ impl MultiDatabase {
 
     /// The stage-1 shard runtime, while the database runs more than one shard.
     pub fn sharded(&self) -> Option<&Sharded> { self.sharded.as_deref() }
+
+    /// What the serving layer reads a database of shards through ([`Sharded::reads`]); `None` while it runs one shard.
+    pub fn shard_reads(&self) -> Option<ShardReads> { self.sharded().map(Sharded::reads) }
 
     fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
         self.sharded.as_deref_mut()

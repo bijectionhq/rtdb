@@ -53,7 +53,10 @@ pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};
 pub use flush::{ShardFlush, TrimGate, TrimLedger};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
-pub use read::{GrantRequested, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardProgress, ShardReader, fresh_across};
+pub use read::{
+    FreshRead, GrantRequested, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads,
+    fresh_across,
+};
 pub use runtime::ShardRuntime;
 pub use sharded::{PlacementPolicy, ProposedSplit, REROUTES, Sharded};
 pub use park::{merge_for_park, wake_stream};

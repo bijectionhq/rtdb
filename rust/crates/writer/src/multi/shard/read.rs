@@ -12,9 +12,10 @@
 //!
 //! At N = 1 a read touches one shard, home, whose grants are the database writer's own reservations: nothing waits.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::shard::ShardId;
+use rtdb_fold_persisted::{head::HeadState, meta::ShardPlacement};
 use rtdb_log::segment_log::Epoch;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version};
 use tokio::sync::watch;
@@ -45,20 +46,32 @@ struct Progress {
     unsettled: BTreeSet<u64>,
 }
 
-/// A shard writer's progress as its fresh reads see it (a Monitor Object): its acknowledged head, and the grant
-/// requests it has in flight. The writer updates it; any number of readers wait on it.
+/// A shard writer's progress as its fresh reads see it (a Monitor Object): its acknowledged head, the state it applied
+/// there, and the grant requests it has in flight. The writer updates it; any number of readers wait on it.
 #[derive(Debug)]
 pub struct ShardProgress {
     progress: watch::Sender<Progress>,
+    /// The state the writer last applied, which the serving layer reads a fresh read from (SHARD-v1 §4).
+    published: watch::Sender<Option<HeadState>>,
 }
 
 impl ShardProgress {
     pub fn new(applied: Version) -> Arc<Self> {
-        Arc::new(Self { progress: watch::channel(Progress { applied, ..Progress::default() }).0 })
+        Arc::new(Self { progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0 })
     }
 
     /// The writer's acknowledged head.
     pub fn applied(&self) -> Version { self.progress.borrow().applied }
+
+    /// Publishes `head`, the state the writer applied through `applied`, before the head moves: a read that sees the
+    /// head at `applied` finds a state holding every frame at or below it.
+    pub fn publish(&self, head: &HeadState, applied: Version) {
+        self.published.send_replace(Some(head.clone()));
+        self.applied_through(applied);
+    }
+
+    /// The state the writer last published, `None` before its first.
+    pub fn head(&self) -> Option<HeadState> { self.published.borrow().clone() }
 
     /// Records that the writer's state applied through `applied`.
     pub fn applied_through(&self, applied: Version) {
@@ -129,6 +142,10 @@ impl ShardReader {
     pub fn with_patience(self, patience: Duration) -> Self { Self { patience, ..self } }
 
     pub fn shard(&self) -> ShardId { self.shard }
+
+    /// The state the shard's writer last published. Once [`ShardReader::fresh`] or [`ShardReader::await_complete`]
+    /// answered a version, it holds every frame of the shard's stream at or below that version.
+    pub fn head(&self) -> Option<HeadState> { self.progress.head() }
 
     /// V5: whether the shard is complete through `through`. The stream case is answered from the writer's own head;
     /// the grant case is one query to the sequencer.
@@ -206,4 +223,59 @@ pub async fn fresh_across(readers: &[ShardReader], basis: Option<Version>) -> Re
             Ok(v_r)
         }
     }
+}
+
+/// What the serving layer reads a database of shards through (SHARD-v1 §4), taken from its runtime between two of its
+/// requests: each running shard's reader, the placement map home last applied, and the version each split receiver was
+/// born at. It is a value: a split or merge afterwards leaves it as it was, and a read through a retired writer's
+/// reader is refused `Stale` by the one reader rule.
+#[derive(Clone)]
+pub struct ShardReads {
+    pub readers: BTreeMap<ShardId, ShardReader>,
+    pub placement: ShardPlacement,
+    /// The `Place` version of each receiver split off while this runtime ran; a shard missing here contributes to the
+    /// change feed from version 0.
+    pub born: BTreeMap<ShardId, Version>,
+}
+
+/// One shard's part of a fresh read: the state its writer published, which holds every frame of its stream at or
+/// below the read's version, and may hold later ones.
+#[derive(Clone, Debug)]
+pub struct ShardHead {
+    pub shard: ShardId,
+    pub head: HeadState,
+}
+
+/// A fresh read of some shards at one version (SHARD-v1 §4).
+#[derive(Clone, Debug)]
+pub struct FreshRead {
+    pub version: Version,
+    pub heads: Vec<ShardHead>,
+}
+
+impl ShardReads {
+    /// Every shard running here, home included: the shards a read no `PLACE BY` predicate bounds touches.
+    pub fn every_shard(&self) -> BTreeSet<ShardId> { self.readers.keys().copied().collect() }
+
+    /// The version `shard` was born at: it contributes to the change feed only above it.
+    pub fn born(&self, shard: ShardId) -> Version { self.born.get(&shard).copied().unwrap_or(Version(0)) }
+
+    /// A fresh read of `shards` ([`fresh_across`]): the version every one answers at, and the state each published once
+    /// it was complete through it. One shard is its own fresh read, which never waits on another. A shard no writer
+    /// runs for here is refused [`SHARD_INCOMPLETE`] (Busy): its writer is being failed over or moved.
+    pub async fn fresh(&self, shards: &BTreeSet<ShardId>, basis: Option<Version>) -> Result<FreshRead> {
+        let readers = shards.iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
+            .collect::<Result<Vec<ShardReader>>>()?;
+        let version = fresh_across(&readers, basis).await?;
+        let heads = readers.iter().map(|reader| {
+            let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
+            Ok(ShardHead { shard: reader.shard(), head })
+        }).collect::<Result<Vec<ShardHead>>>()?;
+        Ok(FreshRead { version, heads })
+    }
+}
+
+fn not_running(shard: ShardId) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, SHARD_INCOMPLETE, "No writer of a shard the read touches serves here")
+        .with_context("shard", shard.0.into())
 }
