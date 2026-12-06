@@ -132,24 +132,21 @@ impl ShardWriter {
         Ok(())
     }
 
-    /// Applies home's global `Restored` at `version` (SHARD-v1 §8 "Restore", V6), before any later version: the shard's
-    /// batches in `(position, version)` read as never written, and every file it admitted before the record reads
-    /// under the cap, as at N = 1. The restore point is the shard's own last batch at or below the record's, since the
-    /// record's batch may be another stream's. A shard that wrote nothing after the cap has nothing to undo and takes
-    /// the record as the ordering point it is. Its live index must be empty: the restore flushes it first.
+    /// Applies home's global `Restored` at `version` (SHARD-v1 §8 "Restore", V6), before any later version
+    /// ([`HeadState::restored_shard`]): the shard's batches in `(position, version)` read as never written, and every
+    /// file it admitted before the record reads under the cap, as at N = 1. The restore point is the shard's own last
+    /// batch at or below the record's, since the record's batch may be another stream's. A shard that wrote nothing
+    /// after the cap has no row to undo, but its global replica, the definitions and custody it applied from home's
+    /// global records after the cap, goes back to the cap whatever its own head. A shard with rows after the cap must
+    /// have an empty live index: the restore flushes it first.
     pub(super) fn apply_restored(&mut self, version: Version, record: &Record) -> Result<()> {
         let Record::Restored { cap, position, at, root, kept, scope_change } = record else { return Ok(()) };
-        let head = self.pipeline.durable().head();
-        let cut = head.cut();
-        if cut.basis.position() == 0 || cut.system_time <= Timestamp(*cap) {
-            return Ok(());
-        }
         let restore = rtdb_fold_persisted::meta::Restore {
-            position: position.0.min(cut.basis.position()), cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
+            position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
             kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
             scope_change: scope_change.clone(),
         };
-        let restored = head.restored(restore)?;
+        let restored = self.pipeline.durable().head().restored_shard(restore)?;
         self.rebase(restored)
     }
 

@@ -843,9 +843,10 @@ impl Committed {
     }
 
     /// Folds what home's global record at `version` changes for another shard (V6): a `Place` into its placement map,
-    /// and a transaction's metadata effects that address no table (definitions, custody). Home's rows, and its catalog
-    /// and retention records, are home's. A `Restored`, an erase-ledger record or another masking record is an ordering
-    /// point only, until the restore and erasure of shards are built.
+    /// a transaction's metadata effects that address no table (definitions, custody) at the time home's record took,
+    /// and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
+    /// Home's rows, and its catalog and retention records, are home's. An erase-ledger record or another masking record
+    /// is an ordering point only, until the erasure of shards is built.
     fn fold_global(&mut self, version: Version, record: &Record) -> Result<()> {
         if self.rooted(version) {
             return Ok(());
@@ -856,14 +857,24 @@ impl Committed {
             }
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
+                    let time = tx.receipt().system_time;
                     for effect in tx.effects() {
                         if let Effect::Meta(change) = effect
                             && change.addressed_table().is_none()
                         {
-                            self.transactions.fold_control(change.clone())?;
+                            self.transactions.fold_global(change.clone(), time)?;
                         }
                     }
                 }
+            }
+            Record::Restored { cap, position, at, root, kept, scope_change } => {
+                let restore = Restore {
+                    position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
+                    kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
+                    scope_change: scope_change.clone(),
+                };
+                let restored = self.transactions.head().restored_shard(restore)?;
+                self.transactions.rebase(restored)?;
             }
             _ => {}
         }

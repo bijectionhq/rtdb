@@ -105,11 +105,12 @@ fn fold_global(state: &mut TransactState, global: &GlobalRecord) -> Result<()> {
         Record::Restored { .. } => Err(past_restore()),
         Record::Tx { payload, .. } => {
             if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
+                let time = tx.receipt().system_time;
                 for effect in tx.effects() {
                     if let Effect::Meta(change) = effect
                         && change.addressed_table().is_none()
                     {
-                        state.fold_control(change.clone())?;
+                        state.fold_global(change.clone(), time)?;
                     }
                 }
             }

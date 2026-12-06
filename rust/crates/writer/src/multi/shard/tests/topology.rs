@@ -331,6 +331,42 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     assert!(two.globals_through() >= bound.through, "a shard applies the Restored before its next version (V6)");
 }
 
+fn declare(key: &[u8], table: &TableRef) -> Transact {
+    Transact {
+        ops: vec![Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) }],
+        ..delete(key, Place::Home)
+    }
+}
+
+#[tokio::test]
+async fn a_restore_undoes_a_definition_an_idle_shard_applied_after_the_cap() {
+    use rtdb_fold_persisted::meta::FoldMetaView;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    let written = ok(one.transact(&[delete(b"a", ONE)]).await);
+    let cap = one.head().cut().system_time;
+
+    let table = TableRef::new("public", "late");
+    let declared = home.transact(&[declare(b"ddl", &table)]).await;
+    let defined_at = declared[0].as_ref().unwrap().system_time;
+    assert!(defined_at > cap, "the definition comes after every batch of shard 1");
+    one.catch_up().await.unwrap();
+    let meta = Arc::clone(&one.head().meta);
+    assert!(meta.defined_at(&table).is_some(), "shard 1 applied home's definition as a global record (V6)");
+    assert!(meta.definition_at(&table, cap).is_none() && meta.definition_at(&table, defined_at).is_some(),
+        "the shard's replica is stamped at the time home's record took");
+
+    // Shard 1 is idle since before the cap: it has no row to undo, but the definition it applied after the cap is undone.
+    let bound = restore(&database.home, &RootAt, std::slice::from_mut(&mut one), restored(cap.0)).await.unwrap();
+    assert_eq!(one.globals_through(), bound.through);
+    assert_eq!(one.head().cut().basis.position(), written, "the idle shard's own rows stay");
+    assert!(one.head().meta.defined_at(&table).is_none(), "the restore takes the shard's definitions back to the cap, as home's");
+    assert!(one.head().meta.tables_at(Timestamp::MAX).all(|(defined, _)| defined != &table));
+}
+
 #[tokio::test]
 async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_past_two_u() {
     let database = Database::new();

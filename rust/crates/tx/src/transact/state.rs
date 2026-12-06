@@ -248,6 +248,14 @@ impl TransactState {
         Ok(())
     }
 
+    /// Folds the metadata effect of home's global record on a shard other than home (SHARD-v1 V6), stamped at `time`,
+    /// the system time home's record took ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
+    pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp) -> Result<()> {
+        let meta = self.head.meta.apply_global(effect, time)?;
+        self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
+        Ok(())
+    }
+
     /// The last applied cut.
     pub fn cut(&self) -> Cut { head_cut(&self.head) }
 

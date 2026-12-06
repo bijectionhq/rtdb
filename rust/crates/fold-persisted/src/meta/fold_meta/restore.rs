@@ -11,12 +11,16 @@ use std::sync::Arc;
 
 use {rtdb_log::applied_cut::{FeedBound, RestoreMark}, rtdb_format::log_record::restore::RestoreScopeChange};
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use rtdb_format::source::SourceBinding;
 
-use super::{Definitions, FoldMeta, ForkCap, Head, Map, custody::Custody, lineage::Lineage, source::Source};
+use crate::custody_release::CustodyGroupId;
+
+use super::{
+    Defined, Definitions, FoldMeta, ForkCap, Head, Map, custody::{Custody, CustodyGroup}, lineage::Lineage, source::Source,
+};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -141,6 +145,37 @@ impl FoldMeta {
             shard_placement,
         })
     }
+
+    /// This fold's global replica restored to the batch at `position` at system time `cap` (SHARD-v1 §8 "Restore",
+    /// V6): the definitions and the custody groups go back to what they were at the cap, exactly as
+    /// [`FoldMeta::restored`] takes them back, and everything else stays. It is the restore of a shard whose own head is
+    /// at or below the cap: the shard has no row or file to undo, yet it applied home's global records after the cap,
+    /// each stamped at home's time ([`FoldMeta::apply_global`]).
+    pub fn restored_global_replica(&self, position: u64, cap: Timestamp) -> Self {
+        let mut restored = self.clone();
+        let definitions = definitions_set_by(&self.definitions.tables, cap);
+        if definitions != self.definitions.tables {
+            restored.definitions = Definitions { tables: definitions, changed: Some(self.head.cut.basis) };
+        }
+        restored.custody.groups = custody_restored_at(&self.custody.groups, position, cap);
+        restored.read_masks = super::ReadMaskMemo::default();
+        restored
+    }
+}
+
+/// Each table's definitions set by `cap`, without the tables that had none then: what [`FoldMeta::restored`] keeps.
+fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: Timestamp) -> Map<TableRef, Arc<Vec<Defined>>> {
+    definitions.iter().filter_map(|(table, history)| {
+        let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
+        (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
+    }).collect()
+}
+
+/// Each custody group as a restore to the cut `(position, cap)` leaves it ([`CustodyGroup::restored_at`]).
+fn custody_restored_at(
+    groups: &Map<CustodyGroupId, Arc<CustodyGroup>>, position: u64, cap: Timestamp,
+) -> Map<CustodyGroupId, Arc<CustodyGroup>> {
+    groups.iter().filter_map(|(group, record)| Some((*group, Arc::new(record.restored_at(position, cap)?)))).collect()
 }
 
 impl Lineage {

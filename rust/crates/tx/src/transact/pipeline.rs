@@ -199,6 +199,13 @@ impl TransactPipeline {
         self.update_staged_meta(|meta| meta.apply(effect.clone()).map(Arc::new))
     }
 
+    /// Folds the metadata effect of home's global record on a shard other than home (SHARD-v1 V6), stamped at `time`,
+    /// the system time home's record took ([`TransactState::fold_global`]).
+    pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp) -> Result<()> {
+        self.durable.fold_global(effect.clone(), time)?;
+        self.update_staged_meta(|meta| meta.apply_global(effect.clone(), time).map(Arc::new))
+    }
+
     pub fn compact_writer_history(&mut self, oldest: u64) -> Result<()> {
         if oldest == 0 { return Ok(()); }
         let compact = |meta: &Arc<FoldMeta>| meta.compact_writer_history(oldest).map(Arc::new);

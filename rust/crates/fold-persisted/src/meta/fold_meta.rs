@@ -702,6 +702,20 @@ impl FoldMeta {
         Ok(next)
     }
 
+    /// Applies the effect of home's global record on a shard other than home (SHARD-v1 V6) as [`FoldMeta::apply`] does,
+    /// stamped at `time`, the system time home's record took: a definition or a custody group it sets carries the time
+    /// home's own fold gives it, so a read by time and a restore to a cap judge it as home does. It keeps the shard's
+    /// own position, at which the shard's reads see it.
+    pub fn apply_global(&self, effect: FoldMetaEffect, time: Timestamp) -> Result<Self> {
+        let mut next = self.clone();
+        // The effect is stamped at the head's cut, which keeps the shard's own position and takes home's time.
+        next.head.cut.system_time = time;
+        next.apply_effect(effect, Timestamp::MIN, None)?;
+        next.head.cut = self.head.cut;
+        next.require_limits()?;
+        Ok(next)
+    }
+
     /// Applies one resolved effect at the head above the image's history floor `floor`
     /// (the catalog root's read floor), which a full definition history may evict below.
     /// The leader's resolve and every replica's apply pass the floor of the head they apply over, so they evict alike.
