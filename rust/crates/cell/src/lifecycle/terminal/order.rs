@@ -141,6 +141,9 @@ async fn settle_sealed(
     registers: &Registers, cell: &Cell, log: &DatabaseLog, deciding: &Tagged<ScopedTerminalRecord>,
     decision: &TerminalDecision, parked: Option<&WriterSeal>,
 ) -> Result<()> {
+    let TerminalRecord::Deciding(ordered) = &deciding.value.record else { return Err(undecided()); };
+    if ordered != decision { return Err(undecided()); }
+    let decision = ordered;
     let at = Lsn(decision.expected.position);
     if at != Lsn(0) && !keep_seal(registers, cell, log, decision, parked).await? {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED,

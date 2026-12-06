@@ -28,11 +28,13 @@ The terminal decision, its receipt and the Logkeeper head retain the ordered ide
 Every terminal seal request supplies `retain_for` in seconds, with zero for ordinary retention.
 The receipt echoes the accepted duration on the original response and on replay.
 Standard databases, including catalog databases, allow up to 35 days, and Free databases allow up to one day.
-During the hold, RTDB defers disposal and preserves the restorable floor from the terminal seal.
+RTDB preserves the restorable floor from the terminal seal and defers disposal until keeper-witnessed time reaches the sealed time plus the accepted duration.
+A whole-database destroy witnessed by the key home ends the hold early.
 A reserved fork can use a sealed parent during its hold at an Exact cut from that floor through the terminal end, inclusive.
 RTDB checks the supplied seal and cut time against retained cold history and leaves the sealed parent ended.
 A fork request below that floor receives `CutRetired` for the supplied cut.
-Erases, predicate erases and custody key destroys continue during the hold.
+Record erases, predicate erases and custody key destroys keep their original deadlines during the hold.
+A fork from retained history leaves the parent's expiry unchanged, and the parent's disposal keeps the pages the child still reaches.
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
 `roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version.

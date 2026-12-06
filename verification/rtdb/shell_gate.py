@@ -1529,6 +1529,63 @@ class ShellTests(unittest.TestCase):
              "decision.expected.position == through", ("decision.expected.position >= through",)),
         ):
             self.check_rejected_replacements("terminal-retention", law, original, changes)
+            self.check_rejected_replacements("terminal-disposal", law, original, changes)
+
+    def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):
+        witnessed = ("if let Some(clock) = self.storage.collection_clock()\n"
+                     "            && let Ok(now) = clock.bounded_time().await\n"
+                     "            && now.lower >= until")
+        self.check_rejected_replacements(
+            "terminal-disposal", "only a witnessed lower bound reaching the deadline releases disposal",
+            witnessed, ("if (self.storage.options().clock)() >= until",),
+        )
+
+    def test_terminal_disposal_cannot_take_the_duration_from_the_request(self):
+        decision = "let decision = ordered;"
+        self.check_rejected_replacements(
+            "terminal-disposal", "hold settlement uses the registered duration and the keepers' sealing time",
+            decision, ("let decision = request;",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
+            "retain_until: dropped.retain_until()", ("retain_until: request.retain_until",),
+        )
+
+    def test_terminal_disposal_cannot_defer_an_erasure_deadline(self):
+        judge = "swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;"
+        self.check_rejected_replacements(
+            "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
+            judge, (judge.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
+        )
+        due = "self.refuse_while_owed(db_id, lineage, Some(db_id)).await"
+        self.check_rejected_replacements(
+            "terminal-disposal", "custody destroys during a hold still check their own deadlines",
+            due, ("self.refuse_after_hold(db_id, lineage, Some(db_id)).await",),
+        )
+
+    def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
+        result = ('return Err(Anomaly::new(AnomalyCategory::NotFound, CUT_UNSEALABLE, "The fork cut is past the parent\'s terminal end"));\n'
+                  '        }\n'
+                  '        Ok(true)')
+        self.check_rejected_replacements(
+            "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
+            result, (result.replace("        Ok(true)",
+                                    "        self.renew_terminal_hold(parent, until).await?;\n        Ok(true)"),),
+        )
+
+    def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
+        reach = "if family.reader(db_id, &key, Readers::Any).await?.is_some() {"
+        self.check_rejected_replacements(
+            "terminal-disposal", "collection keeps every swept page still reached by a current root",
+            reach, ("if false {",),
+        )
+
+    def test_terminal_disposal_cannot_treat_a_group_destroy_as_a_database_destroy(self):
+        proof = "Err(keyhome::Error::Destroyed) => Ok(true),"
+        self.check_rejected_replacements(
+            "terminal-disposal", "only the key home's whole-lineage destruction witnesses a database destroy",
+            proof, ("Err(keyhome::Error::Destroyed | keyhome::Error::Punctured) => Ok(true),",),
+        )
 
     def test_ordered_pack_tail_cannot_include_a_compacted_trie(self):
         guard = "if trie.key.level() != 0 {\n            return None;\n        }"

@@ -102,6 +102,16 @@ impl KeyHomeLineageSecrets {
         self.0.keys.delete(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
+    /// Checks for a key-home destruction of the entire lineage of `database`.
+    pub async fn database_destroyed(&self, database: Uuid) -> Result<bool> {
+        let Some(founder) = birth_founder(self.0.store.as_ref(), database).await? else { return Ok(false); };
+        match self.0.keys.lineage_secret(keyhome::LineageId(founder.into_bytes())).await {
+            Err(keyhome::Error::Destroyed) => Ok(true),
+            Err(keyhome::Error::Invalid(_)) | Ok(_) => Ok(false),
+            Err(error) => Err(key_home_error(founder, error)),
+        }
+    }
+
     pub async fn revoke_custody(&self, lineage: Uuid, origin: Uuid, group: [u8; 16]) -> Result<()> {
         self.0.keys.revoke_custody(keyhome::LineageId(lineage.into_bytes()), origin.into_bytes(), group).await.map_err(custody_error)
     }

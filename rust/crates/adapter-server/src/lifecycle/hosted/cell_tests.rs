@@ -1577,6 +1577,28 @@ fn seal_terminal_request(db: Db, successor: Db, mode: proto::LifecycleMode) -> p
     }
 }
 
+#[tokio::test]
+async fn terminal_retention_routes_a_reserved_fork_after_the_parent_is_unbound() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let parent = db_of(&backend.create(create("orders", 1)).await.unwrap().database_id);
+    let first = exact_fork(&local.node, "orders", parent, 2).await;
+    let successor = db_of(&backend.fork(first.clone()).await.unwrap().database_id);
+    let order = proto::SealTerminalRequest {
+        expected_head: first.parent_cut.clone(), retain_for: Some(3_600),
+        ..seal_terminal_request(parent, successor, proto::LifecycleMode::Order)
+    };
+    let sealed = backend.seal_terminal(order.clone()).await.unwrap();
+    assert_eq!(local.node.lifecycle.drop_name("orders").await.unwrap(), rtdb_cell::decide::Outcome::Done);
+
+    let held = proto::ForkRequest {
+        child_database_id: Bytes::from_static(&[103; 16]), retry_key: fork_retry_key(&local.node, 3).await, ..first
+    };
+    assert_eq!(backend.fork(held.clone()).await.unwrap().database_id, held.child_database_id);
+    assert_eq!(backend.seal_terminal(proto::SealTerminalRequest { mode: proto::LifecycleMode::ReplayOnly.into(), ..order }).await.unwrap(), sealed);
+}
+
 /// TERM-v1 through the control process: the request's decision reaches the database's node as one act (with the
 /// replay flag for `REPLAY_ONLY`), and each terminal answer maps to the adapter's reply, a moved head carrying the
 /// recorded time the node read. Nothing is kept under the retry key: the terminal register holds the decision.

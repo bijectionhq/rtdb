@@ -78,7 +78,15 @@ impl DisposalRunner {
 
     async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let step = self.databases.storage().dispose(&self.log, ended).await?;
-        Ok(disposal_retry(step, self.clock.unix_millis()))
+        let now = self.clock.unix_millis();
+        let next = disposal_retry(step, now);
+        // A whole-database destroy can lift the hold before the expiry in the terminal register.
+        if let DisposalStep::Remaining { until } = step
+            && ended.retain_until() == Some(until)
+        {
+            return Ok(next.map(|next| next.min(now + DISPOSAL_RETRY_MS)));
+        }
+        Ok(next)
     }
 }
 

@@ -329,10 +329,17 @@ contract DomainCollection {
         -- A refusal of the end is recorded as `Refused`, which an ordered retry may move back to `Deciding`.
         -- A `Sealed` decision changes only to `Dropped` when the sealed database is dropped, and `Dropped` is final.
         -- Both terminal causes carry a retention duration in seconds, up to 35 days on Standard and one day on Free.
-        -- A positive duration establishes a deadline in the same terminal register update that publishes `Sealed`, from the upper bound of a keeper witness taken after the end commits.
-        -- The deadline survives a later drop, and disposal waits until a keeper lower bound reaches it.
-        -- The terminal end freezes the committed restorable floor, so certification compaction and history collection use at most the floor in that end.
-        -- Erase masking, predicate resolution and covered custody destroys continue throughout the hold.
+        -- The terminal register publishes `Sealed` and the hold deadline together, adding the recorded duration to the keeper-witnessed sealing time.
+        -- The sealing time is the upper bound of a keeper witness taken after the end commits.
+        -- Only a terminal-sealed `Dropped` end can carry that disposal hold, read from the same database's settled terminal register.
+        -- A plain drop, an unborn retirement and a fork ended before sealing its birth have their ordinary disposal eligibility.
+        -- Disposal becomes eligible when the monotone keeper lower bound reaches the recorded deadline or the key home witnesses destruction of the entire database.
+        -- Ordinary disposal continues from its committed tombstone.
+        -- The terminal end freezes the committed restorable floor at sealing, so certification compaction and history collection stay at or below it throughout the hold.
+        -- Record erasure and predicate erasure publish page successors and puncture erased keys by their ledger deadlines during the hold.
+        -- Covered custody destroy runs on its own deadline during the hold.
+        -- A fork admitted within the hold uses the retained floor and an ordinary lineage edge, and its birth leaves the terminal deadline unchanged.
+        -- After expiry, the parent's collection keeps each page that the child's roots reach and retires the parent's unshared data.
         -- A replay answers the decision from `Sealed` or `Dropped` alike, and no decision from anything else.
         -- Replay looks up the terminal register by database id and authorizes against the pool recorded with the original decision.
         -- A dropped name supplies its recorded database id for replay, which returns the same kept evidence while the terminal register is retained.

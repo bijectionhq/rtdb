@@ -255,7 +255,18 @@ impl<'a> Reclamation<'a> {
     pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<rtdb_unit_store::custody_due::OwedDestroy>> {
         let store = self.storage.store().as_ref();
         match lineage_secrets::lineage_of(store, db_id).await {
-            Ok(lineage) => self.discharge_destroys(rtdb_unit_store::custody_due::owed_by(store, lineage, db_id).await?).await,
+            Ok(lineage) => {
+                let owed = rtdb_unit_store::custody_due::owed_by(store, lineage, db_id).await?;
+                let count = owed.len();
+                let discharged = self.discharge_destroys(owed).await;
+                if discharged.as_ref().map_or(true, |settled| settled.len() < count)
+                    && let Err(error) = self.refuse_while_owed(db_id, lineage, Some(db_id)).await
+                    && error.code != super::erasure::DISPOSAL_AWAITS_DESTROY
+                {
+                    return Err(error);
+                }
+                discharged
+            }
             Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
             Err(error) => Err(error),
         }

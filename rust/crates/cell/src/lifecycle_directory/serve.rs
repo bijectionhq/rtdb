@@ -3,7 +3,7 @@ use std::{borrow::Cow, time::Duration};
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_store::directory::registers::named::{ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource};
-use rtdb_store::directory::registers::suspension::{Resume, Suspension};
+use rtdb_store::directory::registers::{suspension::{Resume, Suspension}, terminal::TerminalRecord};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter},
     rtdb_log::sealed_frame::SealedBirth,
@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use super::{
     BirthReservation, Caller, Cell, CellLifecycle, Db, DeadlineCommand, DeadlineEdit, DropOrigin,
     ForkPlacement, LifecycleRefusal, Pool, ReservedBirth, RetryId, RetryRecord, ScopeRef,
-    SuspensionState, TerminalCut, TerminalDecision,
+    SuspensionState, TerminalCut, TerminalDecision, Tier,
 };
 use crate::control::RETRY_KEY_REUSED;
 use crate::decide::{CLAIMED_ID_TAKEN, PLANNED_ENDED, check_window};
@@ -250,10 +250,7 @@ impl CellLifecycle {
             match self.retries.fork_retry(id).await? {
                 ForkReceipt::Recorded(recorded) => recorded.value.fork.map(|fork| (fork.pool, fork.tier)),
                 ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
-                ForkReceipt::Missing => {
-                    let parent = self.resolve(caller, fork.parent).await??;
-                    Some((parent.pool, parent.tier))
-                }
+                ForkReceipt::Missing => Some(self.fork_parent_pool(caller, fork.parent).await?),
             }
         } else {
             None
@@ -455,6 +452,28 @@ impl CellLifecycle {
             PutOutcome::Applied(_) => Ok(Served::Recorded(encoded)),
             PutOutcome::Conflict => self.replay(id, fingerprint, true).await,
         }
+    }
+
+    async fn fork_parent_pool(&self, caller: &Caller, parent: Db) -> ServingResult<(Pool, Tier)> {
+        let gone = match self.resolve(caller, parent).await? {
+            Ok(parent) => return Ok((parent.pool, parent.tier)),
+            Err(refusal @ (LifecycleRefusal::Gone(_) | LifecycleRefusal::Forbidden)) => refusal,
+            Err(refusal) => return Err(refusal),
+        };
+        let shared = self.registers.shared();
+        let Some(kept) = shared.terminals().terminal(&self.cell, parent).await?.filter(|kept|
+            kept.value.retain_until.is_some() && matches!(kept.value.record, TerminalRecord::Dropped(_)))
+        else { return Err(gone); };
+        let pool = kept.value.pool;
+        if !caller.admits(&pool) { return Err(LifecycleRefusal::Forbidden); }
+        let reservation = shared.named_records().named(&self.cell, parent).await?
+            .and_then(|named| named.value.provisioned).filter(|reservation| reservation.pool == pool);
+        let tier = match reservation {
+            Some(reservation) => reservation.tier,
+            None => self.registers.routes().route(&self.cell, &kept.value.name).await?
+                .filter(|route| route.value.pool == pool).map_or(Tier::Free, |route| route.value.tier),
+        };
+        Ok((pool, tier))
     }
 
     async fn prepare_fork(

@@ -20,6 +20,12 @@ impl Collector {
     }
 
     pub(super) async fn retained_disposal_until(&self, ended: LogEnded) -> Option<Timestamp> {
+        if ended.retain_until().is_some()
+            && (matches!(self.storage.disposed(ended.db()).await, Ok(true))
+                || matches!(self.storage.families().database_destroyed(ended.db()).await, Ok(true)))
+        {
+            return None;
+        }
         let until = ended.retain_until()?;
         if let Some(clock) = self.storage.collection_clock()
             && let Ok(now) = clock.bounded_time().await

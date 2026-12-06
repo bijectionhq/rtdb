@@ -433,6 +433,16 @@ impl Forks<'_> {
         let point = (root.root_publish.through.0, root.root_publish.root);
         rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
         rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
+        // Once the edge is recorded, disposal will see it before removing a reachable page.
+        // A disposal that already passed its last reachability check has written the tombstone.
+        let store = self.database.store.as_ref();
+        let parent = self.database.options.database;
+        if rtdb_unit_store::disposal::disposed(store, parent).await?
+            || !rtdb_unit_store::crypt::lineage_secrets::has_birth(store, parent).await?
+        {
+            rtdb_unit_store::crypt::lineage::close_edge(store, parent, child).await?;
+            return Err(Anomaly::gone("The fork parent has been disposed"));
+        }
         let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
         self.database.install_committed(state);
         let cap = self.fork_cap(from).await?;

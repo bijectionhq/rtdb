@@ -356,6 +356,18 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the register's transitions form `Deciding → {Refused, Sealed}`, `Refused → Deciding`, `Sealed → Dropped`, `Dropped → Dropped` and nothing else; `replay` is `Some` exactly on `Sealed` and `Dropped` and names the same decision on both; `TerminalMemo::encode` is never empty and `decode ∘ encode = id`; `LogEnded::checked` succeeds exactly on a `Terminal` end with an empty memo, or on a `Terminal` end whose memo decodes to the decision a `TerminalDropped` names at its expected position.
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
+- status (RH hold clause): thin shell bound; proof rebindings and proof mutations pending.
+- obligation: Extend P22's disposal premise with the settled terminal register's hold deadline for the same database.
+  Bind the sealing witness at `settle_sealed` to the keeper upper bound plus the registered `retain_for` and the eligibility witness at `Collector::retained_disposal_until` to the monotone keeper lower bound.
+  Prove the original accepted duration survives `Sealed → Dropped` and replay, with the catalog tier cap checked before ordering.
+  Bind the alternative eligibility witnesses to a committed disposal tombstone or `KeyHomeLineageSecrets::database_destroyed`.
+  Bind `retired_unborn` and `unsealed_fork` to their existing staging evidence with immediate retention eligibility.
+  Bind the pinned floor to the sealed head annex and `complete_clip` to that floor, then place ordinary reclaim authorization and retirement after expiry.
+  Bind timer erasure, predicate resolution, custody destroy and `EraseSwap` to the original ledger deadlines, including for a still-retained root.
+  Bind the fork to the retained cut and its recorded lineage edge, and bind `settle_records` and `sweep_disposed` to the fresh reader reachability check before they remove a page.
+  Prove a new fork preserves the parent's terminal deadline and each page a live child can still reach after that deadline.
+- mutation-controls (RH hold clause): Replace `now.lower >= until` with a successful local-clock comparison, replace `let decision = ordered;` with the request's decision, substitute the hold expiry for `entry.erase_by`, and write an extended terminal deadline just before admitting a held fork.
+  Require the shell also to reject bypassing the hold, folding beyond the committed floor, skipping the erase timer and removing a page still reached by the child.
 - status (already-ended recovery and checked admission): written 5f9bbd6817
 - status (expected time for park and cold restore): written 48854c0988
 - status (expected time after pool adoption): written 64e35de6e9

@@ -1965,37 +1965,52 @@ async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_k
     assert!(predicate_key_destroyed(&cell, 9).await, "the disposed child counts through its recorded resolution");
 }
 
-#[tokio::test]
-async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase() {
+const TERMINAL_RETENTION_SECONDS: u64 = 35 * 86_400;
+const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_000);
+
+async fn retained_end(
+    cell: &Cell, db: Uuid, until: Timestamp,
+) -> (rtdb_log::PoolLog, rtdb_store::directory::Registers, rtdb_store::directory::Cell, logkeeper_contract::Head) {
     use logkeeper_contract::{Next, Lsn};
     use rtdb_store::directory::{Cell as CellName, Db, Pool, Registers, log_ended::LogEnded,
         registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}};
-    use rtdb_writer::domain::DisposalStep;
 
-    let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
-    child.flush_writer().park().await.unwrap();
     let scope = rtdb_testkit::log_cell::LogCell::scope();
     let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), None, scope.clone());
-    let log = pool.database(CHILD);
+    let log = pool.database(db);
     let parked = log.head().await.unwrap();
     let through = parked.value.recorded();
     let decision = TerminalDecision {
-        retain_for: 86_400,
+        retain_for: TERMINAL_RETENTION_SECONDS,
         ..TerminalDecision::successor(Db(OTHER), TerminalCut { position: through.0, time_micros: None }, [7; 32])
     };
     let end = Next::End(rtdb_log::terminal::decision(Lsn(through.0), decision.memo().unwrap().encode()));
     let ended = log.seal(parked.version, end).await.unwrap().into_head();
-    let until = Timestamp(86_400_003_000);
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let cell_name = CellName::new(scope.cell.as_str());
     let terminals = registers.terminals();
-    terminals.put_terminal(&cell_name, Db(CHILD), None, &ScopedTerminalRecord {
-        pool: Pool::new(scope.pool.as_str()), name: "child".to_owned(), record: TerminalRecord::Sealed(decision), retain_until: Some(until),
+    terminals.put_terminal(&cell_name, Db(db), None, &ScopedTerminalRecord {
+        pool: Pool::new(scope.pool.as_str()), name: "orders".to_owned(), record: TerminalRecord::Sealed(decision), retain_until: Some(until),
     }).await.unwrap();
+    assert!(LogEnded::read(&registers, &cell_name, db, &ended.value).await.is_err());
+    terminals.drop_terminal(&cell_name, Db(db)).await.unwrap();
+    (pool, registers, cell_name, ended.value)
+}
+
+#[tokio::test]
+async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase() {
+    use rtdb_store::directory::log_ended::LogEnded;
+    use rtdb_writer::domain::DisposalStep;
+
+    let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    child.flush_writer().park().await.unwrap();
+    let until = TERMINAL_RETENTION_UNTIL;
+    let (pool, registers, cell_name, head) = retained_end(&cell, CHILD, until).await;
     let storage = cell.storage.clone().with_directory_registers(registers.clone()).with_terminal_cell(cell_name.clone());
     let collector = Collector::over(&storage);
 
     let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    assert!(erased.erase_by < until);
     let position = erased.basis.position();
     parent.forks().retained_root(None).await.unwrap();
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
@@ -2005,8 +2020,8 @@ async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase
     assert!(predicate_key_destroyed(&cell, 9).await);
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
 
-    terminals.drop_terminal(&cell_name, Db(CHILD)).await.unwrap();
-    let ended = LogEnded::read(&registers, &cell_name, CHILD, &ended.value).await.unwrap();
+    let ended = LogEnded::read(&registers, &cell_name, CHILD, &head).await.unwrap();
+    cell.time.store(until.0 + 1, std::sync::atomic::Ordering::SeqCst);
     cell.time_witnesses.sign(&[(until.0 - 1, until.0 + 1)]);
     assert_eq!(storage.dispose(&pool, ended).await.unwrap(), DisposalStep::Remaining { until });
     assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.multi/disposal-retained");
@@ -2014,6 +2029,77 @@ async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase
 
     cell.time_witnesses.sign(&[(until.0, until.0 + 1)]);
     assert_ne!(storage.dispose(&pool, ended).await.unwrap(), DisposalStep::Remaining { until });
+}
+
+#[tokio::test]
+async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_expires() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_store::directory::log_ended::LogEnded;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+    parent.flush_writer().flush().await.unwrap();
+    parent.apply_transaction(&erase(3, 1)).await.unwrap();
+    parent.flush_writer().park().await.unwrap();
+    let until = TERMINAL_RETENTION_UNTIL;
+    let (pool, registers, cell_name, head) = retained_end(&cell, DATABASE, until).await;
+    let ended = LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap();
+    let collector = Collector::over(&cell.storage);
+    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+    let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let origin = parent.forks().cold_fork_point(CHILD, ForkFrom::Head).await.unwrap();
+    cell.child(DATABASE, origin.point.at, origin.point.root).await;
+    Reclamation::over(&cell.storage).close_fork_edge(&pool.database(DATABASE), CHILD).await.unwrap();
+    let erase = collector.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(erase.punctured > 0);
+    assert!(erase.reached.contains(&CHILD));
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+    assert_eq!(LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap().retain_until(), Some(until));
+    assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.multi/disposal-retained");
+
+    cell.time_witnesses.sign(&[(until.0, until.0 + 1)]);
+    collector.dispose(ended).await.unwrap();
+    assert!(cell.storage.disposed(DATABASE).await.unwrap());
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+}
+
+#[tokio::test]
+async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
+    use rtdb_store::directory::log_ended::LogEnded;
+    use rtdb_unit_store::crypt::CustodyVault;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let until = TERMINAL_RETENTION_UNTIL;
+    let (_, registers, cell_name, head) = retained_end(&cell, DATABASE, until).await;
+    let ended = LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap();
+    let collector = Collector::over(&cell.storage);
+    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+
+    let vault = CustodyVault::in_home(DATABASE, cell.storage.families().custody_keys(DATABASE));
+    vault.revoke([1; 16]).await.unwrap();
+    assert_eq!(collector.retained_disposal_until(ended).await, Some(until));
+    cell.storage.families().destroy(DATABASE).await.unwrap();
+    assert_eq!(collector.retained_disposal_until(ended).await, None);
+    collector.dispose(ended).await.unwrap();
+}
+
+#[tokio::test]
+async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
+    use rtdb_log::{KeeperWitness, WitnessSource as _};
+
+    let cell = Cell::new();
+    let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
+    let clock = KeeperWitness::new(&log);
+    cell.at(10_000);
+    let first = clock.bounded_time().await.unwrap();
+    cell.at(9_000);
+    let second = clock.clone().bounded_time().await;
+    assert!(second.is_err() || second.unwrap().lower >= first.lower);
 }
 
 #[tokio::test]

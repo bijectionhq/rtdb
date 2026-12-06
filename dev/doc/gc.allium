@@ -338,8 +338,11 @@ rule RetireRootObject {
 }
 
 rule DisposalPass {
-    -- A terminal retention hold defers disposal until keeper-witnessed time reaches its retained deadline.
-    -- The hold leaves ordinary and predicate erasure and covered custody destroys eligible.
+    -- A terminal-sealed dropped database takes its disposal deadline from the settled terminal register.
+    -- The hold ends at a keeper lower bound reaching that deadline or a key-home witness of whole-database destruction.
+    -- Ordinary and predicate erasure publish page successors and puncture using their ledger deadlines throughout the hold.
+    -- Covered custody destroys run independently on their recorded deadlines.
+    -- A fork born during the hold keeps pages through its lineage references, including after the parent's deadline triggers disposal.
     -- `collect_disposed`, run by a disposal and by each `dispose` timer until it answers `Gone`.
     -- A disposal writes its final `RetirementRecord` before its tombstone, and deregisters the database's roots after it, keeping each pin whose child is neither disposed nor registered.
     -- So a tombstone says the record was written, and a repeat never writes it again from root objects whose pages are gone.

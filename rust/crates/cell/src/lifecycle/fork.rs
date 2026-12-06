@@ -177,7 +177,12 @@ impl CellLifecycle {
         let unavailable = || Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut");
         let asked = rtdb_log::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
         let exact = if matches!(place, Place::Ended { .. }) {
-            self.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?
+            match self.kept_fork_seal(parent, cut.position).await? {
+                Some(exact) => exact,
+                None if cut.position == current.value.recorded().0 => self.parked_seal_at(parent, &current.value, logkeeper_contract::Lsn(cut.position))
+                    .await?.ok_or_else(unavailable)?,
+                None => return Err(unavailable()),
+            }
         } else {
             match self.cut_seal_for(parent, cut.position).await? {
                 Some(exact) => exact,

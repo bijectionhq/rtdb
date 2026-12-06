@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use logkeeper_contract::{Clock, IdentityVerifier, Lsn, Scope, TimeWitness};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -119,16 +119,19 @@ impl WitnessedTime {
 
 /// Keeper-witnessed time for one log's cell, asked anew on every challenge (CONTRACT §2): `Clock::witness` signed over
 /// the challenge by keepers in a quorum of zones, checked by `Witnessed::check` under the cell CA's verifier.
+/// Clones retain the greatest lower bound from successful bounded reads.
 #[derive(Clone)]
 pub struct KeeperWitness {
     clock: Arc<dyn Clock>,
     scope: Scope,
     verifier: Arc<dyn IdentityVerifier>,
+    lower: Arc<AtomicI64>,
 }
 
 impl KeeperWitness {
     pub fn new(log: &crate::DatabaseLog) -> Self {
-        Self { clock: Arc::clone(&log.clock), scope: log.scope(), verifier: Arc::clone(&log.verifier) }
+        Self { clock: Arc::clone(&log.clock), scope: log.scope(), verifier: Arc::clone(&log.verifier),
+            lower: Arc::new(AtomicI64::new(i64::MIN)) }
     }
 }
 
@@ -144,7 +147,11 @@ impl WitnessSource for KeeperWitness {
     /// against here.
     async fn bounded_time(&self) -> Result<BoundedTime> {
         let witnessed = self.clock.bounded_time(&self.scope).await.map_err(unwitnessed)?;
-        Ok(BoundedTime { lower: Timestamp(witnessed.time.lo), upper: Timestamp(witnessed.time.hi) })
+        let lower = self.lower.fetch_max(witnessed.time.lo, Ordering::Relaxed).max(witnessed.time.lo);
+        if lower > witnessed.time.hi {
+            return Err(unwitnessed("the interval precedes an already witnessed lower bound"));
+        }
+        Ok(BoundedTime { lower: Timestamp(lower), upper: Timestamp(witnessed.time.hi) })
     }
 }
 

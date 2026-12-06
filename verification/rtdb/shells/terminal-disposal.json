@@ -42,6 +42,174 @@
         "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, retain_until: None \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, retain_until: dropped\\.retain_until\\(\\) \\}\\)\\s*\\}\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
         "the witness comes from the same database's dropped register": "let dropped = registers\\.terminals\\(\\)\\.terminal_dropped\\(cell, Db\\(db\\)\\)\\.await\\?\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Self::checked\\(db, EndWitness::Terminal \\{ head, dropped: &dropped \\}\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "held disposal may destroy owed custody keys but defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+reclamation\\.discharge_custody_destroys\\(ended\\.db\\(\\)\\)\\.await\\?;\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collector.rs"
+      ],
+      "require": {
+        "only a witnessed lower bound reaching the deadline releases disposal": "let\\s+until\\s+=\\s+ended\\.retain_until\\(\\)\\?;\\s+if\\s+let\\s+Some\\(clock\\)\\s+=\\s+self\\.storage\\.collection_clock\\(\\)\\s+\\&\\&\\s+let\\s+Ok\\(now\\)\\s+=\\s+clock\\.bounded_time\\(\\)\\.await\\s+\\&\\&\\s+now\\.lower\\s+>=\\s+until\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(until\\)",
+        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+\"rtdb\\.multi/disposal\\-retained\",\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/restorable_floor.rs"
+      ],
+      "require": {
+        "each floor CAS attempt refuses a raise against an ended head": "for\\s+_\\s+in\\s+0\\.\\.8\\s+\\{\\s+let\\s+head\\s+=\\s+observed\\.head;\\s+let\\s+current\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\?;\\s+if\\s+current\\.position\\s+>=\\s+floor\\.position\\s+\\{\\s+return\\s+Ok\\(head\\);\\s+\\}\\s+if\\s+matches!\\(head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Ended\\s+\\{\\s+current:\\s+Box::new\\(head\\)\\s+\\}\\.into\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "certification compaction uses the committed floor even when the head has ended": "let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\.map_err\\(log_error\\)\\?;\\s+registry\\.complete_clip\\(clip,\\s+floor\\.position\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/timers.rs"
+      ],
+      "require": {
+        "an erase timer runs the erase pass regardless of lifecycle": "DueKind::Erasure => \\{\\s*let db = subject\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.requests\\.erase\\(db\\)\\.await\\?;\\s*\\}",
+        "a sweep on a terminal decision still runs collection for custody destroys": "Some\\(head\\s+@\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+if\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+if\\s+!memo\\.is_empty\\(\\)\\)\\s+=>\\s+\\{\\s+let\\s+db\\s+=\\s+subject\\(\\)\\?;\\s+self\\.requests\\.collect\\(db\\)\\.await\\?;\\s+self\\.backstop_disposal\\(db,\\s+Some\\(\\&head\\)\\)\\.await\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/domain.rs"
+      ],
+      "require": {
+        "the predicate job completes from the exact retained terminal root": "Ok\\(registers\\.terminals\\(\\)\\.terminal\\(cell,\\s+Db\\(database\\)\\)\\.await\\?\\s+\\.is_some_and\\(\\|kept\\|\\s+kept\\.value\\.retain_until\\.is_some\\(\\)\\s+\\&\\&\\s+kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\|\\s+decision\\.expected\\.position\\s+==\\s+through\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+      ],
+      "require": {
+        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperWitness::new\\(log\\)\\.bounded_time\\(\\)\\.await\\?\\.upper;[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal.rs"
+      ],
+      "require": {
+        "the serving tier caps a hold before ordering the end": "if\\s+!matches!\\(current\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+decision\\.retain_for\\s+>\\s+0\\s+\\{\\s+let\\s+cap\\s+=\\s+self\\.tier\\(name\\)\\.await\\?\\.max_history_window\\(\\)\\.as_secs\\(\\);\\s+if\\s+decision\\.retain_for\\s+>\\s+cap\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+      ],
+      "require": {
+        "hold settlement uses the registered duration and the keepers' sealing time": "(?s)async fn settle_sealed\\([\\s\\S]*?let TerminalRecord::Deciding\\(ordered\\) = &deciding\\.value\\.record else \\{ return Err\\(undecided\\(\\)\\); \\};\\s*if ordered != decision \\{ return Err\\(undecided\\(\\)\\); \\}\\s*let decision = ordered;\\s*let at = Lsn\\(decision\\.expected\\.position\\);.*?let retain_until = if decision\\.retain_for == 0 \\{\\s*None\\s*\\} else \\{(?:\\s*//[^\\n]*\\n)*\\s*let upper = KeeperWitness::new\\(log\\)\\.bounded_time\\(\\)\\.await\\?\\.upper;\\s*let duration = i64::try_from\\(std::time::Duration::from_secs\\(decision\\.retain_for\\)\\.as_micros\\(\\)\\)\\s*\\.map_err\\(\\|_\\| retention_overflow\\(\\)\\)\\?;\\s*Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s*\\};\\s*settle\\(registers, cell, Db\\(log\\.database\\(\\)\\), deciding, deciding\\.value\\.record\\.sealed\\(\\), retain_until\\)\\.await",
+        "replay reads the recorded decision": "if mode == TerminalMode::ReplayOnly \\{\\s*let Some\\(current\\) = current else \\{ return Ok\\(TerminalReply::NoRecord\\) \\};\\s*return Ok\\(match current\\.value\\.record\\.replay\\(\\) \\{\\s*Some\\(stands\\) => standing\\(stands\\.clone\\(\\), &decision\\),\\s*None => TerminalReply::NoDecision,\\s*\\}\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "the terminal receipt reports the accepted duration": "retain_for: Some\\(sealed\\.retain_for\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/log_ended.rs"
+      ],
+      "require": {
+        "unborn disposal carries no hold": "pub fn retired_unborn\\([^\\n]*\\n\\s*let db = rtdb_log::log_address::database\\(&request\\.child\\);\\s*if \\*receipt != request\\.receipt\\(\\) \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ db, end: Lsn\\(0\\), kind: EndKind::Unborn, retain_until: None \\}\\)",
+        "an unsealed fork can only inherit a plain drop without a hold": "pub fn unsealed_fork\\([^\\n]*\\n\\s*let ended = Self::checked\\(db, EndWitness::Drop\\(head\\)\\)\\?;\\s*if ended\\.end != inherited \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ kind: EndKind::UnsealedFork, \\.\\.ended \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/signed_time.rs"
+      ],
+      "require": {
+        "keeper bounds used by disposal retain the greatest witnessed lower bound": "let witnessed = self\\.clock\\.bounded_time\\(&self\\.scope\\)\\.await\\.map_err\\(unwitnessed\\)\\?;\\s*let lower = self\\.lower\\.fetch_max\\(witnessed\\.time\\.lo, Ordering::Relaxed\\)\\.max\\(witnessed\\.time\\.lo\\);\\s*if lower > witnessed\\.time\\.hi \\{\\s*return Err\\(unwitnessed\\(\"the interval precedes an already witnessed lower bound\"\\)\\);\\s*\\}\\s*Ok\\(BoundedTime \\{ lower: Timestamp\\(lower\\), upper: Timestamp\\(witnessed\\.time\\.hi\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collector.rs"
+      ],
+      "require": {
+        "only a committed disposal or whole-database destroy releases the hold before the time check": "pub\\(super\\) async fn retained_disposal_until\\(&self, ended: LogEnded\\) -> Option<Timestamp> \\{\\s*if ended\\.retain_until\\(\\)\\.is_some\\(\\)\\s*&& \\(matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await, Ok\\(true\\)\\)\\s*\\|\\| matches!\\(self\\.storage\\.families\\(\\)\\.database_destroyed\\(ended\\.db\\(\\)\\)\\.await, Ok\\(true\\)\\)\\)\\s*\\{\\s*return None;\\s*\\}\\s*let until = ended\\.retain_until\\(\\)\\?;",
+        "the retention gate precedes placed authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*if let Some\\(authorized\\) = authorize_disposal\\(ended, stored\\) \\{(?:(?!\\n    \\}).)*?\\.authorize_disposal\\(ended\\.into\\(\\), checkpoint\\)\\.await\\?;\\s*dispose\\(authorized, self\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage_secrets.rs"
+      ],
+      "require": {
+        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(founder\\) = birth_founder\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*match self\\.0\\.keys\\.lineage_secret\\(keyhome::LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await \\{\\s*Err\\(keyhome::Error::Destroyed\\) => Ok\\(true\\),\\s*Err\\(keyhome::Error::Invalid\\(_\\)\\) \\| Ok\\(_\\) => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(key_home_error\\(founder, error\\)\\),\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "let mut outcome = swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content\\)\\.await\\?;\\s*if outcome\\.punctured > 0 \\{\\s*erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;\\s*\\}\\s*swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/swap.rs"
+      ],
+      "require": {
+        "successor publication and puncture land in a keyring swap": "for edit in edits\\.into_values\\(\\) \\{\\s*outcome\\.punctured \\+= usize::from\\(edit\\.puncture != Puncture::Keep\\);\\s*by_ring\\.entry\\(edit\\.seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.push\\(edit\\);\\s*\\}\\s*let mut swapped = Ok\\(\\(\\)\\);\\s*for \\(ring, edits\\) in by_ring \\{\\s*swapped = self\\.storage\\.units\\(\\)\\.erase\\(ring, &edits\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "custody destroys during a hold still check their own deadlines": "(?s)fn discharge_custody_destroys\\(&self, db_id: Uuid\\)(?:(?!\\n    \\}).)*?let owed = rtdb_unit_store::custody_due::owed_by\\(store, lineage, db_id\\)\\.await\\?;\\s*let count = owed\\.len\\(\\);\\s*let discharged = self\\.discharge_destroys\\(owed\\)\\.await;\\s*if discharged\\.as_ref\\(\\)\\.map_or\\(true, \\|settled\\| settled\\.len\\(\\) < count\\)\\s*&& let Err\\(error\\) = self\\.refuse_while_owed\\(db_id, lineage, Some\\(db_id\\)\\)\\.await",
+        "collection keeps every retired page still reached by another root": "if family\\.reader\\(db, &key, Readers::OtherThan\\(db\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*left = true;\\s*continue;\\s*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{\\s*left = true;\\s*continue;\\s*\\}\\s*delete_missing_ok\\(store, &key\\)\\.await\\?;",
+        "collection keeps every swept page still reached by a current root": "(?s)for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;\\s*if family\\.reader\\(db_id, &key, Readers::Any\\)\\.await\\?\\.is_some\\(\\) \\{\\s*kept = true;\\s*reached\\.push\\(key\\);\\s*continue;\\s*\\}\\s*if !rtdb_unit_store::disposal::disposed\\(store, db_id\\)\\.await\\? \\{[^}]*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{ continue; \\}\\s*let punctured = self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/fork.rs"
+      ],
+      "require": {
+        "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched": "(?s)async fn retained_terminal_cut\\((?:(?!\\n    \\}).)*?let terminals = self\\.registers\\.shared\\(\\)\\.terminals\\(\\);\\s*let Some\\(record\\) = terminals\\.terminal\\(&self\\.options\\.cell, parent\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\) else \\{\\s*return Ok\\(false\\);\\s*\\};\\s*if record\\.pool != self\\.options\\.pool \\{\\s*return Ok\\(false\\);\\s*\\}(?:(?!\\n    \\}).)*?let Some\\(until\\) = record\\.retain_until\\.filter\\(\\|_\\| record\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\| decision\\.matches_head\\(&head\\.value\\)\\)\\) else \\{\\s*return Ok\\(false\\);\\s*\\};\\s*let \\(lower, upper\\) = self\\.fork_time\\(\\)\\.await\\?;\\s*if lower >= until\\.0 \\{\\s*return Ok\\(false\\);\\s*\\}\\s*if upper >= until\\.0 \\{[^}]*\\}\\s*let at = super::parent_cut_lsn\\(cut\\.position\\)\\?;\\s*let floor = RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s*if at\\.0 < floor\\.position \\{[^}]*\\}\\s*if at > \\*end \\{[^}]*\\}\\s*Ok\\(true\\)\\s*\\}",
+        "reserved forks use the retained terminal cut gate": "Place::Ended \\{ \\.\\. \\} => \\{\\s*if !self\\.retained_terminal_cut\\(parent, &current, cut\\)\\.await\\? \\{\\s*return Ok\\(Outcome::Gone\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a cold fork establishes reachability before checking the disposal fence": "(?s)async fn fork_over\\((?:(?!\\n    \\}).)*?lineage::open_edge\\([^\\n]*\\)\\.await\\?;\\s*rtdb_unit_store::crypt::lineage::root_edge\\([^\\n]*\\)\\.await\\?;(?:\\s*//[^\\n]*\\n)*\\s*let store = self\\.database\\.store\\.as_ref\\(\\);\\s*let parent = self\\.database\\.options\\.database;\\s*if rtdb_unit_store::disposal::disposed\\(store, parent\\)\\.await\\?\\s*\\|\\| !rtdb_unit_store::crypt::lineage_secrets::has_birth\\(store, parent\\)\\.await\\?\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(store, parent, child\\)\\.await\\?;\\s*return Err\\(Anomaly::gone\\(\"The fork parent has been disposed\"\\)\\);\\s*\\}\\s*let state = rtdb_tx::replay::Committed::from_cold"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle_directory/serve.rs"
+      ],
+      "require": {
+        "a new reserved fork routes an unbound held end through the recorded terminal pool": "ForkReceipt::Missing => Some\\(self\\.fork_parent_pool\\(caller, fork\\.parent\\)\\.await\\?\\),[\\s\\S]*?let Some\\(kept\\) = shared\\.terminals\\(\\)\\.terminal\\(&self\\.cell, parent\\)\\.await\\?\\.filter\\(\\|kept\\|\\s*kept\\.value\\.retain_until\\.is_some\\(\\) && matches!\\(kept\\.value\\.record, TerminalRecord::Dropped\\(_\\)\\)\\)\\s*else \\{ return Err\\(gone\\); \\};\\s*let pool = kept\\.value\\.pool;\\s*if !caller\\.admits\\(&pool\\) \\{ return Err\\(LifecycleRefusal::Forbidden\\); \\}"
+      }
     }
   ]
 }
