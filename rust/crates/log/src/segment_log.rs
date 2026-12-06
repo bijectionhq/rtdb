@@ -580,7 +580,7 @@ impl SegmentLog {
         }
         let frame = commitment::StoredFrame::decode(&record.bytes)?;
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
-        protection.puncture(at, frame.ciphertext).await
+        protection.puncture(at, &frame.opening, frame.ciphertext).await
     }
 
     /// The one append path: `append(records)`, each at its position, the first after the acknowledged head.

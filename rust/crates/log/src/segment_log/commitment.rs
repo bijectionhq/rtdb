@@ -17,7 +17,8 @@ pub trait RecordProtection: Send + Sync {
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;
 
-    async fn puncture(&self, at: Lsn, sealed: &[u8]) -> Result<()>;
+    /// Erases the frame at `at`, whose keyring unit `opening` names (SHARD-v1 §11 F3).
+    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<()>;
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal);
 }

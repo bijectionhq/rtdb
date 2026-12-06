@@ -14,7 +14,7 @@ impl LogRecordProtection {
     pub(crate) async fn open_payload(
         &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
     ) -> Result<Option<(RecordPayload, Record)>> {
-        let Some(payload) = self.keys.open(at.0, &opening.header, commit, sealed).await? else { return Ok(None); };
+        let Some(payload) = self.keys.open(opening.header.address(at)?, &opening.header, commit, sealed).await? else { return Ok(None); };
         let record = rtdb_tx::log_entry::payload_record(payload.plaintext())?;
         if !rtdb_tx::log_entry::agrees_with_header(self.keys.database(), &record, &opening.header, |filter| payload.fork_filter_digest(filter))? {
             return Err(Anomaly::fault("rtdb.log/plain-commitment", "The recorded metadata disagrees with the decrypted frame"));
@@ -29,11 +29,12 @@ impl RecordProtection for LogRecordProtection {
         &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>,
         staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)> {
+        let address = coordinates.address(at)?;
         let (payload, sealed) = match (birth.as_ref().and_then(|birth| birth.filter), staged_filter) {
-            (Some(filter), Some(staged)) => self.keys.seal_fork_birth(at.0, filter, staged, plain).await?,
+            (Some(filter), Some(staged)) => self.keys.seal_fork_birth(address, filter, staged, plain).await?,
             (None, None) => {
                 let payload = RecordPayload::new(plain)?;
-                let sealed = self.keys.seal(at.0, &payload).await?;
+                let sealed = self.keys.seal(address, &payload).await?;
                 (payload, sealed)
             }
             _ => return Err(rtdb_log::seal_pack::malformed()),
@@ -47,8 +48,8 @@ impl RecordProtection for LogRecordProtection {
             .map(|(payload, _)| Bytes::copy_from_slice(payload.plaintext())))
     }
 
-    async fn puncture(&self, at: Lsn, sealed: &[u8]) -> Result<()> {
-        self.keys.puncture(at.0, sealed).await
+    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<()> {
+        self.keys.puncture(opening.header.address(at)?, sealed).await
     }
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) {

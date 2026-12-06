@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_log::frame_header::{ForkBirth, ForkBirthRecord, ForkFilterOpening, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, fork_filter_digest, hiding_digest, record_leaf};
+use rtdb_log::frame_header::{ForkBirth, ForkBirthRecord, ForkFilterOpening, FrameAddress, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, fork_filter_digest, hiding_digest, record_leaf};
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -119,7 +119,7 @@ mod tests {
     async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_opening() {
         let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
-        let position = 1;
+        let position = FrameAddress { stream: 0, version: rtdb_value::position::Version(1), ordinal: 0 };
         let plain = b"record".as_slice();
         let payload = RecordPayload::new(plain).unwrap();
         let opening = payload.opening(10, FrameKind::Batch, FrameCoordinates::default(), None).unwrap();
@@ -133,14 +133,71 @@ mod tests {
         assert!(keys.open(position, &opening.header, &commit, &ciphertext).await.unwrap().is_none());
     }
 
+    #[test]
+    fn a_frame_unit_names_its_database_stream_version_and_ordinal_and_never_its_log_position() {
+        use rtdb_value::position::Version;
+        let database = uuid::Uuid::from_u128(1);
+        let name = record_object(database, FrameAddress { stream: 2, version: Version(0x41), ordinal: 1 }).unwrap();
+        assert_eq!(name.as_str(), format!("log-records/{}/00000002/0000000000000041/00000001", database.simple()));
+        let home = record_object(database, FrameAddress::birth(Lsn(0x41))).unwrap();
+        assert_eq!(home.as_str(), format!("log-records/{}/00000000/0000000000000041/00000000", database.simple()));
+    }
+
+    #[test]
+    fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stream_ordinal_or_database() {
+        use rtdb_value::position::Version;
+        let keys = Keyring::new().unwrap();
+        let database = uuid::Uuid::from_u128(1);
+        let sealed_at = FrameAddress { stream: 0, version: Version(7), ordinal: 0 };
+        let payload = RecordPayload::new(b"record").unwrap();
+        let header = payload.opening(11, FrameKind::Batch, FrameCoordinates::default(), None).unwrap().header;
+        let commit = header.commitment(&payload.leaf()).unwrap();
+        let (seal, _) = coordinate(0);
+        let name = record_object(database, sealed_at).unwrap();
+        let bytes = payload.seal(&keys, seal, &name).unwrap();
+        assert!(RecordPayload::open(&keys, &name, &bytes, &header, &commit).unwrap().is_some());
+        for (other_database, altered) in [
+            (database, FrameAddress { version: Version(8), ..sealed_at }),
+            (database, FrameAddress { stream: 1, ..sealed_at }),
+            (database, FrameAddress { ordinal: 1, ..sealed_at }),
+            (uuid::Uuid::from_u128(2), sealed_at),
+        ] {
+            let other = record_object(other_database, altered).unwrap();
+            assert!(RecordPayload::open(&keys, &other, &bytes, &header, &commit).is_err(), "{altered:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn puncturing_a_frame_by_its_address_spares_another_frame_at_the_same_version() {
+        use rtdb_value::position::Version;
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
+        let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
+        let first = FrameAddress { stream: 0, version: Version(5), ordinal: 0 };
+        let second = FrameAddress { ordinal: 1, ..first };
+        let mut sealed = Vec::new();
+        for (address, plain) in [(first, b"first".as_slice()), (second, b"second")] {
+            let payload = RecordPayload::new(plain).unwrap();
+            let coordinates = FrameCoordinates { ordinal: address.ordinal, ..FrameCoordinates::default() };
+            let opening = payload.opening(10, FrameKind::Batch, coordinates, None).unwrap();
+            let commit = opening.commitment().unwrap();
+            sealed.push((address, opening, commit, keys.seal(address, &payload).await.unwrap()));
+        }
+        let (second, second_opening, second_commit, second_bytes) = &sealed[1];
+        keys.puncture(*second, second_bytes).await.unwrap();
+        assert!(keys.open(*second, &second_opening.header, second_commit, second_bytes).await.unwrap().is_none());
+        let (first, first_opening, first_commit, first_bytes) = &sealed[0];
+        let opened = keys.open(*first, &first_opening.header, first_commit, first_bytes).await.unwrap();
+        assert_eq!(opened.as_ref().map(RecordPayload::plaintext), Some(b"first".as_slice()));
+    }
+
     #[tokio::test]
     async fn puncturing_the_birth_record_also_erases_the_staged_filter() {
         let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let database = uuid::Uuid::from_u128(2);
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), database);
         let filter = ForkFilter::Prefix(b"private account".to_vec());
-        let (digest, staged) = keys.stage_fork_filter(3, &filter).await.unwrap();
-        let (payload, ciphertext) = keys.seal_fork_birth(3, &filter, &staged, b"birth").await.unwrap();
+        let (digest, staged) = keys.stage_fork_filter(FrameAddress::birth(Lsn(3)), &filter).await.unwrap();
+        let (payload, ciphertext) = keys.seal_fork_birth(FrameAddress::birth(Lsn(3)), &filter, &staged, b"birth").await.unwrap();
         let birth = ForkBirthRecord {
             cut: rtdb_log::frame_header::ForkBirthCut {
                 child: database, parent: uuid::Uuid::from_u128(1), position: 2, time_micros: Some(40),
@@ -150,10 +207,10 @@ mod tests {
         let frame = payload.opening(50, FrameKind::Control, FrameCoordinates::default(), Some(birth)).unwrap();
         let birth = frame.header.birth.as_ref().unwrap();
         assert_eq!(birth.filter_digest, Some(digest));
-        assert!(keys.open_staged_fork_filter(3, &staged).await.unwrap().unwrap().verifies(birth).unwrap());
-        keys.puncture(3, &ciphertext).await.unwrap();
-        assert!(keys.open_staged_fork_filter(3, &staged).await.unwrap().is_none());
-        assert!(keys.open(3, &frame.header, &frame.commitment().unwrap(), &ciphertext).await.unwrap().is_none());
+        assert!(keys.open_staged_fork_filter(FrameAddress::birth(Lsn(3)), &staged).await.unwrap().unwrap().verifies(birth).unwrap());
+        keys.puncture(FrameAddress::birth(Lsn(3)), &ciphertext).await.unwrap();
+        assert!(keys.open_staged_fork_filter(FrameAddress::birth(Lsn(3)), &staged).await.unwrap().is_none());
+        assert!(keys.open(FrameAddress::birth(Lsn(3)), &frame.header, &frame.commitment().unwrap(), &ciphertext).await.unwrap().is_none());
     }
 
     #[test]
@@ -215,8 +272,12 @@ mod tests {
     }
 }
 
-pub fn record_object(database: uuid::Uuid, position: u64) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("log-records/{}/{position:016x}", database.simple()))?)
+/// The keyring unit a log frame's payload is sealed as: its database, stream, version and ordinal, never its log position
+/// (SHARD-v1 §3 step 4, §11 F3). The name is the unit's associated data, so a payload opens only at the coordinates it
+/// was sealed at, and its puncture erases that frame alone.
+pub fn record_object(database: uuid::Uuid, address: FrameAddress) -> Result<ObjectKey> {
+    let FrameAddress { stream, version, ordinal } = address;
+    Ok(ObjectKey::new(format!("log-records/{}/{stream:08x}/{:016x}/{ordinal:08x}", database.simple(), version.0))?)
 }
 
 pub struct RecordKeys {
@@ -232,20 +293,20 @@ impl RecordKeys {
 
     pub fn database(&self) -> uuid::Uuid { self.database }
 
-    pub async fn seal(&self, position: u64, payload: &RecordPayload) -> Result<Bytes> {
-        let name = record_object(self.database, position)?;
+    pub async fn seal(&self, address: FrameAddress, payload: &RecordPayload) -> Result<Bytes> {
+        let name = record_object(self.database, address)?;
         let keys = crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage);
         let assigned = keys.assign(&name).await?;
         payload.seal(&assigned, assigned.seal, &name)
     }
 
-    pub async fn stage_fork_filter(&self, position: u64, filter: &ForkFilter) -> Result<([u8; 32], Bytes)> {
+    pub async fn stage_fork_filter(&self, address: FrameAddress, filter: &ForkFilter) -> Result<([u8; 32], Bytes)> {
         let payload = RecordPayload::new(&filter.split_bytes()?)?;
-        Ok((payload.fork_filter_digest(filter)?, self.seal(position, &payload).await?))
+        Ok((payload.fork_filter_digest(filter)?, self.seal(address, &payload).await?))
     }
 
-    pub async fn open_staged_fork_filter(&self, position: u64, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
-        let name = record_object(self.database, position)?;
+    pub async fn open_staged_fork_filter(&self, address: FrameAddress, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
+        let name = record_object(self.database, address)?;
         let seal = self.unit_seal(&name, sealed)?;
         let keys = self.keys.fresh(&name, seal).await?;
         Self::open_staged(&keys, &name, sealed)
@@ -253,9 +314,9 @@ impl RecordKeys {
 
     /// The staged selection and committed birth share a leaf so record puncture erases both ciphertexts.
     pub async fn seal_fork_birth(
-        &self, position: u64, filter: &ForkFilter, staged: &[u8], plain: &[u8],
+        &self, address: FrameAddress, filter: &ForkFilter, staged: &[u8], plain: &[u8],
     ) -> Result<(RecordPayload, Bytes)> {
-        let name = record_object(self.database, position)?;
+        let name = record_object(self.database, address)?;
         let seal = self.unit_seal(&name, staged)?;
         let assigned = self.keys.fresh_assignment(&name, seal).await?;
         let keys = assigned.current().ok_or_else(expired_lease)?;
@@ -277,8 +338,8 @@ impl RecordKeys {
     }
 
     /// Opens an unpunctured payload after the caller has checked the commitment against the signed batch.
-    pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
-        let name = record_object(self.database, position)?;
+    pub async fn open(&self, address: FrameAddress, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
+        let name = record_object(self.database, address)?;
         let seal = self.unit_seal(&name, bytes)?;
         let keys = match self.keys.fresh(&name, seal).await {
             Ok(keys) => keys,
@@ -288,8 +349,8 @@ impl RecordKeys {
         RecordPayload::open(&keys, &name, bytes, header, commit)
     }
 
-    pub async fn puncture(&self, position: u64, bytes: &[u8]) -> Result<()> {
-        let name = record_object(self.database, position)?;
+    pub async fn puncture(&self, address: FrameAddress, bytes: &[u8]) -> Result<()> {
+        let name = record_object(self.database, address)?;
         let seal = self.unit_seal(&name, bytes)?;
         Ok(self.keys.puncture_object(&name, seal).await?)
     }

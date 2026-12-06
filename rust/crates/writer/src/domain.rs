@@ -459,7 +459,7 @@ impl DomainStorage {
         &self, database: Uuid, parent: Uuid, at: logkeeper_contract::Lsn, filter: &rtdb_value::lineage::ForkFilter,
     ) -> Result<([u8; 32], bytes::Bytes)> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
-        self.log_record_keys(database, founder).stage_fork_filter(at.0, filter).await
+        self.log_record_keys(database, founder).stage_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), filter).await
     }
 
     pub async fn open_staged_fork_filter(
@@ -470,7 +470,7 @@ impl DomainStorage {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
         let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
-        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(at.0, &image.sealed_filter).await?;
+        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
         if fork_filter_digest(&opening.salt, &opening.filter)? != image.filter_digest {
             return Err(rtdb_log::seal_pack::malformed());

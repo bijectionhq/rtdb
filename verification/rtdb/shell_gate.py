@@ -1179,11 +1179,11 @@ class ShellTests(unittest.TestCase):
             ("the production open reads a fresh key and verifies the payload",
              "RecordPayload::open(&keys, &name, bytes, header, commit)",
              "let Some(payload) = RecordPayload::open(&keys, &name, bytes, header, commit)? else { return Ok(None); };\n"
-             "        let _ = self.seal(position, &payload).await?;\n        Ok(Some(payload))"),
+             "        let _ = self.seal(address, &payload).await?;\n        Ok(Some(payload))"),
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "RecordPayload::with_salt(&opening.salt, plain)", "RecordPayload::new(plain)?"),
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
-             "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(position, &payload).await?;"),
+             "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(address, &payload).await?;"),
             ("segment puncture takes each original record with its batch",
              'self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",

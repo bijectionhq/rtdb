@@ -307,7 +307,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let keys = rtdb_unit_store::record_payload::RecordKeys::new(
         storage.units().keys().clone(), rtdb_budget::kernel::LineageId(parent.into_bytes()), child,
     );
-    keys.puncture(signed.witness.genesis.base.0, &ciphertext).await.unwrap();
+    keys.puncture(rtdb_log::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
     assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
     assert_eq!(backend.fork_filter_opening(request).await,
         Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None })));
