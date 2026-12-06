@@ -421,6 +421,7 @@
    "rtdb.multi/source-spec",
    "rtdb.multi/startup",
    "rtdb.multi/stopping",
+   "rtdb.multi/stream-unreadable",
    "rtdb.multi/suspension-busy",
    "rtdb.multi/suspension-epoch",
    "rtdb.multi/suspension-non-erase-record",

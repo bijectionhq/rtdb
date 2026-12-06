@@ -82,7 +82,7 @@ impl CellLifecycle {
             let origin = if log.scoped_heads.is_some() {
                 let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
                 if floor.position > 0 {
-                    let witness = self.storage.kept_fork_seal(db, floor.position).await?.ok_or_else(|| {
+                    let witness = self.kept_fork_seal(db, logkeeper_contract::Lsn(floor.position)).await?.ok_or_else(|| {
                         Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
                             "The moved floor's Exact seal is unavailable")
                     })?;

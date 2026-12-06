@@ -65,10 +65,8 @@ mod suspend;
 mod terminal;
 mod wake;
 
-/// The record a parent's cut at version `position` ends at. A parent's log is read here without opening the database,
-/// so without its stream map; until a split records one (SHARD-v1 §11 F2), every stream is aligned at offset zero.
-pub(crate) fn parent_cut_lsn(position: u64) -> Result<logkeeper_contract::Lsn> {
-    rtdb_tx::replay::StreamMap::NEVER_SPLIT.own_lsn(rtdb_value::position::Version(position))
+fn unreadable_stream() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/stream-unreadable", "The database's stream map is not readable here; retry")
 }
 
 /// A park as the suspension register reads it: the parked head, the exact seal of its cut, the digest of the frame
@@ -676,6 +674,41 @@ impl CellLifecycle {
     /// own, with the genesis its parker kept or the keepers still hold, or, where the parked segment held no batch, the
     /// one an earlier park kept for that same end and chain. `None` for an awake head, a checkpoint whose evidence is the
     /// keepers' fence certificate, a cut that batch does not hold, or a segment whose genesis is gone with no seal kept.
+    /// The stream map of `db`'s log as `head` shows it, read without opening the database (SHARD-v1 §11 F2): a root's
+    /// `frontier − through`, or the offset in the signed header of the newest committed frame of an awake or fenced
+    /// segment. A database is born at N = 1 with its versions at its log positions, so a head that shows neither (an
+    /// empty or fork root, or a segment no frame has reached) is at offset 0.
+    pub(crate) async fn stream_of(&self, db: Db, head: &Head) -> Result<rtdb_tx::replay::StreamMap> {
+        use rtdb_fold_persisted::placed_roots::ColdRoot;
+        use rtdb_tx::replay::StreamMap;
+
+        let root = match head {
+            Head::Cold(image) => Some(&image.root),
+            Head::End { root, .. } => root.as_ref(),
+            Head::Hot { .. } => None,
+        };
+        if let Some(root) = root {
+            return match ColdRoot::decode(root)? {
+                ColdRoot::Root(root) => StreamMap::of_root(&root.root_publish).ok_or_else(unreadable_stream),
+                ColdRoot::Fork(_) | ColdRoot::Empty { .. } => Ok(StreamMap::NEVER_SPLIT),
+            };
+        }
+        let Some(segment) = head.segment() else { return Ok(StreamMap::NEVER_SPLIT) };
+        let log = self.db_log(db);
+        let newest = log.segments.query(&segment).await.map_err(log_error)?.commit;
+        if newest < segment.genesis.base { return Ok(StreamMap::NEVER_SPLIT); }
+        let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
+        let (_, record) = page.records.first().filter(|(at, _)| *at == newest).ok_or_else(unreadable_stream)?;
+        let batch = log.segments.plain_batch(&segment, newest).await.map_err(log_error)?;
+        let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, newest, record, &batch)?;
+        StreamMap::of_frame(&proof.opening.header.coordinates)
+    }
+
+    /// The record `db`'s cut at version `position` ends at, through the stream map `head` shows.
+    pub(crate) async fn parent_cut_lsn(&self, db: Db, head: &Head, position: u64) -> Result<Lsn> {
+        self.stream_of(db, head).await?.own_lsn(rtdb_value::position::Version(position))
+    }
+
     pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
         let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };

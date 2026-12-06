@@ -430,7 +430,8 @@ pub trait SourceWatch: Send + Sync {
 }
 
 pub trait RetainedForkSeals: Send + Sync {
-    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_log::writer_seal::WriterSeal>>;
+    /// The seal an archived segment pack keeps for the batch holding `db`'s record `at`.
+    fn kept_fork_seal(&self, db: Db, at: logkeeper_contract::Lsn) -> Fut<'_, Option<rtdb_log::writer_seal::WriterSeal>>;
 }
 
 /// The code of [`DisposalStorage::disposed`] when storage cannot answer whether a database is disposed.

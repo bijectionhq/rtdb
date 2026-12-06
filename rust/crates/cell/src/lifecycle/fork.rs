@@ -6,7 +6,7 @@ use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalRecord};
 use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_RETIRED, CUT_UNSEALABLE, Result};
 use rtdb_value::lineage::ForkFilter;
 
-use logkeeper_contract::WriteError;
+use logkeeper_contract::{Lsn, WriteError};
 use rtdb_log::{log_error, restorable_floor::RestorableFloor, write_error};
 use crate::decide::{self, Outcome, Place, check_window, unended};
 use crate::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection};
@@ -176,23 +176,24 @@ impl CellLifecycle {
         }
         let unavailable = || Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut");
         let asked = rtdb_log::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
+        let at = self.parent_cut_lsn(parent, &current.value, cut.position).await?;
         let exact = if matches!(place, Place::Ended { .. }) {
-            match self.kept_fork_seal(parent, cut.position).await? {
+            match self.kept_fork_seal(parent, at).await? {
                 Some(exact) => exact,
-                None if cut.position == current.value.recorded().0 => self.parked_seal_at(parent, &current.value, logkeeper_contract::Lsn(cut.position))
+                None if at == current.value.recorded() => self.parked_seal_at(parent, &current.value, at)
                     .await?.ok_or_else(unavailable)?,
                 None => return Err(unavailable()),
             }
         } else {
-            match self.cut_seal_for(parent, cut.position).await? {
+            match self.cut_seal_for(parent, at).await? {
                 Some(exact) => exact,
-                None => self.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
+                None => self.kept_fork_seal(parent, at).await?.ok_or_else(unavailable)?,
             }
         };
         let header = exact.genesis.header();
         if exact.genesis != asked.genesis
             || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
-                if exact.holds(super::parent_cut_lsn(cut.position)?)
+                if exact.holds(at)
                     && asked.verifies_batch(&header)
                     && exact.reseals(&asked))
         {
@@ -257,7 +258,7 @@ impl CellLifecycle {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/terminal-retention",
                 "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
-        let at = super::parent_cut_lsn(cut.position)?;
+        let at = self.parent_cut_lsn(parent, &head.value, cut.position).await?;
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
         if at.0 < floor.position {
             return Err(Anomaly::new(AnomalyCategory::NotFound, CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
@@ -345,11 +346,13 @@ impl CellLifecycle {
     pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         if position == 0 { return Ok(None); }
         let Ok((db, _)) = self.bound(parent).await? else { return Ok(None) };
-        self.cut_seal_for(db, position).await
+        let Some(head) = self.head(db).await? else { return Ok(None) };
+        let at = self.parent_cut_lsn(db, &head.value, position).await?;
+        self.cut_seal_for(db, at).await
     }
 
-    async fn cut_seal_for(&self, db: Db, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
-        let at = super::parent_cut_lsn(position)?;
+    /// The exact seal of the batch holding `db`'s record `at`.
+    async fn cut_seal_for(&self, db: Db, at: Lsn) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         if let Some((genesis, seal)) = self.db_log(db).seal_holding(at).await.map_err(rtdb_log::log_error)? {
             return Ok(Some(rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }));
         }
@@ -357,12 +360,13 @@ impl CellLifecycle {
         if let Some(seal) = self.parked_seal_at(db, &head.value, at).await? {
             return Ok(Some(seal));
         }
-        self.kept_fork_seal(db, position).await
+        self.kept_fork_seal(db, at).await
     }
 
-    async fn kept_fork_seal(&self, db: Db, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+    /// The seal an archived segment pack keeps for the batch holding `db`'s record `at`.
+    pub(crate) async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         match &self.storage.fork_seals {
-            Some(seals) => seals.kept_fork_seal(db, position).await,
+            Some(seals) => seals.kept_fork_seal(db, at).await,
             None => Ok(None),
         }
     }
