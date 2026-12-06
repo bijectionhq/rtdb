@@ -100,14 +100,14 @@ impl MultiDatabase {
         let original = write.at;
         let (upper, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         if request.uses_erasure() {
-            self.erasure().write_owed_ledger_entry(self.state().coordinates.position(original)?).await?;
+            self.erasure().write_owed_ledger_entry(self.state().stream.version(original)?.0).await?;
             // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
             // the erase is acknowledged.
             self.erasure_work().refresh_ledgers().await?;
             self.publish_exact_mirror();
         }
         if request.window.before.is_none() {
-            let receipt = receipt_for(receipts, self.state().coordinates.position(original)?, &request.key)?;
+            let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
             return self.erasure_work().complete_erase_receipt(receipt, scope).await;
         }
         let (terminal, _) = self.writes()
@@ -115,7 +115,7 @@ impl MultiDatabase {
             .map_err(|error| self.writes().begin_write_recovery(AttemptError::Local(error)))?;
         let position = terminal.at;
         let (_, receipts) = self.writes().commit_one(writer_epoch, terminal).await?;
-        let receipt = receipt_for(receipts, self.state().coordinates.position(position)?, &request.key)?;
+        let receipt = receipt_for(receipts, self.state().stream.version(position)?.0, &request.key)?;
         self.erasure_work().complete_erase_receipt(receipt, scope).await
     }
 }

@@ -77,7 +77,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(rtdb_log::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.coordinates\\.position\\(end\\)\\?\\),\\s*\\(from, _\\) => from,"
+        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(rtdb_log::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.stream\\.version\\(end\\)\\?\\.0\\),\\s*\\(from, _\\) => from,"
       }
     },
     {

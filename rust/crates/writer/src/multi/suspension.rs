@@ -6,8 +6,8 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::log_record::Record;
-use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, segment_log_error}};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
+use rtdb_value::{error::{Anomaly, Result}, position::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 
@@ -151,7 +151,7 @@ impl WriteView<'_> {
                 Some(unread) if unread.end > from => unread.end,
                 _ => return Ok(None),
             },
-            ReadTo::Head => self.database.state().coordinates.position(self.database.state().head)?.max(from),
+            ReadTo::Head => self.database.state().stream.version(self.database.state().head)?.0.max(from),
         };
         Ok(Some(match self.erasures_only_between(from, end).await {
             Ok(Some(through)) if through >= end => SegmentReading::Erasure { from, end },
@@ -186,7 +186,7 @@ impl WriteView<'_> {
 
     /// [`Self::erasures_only_between`] through the head.
     pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
-        let head = self.database.state().coordinates.position(self.database.state().head)?;
+        let head = self.database.state().stream.version(self.database.state().head)?.0;
         self.erasures_only_between(after, head).await
     }
 
@@ -195,10 +195,13 @@ impl WriteView<'_> {
     /// the first record that commits more, and raises its incident.
     pub async fn erasures_only_between(&self, after: u64, through: u64) -> Result<Option<u64>> {
         let state = self.database.state();
-        let (head, floor) = (state.head.min(state.coordinates.lsn(through)?), state.log_floor);
-        let read = state.coordinates.position(head)?;
-        if after >= head.0 { return Ok(Some(after)); }
-        let from = Lsn(after + 1);
+        // A version the stream holds no record at or below commits nothing here.
+        let Some(through) = state.stream.lsn(Version(through)) else { return Ok(Some(after)) };
+        let (head, floor) = (state.head.min(through), state.log_floor);
+        let read = state.stream.version(head)?.0;
+        if after >= read { return Ok(Some(after)); }
+        // Below the stream's first record, the read starts at its first log position.
+        let from = next(state.stream.lsn(Version(after)).unwrap_or(Lsn(0)))?;
         if from < floor { return Ok(None); }
         match self.database.db_log.find_tx(from..=head, |lsn, bytes|
             commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?.record)
@@ -243,7 +246,7 @@ impl WriteView<'_> {
     pub async fn settled_frame(&self) -> Result<Option<(u64, [u8; 32])>> {
         let head = self.database.state().head;
         if head.0 == 0 || head < self.database.state().log_floor { return Ok(None); }
-        let position = self.database.state().coordinates.position(head)?;
+        let position = self.database.state().stream.version(head)?.0;
         Ok(Some((position, self.adapter_frame_digest(position).await?)))
     }
 }

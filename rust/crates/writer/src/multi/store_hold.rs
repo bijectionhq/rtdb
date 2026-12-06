@@ -217,7 +217,7 @@ impl StoreRetention<'_> {
                 }
                 // A completed page can end on a control record. A watch
                 // selects an inspected prefix, while a read selects a cut.
-                if after.position() > state.coordinates.position(state.head)? {
+                if after.position() > state.stream.version(state.head)?.0 {
                     return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
                         "The requested basis has not applied"));
                 }

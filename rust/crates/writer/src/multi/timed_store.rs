@@ -106,7 +106,7 @@ impl Writes<'_> {
         let commitment = TimedStoreCommitment {
             db_log,
             database_id: self.database.options.database,
-            position: self.database.state().coordinates.position(candidate.at)?,
+            position: self.database.state().stream.version(candidate.at)?.0,
             effect: record_digest(&candidate)?,
         };
         let confirmed = tokio::time::timeout_at(local_deadline, authorize(commitment))
@@ -121,16 +121,16 @@ impl Writes<'_> {
         self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
 
         let features = self.database.write_view().write_features();
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let frame = writer.frame(coordinates, confirmed.takes_terminal(None))?;
+        let frame = writer.frame(stream, confirmed.takes_terminal(None))?;
         let decision = writer.pipeline.decide(frame, &confirmed, &reads, now, features, &claims)?;
-        writer.took(coordinates, frame, &decision)?;
-        let mut write = plan(decision, writer_epoch, coordinates).and_then(append)
+        writer.took(stream, frame, &decision)?;
+        let mut write = plan(decision, writer_epoch, stream).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&confirmed_companion, &write)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-        let companion_position = coordinates.position(write.at)?;
+        let companion_position = stream.version(write.at)?.0;
         write.admit_before = Some(decision_before);
         let (_, receipts) = self.commit_one(writer_epoch, write).await?;
         let authorized = receipt_for(receipts, companion_position, &confirmed.key)?;
@@ -142,10 +142,10 @@ impl Writes<'_> {
         let admitted = self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         // The effect is a before-T write, so it reserves its terminal.
-        let frame = writer.frame(coordinates, true)?;
+        let frame = writer.frame(stream, true)?;
         let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, log_cutoff)?;
-        writer.took(coordinates, frame, &decision)?;
-        let mut write = plan(decision, writer_epoch, coordinates).and_then(append)
+        writer.took(stream, frame, &decision)?;
+        let mut write = plan(decision, writer_epoch, stream).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&candidate, &write)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
@@ -164,7 +164,7 @@ impl Writes<'_> {
         }
         let durable_by = SignedTime { upper: witnessed, ..rtdb_log::signed_time::fresh(self.database.seat.time_witnesses.as_ref()).await? };
         Ok(TimedStoreReceipt {
-            receipt: receipt_for(receipts, coordinates.position(terminal_at)?, &effect.key)?,
+            receipt: receipt_for(receipts, stream.version(terminal_at)?.0, &effect.key)?,
             admitted,
             durable_by,
         })
@@ -197,21 +197,21 @@ impl WriteView<'_> {
         admission: &mut rtdb_fold_persisted::table_catalog::Admission,
     ) -> Result<(Append, Append)> {
         let writer_epoch = self.database.authority()?;
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let features = self.write_features();
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let head = writer.pipeline.read_head(companion)?;
         let cut = head.cut();
         loop {
-            let position = writer.frame(coordinates, false)?.position;
+            let position = writer.frame(stream, false)?.position;
             let pair = TimedStorePair { position, companion, effect, now, features, cutoff };
             match writer.pipeline.preview_timed_store_pair(pair, reads, claims)? {
                 (Decision::NeedReads(more), _) | (_, Decision::NeedReads(more)) => {
                     reads.merge(prefetch(&head, &self.database.buffers, &more, cut, admission).await?)?;
                 }
                 (companion, candidate) => {
-                    let companion = append(plan(companion, writer_epoch, coordinates)?)?;
-                    let candidate = append(plan(candidate, writer_epoch, coordinates)?)?;
+                    let companion = append(plan(companion, writer_epoch, stream)?)?;
+                    let candidate = append(plan(candidate, writer_epoch, stream)?)?;
                     if candidate.at != next(companion.at)? {
                         return Err(invalid("The timed effect must immediately follow its authorization"));
                     }

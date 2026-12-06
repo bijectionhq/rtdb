@@ -325,7 +325,7 @@ impl FlushWriter<'_> {
             }
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
-            let tx_lsn = state.coordinates.lsn(position)?;
+            let tx_lsn = state.stream.own_lsn(Pos(position))?;
             let seal = self.seal_tip(writer_epoch).await?;
             self.database.writes().append_group(writer_epoch, vec![Record::FlushCut { tx_lsn: tx_lsn.0, seal }]).await?;
         }
@@ -364,7 +364,7 @@ impl FlushWriter<'_> {
     async fn absorbing_later_erases(&mut self, uploaded: UploadedCut) -> Result<UploadedCut> {
         let state = self.database.state();
         let catalog = &state.transactions.head().catalog;
-        let at = Pos(state.coordinates.position(next(state.head)?)?);
+        let at = state.stream.version(next(state.head)?)?;
         let absorbed: BTreeMap<u32, Pos> = uploaded.publications.iter()
             .filter_map(|record| match record {
                 Record::Publish(record) => match catalog.decide(at, record) {
@@ -485,7 +485,7 @@ impl FlushWriter<'_> {
                 if !self.database.flush_read().settled_for_flush(writer_epoch)? {
                     return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
                 }
-                (Pos(state.coordinates.position(state.head)?), Arc::clone(&state.transactions.head().meta))
+                (state.stream.version(state.head)?, Arc::clone(&state.transactions.head().meta))
             }
         };
         let head = state.transactions.head();
@@ -568,7 +568,7 @@ impl FlushWriter<'_> {
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
         self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
         let state = self.database.state();
-        let at = Pos(state.coordinates.position(next(state.head)?)?);
+        let at = state.stream.version(next(state.head)?)?;
         if record.publication().horizon.is_some_and(|horizon| horizon > self.database.flush_read().compaction_horizon()) {
             return Err(Anomaly::incorrect("rtdb/horizon-above-holds",
                 "The publication drops versions a hold or the history floor still keeps"));
@@ -631,7 +631,7 @@ impl FlushWriter<'_> {
         let (through, root) = (newest.root_publish.through, newest.root);
         self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
-        let publish_at = Pos(self.database.state().coordinates.position(at)?);
+        let publish_at = self.database.state().stream.version(at)?;
         Ok(Parked { through, root, publish_at, obligations: self.database.erasure().obligations().await? })
     }
 
@@ -708,7 +708,7 @@ impl FlushWriter<'_> {
         let cleared = self.database.state().transactions.head().without_pending_sketches();
         self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
         let state = self.database.state();
-        let through = Pos(state.coordinates.position(end)?);
+        let through = state.stream.version(end)?;
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
@@ -853,7 +853,7 @@ impl FlushRead<'_> {
         let mut added = changes.added_pages;
         added.extend(published(changes.added_objects)?);
         added.insert(root_key(&root, names)?);
-        added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, self.database.state().coordinates.lsn(root_publish.through.0)?)?);
+        added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, self.database.state().stream.own_lsn(root_publish.through)?)?);
         let retires = !retired.is_empty();
         let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);
         retirements::record(self.database.store.as_ref(), self.database.options.database, &retirement).await?;
@@ -869,7 +869,7 @@ impl FlushRead<'_> {
         let now = (self.database.clock)().0;
         let at = Timestamp(now.saturating_add(window - now.rem_euclid(window)));
         let state = self.database.state();
-        let armed = match state.coordinates.position(state.head) {
+        let armed = match state.stream.version(state.head).map(|version| version.0) {
             Ok(through) => {
                 let set = ObligationSet { through, obligations: vec![Obligation { at, reason: ObligationReason::Collect }] };
                 sink.arm(self.database.options.database, &set).await
@@ -887,7 +887,7 @@ impl FlushRead<'_> {
     /// its basis: one checkpoint per root.
     async fn put_root_object(&self, writer_epoch: WriterEpoch, root_publish: RootPublish, depth: u32) -> Result<()> {
         let root_publish_through = root_publish.through.0;
-        let through = self.database.state().coordinates.lsn(root_publish_through)?;
+        let through = self.database.state().stream.own_lsn(Pos(root_publish_through))?;
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };
         let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::placed_roots::ColdRoot::Root(root.clone()).encode()?);
@@ -955,13 +955,13 @@ impl FlushRead<'_> {
     /// Links the retained frames between the newest root and the cut the next root covers.
     pub(super) async fn chain_at(&self, through: Pos) -> Result<Digest> {
         let state = self.database.state();
-        let target = state.coordinates.lsn(through.0)?;
+        let target = state.stream.own_lsn(through)?;
         if target > state.head {
             return Err(Anomaly::fault("rtdb/flush-chain", "The root covers a position above the applied head"));
         }
         let (mut chain, from) = match state.root_publishes.as_ref() {
             Some((_, newest)) if newest.root_publish.through <= through => {
-                (newest.root_publish.chain, next(state.coordinates.lsn(newest.root_publish.through.0)?)?)
+                (newest.root_publish.chain, next(state.stream.own_lsn(newest.root_publish.through)?)?)
             }
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.

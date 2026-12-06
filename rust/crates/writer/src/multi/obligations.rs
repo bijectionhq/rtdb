@@ -14,7 +14,7 @@ impl ErasureView<'_> {
         let revoke = self.revocation_owed_checked().await;
         let closure = self.database.write_view().store_closure_owed().await.unwrap_or(true);
         let state = self.database.state();
-        let through = state.coordinates.position(state.head)?;
+        let through = state.stream.version(state.head)?.0;
         let meta = &state.transactions.head().meta;
         let now = meta.head().system_time;
         let obligations = meta.earliest_erase_by(u64::MAX).is_some()

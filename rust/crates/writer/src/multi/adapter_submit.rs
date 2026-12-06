@@ -84,7 +84,7 @@ impl WriteView<'_> {
     /// The authenticated hiding digest of the frame at this cut.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
         let state = self.database.state();
-        let at = state.coordinates.lsn(position)?;
+        let at = state.stream.lsn(rtdb_value::position::Version(position)).ok_or_else(frame_unavailable)?;
         if at > state.head { return Err(frame_unavailable()); }
         self.adapter_cut_evidence(at.0).await?.map(|(digest, _)| digest).ok_or_else(frame_unavailable)
     }

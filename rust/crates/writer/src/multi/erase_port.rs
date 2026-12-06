@@ -53,7 +53,9 @@ impl ErasureView<'_> {
     pub async fn committed_since(&self, key: &[u8], from: u64) -> Result<Option<bool>> {
         let (start, floor, head) = {
             let state = self.database.state();
-            (state.coordinates.lsn(from)?, state.log_floor, state.head)
+            // Below the stream's first record, the log may not hold every record above `from`.
+            let Some(start) = state.stream.lsn(rtdb_value::position::Version(from)) else { return Ok(None) };
+            (start, state.log_floor, state.head)
         };
         if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }
         if start >= head { return Ok(Some(false)); }

@@ -14,7 +14,7 @@
       ],
       "require": {
         "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+self\\.db_log\\.append_witnessed\\(records\\)\\.await\\.map_err\\(AttemptError::SegmentLog\\)\\?;\\s*let\\s+upper\\s+=\\s+witnessed\\.map_or\\(Timestamp::MAX,\\s*\\|witness\\|\\s*Timestamp\\(witness\\.hi\\)\\);",
-        "the sequencer passes the original append upper bound to its terminal": "let\\s+Terminal\\s*\\{\\s*position,\\s*record,\\s*redecide,\\s*settled,\\s*\\}\\s+=\\s*writer\\.pipeline\\.terminal\\(coordinates\\.position\\(at\\)\\?,\\s*upper\\)\\?;"
+        "the sequencer passes the original append upper bound to its terminal": "let\\s+Terminal\\s*\\{\\s*position,\\s*record,\\s*redecide,\\s*settled,\\s*\\}\\s+=\\s*writer\\.pipeline\\.terminal\\(stream\\.version\\(at\\)\\?\\.0,\\s*upper\\)\\?;"
       }
     },
     {

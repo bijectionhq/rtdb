@@ -15,7 +15,7 @@ use rtdb_log::SegmentLogError;
 use rtdb_log::segment_log::Epoch;
 use crate::transact::{Receipt, TransactState, TransactionRecord};
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos, Version, WireBasis as Basis}},
     rtdb_budget::kernel::{RootPublish, Cut, ForkEdge, ObjectRef},
 };
 use sha2::{Digest, Sha256};
@@ -27,19 +27,60 @@ use crate::log_entry::{AppliedLogHead, RecordLog};
 use crate::store_delivery::store_delivery_expired;
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
-/// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
-/// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.
-// TODO(s0-coordinates): inline `position`/`lsn` at their call sites and delete this type.
-#[derive(Clone, Copy)]
-pub struct LogCoordinates;
+/// A stream's map between the log positions of its records (`Lsn`, physical) and their versions (`Version`, logical),
+/// SHARD-v1 §1 and §11 F1.
+///
+/// Aligned mode is the only mode today: one stream whose every version is its record's log position plus a constant
+/// offset `d`. The offset is 0 for a database that never split. A fork child's log starts a fresh chain at the cap its
+/// basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root and its
+/// offset is 0 as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamMap {
+    offset: u64,
+}
 
-impl LogCoordinates {
-    pub fn position(self, lsn: Lsn) -> Result<u64> {
-        Ok(lsn.0)
+impl StreamMap {
+    /// The map of a database that never split: every version is its record's log position.
+    pub const NEVER_SPLIT: Self = Self { offset: 0 };
+
+    /// The aligned map whose versions are the log positions plus `offset`.
+    pub fn aligned(offset: u64) -> Self {
+        Self { offset }
     }
 
-    pub fn lsn(self, position: u64) -> Result<Lsn> {
-        Ok(Lsn(position))
+    /// `version − lsn`, the same for every record of the stream in aligned mode.
+    pub fn offset(self) -> u64 {
+        self.offset
+    }
+
+    /// The version of the stream's record at `lsn`.
+    pub fn version(self, lsn: Lsn) -> Result<Version> {
+        lsn.0.checked_add(self.offset).map(Version)
+            .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A log position's version exceeds the version range"))
+    }
+
+    /// The log position of the stream's record at `version`, or `None` when no record of this stream holds that
+    /// version: a hole, or another stream's version.
+    pub fn lsn(self, version: Version) -> Option<Lsn> {
+        version.0.checked_sub(self.offset).map(Lsn)
+    }
+
+    /// The log position of `version`, which a record of this stream holds: the stream's own transaction, terminal or
+    /// cut. A version the stream does not hold is a fault.
+    pub fn own_lsn(self, version: Version) -> Result<Lsn> {
+        self.lsn(version).ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of this stream"))
+    }
+
+    /// Checks that the stream's record at `lsn` holds `version`: in aligned mode `version − lsn` is the offset.
+    pub fn check_aligned(self, lsn: Lsn, version: Version) -> Result<()> {
+        if version.0.checked_sub(lsn.0) == Some(self.offset) {
+            Ok(())
+        } else {
+            Err(Anomaly::fault("rtdb/stream-misaligned", format!(
+                "The record at log position {} holds version {}, not the one at the stream's offset {}",
+                lsn.0, version.0, self.offset,
+            )))
+        }
     }
 }
 
@@ -102,7 +143,7 @@ pub struct Committed {
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
     retained_bytes_complete: bool,
-    pub coordinates: LogCoordinates,
+    pub stream: StreamMap,
     pub store_purge_floor: u64,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
@@ -184,7 +225,7 @@ impl Committed {
     fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Self {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
-        let coordinates = LogCoordinates;
+        let stream = StreamMap::NEVER_SPLIT;
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
@@ -198,7 +239,7 @@ impl Committed {
             record_charges: VecDeque::new(),
             retained_bytes: 0,
             retained_bytes_complete: true,
-            coordinates,
+            stream,
             store_purge_floor: 0,
             root,
             root_publishes,
@@ -523,7 +564,7 @@ impl Committed {
 
     /// Whether a transaction or control record at `lsn` is already folded into the opened root.
     fn rooted(&self, lsn: Lsn) -> Result<bool> {
-        let position = self.coordinates.position(lsn)?;
+        let position = self.stream.version(lsn)?.0;
         Ok(self.rooted_through().is_some_and(|through| position <= through))
     }
 
@@ -549,12 +590,12 @@ impl Committed {
                 .map_err(|refusal| Anomaly::fault("rtdb/replay-removed", format!("The catalog refused a removal: {:?}", refusal.0)))?,
             // A drop the root folded records its own position on each table it named that holds statistics.
             CatalogEvent::DropSketches(tables) => {
-                let at = Pos(self.coordinates.position(lsn)?);
+                let at = Pos(self.stream.version(lsn)?.0);
                 let registry = catalog.table_catalog();
                 tables.iter().all(|dropped| registry.table_of(dropped.oid).and_then(|table| registry.metadata(table))
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
-            _ => matches!(catalog.step(Pos(self.coordinates.position(lsn)?), event),
+            _ => matches!(catalog.step(Pos(self.stream.version(lsn)?.0), event),
                 Err(rtdb_fold_persisted::pages::CatalogRefusal(rtdb_fold_persisted::table_catalog::Decision::AlreadyApplied))),
         })
     }
@@ -590,7 +631,7 @@ impl Committed {
 
     /// Steps the catalog, whose touched tables `make_resident` already loaded.
     fn step_catalog(&mut self, lsn: Lsn, event: CatalogEvent) -> Result<()> {
-        let at = Pos(self.coordinates.position(lsn)?);
+        let at = Pos(self.stream.version(lsn)?.0);
         let stepped = self.transactions.head().step(at, &event)?;
         self.transactions.rebase(stepped)
     }
@@ -632,7 +673,7 @@ impl Committed {
                     },
                     evidence: *root,
                 };
-                if self.root.is_some() || Some(self.coordinates.position(lsn)?) != at.checked_add(1)
+                if self.root.is_some() || Some(self.stream.version(lsn)?.0) != at.checked_add(1)
                     || self.head.0.checked_add(1) != Some(lsn.0)
                     || self.transactions.head().meta.birth_edge() != Some(expected)
                 {
@@ -659,7 +700,7 @@ impl Committed {
             Record::HistoryPin { name, time, expires, after } => {
                 if !self.rooted(lsn)? {
                     let effect = FoldMetaEffect::Pin {
-                        name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires), at: Some(self.coordinates.position(lsn)?),
+                        name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires), at: Some(self.stream.version(lsn)?.0),
                         after: *after,
                     };
                     self.transactions.fold_control(effect)?;
@@ -670,7 +711,7 @@ impl Committed {
                     if let Some(scope) = scope_change {
                         use rtdb_format::log_record::restore::RestoreCutProof;
 
-                        let marker = self.coordinates.position(lsn)?;
+                        let marker = self.stream.version(lsn)?.0;
                         let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
                         let meta = &self.transactions.head().meta;
                         let matches_basis = match proof {
@@ -692,7 +733,7 @@ impl Committed {
                         }
                     }
                     let restore = Restore {
-                        position: *position, cap: Timestamp(*cap), at: self.coordinates.position(lsn)?, through: *at, root: *root,
+                        position: *position, cap: Timestamp(*cap), at: self.stream.version(lsn)?.0, through: *at, root: *root,
                         kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                         scope_change: scope_change.clone(),
                     };
@@ -723,13 +764,13 @@ impl Committed {
                     return Err(invalid("A Tx envelope must contain a resolved transaction"));
                 }
                 if !self.rooted(lsn)? {
-                    receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;
+                    receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;
                 }
             }
             Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => {
                 if !self.rooted(lsn)? {
                     let original = Lsn(*tx_lsn);
-                    let tx_lsn = self.coordinates.position(original)?;
+                    let tx_lsn = self.stream.version(original)?.0;
                     // A before-T write settles only on its own append's folded witness, the first whose `through` reaches
                     // it, with a `hi` before T; without one, or with a later `hi`, its effect is void however the record
                     // reads, as the writer that ordered it decided.
@@ -740,7 +781,7 @@ impl Committed {
                             TransactionRecord::Settle { tx_lsn },
                         _ => TransactionRecord::Refuse { tx_lsn },
                     };
-                    receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;
+                    receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;
                 }
             }
             Record::Publish(publication) => {
@@ -763,13 +804,13 @@ impl Committed {
                 }
             }
             Record::FlushCut { tx_lsn, seal } => {
-                let position = self.coordinates.position(lsn)?;
+                let position = self.stream.version(lsn)?.0;
                 // The opened flush root's own cut, whose root covers the tip this record follows.
                 let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position);
                 self.opened_before_publish &= own;
                 if !own && !self.rooted(lsn)? {
                     let hi = self.transactions.head().live().latest_completed_tx()
-                        .filter(|hi| u64::try_from(hi.tx_id.0).ok() == self.coordinates.position(Lsn(*tx_lsn)).ok())
+                        .filter(|hi| u64::try_from(hi.tx_id.0).ok() == self.stream.version(Lsn(*tx_lsn)).ok().map(|version| version.0))
                         .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
                     if self.cut.is_some() || self.transactions.recover_pending().is_some() {
                         return Err(invalid("A flush cut begins while another is unpublished or a write is undecided"));
@@ -793,7 +834,7 @@ impl Committed {
                     // A data root is the state at its cut's tip: the catalog with the cut's publications, and the fold
                     // metadata frozen there. A catalog-only root is the state after the record before its publication.
                     let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.through.0 == cut.through()).cloned();
-                    if !republished && cut.is_none() && root_publish.through.0 != self.coordinates.position(lsn)? - 1 {
+                    if !republished && cut.is_none() && root_publish.through.0 != self.stream.version(lsn)?.0 - 1 {
                         return Err(invalid("The publication names a position other than the one its root covers"));
                     }
                     // The floor trails the root by the window its own image folded, which is what a replica opening
@@ -946,5 +987,34 @@ mod scan_tests {
             };
             assert_eq!(error.code, code);
         }
+    }
+}
+
+#[cfg(test)]
+mod stream_map_tests {
+    use super::*;
+
+    #[test]
+    fn a_database_that_never_split_maps_each_log_position_to_the_same_version() {
+        let stream = StreamMap::NEVER_SPLIT;
+        assert_eq!(stream.offset(), 0);
+        for at in [0, 1, 7, u64::MAX] {
+            assert_eq!(stream.version(Lsn(at)).unwrap(), Version(at));
+            assert_eq!(stream.lsn(Version(at)), Some(Lsn(at)));
+            stream.check_aligned(Lsn(at), Version(at)).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_aligned_stream_offsets_every_version_and_holds_none_below_its_offset() {
+        let stream = StreamMap::aligned(10);
+        assert_eq!(stream.version(Lsn(1)).unwrap(), Version(11));
+        assert_eq!(stream.lsn(Version(11)), Some(Lsn(1)));
+        assert_eq!(stream.lsn(Version(9)), None);
+        assert_eq!(stream.own_lsn(Version(9)).unwrap_err().code, "rtdb/version-unmapped");
+        assert_eq!(stream.version(Lsn(u64::MAX)).unwrap_err().code, "rtdb/version-unmapped");
+        stream.check_aligned(Lsn(4), Version(14)).unwrap();
+        assert_eq!(stream.check_aligned(Lsn(4), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
+        assert_eq!(stream.check_aligned(Lsn(14), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
     }
 }

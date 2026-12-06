@@ -1581,7 +1581,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_a_rolled_head_fork_cannot_use_the_later_head(self):
-        at_end = "(ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().coordinates.position(end)?),"
+        at_end = "(ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().stream.version(end)?.0),"
         self.check_rejected_replacements(
             "seat-roll", "a head fork that rolls uses the rolled end in application coordinates",
             at_end, ("(ForkFrom::Head, Some(_)) => ForkFrom::Head,",),

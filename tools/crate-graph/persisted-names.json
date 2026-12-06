@@ -1181,6 +1181,7 @@
    "rtdb/speculative-write-withdrawn",
    "rtdb/split-filter",
    "rtdb/stale-root",
+   "rtdb/stream-misaligned",
    "rtdb/struct",
    "rtdb/suspended",
    "rtdb/system-table",
@@ -1244,6 +1245,7 @@
    "rtdb/unsupported",
    "rtdb/untagged-upload",
    "rtdb/value-size-overflow",
+   "rtdb/version-unmapped",
    "rtdb/versioned-object",
    "rtdb/visibility-declaration",
    "rtdb/visibility-label",
@@ -3837,6 +3839,7 @@
   ],
   "serde.rename": [
    "TaggedValidTime=ValidTime",
+   "Version=Pos",
    "WireBasis=Basis"
   ],
   "serde.rename_all": [

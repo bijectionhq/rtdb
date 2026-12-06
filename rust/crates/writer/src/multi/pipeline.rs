@@ -37,7 +37,7 @@ use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, position::{Version, WireBasis as Basis}},
     rtdb_budget::{memory::MemoryReservation, kernel::LabelScope},
     rtdb_log::selection::At,
     rtdb_keys::claims::ClaimVerifier,
@@ -48,7 +48,7 @@ use tokio::{
 
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use rtdb_tx::replay::LogCoordinates;
+use rtdb_tx::replay::StreamMap;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::retained_charge;
 
@@ -1205,7 +1205,7 @@ async fn burst(
             } else {
                 let result = match receipts.next() {
                     Some(receipt)
-                        if database.state().coordinates.lsn(receipt.basis.position()) == Ok(position)
+                        if database.state().stream.lsn(Version(receipt.basis.position())) == Some(position)
                             && receipt.key == work.key().key =>
                     {
                         database.write_view()
@@ -1319,7 +1319,7 @@ fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Re
         "stream_id": format!("{:032x}", database.log_number()),
         "epoch": epoch.0,
         "position": position,
-        "log_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
+        "log_position": database.state().stream.lsn(Version(position)).map(|lsn| lsn.0),
         "replayed": receipt.replayed,
         "refusal_code": match &receipt.outcome {
             rtdb_tx::transaction_api::settlement::Outcome::Refused { error } => Some(error.code.as_str()),
@@ -1400,7 +1400,7 @@ async fn resolve_rounds(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_at_next(
     writer: &mut Writer,
-    coordinates: LogCoordinates,
+    stream: StreamMap,
     timed: bool,
     buffers: &Arc<BufferPool>,
     request: &Transact,
@@ -1408,10 +1408,10 @@ pub(super) async fn resolve_at_next(
     admission: &mut Admission,
     mut decide: impl FnMut(&mut TransactPipeline, Frame, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
-    let frame = writer.frame(coordinates, timed)?;
+    let frame = writer.frame(stream, timed)?;
     let decision = resolve_rounds(&mut writer.pipeline, buffers, request, authority, admission,
         |pipeline, reads| decide(pipeline, frame, reads)).await?;
-    writer.took(coordinates, frame, &decision)?;
+    writer.took(stream, frame, &decision)?;
     Ok(decision)
 }
 
@@ -1505,21 +1505,21 @@ impl Writes<'_> {
         *after = Some(route);
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let now = (self.database.clock)();
         let decision = loop {
             let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-            let frame = writer.frame(coordinates, false)?;
+            let frame = writer.frame(stream, false)?;
             match writer.pipeline.decide_closure_scan(frame.position, route, claim, &reads, now)? {
                 None => return Ok(ScanStep::Stalled(route)),
                 Some(Decision::NeedReads(more)) => reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
                 Some(decision) => {
-                    writer.took(coordinates, frame, &decision)?;
+                    writer.took(stream, frame, &decision)?;
                     break decision;
                 }
             }
         };
-        let result = match plan(decision, writer_epoch, coordinates) {
+        let result = match plan(decision, writer_epoch, stream) {
             Ok(Planned::Append(write)) => self.commit_one(writer_epoch, write).await.map(|_| ()),
             Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a log record")),
             Err(error) => Err(error),
@@ -1566,11 +1566,11 @@ impl Writes<'_> {
         }
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let timed = request.takes_terminal(None);
-        let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, scope, &mut admission, decide).await?;
-        plan(decision, writer_epoch, coordinates).map(|planned| planned.holding(admission))
+        let decision = resolve_at_next(writer, stream, timed, &buffers, request, scope, &mut admission, decide).await?;
+        plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
     }
 
     async fn decide_group(
@@ -1580,7 +1580,7 @@ impl Writes<'_> {
     ) -> Result<Vec<Result<Planned>>> {
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
@@ -1593,8 +1593,8 @@ impl Writes<'_> {
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
                     pipeline.decide(frame, request, reads, now, features, claims);
                 let timed = request.takes_terminal(None);
-                let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, None, &mut admission, decide).await?;
-                plan(decision, writer_epoch, coordinates).map(|planned| planned.holding(admission))
+                let decision = resolve_at_next(writer, stream, timed, &buffers, request, None, &mut admission, decide).await?;
+                plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
         }
@@ -1656,13 +1656,13 @@ impl Writes<'_> {
         } else {
             now
         };
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
             pipeline.decide_workload(frame, &transaction, reads, now, &features, &claims, &admission);
         let timed = transaction.takes_terminal(Some(&admission));
-        let decision = resolve_at_next(writer, coordinates, timed, &buffers, &transaction, None, &mut held, decide).await?;
-        let mut write = match plan(decision, writer_epoch, coordinates)?.holding(held) {
+        let decision = resolve_at_next(writer, stream, timed, &buffers, &transaction, None, &mut held, decide).await?;
+        let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {
             Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
             Planned::Append(write) => write,
         };
@@ -1688,7 +1688,7 @@ impl Writes<'_> {
         } else {
             (original, receipts)
         };
-        Ok(workload::Reply::Receipt(receipt_for(receipts, coordinates.position(position)?, &transaction.key)?))
+        Ok(workload::Reply::Receipt(receipt_for(receipts, stream.version(position)?.0, &transaction.key)?))
     }
 
     pub(super) fn decide_terminal(
@@ -1697,16 +1697,16 @@ impl Writes<'_> {
         at: Lsn,
         upper: Timestamp,
     ) -> Result<(Append, Vec<TxKey>)> {
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let Terminal {
             position,
             record,
             redecide,
             settled,
-        } = writer.pipeline.terminal(coordinates.position(at)?, upper)?;
-        let at = coordinates.lsn(position)?;
-        let record = log_record(record, coordinates)?;
+        } = writer.pipeline.terminal(stream.version(at)?.0, upper)?;
+        let at = stream.own_lsn(Version(position))?;
+        let record = log_record(record, stream)?;
         if matches!(record, Record::Refuse { .. }) {
             // The pipeline dropped every decision after the slot; none was appended, so their positions are free again.
             writer.next = next(at)?;
@@ -1756,12 +1756,12 @@ impl Writes<'_> {
         if self.database.seat.health.prefix().is_none() {
             self.database.catch_up(through).await?;
         }
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let mut anchors = Vec::new();
         for write in &writes {
             anchors.extend(write.entry.witnessed.iter()
                 .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) }));
-            anchors.extend(control_effect(&write.entry.record, coordinates.position(write.at)?));
+            anchors.extend(control_effect(&write.entry.record, stream.version(write.at)?.0));
         }
         let committed_head = self.database.state().head;
         for (write, &digest) in writes.iter().zip(&frame_digests).filter(|(write, _)| write.at > committed_head && matches!(write.entry.record, Record::EraseRecorded { .. })) {
@@ -1808,7 +1808,7 @@ impl Writes<'_> {
         if before.saturating_sub(segment_base) / pack_records < through.0.saturating_sub(segment_base) / pack_records {
             self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
         }
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let folded = self.database.state().transactions.head().clone();
         let reloaded = reload.then(|| self.database.write_view().new_pipeline()).transpose()?;
         let writer = self.database.write_state
@@ -1828,7 +1828,7 @@ impl Writes<'_> {
             writer.pipeline.fold_control(anchor)?;
         }
         writer.pipeline.compact_writer_history(writer_history_floor)?;
-        match writer.pipeline.acknowledge(coordinates.position(through)?) {
+        match writer.pipeline.acknowledge(stream.version(through)?.0) {
             Ok(receipts) => {
                 writer.acknowledged = through;
                 // Catalog records fold only through replay; the pipeline adopts the head that absorbed them.
@@ -1920,7 +1920,7 @@ impl Writes<'_> {
             self.withdraw_writer();
             return Err(no_writer());
         }
-        let coordinates = state.coordinates;
+        let stream = state.stream;
         let reload = state.records.iter().enumerate().any(|(offset, record)| {
             state.floor.0 + offset as u64 > acknowledged.0 && reload_writer_fold(record)
         });
@@ -1939,15 +1939,15 @@ impl Writes<'_> {
             if position <= acknowledged.0 {
                 continue;
             }
-            let logical = coordinates.position(Lsn(position))?;
+            let logical = stream.version(Lsn(position))?.0;
             let recovered = match record {
                 Record::Tx { payload, .. } => Some(writer.pipeline.recover(logical, payload)),
                 Record::Settle { tx_lsn } => {
-                    let bytes = TransactionRecord::Settle { tx_lsn: coordinates.position(Lsn(*tx_lsn))? }.encode()?;
+                    let bytes = TransactionRecord::Settle { tx_lsn: stream.version(Lsn(*tx_lsn))?.0 }.encode()?;
                     Some(writer.pipeline.recover(logical, &bytes))
                 }
                 Record::Refuse { tx_lsn } => {
-                    let bytes = TransactionRecord::Refuse { tx_lsn: coordinates.position(Lsn(*tx_lsn))? }.encode()?;
+                    let bytes = TransactionRecord::Refuse { tx_lsn: stream.version(Lsn(*tx_lsn))?.0 }.encode()?;
                     Some(writer.pipeline.recover(logical, &bytes))
                 }
                 Record::RootPublish(root) => {
@@ -1975,14 +1975,14 @@ impl Writes<'_> {
         }
         writer.pipeline.resume()?;
         // A durable timed write keeps its terminal slot, which may lie past the log's end.
-        writer.next = next(head)?.max(next(coordinates.lsn(writer.pipeline.decided_through())?)?);
+        writer.next = next(head)?.max(next(stream.own_lsn(Version(writer.pipeline.decided_through()))?)?);
         if writer.pipeline.durable().cut() == state.transactions.cut() {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
         }
         writer.recovering = false;
         if let Some(TransactionRecord::Refuse { tx_lsn }) = state.transactions.recover_pending() {
             let (terminal, _) = self
-                .decide_terminal(writer_epoch, coordinates.lsn(tx_lsn)?, Timestamp::MAX)
+                .decide_terminal(writer_epoch, stream.own_lsn(Version(tx_lsn))?, Timestamp::MAX)
                 .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
             self.commit_one(writer_epoch, terminal).await?;
         }
@@ -2155,7 +2155,7 @@ impl Writes<'_> {
             if self.database.seat.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
                 return Err(no_writer());
             }
-            self.append_under(writer_epoch, envelope(terminal, self.database.state().coordinates)?).await?;
+            self.append_under(writer_epoch, envelope(terminal, self.database.state().stream)?).await?;
         }
         Ok(())
     }
@@ -2381,18 +2381,18 @@ impl WriteView<'_> {
     }
 }
 
-pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, coordinates: LogCoordinates) -> Result<Planned> {
+pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, stream: StreamMap) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, record } => Planned::Append(Append {
-            at: coordinates.lsn(position)?,
+            at: stream.own_lsn(Version(position))?,
             admit_before: None,
             _admission: None,
             settled: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
-                record: log_record(record, coordinates)?,
+                record: log_record(record, stream)?,
                 fork_filter_digest: None,
                 witnessed: Vec::new(),
             },
@@ -2404,14 +2404,14 @@ fn reload_writer_fold(record: &Record) -> bool {
     matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. })
 }
 
-fn log_record(payload: Bytes, coordinates: LogCoordinates) -> Result<Record> {
+fn log_record(payload: Bytes, stream: StreamMap) -> Result<Record> {
     Ok(match TransactionRecord::decode(&payload)? {
         TransactionRecord::Tx(_) => Record::Tx {
             payload: payload.to_vec(),
             objects: Vec::new(),
         },
-        TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
-        TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
+        TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
+        TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
     })
 }
 

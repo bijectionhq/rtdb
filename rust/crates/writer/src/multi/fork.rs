@@ -340,7 +340,7 @@ impl Forks<'_> {
             self.database.refresh().await?;
             self.database.authority()?;
             let from = match (from, rolled) {
-                (ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().coordinates.position(end)?),
+                (ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().stream.version(end)?.0),
                 (from, _) => from,
             };
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
@@ -359,7 +359,7 @@ impl Forks<'_> {
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
             rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
-            let parent = self.root_checkpoint(self.database.state().coordinates.lsn(at)?).await?;
+            let parent = self.root_checkpoint(Lsn(at)).await?;
             let window = self.database.state().transactions.head().meta.readable_window();
             Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent })
         }).await

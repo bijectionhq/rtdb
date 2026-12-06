@@ -6,7 +6,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, RootRef, publication::put_col
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Pos};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{
     WriterEpoch,
@@ -67,7 +67,7 @@ impl SeatLifecycle<'_> {
                 self.database.writes().witness_beacon().await?;
             }
             let end = self.database.state().head;
-            let through = Pos(self.database.state().coordinates.position(end)?);
+            let through = self.database.state().stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;
             let last_masking = self.database.flush_read().last_masking().await?.min(end);
             let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking).await?;

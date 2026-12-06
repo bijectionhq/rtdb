@@ -133,7 +133,7 @@ impl ErasureView<'_> {
     pub(super) async fn arm_revocation(&self) {
         let Some(sink) = self.database.options.obligation_sink.clone() else { return };
         let state = self.database.state();
-        let armed = match state.coordinates.position(state.head) {
+        let armed = match state.stream.version(state.head).map(|version| version.0) {
             Ok(through) => {
                 let set = ObligationSet { through, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Revoke }] };
                 sink.arm(self.database.options.database, &set).await

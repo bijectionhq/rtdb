@@ -339,7 +339,7 @@ impl SeatLifecycle<'_> {
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         self.database.certify_parked_checkpoint(writer_epoch, log, &root).await?;
         let state = self.database.state();
-        Ok(Pos(state.coordinates.position(state.head)?))
+        state.stream.version(state.head)
     }
 
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:

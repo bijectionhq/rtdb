@@ -15,7 +15,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
     Decision, Frame, TransactPipeline, TransactState, TransactionRecord,
 };
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::{Version, WireBasis as Basis}}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
 use rtdb_log::segment_log::{SegmentLog, Epoch, segment_log_error, next};
@@ -23,7 +23,7 @@ use rtdb_log::segment_log::{SegmentLog, Epoch, segment_log_error, next};
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
 use rtdb_log::segment_log::Entry;
-use rtdb_tx::replay::{Committed, LogCoordinates};
+use rtdb_tx::replay::{Committed, StreamMap};
 
 pub(crate) mod flush;
 mod format_gate;
@@ -212,18 +212,20 @@ impl Writer {
     /// The positions a decision takes from the next log position, with its terminal record's
     /// directly after it for a timed write.
     /// The log is dense, so these are taken only once the decision appends ([`Self::took`]).
-    fn frame(&self, coordinates: LogCoordinates, timed: bool) -> Result<Frame> {
-        let position = coordinates.position(self.next)?;
+    fn frame(&self, stream: StreamMap, timed: bool) -> Result<Frame> {
+        let position = stream.version(self.next)?.0;
         if timed { Frame::timed(position) } else { Ok(Frame::at(position)) }
     }
 
     /// Takes `frame`'s positions if `decision` appends at them.
-    fn took(&mut self, coordinates: LogCoordinates, frame: Frame, decision: &Decision) -> Result<()> {
+    fn took(&mut self, stream: StreamMap, frame: Frame, decision: &Decision) -> Result<()> {
         if let Decision::Append { position, .. } = decision {
             if *position != frame.position {
                 return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the position it was given"));
             }
-            self.next = next(coordinates.lsn(frame.terminal.unwrap_or(frame.position))?)?;
+            // The frame was taken at `self.next`, with nothing reserved since.
+            stream.check_aligned(self.next, Version(frame.position))?;
+            self.next = next(stream.own_lsn(Version(frame.terminal.unwrap_or(frame.position)))?)?;
         }
         Ok(())
     }
@@ -497,7 +499,7 @@ impl MultiDatabase {
         self.refresh().await?;
         let state = self.follower_state(owner)?;
         let cut = state.transactions.head().cut();
-        Ok((cut.basis, state.coordinates.position(state.head)?))
+        Ok((cut.basis, state.stream.version(state.head)?.0))
     }
 
     /// Watches the log position this database has applied, and the log past it.
@@ -594,14 +596,14 @@ fn terminal_outcome(record: &Record) -> Option<(u64, &'static str)> {
     }
 }
 
-fn envelope(record: TransactionRecord, coordinates: LogCoordinates) -> Result<Record> {
+fn envelope(record: TransactionRecord, stream: StreamMap) -> Result<Record> {
     Ok(match record {
         TransactionRecord::Tx(_) => Record::Tx {
             payload: record.encode()?.to_vec(),
             objects: Vec::new(),
         },
-        TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
-        TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
+        TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
+        TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
     })
 }
 

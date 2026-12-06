@@ -18,7 +18,7 @@ use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
 use super::{Lsn, pipeline::{Writes, WriteView}, WriterEpoch};
-use rtdb_tx::replay::LogCoordinates;
+use rtdb_tx::replay::StreamMap;
 
 pub(super) enum Ordered {
     Published(Box<Receipt>),
@@ -30,7 +30,7 @@ pub(super) enum Ordered {
 pub(super) struct PendingOriginal {
     at: Lsn,
     writer_epoch: WriterEpoch,
-    coordinates: LogCoordinates,
+    stream: StreamMap,
     guarded: bool,
     /// The `hi` the keepers witnessed at the original's own append, which decides its terminal.
     witnessed: Timestamp,
@@ -96,7 +96,7 @@ impl Writes<'_> {
         if let Some(appointment) = managed {
             self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
         }
-        let coordinates = self.database.state().coordinates;
+        let stream = self.database.state().stream;
         let now = (self.database.clock)();
         let features = if managed.is_some() { MANAGED_APPOINTMENT_FEATURES }
             else if scope.is_some() { SCOPED_FEATURES }
@@ -107,9 +107,9 @@ impl Writes<'_> {
                 frame, request, now, features, authority: scope, funding, record_limit,
             }, reads, &claims)
         };
-        let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
+        let decision = resolve_at_next(writer, stream, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
             .await?;
-        let mut write = match plan(decision, writer_epoch, coordinates)?.holding(held) {
+        let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {
             Planned::Answer(receipt) => return self.database.write_view().project_receipt(receipt, scope).await.map(|receipt| Ordered::Published(Box::new(receipt))),
             Planned::Append(write) => write,
         };
@@ -132,17 +132,17 @@ impl Writes<'_> {
         }
         let (witnessed, receipts) = self.commit_one(writer_epoch, write).await?;
         if !original.needs_terminal() {
-            return self.database.write_view().project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope).await
+            return self.database.write_view().project_receipt(receipt_for(receipts, stream.version(at)?.0, &request.key)?, scope).await
                 .map(|receipt| Ordered::Published(Box::new(receipt)));
         }
-        Ok(Ordered::Pending(PendingOriginal { at, writer_epoch, coordinates, guarded: guard.is_some(), witnessed }))
+        Ok(Ordered::Pending(PendingOriginal { at, writer_epoch, stream, guarded: guard.is_some(), witnessed }))
     }
 
     /// Appends the pending original's terminal at its reserved slot.
     async fn settle_funded(
         &mut self, original: PendingOriginal, request: &Transact, scope: Option<ScopedTransact<'_>>,
     ) -> Result<Receipt> {
-        let PendingOriginal { at, writer_epoch, coordinates, guarded, witnessed } = original;
+        let PendingOriginal { at, writer_epoch, stream, guarded, witnessed } = original;
         // The terminal folds the original's witness, so replay settles or voids it on the same `hi`.
         let upper = match guarded {
             true => witnessed,
@@ -152,7 +152,7 @@ impl Writes<'_> {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let terminal_at = terminal.at;
         let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
-        self.database.write_view().project_receipt(receipt_for(receipts, coordinates.position(terminal_at)?, &request.key)?, scope).await
+        self.database.write_view().project_receipt(receipt_for(receipts, stream.version(terminal_at)?.0, &request.key)?, scope).await
     }
 }
 
