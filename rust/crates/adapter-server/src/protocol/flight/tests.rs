@@ -2513,9 +2513,21 @@ async fn watch_session_rejects_pool_feed_without_a_bounded_selection_and_positio
     }
 }
 
+fn changed_event(byte: u8, position: u64) -> proto::SubscriptionEvent {
+    let database_id = Bytes::from(vec![byte; 16]);
+    proto::SubscriptionEvent {
+        database_id: database_id.clone(),
+        resume_cursor: Bytes::from(position.to_be_bytes().to_vec()),
+        event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
+            through: Some(proto::Cut { database_id, position, time_micros: None }),
+            sealed: None,
+        })),
+    }
+}
+
 #[tokio::test]
 async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
-    use proto::watch_session_reply::Outcome as Reply;
+    use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
 
     let (input, requests) = futures::channel::mpsc::unbounded();
     let mut output = watch_session_exchange(
@@ -2526,6 +2538,175 @@ async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
     input.unbounded_send(frame(subscribe_command(1, 21), Rows::empty())).unwrap();
     let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.subscription_id, 1);
-    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(watch_bytes_refusal()))));
+    let expected = Reason::Overloaded(Overloaded { dimension: OverloadDimension::WatchSessionBytes as i32 });
+    assert_eq!(watch_bytes_refusal(), expected);
+    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(expected))));
     assert!(poll!(output.next()).is_pending());
+}
+
+#[tokio::test]
+async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes_while_existing_ones_deliver() {
+    use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
+
+    let first_frame = frame(subscribe_command(1, 21), Rows::empty()).unwrap();
+    let registration_bytes = 4096 + 4 * first_frame.encoded_len();
+    let memory = rtdb_budget::memory::MemoryBudget::new(4096 + registration_bytes);
+
+    let (input, requests) = futures::channel::mpsc::unbounded();
+    let (events_tx, events_rx) = futures::channel::mpsc::unbounded();
+    let mut events_rx = Some(events_rx);
+    let mut output = watch_session_exchange(
+        schema("rtdb.adapter.v1.watch_session"),
+        requests,
+        memory,
+        move |request, _| {
+            let subscription = match request {
+                WatchRequest::Database(request) => WatchSubscription::Database {
+                    database_id: request.database_id,
+                    events: events_rx.take().expect("only the first registration fits").boxed(),
+                },
+                WatchRequest::PoolFeed { .. } => panic!("full session must refuse before admitting pool feed"),
+            };
+            futures::future::ready(Ok(subscription))
+        },
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+
+    input.unbounded_send(Ok(first_frame)).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
+
+    events_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
+
+    let expected = Reason::Overloaded(Overloaded {
+        dimension: OverloadDimension::WatchSessionBytes as i32,
+    });
+    input.unbounded_send(frame(subscribe_command(2, 22), Rows::empty())).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 2);
+    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(expected.clone()))));
+
+    input.unbounded_send(frame(pool_feed_command(3, pool_feed_selection(1)), Rows::empty())).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 3);
+    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(expected))));
+
+    for position in [13, 14] {
+        events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
+        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(reply.subscription_id, 1);
+        assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
+    }
+    assert!(!events_tx.is_closed());
+    assert!(poll!(output.next()).is_pending());
+}
+
+#[tokio::test]
+async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registration_with_watch_session_bytes() {
+    use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
+
+    let (input, requests) = futures::channel::mpsc::unbounded();
+    let (healthy_tx, healthy_rx) = futures::channel::mpsc::unbounded();
+    let (exhausted_tx, exhausted_rx) = futures::channel::mpsc::unbounded();
+    let mut receivers = std::collections::VecDeque::from([healthy_rx, exhausted_rx]);
+    let session_memory = watch_memory(&rtdb_budget::memory::MemoryBudget::new(1 << 20));
+    let scoped = Arc::clone(&session_memory);
+    let mut output = watch_session_exchange(
+        schema("rtdb.adapter.v1.watch_session"),
+        requests,
+        session_memory,
+        move |request, _| {
+            let WatchRequest::Database(request) = request else { panic!("expected database subscription") };
+            let events = receivers.pop_front().unwrap().boxed();
+            futures::future::ready(Ok(WatchSubscription::Database { database_id: request.database_id, events }))
+        },
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+
+    for (id, byte) in [(1, 21), (2, 22)] {
+        input.unbounded_send(frame(subscribe_command(id, byte), Rows::empty())).unwrap();
+        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(reply.subscription_id, id);
+        assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
+    }
+
+    let exhausted = scoped.reserve(usize::MAX).unwrap_err();
+    exhausted_tx.unbounded_send(Err(exhausted)).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 2);
+    assert_eq!(
+        reply.outcome,
+        Some(Reply::Refusal(refusal(Reason::Overloaded(Overloaded {
+            dimension: OverloadDimension::WatchSessionBytes as i32,
+        }))))
+    );
+    assert!(poll!(output.next()).is_pending());
+    assert!(exhausted_tx.is_closed());
+
+    healthy_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
+    assert!(!healthy_tx.is_closed());
+
+    let share_bytes = rtdb_value::error::Anomaly::overloaded(rtdb_value::error::OverloadCause::ShareBytes);
+    assert_eq!(
+        watch_subscription_refusal(&share_bytes),
+        Reason::Overloaded(Overloaded { dimension: OverloadDimension::ShareBytes as i32 })
+    );
+}
+
+#[tokio::test]
+async fn an_unrefused_watch_registration_persists_across_many_events_until_unsubscribed() {
+    use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
+
+    let (input, requests) = futures::channel::mpsc::unbounded();
+    let (events_tx, events_rx) = futures::channel::mpsc::unbounded();
+    let mut events_rx = Some(events_rx);
+    let mut output = watch_session_exchange(
+        schema("rtdb.adapter.v1.watch_session"),
+        requests,
+        rtdb_budget::memory::MemoryBudget::new(1 << 20),
+        move |request, _| {
+            let WatchRequest::Database(request) = request else { panic!("expected database subscription") };
+            futures::future::ready(Ok(WatchSubscription::Database {
+                database_id: request.database_id,
+                events: events_rx.take().unwrap().boxed(),
+            }))
+        },
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+
+    input.unbounded_send(frame(subscribe_command(1, 21), Rows::empty())).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
+
+    for position in 12..76 {
+        events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
+        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(reply.subscription_id, 1);
+        assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
+        assert!(!events_tx.is_closed());
+    }
+    assert!(poll!(output.next()).is_pending());
+
+    events_tx.unbounded_send(Ok(changed_event(21, 76))).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 76))));
+
+    input.unbounded_send(frame(proto::WatchSessionRequest {
+        subscription_id: 1,
+        command: Some(Command::Unsubscribe(proto::Empty {})),
+    }, Rows::empty())).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert!(matches!(reply.outcome, Some(Reply::Unsubscribed(_))));
+    assert!(poll!(output.next()).is_pending());
+    assert!(events_tx.is_closed());
 }

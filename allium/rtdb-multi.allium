@@ -1386,7 +1386,7 @@ rule DisposeNativeApplication {
 -- A database subscription reads its own head feed path on wake.
 -- Watch sessions charge a session budget and the node's watch budget.
 -- The watch session is exempt from the unary call permit.
--- A subscription that cannot reserve memory receives a definite refusal.
+-- A subscription that cannot reserve watch-session memory receives a definite Overloaded{WATCH_SESSION_BYTES} refusal while the session and its other registrations continue.
 -- The head range retains its last 8,192 entries.
 -- A keeper advance cursor follows the keeper's durable generation and the sequence in the pool.
 -- A keeper interval gap produces CursorExpired with the exclusive recovery floor for that interval.

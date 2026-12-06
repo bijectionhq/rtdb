@@ -1959,6 +1959,8 @@ message Refusal {
     OVERLOAD_DIMENSION_ERASE = 10;
     // The database's quota of 64 holds is full.
     OVERLOAD_DIMENSION_PINS = 11;
+    // The watch session's memory envelope is full.
+    OVERLOAD_DIMENSION_WATCH_SESSION_BYTES = 12;
   }
   // Refused before any effect, with no charge: the caller may retry the same
   // request. A Submit session continues after it.

@@ -643,6 +643,7 @@ The register of formats:
 | 171 | Adapter transaction records use version 17 with version 2 Submit frames, and retained Applied receipts and replies carry effective deltas and crossing outcomes. |
 | 172 | A history pin renewal records the original hold position. The adapter adds unary Unhold. Readers refuse format 171 stores. Upgrade adapter clients and nodes together before enabling releases. |
 | 173 | Adapter terminal split orders and receipts carry an optional source cut, and terminal register format 5 retains it with the decision. Readers refuse format 172 stores and format 4 terminal registers. Upgrade adapter clients and nodes together. |
+| 174 | Adapter watch-session memory refusals carry `OVERLOAD_DIMENSION_WATCH_SESSION_BYTES` (12) in `Refusal.OverloadDimension`. Every other share-bytes overload keeps `OVERLOAD_DIMENSION_SHARE_BYTES`. Upgrade watch-session clients and nodes together. Readers refuse format 173 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

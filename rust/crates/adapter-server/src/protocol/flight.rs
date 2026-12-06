@@ -639,7 +639,7 @@ pub(crate) fn watch_memory(node: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc
 
 pub(crate) fn watch_bytes_refusal() -> proto::refusal::Reason {
     proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
-        dimension: proto::refusal::OverloadDimension::ShareBytes as i32,
+        dimension: proto::refusal::OverloadDimension::WatchSessionBytes as i32,
     })
 }
 

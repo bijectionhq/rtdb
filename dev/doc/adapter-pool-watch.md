@@ -140,7 +140,7 @@ An empty chain uses the feed grant supplied when the session opened.
 Each reply carries its subscription ID.
 Unsubscribe releases that registration while other subscriptions continue on the exchange.
 The session uses its own 64 MiB ceiling within the node's shared 256 MiB watch budget and consumes no unary call permit.
-A subscription the memory budget cannot admit receives a definite Overloaded refusal for that subscription ID.
+A subscription the watch-session memory budget cannot admit or sustain receives a definite `Overloaded{WATCH_SESSION_BYTES}` refusal for that subscription ID while the session and its other registrations continue.
 
 ### Pool feed
 
