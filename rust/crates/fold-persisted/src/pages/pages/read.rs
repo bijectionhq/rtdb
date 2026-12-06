@@ -8,8 +8,8 @@ use rtdb_store::key::ObjectKey;
 use rtdb_store::ObjectStore;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, kernel::ObjectRef, lru::Lru}, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
-use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,
-    corrupt, decode, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};
+use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, WireRef,
+    corrupt, decode, decode_top, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
@@ -80,7 +80,7 @@ fn walk_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
     let store = PageStore { objects: store, names };
-    let walk = ReachWalk { root: Some(root), ready: Vec::new(), tables: Vec::new().into_iter() };
+    let walk = ReachWalk { roots: vec![root], ready: Vec::new(), tables: Vec::new().into_iter() };
     futures::stream::try_unfold(walk, move |walk| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
         async move { walk.step(&store, &cache, sketches).await }
@@ -88,7 +88,8 @@ fn walk_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey
 }
 
 struct ReachWalk {
-    root: Option<ObjectRef>,
+    /// The roots still to walk: the one asked for, then each shard root a root of roots lists.
+    roots: Vec<ObjectRef>,
     ready: Vec<PageRef>,
     tables: std::vec::IntoIter<PageRef>,
 }
@@ -97,32 +98,34 @@ impl ReachWalk {
     async fn step(mut self, store: &PageStore, cache: &PageCache, sketches: bool) -> Result<Option<(ObjectKey, Self)>> {
         loop {
             if let Some(page) = self.ready.pop() { return Ok(Some((store.key(page)?, self))); }
-            if let Some(root) = self.root.take() {
-                let top: TopPage = decode(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
-                if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
-                    return Err(corrupt("The catalog root belongs to another database id or page format"));
-                }
-                if let TopMeta::Paged(pages) = top.fold_meta {
-                    self.ready.extend(pages.into_iter().map(WireRef::into_ref));
-                }
-                self.ready.extend(top.schema.map(WireRef::into_ref));
-                self.ready.extend(top.stats.map(WireRef::into_ref));
-                if sketches {
-                    self.ready.extend(top.sketches.into_iter().map(|sketch| sketch.page.into_ref()));
-                }
-                self.ready.push(PageRef { name: root.name, digest: root.digest });
-                self.tables = top.tables.into_iter().map(|table| table.page.into_ref()).collect::<Vec<_>>().into_iter();
+            if let Some(table) = self.tables.next() {
+                self.ready = match cache.table(&store.cache_key(table)) {
+                    Some(body) => body.leaves.values().copied().collect(),
+                    None => {
+                        let page: TablePage = decode(&store.fetch(table).await?)?;
+                        page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect()
+                    }
+                };
+                self.ready.push(table);
                 continue;
             }
-            let Some(table) = self.tables.next() else { return Ok(None); };
-            self.ready = match cache.table(&store.cache_key(table)) {
-                Some(body) => body.leaves.values().copied().collect(),
-                None => {
-                    let page: TablePage = decode(&store.fetch(table).await?)?;
-                    page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect()
-                }
-            };
-            self.ready.push(table);
+            let Some(root) = self.roots.pop() else { return Ok(None); };
+            let mut top = decode_top(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
+            if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
+                return Err(corrupt("The catalog root belongs to another database id or page format"));
+            }
+            // A root of roots reaches every shard root it lists, and so each of their pages (SHARD-v1 §8).
+            self.roots.extend(top.shard_roots()?.into_iter().map(|shard| shard.root));
+            if let TopMeta::Paged(pages) = top.fold_meta {
+                self.ready.extend(pages.into_iter().map(WireRef::into_ref));
+            }
+            self.ready.extend(top.schema.map(WireRef::into_ref));
+            self.ready.extend(top.stats.map(WireRef::into_ref));
+            if sketches {
+                self.ready.extend(top.sketches.into_iter().map(|sketch| sketch.page.into_ref()));
+            }
+            self.ready.push(PageRef { name: root.name, digest: root.digest });
+            self.tables = top.tables.into_iter().map(|table| table.page.into_ref()).collect::<Vec<_>>().into_iter();
         }
     }
 }

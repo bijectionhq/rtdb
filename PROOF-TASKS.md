@@ -1222,3 +1222,11 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the iid a decision reads a request's receipt under (`ReadKey::Receipt` at the request's anchor) is the iid staging writes its row under (`ReceiptRow::append` at the anchor `from_cells` recovers from `_id`), for every anchor; a record's anchor is recovered from its canonical request alone, so replay keys the row as the leader did; at `Home` both reduce to today's `receipt_id` and `TableIids::of`, and a home request's canonical bytes are unchanged.
 - maps-to: SHARD-v1 §11 F8.
 - mutation-controls: key an anchored row at its home iid, recover the anchor from the stored body instead of `_id`, or drop the anchor prefix from the canonical bytes the digest covers.
+
+## SHARD-v1 F6: `image_complete` per shard root of the root of roots
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/pages/pages/shards.rs` (`ShardRoot`, `exact_read_root`, `ShardRoot::serves_exact_read`), `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::{with_shard_roots, shard_roots_at, with_frontier}`, `FoldImage::frontier`), `rust/crates/fold-persisted/src/pages/pages/tables.rs` (`image_complete`), `rust/crates/format/src/envelope/chained.rs` (`CheckpointPublish.frontier`), `verification/rtdb/RTDB/Repr/Flush.lean` (`imageComplete`).
+- obligation: a database's image at version `v` is the union over shards of each shard's image at `v`. For every shard `s` listed in home's root of roots, `image_complete` holds of `s`'s root against that entry's `frontier` (the shard root's own `FoldImage::frontier(through)`, equal to the entry's), never its `through`; and an exact read at `v` built from, for each shard, `exact_read_root(roots_s, v)` plus `s`'s stream in `(frontier_s, v]` sees exactly the versions `≤ v` of every place, each from the one shard owning it at that version (V3). With one shard (no entries, `frontier = through`), the statement is the F1 `imageComplete` theorem.
+- maps-to: SHARD-v1 §4 (exact read at a past `v`), §8 (root of roots) and §11 F6.
+- mutation-controls: select a shard root whose `frontier > v` (must read a version above `v`); judge a shard's completeness against its `through` under a nonzero offset (must fail); drop one listed shard from the union (must miss its places' versions).

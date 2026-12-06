@@ -48,7 +48,7 @@
       ],
       "require": {
         "catalog install resolves the exact published root through the shared cache": "cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?",
-        "a root cache miss fetches the exact published root and checks its database id": "(?s)fn read\\(store: \\&PageStore, root: PageRef\\).*?let\\s+bytes\\s+=\\s+store\\.fetch\\(root\\)\\.await\\?;.*?let\\s+top:\\s+TopPage\\s+=\\s+decode\\(\\&bytes\\)\\?;\\s+if\\s+top\\.format\\s+!=\\s+PAGE_FORMAT\\s+\\|\\|\\s+top\\.database_id\\s+!=\\s+root\\.name\\.database_id\\.0\\s+\\{"
+        "a root cache miss fetches the exact published root and checks its database id": "(?s)fn read\\(store: \\&PageStore, root: PageRef\\).*?let\\s+bytes\\s+=\\s+store\\.fetch\\(root\\)\\.await\\?;.*?let\\s+mut\\s+top:\\s+TopPage\\s+=\\s+decode_top\\(\\&bytes\\)\\?;\\s+if\\s+top\\.format\\s+!=\\s+PAGE_FORMAT\\s+\\|\\|\\s+top\\.database_id\\s+!=\\s+root\\.name\\.database_id\\.0\\s+\\{"
       }
     },
     {

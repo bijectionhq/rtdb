@@ -7,7 +7,7 @@ use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::ObjectStore;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::Pos},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{Pos, Version}},
     rtdb_keys::lineage::ObjectNameKey,
     rtdb_budget::kernel::{DatabaseId, Digest, ObjectName, ObjectRef},
 };
@@ -17,8 +17,10 @@ use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage,
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
-    corrupt, decode, decode_schema, encode, encode_schema, root_name, sha256, tables::{TableBody, TopTables},
+    corrupt, decode, decode_schema, decode_top, encode, encode_schema, encode_top, root_name, sha256,
+    shards::{ShardRoot, TopTail, WirePlace, WireShardRoot}, tables::{TableBody, TopTables},
 };
+use rtdb_format::log_record::shard::PlaceRange;
 use crate::pages::NoSuccessors;
 use crate::root_metadata::RootMetadata;
 use crate::table_catalog::{TableCatalog, TableMeta};
@@ -58,6 +60,11 @@ pub(super) struct RootImage {
     pub(super) fold_meta: MetaImage,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
+    /// The places this catalog's shard owns, `None` for all of them (SHARD-v1 §8).
+    pub(super) places: Option<Vec<PlaceRange>>,
+    /// On home's root, the root of roots: every other shard's newest root, in shard order. A database of one shard
+    /// lists none.
+    pub(super) shards: Vec<ShardRoot>,
 }
 
 impl RootImage {
@@ -65,6 +72,16 @@ impl RootImage {
         Self {
             database_id, at: Pos(0), next_page: 0, fold: FoldImage::default(),
             fold_meta: MetaImage::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            places: None, shards: Vec::new(),
+        }
+    }
+
+    /// The tail the top page records after its positional fields: empty for a database of one shard.
+    pub(super) fn tail(&self) -> TopTail {
+        TopTail {
+            frontier: self.fold.frontier.map(|frontier| frontier.0),
+            places: self.places.as_ref().map(|places| places.iter().map(WirePlace::of).collect()),
+            shards: (!self.shards.is_empty()).then(|| self.shards.iter().map(WireShardRoot::of).collect()),
         }
     }
 
@@ -181,10 +198,12 @@ impl InstalledImage {
     pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
         let bytes = store.fetch(root).await?;
         let mut weight = bytes.len();
-        let top: TopPage = decode(&bytes)?;
+        let mut top: TopPage = decode_top(&bytes)?;
         if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
             return Err(corrupt("The catalog root belongs to another database id or page format"));
         }
+        let (shards, places) = (top.shard_roots()?, top.places()?);
+        let frontier = top.tail.frontier.map(Version);
         let schema_ref = top.schema.map(WireRef::into_ref);
         let (schema_bytes, page) = match schema_ref {
             Some(reference) => {
@@ -257,8 +276,8 @@ impl InstalledImage {
             }
         };
         let image = RootImage {
-            database_id: root.name.database_id, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
-            fold_meta, schema_page, stats_page,
+            database_id: root.name.database_id, at: Pos(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
+            fold_meta, schema_page, stats_page, places, shards,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -435,8 +454,9 @@ impl BoundedCatalog {
             stats: self.root.stats_page.page.map(WireRef::of),
             sketches: self.sketches.top()?,
             tables: self.tables.top(&self.schema)?,
+            tail: self.root.tail(),
         };
-        let bytes = encode(&top)?;
+        let bytes = encode_top(&top)?;
         let digest = sha256(&bytes);
         Ok((bytes, digest))
     }

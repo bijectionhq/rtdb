@@ -24,6 +24,14 @@
 //! the same `through`; the name carries the digest keyed by the lineage's [`ObjectNameKey`], so it confirms no guess at
 //! the page's plaintext.
 //! Every page a publish writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
+//!
+//! A database of more than one shard keeps one catalog per shard (SHARD-v1 §8). Each shard's pages and roots are named
+//! under its catalog id, [`shard_catalog_id`]: home's is the database id, so a database of one shard names every page
+//! as before, and every other shard's is derived from the database id and the shard. Home's root is the root of roots:
+//! beside its own image it lists each other shard's newest root ([`ShardRoot`]), and a shard's top page records the
+//! places it owns. Both, and an image's version frontier where it differs from its root's covered position, follow the
+//! top page's positional fields only where present (`shards::TopTail`), so a database of one shard writes the bytes
+//! it wrote before shards.
 
 use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
 
@@ -34,9 +42,10 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_store::key::ObjectKey;
 use rtdb_store::ObjectStore;
 use rtdb_budget::kernel::{Edge, Name};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_format::trie::FileMeta;
 use {
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{Lsn, Pos}},
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{Lsn, Pos, Version}},
     rtdb_keys::lineage::ObjectNameKey,
     rtdb_budget::kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Src},
 };
@@ -52,11 +61,15 @@ use crate::table_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;
 mod root;
+mod shards;
 mod sketch_images;
 mod tables;
 
+pub use shards::{ShardRoot, exact_read_root, shard_catalog_id};
+
 use read::{PageCache, PageStore};
 use root::RootImage;
+use shards::{TopTail, WirePlace, WireShardRoot};
 use sketch_images::{SketchImages, SketchPage, TopSketch};
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
@@ -100,6 +113,10 @@ pub fn database_id(database: uuid::Uuid) -> DatabaseId {
     hash.update(database.as_bytes());
     DatabaseId(hash.finalize().into())
 }
+
+/// The id `shard`'s catalog pages and roots are named under in `database`: [`database_id`] for home, so a database of
+/// one shard names every page as it always did, and [`shard_catalog_id`] of it for every other shard.
+pub fn catalog_id(database: uuid::Uuid, shard: ShardId) -> DatabaseId { shard_catalog_id(database_id(database), shard) }
 
 /// The top page address and digest recorded for a database root.
 pub fn root_ref(db_id: uuid::Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
@@ -154,8 +171,11 @@ impl CatalogDelta {
         if pages.len() != self.pages.len() {
             return Err(corrupt("A catalog delta repeats a page name"));
         }
-        let top: TopPage = delta_page(&pages, PageRef { name: root.name, digest: root.digest })?
+        let mut top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
+        // A root of roots reaches each shard root it lists, which that shard's own delta wrote.
+        let shard_roots: Vec<PageRef> = top.shard_roots()?.into_iter()
+            .map(|shard| PageRef { name: shard.root.name, digest: shard.root.digest }).collect();
         let mut edges = BTreeMap::new();
         let tables: Vec<_> = top.tables.into_iter().map(|table| table.page.into_ref()).collect();
         let meta_pages = match top.fold_meta {
@@ -165,8 +185,8 @@ impl CatalogDelta {
         let schema = top.schema.map(WireRef::into_ref);
         let stats = top.stats.map(WireRef::into_ref);
         let sketches: Vec<_> = top.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect();
-        let root_children = tables.iter().chain(&meta_pages).chain(&schema).chain(&stats).chain(&sketches).copied()
-            .map(PageRef::edge).collect();
+        let root_children = tables.iter().chain(&meta_pages).chain(&schema).chain(&stats).chain(&sketches).chain(&shard_roots)
+            .copied().map(PageRef::edge).collect();
         edges.insert(root.name, root_children);
         for page in meta_pages {
             if delta_page::<MetaPage>(&pages, page)?.is_some() {
@@ -214,9 +234,23 @@ pub struct FoldImage {
     /// See [`FoldImage::read_floor`].
     #[serde(default)]
     pub readable_from: Option<i64>,
+    /// The version the image covers, where it differs from the log position its root covers: only a split stream's
+    /// can (SHARD-v1 §8). `None` reads as that position, see [`FoldImage::frontier`]. The top page carries it after
+    /// its positional fields, so it is skipped here.
+    #[serde(skip)]
+    pub frontier: Option<Version>,
 }
 
 impl FoldImage {
+    /// The version the image covers, for a root covering the log position `through`.
+    pub fn frontier(&self, through: Lsn) -> Version { self.frontier.unwrap_or(Version(through.0)) }
+
+    /// The image recording that its root covers the version `frontier` at the log position `through`: recorded only
+    /// where the two differ, so the image of a database of one stream records nothing.
+    pub fn with_frontier(&self, frontier: Version, through: Lsn) -> Self {
+        Self { frontier: (frontier != Version(through.0)).then_some(frontier), ..self.clone() }
+    }
+
     /// The history floor: the earliest system time from which the database's files still hold every version, and so
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
     /// This is the only place the floor is read, and [`FoldImage::fold_publish`] the only place it moves.
@@ -442,6 +476,54 @@ impl BoundedCatalog {
         next.root.fold = fold;
         next
     }
+
+    /// The places this catalog's shard owns, `None` for all of them, as the catalog of a database of one shard owns.
+    pub fn places(&self) -> Option<&[PlaceRange]> { self.root.places.as_deref() }
+
+    /// The catalog recording that its shard owns `places`, `None` for all of them. A shard owns some place, so an
+    /// empty list is refused.
+    pub fn with_places(&self, places: Option<Vec<PlaceRange>>) -> Result<Self> {
+        if places.as_ref().is_some_and(Vec::is_empty) {
+            return Err(Anomaly::incorrect("rtdb.catalog/shard-places", "A shard's catalog owns some place"));
+        }
+        let mut next = self.clone();
+        next.root.places = places;
+        Ok(next)
+    }
+
+    /// On home's catalog, the root of roots: every other shard's newest root, in shard order; none for a database of
+    /// one shard.
+    pub fn shard_roots(&self) -> &[ShardRoot] { &self.root.shards }
+
+    /// Home's catalog listing `roots` as the other shards' newest roots: each of a shard other than home, owning some
+    /// place, named at its covered position, at most one per shard; they are kept in shard order.
+    pub fn with_shard_roots(&self, mut roots: Vec<ShardRoot>) -> Result<Self> {
+        let refuse = |message: &str| -> Result<Self> { Err(Anomaly::incorrect("rtdb.catalog/shard-roots", message.to_owned())) };
+        roots.sort_by_key(|root| root.shard);
+        if roots.windows(2).any(|pair| pair[0].shard == pair[1].shard) {
+            return refuse("The root of roots lists one shard twice");
+        }
+        if roots.iter().any(|root| {
+            root.shard == ShardId::HOME || root.places.is_empty() || !is_top(&root.root.name)
+                || root.root.name.seq & !TOP_PAGE_SEQ != root.through.0
+        }) {
+            return refuse("The root of roots lists home, a shard owning no place, or a root not named at its position");
+        }
+        let mut next = self.clone();
+        next.root.shards = roots;
+        Ok(next)
+    }
+
+    /// For an exact read at `v` on home's catalog, each other shard with the root the read starts from: its listed
+    /// root where that covers no version above `v`, otherwise `None`, and the reader takes an older root of the shard
+    /// ([`exact_read_root`]). Home's own image serves the read where its frontier is at or below `v`.
+    pub fn shard_roots_at(&self, v: Version) -> impl Iterator<Item = (ShardId, Option<&ShardRoot>)> + '_ {
+        self.root.shards.iter().map(move |root| (root.shard, root.serves_exact_read(v).then_some(root)))
+    }
+
+    /// The catalog recording that the root it is published as covers the version `frontier` at the log position
+    /// `through`; at N = 1 the two are equal and nothing is recorded.
+    pub fn with_frontier(&self, frontier: Version, through: Lsn) -> Self { self.with_fold(self.root.fold.with_frontier(frontier, through)) }
 
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
     pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
@@ -731,6 +813,26 @@ struct TopPage {
     /// Each sketch page by table oid, committed to by its digest alone.
     sketches: Vec<TopSketch>,
     tables: Vec<TopTable>,
+    /// What follows the positional fields only where present; [`encode_top`] writes it and [`decode_top`] reads it.
+    #[serde(skip)]
+    tail: TopTail,
+}
+
+impl TopPage {
+    /// The shard roots home's root lists, in shard order.
+    fn shard_roots(&mut self) -> Result<Vec<ShardRoot>> {
+        let roots: Vec<ShardRoot> = self.tail.shards.take().unwrap_or_default().into_iter()
+            .map(WireShardRoot::into_root).collect::<Result<_>>()?;
+        if !roots.windows(2).all(|pair| pair[0].shard < pair[1].shard) {
+            return Err(corrupt("The root of roots lists its shards out of order or twice"));
+        }
+        Ok(roots)
+    }
+
+    /// The places the page's shard owns, `None` for all of them.
+    fn places(&mut self) -> Result<Option<Vec<rtdb_format::log_record::shard::PlaceRange>>> {
+        self.tail.places.take().map(|places| places.into_iter().map(WirePlace::into_range).collect::<Result<Vec<_>>>()).transpose()
+    }
 }
 
 /// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the fold metadata's
@@ -872,12 +974,47 @@ fn delta_page<T: for<'de> Deserialize<'de>>(
     decode(bytes).map(Some)
 }
 
+/// [`delta_page`] for the top page, whose tail follows its positional fields.
+fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> Result<Option<TopPage>> {
+    let Some(bytes) = pages.get(&page.name) else { return Ok(None) };
+    if sha256(bytes) != page.digest {
+        return Err(corrupt("A catalog delta page does not match its parent digest"));
+    }
+    decode_top(bytes).map(Some)
+}
+
 fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
     bincode::serialize(value).map(Bytes::from).map_err(|error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string()))
 }
 
 fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
     bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))
+}
+
+/// A top page's bytes: its positional fields, then its tail only where the tail records something.
+fn encode_top(page: &TopPage) -> Result<Bytes> {
+    let fault = |error: bincode::Error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string());
+    let mut bytes = bincode::serialize(page).map_err(fault)?;
+    if !page.tail.is_empty() {
+        bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
+    }
+    Ok(Bytes::from(bytes))
+}
+
+/// The top page [`encode_top`] wrote: one that ends after its positional fields has an empty tail, and a tail that
+/// records nothing is not canonical.
+fn decode_top(bytes: &[u8]) -> Result<TopPage> {
+    let mut rest = bytes;
+    let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    if !rest.is_empty() {
+        page.tail = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        if !rest.is_empty() || page.tail.is_empty() || page.tail.places.as_ref().is_some_and(Vec::is_empty)
+            || page.tail.shards.as_ref().is_some_and(Vec::is_empty)
+        {
+            return Err(corrupt("A top page's tail is malformed"));
+        }
+    }
+    Ok(page)
 }
 
 /// A schema page's bytes: the page, then its placements only where it places a table.
@@ -1677,6 +1814,69 @@ mod tests {
         let reopened = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
         assert_eq!(reopened.table_catalog().placement(&table()), &class);
         assert!(reopened.table_catalog().placement(&TableRef::new("public", "other")).is_home());
+    }
+
+    #[tokio::test]
+    async fn a_catalog_of_one_shard_writes_a_top_page_that_ends_after_its_positional_fields() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let first = empty.step(Pos(2), &flush(0, 1, 100)).unwrap().with_frontier(Version(2), Lsn(2));
+        assert_eq!(first.fold().frontier, None, "a root covering the version of its position records no frontier");
+        assert_eq!(first.fold().frontier(Lsn(2)), Version(2));
+        let sealed = first.with_sealed_sketches(store.as_ref()).await.unwrap();
+        let delta = sealed.write_delta(&empty, Lsn(2)).unwrap();
+        let (_, top) = delta.pages.last().unwrap();
+        let decoded = decode_top(top).unwrap();
+        assert!(decoded.tail.is_empty());
+        assert_eq!(&encode(&decoded).unwrap(), top, "nothing follows the positional fields");
+        let mut trailing = top.to_vec();
+        trailing.extend(bincode::serialize(&TopTail::default()).unwrap());
+        assert!(decode_top(&trailing).is_err(), "an empty tail is not canonical");
+        let database = uuid::Uuid::from_u128(7);
+        assert_eq!(catalog_id(database, ShardId::HOME), super::database_id(database), "home names its pages as before shards");
+        assert_ne!(catalog_id(database, ShardId(1)), super::database_id(database));
+    }
+
+    #[tokio::test]
+    async fn the_root_of_roots_lists_each_shard_s_root_and_reaches_its_pages() {
+        use futures::TryStreamExt as _;
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_testkit::keys::object_name_key();
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        let shard_empty = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let shard = shard_empty.step(Pos(3), &flush(0, 1, 100)).unwrap()
+            .with_places(Some(places.clone())).unwrap().with_frontier(Version(40), Lsn(3));
+        let shard_root = written(&shard, &shard_empty, &store).await;
+        let reopened = BoundedCatalog::install(shard_root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
+        assert_eq!(reopened.places(), Some(places.as_slice()));
+        assert_eq!(reopened.fold().frontier(Lsn(3)), Version(40));
+        assert!(reopened.shard_roots().is_empty());
+
+        let entry = ShardRoot { shard: ShardId(1), places, root: shard_root, frontier: Version(40), through: Lsn(3) };
+        let home_empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let home = home_empty.step(Pos(2), &flush(0, 1, 101)).unwrap().with_shard_roots(vec![entry.clone()]).unwrap();
+        let home_root = written(&home, &home_empty, &store).await;
+        let installed = BoundedCatalog::install(home_root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
+        assert_eq!(installed.shard_roots(), std::slice::from_ref(&entry));
+        assert_eq!(installed.places(), None);
+        assert_eq!(installed.fold().frontier, None);
+        assert_eq!(installed.shard_roots_at(Version(40)).collect::<Vec<_>>(), vec![(ShardId(1), Some(&entry))]);
+        assert_eq!(installed.shard_roots_at(Version(39)).collect::<Vec<_>>(), vec![(ShardId(1), None)],
+            "a shard root covering a version above the read does not serve it");
+
+        let reach = |root| read::reachable_pages(root, store.clone(), names.clone(), PageCache::new(MemoryBudget::new(0)))
+            .try_collect::<std::collections::BTreeSet<_>>();
+        let (home_pages, shard_pages) = (reach(home_root).await.unwrap(), reach(shard_root).await.unwrap());
+        assert!(shard_pages.is_subset(&home_pages), "a root of roots reaches every page of each shard root it lists");
+        assert!(home_pages.contains(&root_key(&shard_root, &names).unwrap()));
+        let delta = home.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&home_empty, Lsn(2)).unwrap();
+        assert!(delta.life_edges().unwrap()[&home_root.name].iter().any(|edge| edge.name == Name::Obj(shard_root.name)));
+
+        assert!(home.with_shard_roots(vec![entry.clone(), entry.clone()]).is_err(), "one root per shard");
+        assert!(home.with_shard_roots(vec![ShardRoot { shard: ShardId::HOME, ..entry.clone() }]).is_err());
+        assert!(home.with_shard_roots(vec![ShardRoot { through: Lsn(4), ..entry }]).is_err());
+        assert!(shard.with_places(Some(Vec::new())).is_err());
     }
 
     #[tokio::test]
