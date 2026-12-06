@@ -73,6 +73,9 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
         "rtdb/idempotency-key" => Some(Reason::KeyConflict(Empty {})),
         KEY_EXPIRED => Some(Reason::KeyExpired(Empty {})),
+        "rtdb.adapter/row-deadline-edit" => Some(Reason::Unsupported(Unsupported {
+            feature: error.message.clone().unwrap_or_else(|| "invalid row deadline edit".to_owned()),
+        })),
         "rtdb.adapter/frame-unavailable" => Some(Reason::IncompleteHistory(Empty {})),
         PIN_CONFLICT => Some(Reason::HoldConflict(Empty {})),
         PIN_OUT_OF_WINDOW => Some(Reason::OutOfWindow(OutOfWindow {

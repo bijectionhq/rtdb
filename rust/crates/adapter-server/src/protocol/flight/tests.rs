@@ -445,6 +445,7 @@ impl SubmitBackend for SealedSubmits {
             batch_digest: Bytes::from_static(&[9; 32]),
             sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), self.kind.unwrap_or(request.seal_evidence()))),
             saturating_adds: vec![],
+            row_deadlines: vec![],
         }))
     }
 }
@@ -518,6 +519,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
         saturating_adds: vec![],
+        row_deadlines: vec![],
     };
     assert!(validate::applied(&applied(3), &DATABASE, Some(51)).is_ok());
     assert!(validate::applied(&applied(4), &DATABASE, Some(51)).is_ok(), "a covering seal of a later batch end");
@@ -1206,6 +1208,7 @@ fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: None,
         saturating_adds: vec![],
+        row_deadlines: vec![],
     };
     assert!(validate::applied(&applied, &DATABASE, Some(51)).is_ok());
     assert!(validate::applied(&applied, &DATABASE, Some(52)).is_err());

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use {rtdb_budget::kernel::Digest, rtdb_value::position::Pos};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Key, Op, Predecessor, Recorded, Refusal, RetainedReceipt, SaturatingAddResult, Submit, Touch, Value, Write};
+use crate::adapter_request::{BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Key, Op, Predecessor, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, SaturatingAddResult, Submit, Touch, Value, Write};
 use bytes::Bytes;
 use sha2::{Digest as _, Sha256};
 
@@ -19,7 +19,7 @@ pub use frame::SubmitFrame;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BatchOutcome {
-    Writes { branch: Branch, writes: Vec<Write>, saturating_adds: Vec<SaturatingAddResult> },
+    Writes { branch: Branch, writes: Vec<Write>, saturating_adds: Vec<SaturatingAddResult>, row_deadlines: Vec<RowDeadlineEdited> },
     Refused(Refusal),
 }
 
@@ -42,6 +42,13 @@ impl PreparedBatch {
         if position < self.position { return None; }
         self.predecessor.cut.through = Pos(position.0 - 1);
         self.position = position;
+        if let BatchOutcome::Writes { row_deadlines, .. } = &mut self.outcome {
+            for edit in row_deadlines {
+                if let Some(armed) = &mut edit.armed {
+                    armed.event_id = deadline_event(&self.fingerprint, self.time, position, edit.mutation_ordinal);
+                }
+            }
+        }
         Some(self)
     }
 
@@ -243,11 +250,46 @@ fn selected<'a>(
     })
 }
 
+pub(crate) fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Pos, ordinal: u32) -> uuid::Uuid {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.adapter.v1/row-deadline\0");
+    digest.update(fingerprint);
+    digest.update(time.0.to_be_bytes());
+    digest.update(position.0.to_be_bytes());
+    digest.update(ordinal.to_be_bytes());
+    let bytes: Digest = digest.finalize().into();
+    uuid::Builder::from_custom_bytes(bytes[..16].try_into().expect("a SHA-256 digest has sixteen bytes")).into_uuid()
+}
+
+pub(crate) fn row_deadline_receipt(
+    edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Pos,
+) -> Result<RowDeadlineEdited, Refusal> {
+    use rtdb_log::deadline::{row::{Armed, Edit, valid_time}, valid_role};
+    let invalid = || Refusal::RowDeadline { mutation: ordinal };
+    if !valid_role(&edit.address.role) || edit.address.key.bytes.len() > 4096 { return Err(invalid()); }
+    let mutation_ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
+    let armed = match edit.edit {
+        Edit::Set { at_millis } | Edit::Move { at_millis, .. } if valid_time(at_millis) =>
+            Some(Armed { at_millis, event_id: deadline_event(fingerprint, time, position, mutation_ordinal) }),
+        Edit::Cancel { event_id } if !event_id.is_nil() => None,
+        _ => return Err(invalid()),
+    };
+    if matches!(edit.edit, Edit::Move { event_id, .. } if event_id.is_nil()) { return Err(invalid()); }
+    Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed })
+}
+
+struct BatchIdentity<'a> {
+    fingerprint: &'a Digest,
+    time: Timestamp,
+    position: Pos,
+}
+
 fn materialize(
     view: &impl Predecessor,
     branch: Branch,
     mut writes: Vec<Write>,
     ops: &[Op],
+    identity: BatchIdentity<'_>,
 ) -> Result<BatchOutcome, Refusal> {
     let mut latest: BTreeMap<_, _> = writes
         .iter()
@@ -255,6 +297,7 @@ fn materialize(
         .map(|(index, write)| (write.key.clone(), index))
         .collect();
     let mut saturating_adds = Vec::new();
+    let mut row_deadlines = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         let current = |key| match latest.get(key) {
             Some(&index) => Ok(writes[index].value.as_ref()),
@@ -265,6 +308,10 @@ fn materialize(
             Op::Delete(key) => (Some(Write { key: key.clone(), value: None }), None),
             Op::Add(spec) => (Some(counter(current(&spec.key)?, spec, mutation)?
                 .ok_or(Refusal::CounterBound { mutation })?), None),
+            Op::RowDeadline(edit) => {
+                row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
+                (None, None)
+            }
             Op::SaturatingAdd(spec) => {
                 if spec.min > spec.max {
                     return Err(Refusal::CounterBound { mutation });
@@ -301,7 +348,15 @@ fn materialize(
             writes.push(write);
         }
     }
-    Ok(BatchOutcome::Writes { branch, writes, saturating_adds })
+    for edit in row_deadlines.iter().filter(|edit| edit.armed.is_some()) {
+        let key = &edit.address.key;
+        let present = match latest.get(key) {
+            Some(&index) => writes[index].value.is_some(),
+            None => view.value(key)?.is_some(),
+        };
+        if !present { return Err(Refusal::RowDeadline { mutation: edit.mutation_ordinal as usize }); }
+    }
+    Ok(BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines })
 }
 
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
@@ -369,8 +424,12 @@ pub fn resolve(
         requested: submit.requested.0,
         observed: observed.0,
     };
+    let fingerprint = fingerprint(submit)?;
     let (time, outcome) = match system_time::assign(lead, previous, request) {
-        Ok(time) => (Timestamp(time), materialize(view, branch, writes, ops)?),
+        Ok(time) => {
+            let time = Timestamp(time);
+            (time, materialize(view, branch, writes, ops, BatchIdentity { fingerprint: &fingerprint, time, position })?)
+        }
         // The caller can propose a new time under the same key after this check.
         Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }) => return Err(refusal.into()),
         Err(refusal) => {
@@ -385,7 +444,7 @@ pub fn resolve(
         observed,
         principal,
         retry_key: submit.retry_key.clone(),
-        fingerprint: fingerprint(submit)?,
+        fingerprint,
         outcome,
     }))
 }

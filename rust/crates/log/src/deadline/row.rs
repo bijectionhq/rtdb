@@ -7,6 +7,8 @@ use super::valid_role;
 
 pub const MAX_ROW_DEADLINES: usize = 8;
 
+pub fn valid_time(at_millis: i64) -> bool { (0..=i64::MAX / 1_000).contains(&at_millis) }
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Armed {
     pub at_millis: i64,
@@ -78,7 +80,7 @@ impl Slots {
                 return Ok(None);
             }
         };
-        if at_millis < 0 { return Err(Refusal::InvalidTime); }
+        if !valid_time(at_millis) { return Err(Refusal::InvalidTime); }
         if current.is_none() && self.0.len() >= MAX_ROW_DEADLINES { return Err(Refusal::Limit); }
         let armed = Armed { at_millis, event_id: new_event() };
         if armed.event_id.is_nil() || current.is_some_and(|slot| slot.schedule().event_id == armed.event_id) {

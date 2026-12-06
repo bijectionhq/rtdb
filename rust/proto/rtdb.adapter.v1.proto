@@ -156,6 +156,42 @@ message CounterCrossing {
   Key put = 2;
 }
 
+message RowDeadlineAddress {
+  Table table = 1;
+  bytes row_key = 2;
+  string purpose = 3;
+}
+
+message RowDeadlineEdit {
+  message Move {
+    bytes event_id = 1;
+    sint64 at_millis = 2;
+  }
+  message Cancel { bytes event_id = 1; }
+
+  RowDeadlineAddress address = 1;
+  oneof edit {
+    sint64 set_at_millis = 2;
+    Move move = 3;
+    Cancel cancel = 4;
+  }
+}
+
+message ArmedRowDeadline {
+  sint64 at_millis = 1;
+  bytes event_id = 2;
+  bytes edit_generation = 3;
+}
+
+message RowDeadlineEdited {
+  uint32 mutation_ordinal = 1;
+  RowDeadlineAddress address = 2;
+  oneof outcome {
+    ArmedRowDeadline armed = 3;
+    Empty cancelled = 4;
+  }
+}
+
 message EraseScope {
   Table table = 1;
   // The union of these half-open ranges in this table.
@@ -181,6 +217,7 @@ message Mutation {
     Floor floor = 5;
     DropTable drop_table = 6;
     SaturatingBoundedAdd saturating_add = 7;
+    RowDeadlineEdit row_deadline = 8;
   }
   // Erase is its own action, rtdb.adapter.v1.erase (EraseRequest).
   reserved 4;
@@ -232,6 +269,7 @@ message Capabilities {
   // Maximum number of RowFeedSelection entries accepted on a PoolWatchRequest
   // or FeedPositionRequest.
   uint32 max_row_selections = 2;
+  uint32 max_row_deadlines = 3;
 }
 
 message AppendEnvelope {
@@ -265,6 +303,7 @@ message Applied {
   // One result per saturating add in the selected mutation arm, in ordinal
   // order, including zero deltas. A retained retry returns the original results.
   repeated SaturatingAddResult saturating_adds = 5;
+  repeated RowDeadlineEdited row_deadlines = 6;
 }
 
 message SaturatingAddResult {

@@ -364,12 +364,13 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { branch, writes, saturating_adds } => {
+        BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines } => {
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
             let mut adds = saturating_adds.iter();
+            let mut deadlines = row_deadlines.iter();
             for (ordinal, op) in ops.iter().enumerate() {
                 if let adapter::Op::SaturatingAdd(spec) = op {
                     let add = adds.next().ok_or_else(invalid_record)?;
@@ -380,8 +381,13 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                         return Err(invalid_record());
                     }
                 }
+                if let adapter::Op::RowDeadline(edit) = op {
+                    let expected = crate::adapter::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
+                        .map_err(|_| invalid_record())?;
+                    if deadlines.next() != Some(&expected) { return Err(invalid_record()); }
+                }
             }
-            if adds.next().is_some() {
+            if adds.next().is_some() || deadlines.next().is_some() {
                 return Err(invalid_record());
             }
             let written = lower(writes).iter().flat_map(|op| match op {

@@ -7,7 +7,7 @@ pub(super) const MANAGED_APPOINTMENT_RECORD_VERSION: u8 = 9;
 const STORE_RECORD_VERSION: u8 = 14;
 pub(super) const TIMED_STORE_RECORD_VERSION: u8 = 15;
 /// A record carrying an adapter submission's submit frame beside the transaction.
-pub(super) const ADAPTER_RECORD_VERSION: u8 = 17;
+pub(super) const ADAPTER_RECORD_VERSION: u8 = 18;
 
 impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {
@@ -89,6 +89,10 @@ impl TransactionRecord {
             Self::Tx(tx) => tx.receipt.record_version(tx.receipt_namespace),
             _ => RECORD_VERSION,
         }
+    }
+
+    pub fn is_adapter_record(bytes: &[u8]) -> bool {
+        bytes.first() == Some(&ADAPTER_RECORD_VERSION)
     }
 
     pub fn is_timed_store_record(bytes: &[u8]) -> bool {

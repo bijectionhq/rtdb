@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(adapter): submit addressed row deadline edits with retry receipts` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx row_deadline_receipt`, `cargo test --locked -p rtdb-tx submit_frame`, `cargo test --locked -p rtdb-adapter-server addressed_row_deadline_edits`, `cargo test --locked -p rtdb-writer adapter`, and `cargo test --locked -p rtdb-format format_188_predates_row_deadline_submit_receipts`.
+
 - `feat(cell): fire row deadlines in the B8 timer queue` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell a_cold_timer_owner_reads_the_fired_index`, `cargo test --locked -p rtdb-cell registers::due` and `cargo test --locked -p rtdb-format format_187_predates_row_deadline_timers`.
 
 - `fix(log): retire active row-deadline roots in the terminal seal` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log a_split_freezes_the_fired_root`, `cargo test --locked -p rtdb-log a_crash_after_append_recovers_only_the_roots`, `cargo test --locked -p rtdb-log the_head_annex_round_trips`, and `cargo test --locked -p rtdb-format format_185_predates_terminal_row_deadline_retirement`.

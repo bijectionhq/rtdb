@@ -72,6 +72,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             branch,
             batch_digest,
             saturating_adds,
+            row_deadlines,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
@@ -81,6 +82,22 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
                 mutation_ordinal: add.mutation_ordinal,
                 effective_delta: add.effective_delta,
                 crossed: add.crossed,
+            }).collect(),
+            row_deadlines: row_deadlines.into_iter().map(|edit| proto::RowDeadlineEdited {
+                mutation_ordinal: edit.mutation_ordinal,
+                address: Some(proto::RowDeadlineAddress {
+                    table: Some(proto::Table { schema: edit.address.key.table.schema, name: edit.address.key.table.table }),
+                    row_key: edit.address.key.bytes,
+                    purpose: edit.address.role,
+                }),
+                outcome: Some(match edit.armed {
+                    Some(armed) => proto::row_deadline_edited::Outcome::Armed(proto::ArmedRowDeadline {
+                        at_millis: armed.at_millis,
+                        event_id: Bytes::copy_from_slice(armed.event_id.as_bytes()),
+                        edit_generation: Bytes::copy_from_slice(armed.event_id.as_bytes()),
+                    }),
+                    None => proto::row_deadline_edited::Outcome::Cancelled(proto::Empty {}),
+                }),
             }).collect(),
         }),
         tx::Recorded::Refused { head, cause } => SubmitResult::RecordedRefusal {
@@ -177,6 +194,9 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
             .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
                 Reason::CounterType(refusal::CounterType { mutation_index })
             }),
+        tx::Refusal::RowDeadline { mutation } => Reason::Unsupported(refusal::Unsupported {
+            feature: format!("invalid row deadline edit at mutation {mutation}"),
+        }),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
                 position: position.0,
@@ -323,6 +343,26 @@ fn lower_saturating_add(add: &proto::SaturatingBoundedAdd, rows: &Rows) -> Resul
     })
 }
 
+fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
+    use proto::row_deadline_edit::Edit as Wire;
+    use rtdb_log::deadline::row::Edit;
+    let invalid = || Status::invalid_argument("invalid row deadline");
+    let address = edit.address.as_ref().ok_or_else(invalid)?;
+    let table = address.table.as_ref().ok_or_else(invalid)?;
+    let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).map_err(|_| invalid());
+    Ok(tx::RowDeadlineEdit {
+        address: tx::RowDeadlineAddress {
+            key: tx::Key { table: TableRef::new(&table.schema, &table.name), bytes: address.row_key.clone() },
+            role: address.purpose.clone(),
+        },
+        edit: match edit.edit.as_ref().ok_or_else(invalid)? {
+            Wire::SetAtMillis(at_millis) => Edit::Set { at_millis: *at_millis },
+            Wire::Move(value) => Edit::Move { event_id: event(&value.event_id)?, at_millis: value.at_millis },
+            Wire::Cancel(value) => Edit::Cancel { event_id: event(&value.event_id)? },
+        },
+    })
+}
+
 fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &Rows,
@@ -343,6 +383,7 @@ fn lower_mutations(
             Some(Op::Delete(delete)) => Ok(tx::Op::Delete(lower_key(delete, rows)?.0)),
             Some(Op::Add(add)) => Ok(tx::Op::Add(lower_add(add, rows)?)),
             Some(Op::SaturatingAdd(add)) => Ok(tx::Op::SaturatingAdd(lower_saturating_add(add, rows)?)),
+            Some(Op::RowDeadline(edit)) => Ok(tx::Op::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Floor(_) | Op::DropTable(_)) => {
                 Err(DataSubmitError::RequiresOrderedControl)
             }

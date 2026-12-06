@@ -1369,6 +1369,7 @@ fn capabilities(frame: FlightData, options: &IpcWriteOptions) -> Result<FlightDa
     let reply = proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
         max_row_selections: crate::protocol::MAX_ROW_SELECTIONS,
+        max_row_deadlines: rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32,
     };
     encode_frame(reply, Rows::empty(), options)
 }

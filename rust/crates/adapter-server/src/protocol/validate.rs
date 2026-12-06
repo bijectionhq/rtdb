@@ -121,6 +121,23 @@ fn permit(digest: &[u8]) -> Result<(), Status> {
     require(digest.len() == 32, "adapter permit digest must be 32 bytes")
 }
 
+fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
+    use proto::row_deadline_edit::Edit;
+    use rtdb_log::deadline::{row::valid_time, valid_role};
+
+    let address = edit.address.as_ref().ok_or_else(|| Status::invalid_argument("missing row deadline address"))?;
+    table(address.table.as_ref())?;
+    require(address.row_key.len() <= 4096 && valid_role(&address.purpose), "invalid row deadline address")?;
+    let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).is_ok_and(|event| !event.is_nil());
+    let valid = match edit.edit.as_ref() {
+        Some(Edit::SetAtMillis(at)) => valid_time(*at),
+        Some(Edit::Move(movement)) => valid_time(movement.at_millis) && event(&movement.event_id),
+        Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
+        None => false,
+    };
+    require(valid, "invalid row deadline edit")
+}
+
 fn mutations(mutations: &[proto::Mutation], rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
     use proto::mutation::Op;
     for mutation in mutations {
@@ -143,6 +160,10 @@ fn mutations(mutations: &[proto::Mutation], rows: &Rows, budget: &mut AppendBudg
                 }).transpose()?;
                 budget.operation(mutation, std::iter::once(counter).chain(crossing))?;
                 continue;
+            }
+            Some(Op::RowDeadline(edit)) => {
+                row_deadline(edit)?;
+                None
             }
             Some(Op::Floor(floor)) => {
                 table(floor.table.as_ref())?;

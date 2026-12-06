@@ -288,6 +288,7 @@ fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
                 value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3])))
             }],
             saturating_adds: vec![],
+            row_deadlines: vec![],
         }
     );
 }
@@ -314,6 +315,7 @@ fn a_conditional_add_applies_before_primary_adds_and_starts_at_zero() {
                 })
                 .collect(),
             saturating_adds: vec![],
+            row_deadlines: vec![],
         }
     );
     view.values
@@ -392,6 +394,7 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
         branch: Branch::Primary,
         batch_digest: [4; 32],
         saturating_adds: vec![],
+        row_deadlines: vec![],
     };
     view.head = head(9, Some(200));
     view.receipt = Some(RetainedReceipt::Comparable {
@@ -478,6 +481,7 @@ fn a_group_applies_all_counter_writes_before_the_primary_program() {
             branch: Branch::Primary,
             writes,
             saturating_adds: vec![],
+            row_deadlines: vec![],
         }
     );
 }
@@ -506,6 +510,7 @@ fn a_group_applies_only_the_fallback_if_any_counter_fails_its_bound() {
                 value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3]))),
             }],
             saturating_adds: vec![],
+            row_deadlines: vec![],
         }
     );
     request.alternative.as_mut().unwrap().on_false.clear();
@@ -599,6 +604,7 @@ fn a_retry_expires_only_at_the_confirmed_history_time() {
         branch: Branch::Primary,
         batch_digest: [4; 32],
         saturating_adds: vec![],
+        row_deadlines: vec![],
     };
     view.head = head(6, Some(110));
     view.receipt = Some(RetainedReceipt::Comparable {
@@ -725,6 +731,7 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
                 },
             ],
             saturating_adds: vec![],
+            row_deadlines: vec![],
         }
     );
     let stored_frame_digest = [32; 32];
@@ -741,6 +748,7 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
             branch: Branch::Alternative,
             batch_digest: stored_frame_digest,
             saturating_adds: vec![],
+            row_deadlines: vec![],
         }))
     );
     request.ops.push(put(b"different"));
@@ -811,4 +819,35 @@ fn submit_frame_refuses_invalid_bytes_and_mismatched_application_identity() {
     bytes.pop();
     bytes[0] = 2;
     assert!(SubmitFrame::decode(&bytes).is_err());
+}
+
+#[test]
+fn a_row_deadline_receipt_replays_its_original_arming_decision() {
+    use crate::adapter_request::RowDeadlineAddress;
+    use rtdb_log::deadline::row::Edit;
+
+    let row = key(b"seat");
+    let edit = Op::RowDeadline(RowDeadlineEdit {
+        address: RowDeadlineAddress { key: row.clone(), role: "expire".to_owned() },
+        edit: Edit::Set { at_millis: 123 },
+    });
+    let mut request = submit();
+    request.ops = vec![Op::Put { key: row.clone(), value: Bytes::from_static(b"reserved") }, edit.clone()];
+    let mut view = View::default();
+    let prepared = append(decide(&view, &request)).at_log_position(Pos(8)).unwrap();
+    let bytes = prepared.encode_frame().unwrap();
+    let frame = SubmitFrame::decode(&bytes).unwrap();
+    let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { panic!("expected an applied frame"); };
+    let armed = row_deadlines[0].armed.unwrap();
+    assert_eq!(row_deadlines[0].mutation_ordinal, 1);
+    assert_eq!(armed.at_millis, 123);
+    assert_eq!(armed.event_id, deadline_event(frame.fingerprint(), prepared.time(), Pos(8), 1));
+
+    let recorded = frame.evidence([4; 32]).recorded(frame.head()).unwrap();
+    view.receipt = Some(RetainedReceipt::Comparable { fingerprint: *frame.fingerprint(), recorded: recorded.clone() });
+    view.head = head(9, Some(250));
+    assert_eq!(decide(&view, &request), Ok(Resolution::Replay(recorded)));
+
+    let missing = Submit { ops: vec![edit], ..request };
+    assert_eq!(decide(&View::default(), &missing), Err(Refusal::RowDeadline { mutation: 0 }));
 }

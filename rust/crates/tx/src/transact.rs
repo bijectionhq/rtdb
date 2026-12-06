@@ -791,6 +791,8 @@ impl ResolvedTransact {
     /// The place its receipt row is anchored at: the one its request named, else `Home`.
     pub fn anchor(&self) -> Place { self.request.as_ref().map_or(Place::Home, CanonicalRequest::anchor) }
 
+    pub fn adapter_frame(&self) -> Option<&[u8]> { self.adapter_frame.as_deref() }
+
     pub fn effects(&self) -> &[Effect] { &self.effects }
 
     /// The rows its puts and deletes write; a put without an `_id` is refused.

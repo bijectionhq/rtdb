@@ -1825,6 +1825,17 @@ rule PublishRowDeadlineIndexRoots {
     ensures: RowDeadlineIndexRootsPublishedAtNextHead(database, roots)
 }
 
+rule EditRowDeadlineInSubmit {
+    -- The selected mutation arm updates the row and its deadline slots at one Exact append cut.
+    -- A set replaces the current slot, and a move or cancellation names its current event identity.
+    -- Each arming decision allocates a generation and enqueues its due invitation before committing the frame.
+    -- The Submit retry returns the original receipts in mutation order.
+    -- Deleting the row clears both armed and fired slots at the deletion cut.
+    when: RowDeadlineEditsSubmitted(database, append)
+    requires: CurrentWriterAndAppendGuardsHold(database, append)
+    ensures: RowAndDeadlineEditsCommitted(database, append) and RowDeadlineEditReceiptsRetained(database, append)
+}
+
 rule FireRowDeadlineSlot {
     -- Each row counts its armed and fired slots against its own eight-role limit.
     -- Each armed event has its own invitation in the pool's sharded due queue.

@@ -1,4 +1,5 @@
 mod ports;
+mod row_deadlines;
 mod serial;
 
 use serial::TransactionOrder;
@@ -584,6 +585,8 @@ pub(super) struct Append {
 pub(super) struct Authority {
     db_log: SegmentLog,
     quarantine_registers: Option<Registers>,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub(super) writer_epoch: WriterEpoch,
     next: Lsn,
@@ -690,8 +693,12 @@ impl Authority {
             registers.quarantines().require_clear(&Cell::new(seat.log.db.cell.as_str()), Db(self.db_log.database))
                 .await.map_err(AttemptError::BeforeAppend)?;
         }
+        let row_deadlines = self.reserve_row_deadlines(&writes, &records).await?;
         let (head, witnessed) = self.db_log.append_witnessed(records).await.map_err(AttemptError::SegmentLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
+        if let Some(log) = row_deadlines {
+            row_deadlines::settle(&log).await.map_err(AttemptError::Local)?;
+        }
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
             .ok_or_else(|| AttemptError::Local(order_error("The log acknowledged a different group head")))?;
@@ -2134,6 +2141,8 @@ impl WriteView<'_> {
             db_log: self.database.db_log.clone(),
             clock: Arc::clone(&self.database.clock),
             quarantine_registers: self.database.options.domain_storage.directory_registers().cloned(),
+            memory: Arc::clone(&self.database.options.memory),
+            obligation_sink: self.database.options.obligation_sink.clone(),
             writer_epoch,
             next: next(writer.acknowledged)?,
             stream: self.database.state().stream,

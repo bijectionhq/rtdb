@@ -108,6 +108,15 @@ impl DatabaseLog {
         self.heads.set_annex(&self.db, observed.version, annex.encode()).await
     }
 
+    pub async fn cancel_unwritten_row_deadline_append(&self, observed: Versioned<Head>, append: RowDeadlineAppend) -> WriteResult<Versioned<Head>> {
+        let mut annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        if annex.row_deadline_append != Some(append) || !matches!(observed.value, Head::Hot { .. }) {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        annex.row_deadline_append = None;
+        self.heads.set_annex(&self.db, observed.version, annex.encode()).await
+    }
+
     /// Selects the index roots from the exact append. A sealed head can resolve its frozen index without a new CAS.
     pub async fn read_row_deadline_head(&self, observed: &Versioned<Head>) -> ReadResult<RowDeadlineHead> {
         self.check_head(&observed.value)?;

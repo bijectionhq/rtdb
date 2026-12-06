@@ -145,6 +145,25 @@ pub struct SaturatingAddResult {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RowDeadlineAddress {
+    pub key: Key,
+    pub role: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RowDeadlineEdit {
+    pub address: RowDeadlineAddress,
+    pub edit: rtdb_log::deadline::row::Edit,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RowDeadlineEdited {
+    pub mutation_ordinal: u32,
+    pub address: RowDeadlineAddress,
+    pub armed: Option<rtdb_log::deadline::row::Armed>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<BoundedAdd>")]
 pub struct BoundedAddGroup(Vec<BoundedAdd>);
 
@@ -171,6 +190,7 @@ pub enum Op {
     Delete(Key),
     Add(BoundedAdd),
     SaturatingAdd(SaturatingBoundedAdd),
+    RowDeadline(RowDeadlineEdit),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -231,6 +251,7 @@ impl Submit {
         fn op_keys(op: &Op) -> impl Iterator<Item = &Key> {
             let (key, crossing) = match op {
                 Op::Put { key, .. } | Op::Delete(key) => (key, None),
+                Op::RowDeadline(edit) => (&edit.address.key, None),
                 Op::Add(add) => (&add.key, None),
                 Op::SaturatingAdd(add) => (&add.key, add.crossing.as_ref().map(|crossing| &crossing.put)),
             };
@@ -285,6 +306,7 @@ pub enum Refusal {
     AssertFailed { guard: usize },
     CounterBound { mutation: usize },
     CounterType { mutation: usize },
+    RowDeadline { mutation: usize },
     RetryUnverifiable { position: Pos },
     KeyConflict,
     KeyExpired,
@@ -301,6 +323,7 @@ pub enum Recorded {
         branch: Branch,
         batch_digest: Digest,
         saturating_adds: Vec<SaturatingAddResult>,
+        row_deadlines: Vec<RowDeadlineEdited>,
     },
     Refused {
         head: Head,
@@ -360,7 +383,7 @@ pub trait Predecessor {
 /// A validation and an unrecorded refusal answer at the head and are never stored.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Evidence {
-    Applied { branch: Branch, batch_digest: Digest, saturating_adds: Vec<SaturatingAddResult> },
+    Applied { branch: Branch, batch_digest: Digest, saturating_adds: Vec<SaturatingAddResult>, row_deadlines: Vec<RowDeadlineEdited> },
     Refused(Refusal),
     #[serde(skip)]
     Validated { head: Head, branch: Branch, requested: Timestamp },
@@ -372,8 +395,9 @@ impl Evidence {
     /// The recorded outcome of a batch applied at `head`; `None` for an answer that recorded nothing.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { branch, batch_digest, saturating_adds } => Some(Recorded::Applied {
+            Self::Applied { branch, batch_digest, saturating_adds, row_deadlines } => Some(Recorded::Applied {
                 head, branch: *branch, batch_digest: *batch_digest, saturating_adds: saturating_adds.clone(),
+                row_deadlines: row_deadlines.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: *cause }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,

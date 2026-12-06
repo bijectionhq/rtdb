@@ -3,14 +3,14 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{BatchOutcome, PreparedBatch};
-use crate::adapter_request::{Branch, Evidence, Head, Refusal, RetainedReceipt, SaturatingAddResult, Write};
+use crate::adapter_request::{Branch, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineEdited, SaturatingAddResult, Write};
 use crate::system_time::{self, TimeReq};
 use crate::transact::encoding;
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 #[derive(Serialize, Deserialize)]
-struct FrameV2<K, W, R> {
+struct FrameV3<K, W, R, D> {
     database_id: Digest,
     predecessor_position: u64,
     predecessor_time: Option<Timestamp>,
@@ -20,12 +20,12 @@ struct FrameV2<K, W, R> {
     principal: Digest,
     retry_key: K,
     fingerprint: Digest,
-    outcome: OutcomeV2<W, R>,
+    outcome: OutcomeV3<W, R, D>,
 }
 
 #[derive(Serialize, Deserialize)]
-enum OutcomeV2<W, R> {
-    Writes { branch: Branch, writes: W, saturating_adds: R },
+enum OutcomeV3<W, R, D> {
+    Writes { branch: Branch, writes: W, saturating_adds: R, row_deadlines: D },
     Refused(TimeRefusalV1),
 }
 
@@ -40,23 +40,24 @@ impl PreparedBatch {
     /// Encode the payload for one ordered Submit record.
     pub fn encode_frame(&self) -> Result<Vec<u8>> {
         let outcome = match &self.outcome {
-            BatchOutcome::Writes { branch, writes, saturating_adds } => OutcomeV2::Writes {
+            BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines } => OutcomeV3::Writes {
                 branch: *branch,
                 writes: writes.as_slice(),
                 saturating_adds: saturating_adds.as_slice(),
+                row_deadlines: row_deadlines.as_slice(),
             },
             BatchOutcome::Refused(Refusal::NotAfterPredecessor { .. }) => {
-                OutcomeV2::Refused(TimeRefusalV1::NotAfterPredecessor)
+                OutcomeV3::Refused(TimeRefusalV1::NotAfterPredecessor)
             }
             BatchOutcome::Refused(Refusal::LeadsTooFar) => {
-                OutcomeV2::Refused(TimeRefusalV1::LeadsTooFar)
+                OutcomeV3::Refused(TimeRefusalV1::LeadsTooFar)
             }
             BatchOutcome::Refused(Refusal::ClockExhausted) => {
-                OutcomeV2::Refused(TimeRefusalV1::ClockExhausted)
+                OutcomeV3::Refused(TimeRefusalV1::ClockExhausted)
             }
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
-        let frame = FrameV2 {
+        let frame = FrameV3 {
             database_id: self.predecessor.cut.database_id.0,
             predecessor_position: self.predecessor.cut.through.0,
             predecessor_time: self.predecessor.time,
@@ -82,7 +83,7 @@ impl SubmitFrame {
         let [VERSION, payload @ ..] = bytes else {
             return Err(invalid_frame());
         };
-        let frame: FrameV2<Vec<u8>, Vec<Write>, Vec<SaturatingAddResult>> =
+        let frame: FrameV3<Vec<u8>, Vec<Write>, Vec<SaturatingAddResult>, Vec<RowDeadlineEdited>> =
             encoding::decode(payload).map_err(|_| invalid_frame())?;
         let predecessor = Head {
             cut: Cut {
@@ -100,16 +101,18 @@ impl SubmitFrame {
             return Err(invalid_frame());
         }
         let outcome = match frame.outcome {
-            OutcomeV2::Writes { branch, writes, saturating_adds } => {
-                if writes.is_empty() && (saturating_adds.is_empty() || saturating_adds.iter().any(|add| add.effective_delta != 0))
+            OutcomeV3::Writes { branch, writes, saturating_adds, row_deadlines } => {
+                if writes.is_empty() && (row_deadlines.is_empty() && saturating_adds.is_empty() || saturating_adds.iter().any(|add| add.effective_delta != 0))
                     || saturating_adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
                     || saturating_adds.iter().any(|add| add.crossed && add.effective_delta <= 0)
+                    || row_deadlines.windows(2).any(|edits| edits[0].mutation_ordinal >= edits[1].mutation_ordinal)
+                    || row_deadlines.iter().any(|edit| edit.armed.is_some_and(|armed| armed.event_id.is_nil()))
                 {
                     return Err(invalid_frame());
                 }
-                BatchOutcome::Writes { branch, writes, saturating_adds }
+                BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines }
             }
-            OutcomeV2::Refused(refusal) => {
+            OutcomeV3::Refused(refusal) => {
                 let expected =
                     system_time::assign(None, previous, TimeReq::Observed(frame.observed.0));
                 if expected != Ok(frame.time.0) {
@@ -162,8 +165,8 @@ impl SubmitFrame {
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
         match self.outcome() {
-            BatchOutcome::Writes { branch, saturating_adds, .. } => Evidence::Applied {
-                branch: *branch, batch_digest: frame_digest, saturating_adds: saturating_adds.clone(),
+            BatchOutcome::Writes { branch, saturating_adds, row_deadlines, .. } => Evidence::Applied {
+                branch: *branch, batch_digest: frame_digest, saturating_adds: saturating_adds.clone(), row_deadlines: row_deadlines.clone(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(*cause),
         }
@@ -211,7 +214,7 @@ mod tests {
 
     #[test]
     fn submit_frame_checks_order_time_and_rejects_an_empty_applied_outcome() {
-        let valid = || FrameV2::<Vec<u8>, Vec<Write>, Vec<SaturatingAddResult>> {
+        let valid = || FrameV3::<Vec<u8>, Vec<Write>, Vec<SaturatingAddResult>, Vec<RowDeadlineEdited>> {
             database_id: [1; 32],
             predecessor_position: 5,
             predecessor_time: Some(Timestamp(100)),
@@ -221,41 +224,42 @@ mod tests {
             principal: [2; 32],
             retry_key: vec![3; 16],
             fingerprint: [4; 32],
-            outcome: OutcomeV2::Refused(TimeRefusalV1::LeadsTooFar),
+            outcome: OutcomeV3::Refused(TimeRefusalV1::LeadsTooFar),
         };
         let invalid = [
-            FrameV2 {
+            FrameV3 {
                 position: 7,
                 ..valid()
             },
-            FrameV2 {
+            FrameV3 {
                 time: Timestamp::MAX,
                 ..valid()
             },
-            FrameV2 {
+            FrameV3 {
                 time: Timestamp(100),
                 ..valid()
             },
-            FrameV2 {
+            FrameV3 {
                 time: Timestamp(102),
                 ..valid()
             },
-            FrameV2 {
+            FrameV3 {
                 retry_key: vec![3; 15],
                 ..valid()
             },
-            FrameV2 {
-                outcome: OutcomeV2::Writes {
+            FrameV3 {
+                outcome: OutcomeV3::Writes {
                     branch: Branch::Primary,
                     writes: vec![],
                     saturating_adds: vec![],
+                    row_deadlines: vec![],
                 },
                 ..valid()
             },
-            FrameV2 {
+            FrameV3 {
                 predecessor_time: None,
                 time: Timestamp(100),
-                outcome: OutcomeV2::Refused(TimeRefusalV1::NotAfterPredecessor),
+                outcome: OutcomeV3::Refused(TimeRefusalV1::NotAfterPredecessor),
                 ..valid()
             },
         ];
@@ -263,7 +267,7 @@ mod tests {
             SubmitFrame::decode(&encoding::encode_versioned(VERSION, &valid()).unwrap()).is_ok()
         );
         assert_eq!(
-            SubmitFrame::decode(&encoding::encode_versioned(1, &valid()).unwrap()).unwrap_err().code,
+            SubmitFrame::decode(&encoding::encode_versioned(2, &valid()).unwrap()).unwrap_err().code,
             "rtdb.adapter/invalid-submit-frame"
         );
         for frame in invalid {
@@ -275,8 +279,8 @@ mod tests {
         }
 
         let zero = SaturatingAddResult { mutation_ordinal: 0, effective_delta: 0, crossed: false };
-        let applied = |saturating_adds| FrameV2 {
-            outcome: OutcomeV2::Writes { branch: Branch::Primary, writes: vec![], saturating_adds },
+        let applied = |saturating_adds| FrameV3 {
+            outcome: OutcomeV3::Writes { branch: Branch::Primary, writes: vec![], saturating_adds, row_deadlines: Vec::<RowDeadlineEdited>::new() },
             ..valid()
         };
         let one = encoding::encode_versioned(VERSION, &applied(vec![zero])).unwrap();
