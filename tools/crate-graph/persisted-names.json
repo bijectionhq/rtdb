@@ -1,5 +1,5 @@
 {
- "format_version": 187,
+ "format_version": 188,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -63,6 +63,8 @@
    "rtdb.cell/grant-root-write",
    "rtdb.cell/register-disposal",
    "rtdb.cell/retry-expiry",
+   "rtdb.cell/row-deadline-early",
+   "rtdb.cell/row-deadline-timer",
    "rtdb.clock/challenge",
    "rtdb.clock/decision-late",
    "rtdb.clock/funded-control",
@@ -4432,6 +4434,7 @@
    "DueKind::pin_expiry",
    "DueKind::register_disposal",
    "DueKind::retry_expiry",
+   "DueKind::row_deadline",
    "DueKind::source",
    "DueKind::sweep",
    "DueKind::unbound",

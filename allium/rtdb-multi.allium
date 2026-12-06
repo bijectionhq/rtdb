@@ -1827,7 +1827,9 @@ rule PublishRowDeadlineIndexRoots {
 
 rule FireRowDeadlineSlot {
     -- Each row counts its armed and fired slots against its own eight-role limit.
-    -- Firing compares the invitation to the current armed event identity and keeps the slot pending at witnessed time.
+    -- Each armed event has its own invitation in the pool's sharded due queue.
+    -- The timer compares the invitation to the current armed event identity once the keeper-witnessed lower bound reaches its deadline.
+    -- Firing keeps the slot pending at the witnessed time and leaves database residency unchanged.
     -- The same head CAS publishes a repairable row-feed notice for the pending identity.
     -- Row deletion, a re-arm, or cancellation naming the current event identity removes the fired index entry.
     when: RowDeadlineFiringRequested(database, row, role, event_id)

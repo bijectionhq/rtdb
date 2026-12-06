@@ -657,6 +657,7 @@ The register of formats:
 | 185 | Peer feed notice streams use `WatchFeedInterval`, `WakeFeedInterval` and `RenewFeedSplit` with bidirectional `FeedFilterUpdate` registration and broker-side filtering by feed-key interval and database key. Broker ownership splits hot key intervals across the pool ring and admits subscriber streams and filters by bytes instead of a fixed stream cap. Readers refuse format 184 stores and legacy `WatchFeedShard`/`WakeFeedShard` peer frames. Upgrade pool nodes together. |
 | 186 | Version 3 head annexes retire the active row-deadline root and retain the fired root in the terminal head CAS. Resolve outstanding reservations at their Exact cut before cutover. Re-encode nonempty version 2 annexes and omit the active slot root for terminal heads. Readers refuse version 2 annexes and format 185 stores. |
 | 187 | The adapter adds unary `rtdb.adapter.v1.sealed_changes` for paged, Exact changes reads over `(C, terminal]` on a terminally sealed database within its retention hold. Readers refuse format 186 stores. Upgrade adapter clients and nodes together. |
+| 188 | The pool's due queue accepts addressed row-deadline invitations with individual event subjects. Upgrade pool nodes together before enqueuing row deadlines. Readers refuse format 187 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

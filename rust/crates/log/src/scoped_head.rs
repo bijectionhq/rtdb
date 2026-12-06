@@ -611,6 +611,20 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
+    async fn settle_row_deadline_reservation(
+        &self, next: &mut HeadRecord, current: &HeadRecord,
+    ) -> Result<bool, RegisterError> {
+        let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+        if annex.row_deadline_append.is_none() { return Ok(false); }
+        let through = next.head.recorded();
+        let log = self.source.get().and_then(|(log, _)| log.upgrade()).ok_or_else(malformed)?;
+        annex.row_deadlines = decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), annex)
+            .await.map_err(unreadable)?;
+        annex.row_deadline_append = None;
+        next.annex = annex.encode();
+        Ok(true)
+    }
+
     async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>) -> Result<RecordedCut, RegisterError> {
         let at = next.head.recorded();
         let keeps_cut = matches!(next.head, Head::End {
@@ -782,6 +796,12 @@ impl RegisterStore for ScopedHeadRegisters {
             let bytes = if let Some(through) = terminal_end(&next.head) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 self.retire_row_deadlines(&mut next, current, through).await?;
+                Bytes::from(next.bytes())
+            } else if let Some((current, ..)) = &before
+                && matches!(current.head, Head::Hot { .. })
+                && matches!(next.head, Head::Cold(_) | Head::Hot { .. } | Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. })
+                && self.settle_row_deadline_reservation(&mut next, current).await?
+            {
                 Bytes::from(next.bytes())
             } else {
                 bytes

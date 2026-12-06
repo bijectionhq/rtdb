@@ -90,13 +90,14 @@ pub enum DueKind {
     DeadlineReceiptExpiry,
     RetryExpiry,
     RegisterDisposal,
+    RowDeadline,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::Deadline, Self::DeadlineEdit,
-        Self::DeadlineReceiptExpiry, Self::RetryExpiry, Self::RegisterDisposal,
+        Self::DeadlineReceiptExpiry, Self::RetryExpiry, Self::RegisterDisposal, Self::RowDeadline,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -119,6 +120,7 @@ impl DueKind {
             Self::DeadlineReceiptExpiry => "deadline_receipt_expiry",
             Self::RetryExpiry => "retry_expiry",
             Self::RegisterDisposal => "register_disposal",
+            Self::RowDeadline => "row_deadline",
         }
     }
 
@@ -152,10 +154,22 @@ impl DueMarker {
         Self { pool, at, kind, id: format!("{segment:032x}") }
     }
 
+    pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_store::directory::obligations::RowDeadlineTimer) -> Self {
+        Self { pool, at: row.at_millis, kind: DueKind::RowDeadline, id: format!("{db}-{}", row.event_id.simple()) }
+    }
+
+    pub(crate) fn row_deadline_subject(&self) -> Option<(Db, uuid::Uuid)> {
+        if self.kind != DueKind::RowDeadline { return None; }
+        let (db, event) = self.id.split_once('-')?;
+        let parse = |value: &str| (value.len() == 32).then(|| uuid::Uuid::try_parse(value).ok()).flatten();
+        Some((Db(parse(db)?), parse(event)?))
+    }
+
     /// The database this marker is about, when it is about one. A segment timer's id is a segment's, never a database's,
     /// although both are 32 hex digits.
     pub fn db(&self) -> Option<Db> {
         if self.kind.is_segment() { return None; }
+        if self.kind == DueKind::RowDeadline { return self.row_deadline_subject().map(|(db, _)| db); }
         uuid::Uuid::try_parse(self.subject()).ok().filter(|_| self.subject().len() == 32).map(Db)
     }
 
@@ -183,7 +197,9 @@ impl DueMarker {
         let id = token.map_or_else(|| subject.into(), |token| format!("{subject}.{token}"));
         let kind = DueKind::parse(kind)?;
         if kind == DueKind::DeadlineReceiptExpiry && !id.contains('.') { return None; }
-        Some(Self { pool: pool.clone(), at: at.parse().ok()?, kind, id })
+        let marker = Self { pool: pool.clone(), at: at.parse().ok()?, kind, id };
+        if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
+        Some(marker)
     }
 
     pub fn parse(key: &str) -> Result<Self> {
@@ -728,7 +744,7 @@ impl DueRegisters<'_> {
         let delay = (1_000_i64 << (failures.min(CAPPED_ATTEMPT) - 1)).min(300_000);
         let at = now.saturating_add(delay).max(work.marker.at.saturating_add(1));
         let id = match work.marker.kind {
-            DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry | DueKind::RetryExpiry | DueKind::RegisterDisposal => work.marker.id.clone(),
+            DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry | DueKind::RetryExpiry | DueKind::RegisterDisposal | DueKind::RowDeadline => work.marker.id.clone(),
             _ => format!("{}.{}", work.marker.subject(), work.generation.simple()),
         };
         let later = DueMarker { at, id, ..work.marker.clone() };

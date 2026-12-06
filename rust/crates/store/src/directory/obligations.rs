@@ -2,7 +2,8 @@
 
 use std::{future::Future, pin::Pin};
 
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A time by which the database's pool must act for it, and why.
@@ -51,6 +52,16 @@ pub enum ObligationReason {
     Closure,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowDeadlineTimer {
+    pub table: TableRef,
+    pub row_key: Vec<u8>,
+    pub role: String,
+    pub at_millis: i64,
+    pub event_id: Uuid,
+}
+
 /// Arms the control plane's due items for a database. A writer calls it after each durable commit that changes what
 /// the database owes (an erase, or the `EraseRecorded` that arms it) and before that commit is acknowledged to its caller.
 pub trait ObligationSink: Send + Sync {
@@ -59,4 +70,10 @@ pub trait ObligationSink: Send + Sync {
     /// A writer can arm revocation separately after a failed key destroy or when it records a revocation for its descendants.
     /// A descendant whose new root blocked an ancestor's erase can arm that ancestor's erase at `through` zero.
     fn arm(&self, database: Uuid, set: &ObligationSet) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>>;
+
+    fn arm_row_deadline<'a>(&'a self, _database: Uuid, _row: &'a RowDeadlineTimer)
+        -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>
+    {
+        Box::pin(async { Err(Anomaly::unsupported("rtdb.cell/row-deadline-timer", "The pool has no row-deadline timer sink")) })
+    }
 }

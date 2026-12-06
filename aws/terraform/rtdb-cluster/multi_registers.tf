@@ -20,6 +20,7 @@
 #   due/<pool>/summary/<shard>    next-due summaries and generation fences  that pool's nodes; CAS
 #   due/<pool>/by-db/<id>          pending timers for one subject      that pool's nodes; CAS, then delete by tag
 #   due/<pool>/row-deadlines/<db>  immutable row-deadline index pages  that pool's nodes; create-only
+#   due/<pool>/by-db/<db>-<event>  one row deadline invitation          covered by the existing due/by-db grants
 #   deadline/<pool>/slots/<db>    armed deadline roles                 that pool's nodes; CAS, then delete on disposal
 #   deadline-receipt/<cell>/...   deadline edit receipts               the cell's nodes; create-only, then delete by tag
 #   source-watch/<pool>/...       source index, checkpoints and waits   that pool's nodes; CAS, then delete waits and their indexes

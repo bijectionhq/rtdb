@@ -36,6 +36,7 @@ use super::agent::timer_host::record_timer_failure;
 use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
 use rtdb_identity::Clock as _;
 
+mod row_deadlines;
 mod scheduler;
 
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
@@ -159,6 +160,10 @@ impl rtdb_store::directory::obligations::ObligationSink for TimerSink {
     fn arm(&self, database: Uuid, set: &rtdb_store::directory::obligations::ObligationSet) -> Fut<'_, ()> {
         let owed = Self::owed(set);
         Box::pin(async move { arm_owed(&self.registers, &self.pool, Db(database), &owed, &self.armed_by).await })
+    }
+
+    fn arm_row_deadline<'a>(&'a self, database: Uuid, row: &'a rtdb_store::directory::obligations::RowDeadlineTimer) -> Fut<'a, ()> {
+        Box::pin(row_deadlines::arm(&self.registers, &self.pool, Db(database), row, &self.armed_by))
     }
 }
 
@@ -472,6 +477,7 @@ impl DueTimers {
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
             DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry => self.requests.deadline(marker).await?,
+            DueKind::RowDeadline => return row_deadlines::fire(&self.registers, &self.log, marker).await,
             DueKind::RetryExpiry => self.requests.expire_retry(marker).await?,
             DueKind::RegisterDisposal => self.requests.dispose_registers(marker).await?,
         }
