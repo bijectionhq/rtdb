@@ -223,6 +223,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         guards: vec![],
         ops,
         alternative: None,
+        anchor: None,
     };
 
     clock.store(110, Ordering::SeqCst);
@@ -439,6 +440,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
         guards: vec![],
         ops,
         alternative: None,
+        anchor: None,
     };
 
     clock.store(210, Ordering::SeqCst);

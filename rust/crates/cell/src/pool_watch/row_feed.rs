@@ -801,6 +801,7 @@ mod tests {
             guards: Vec::new(),
             ops,
             alternative: None,
+            anchor: None,
         };
         parent.adapter_submit(writer.epoch, [1; 32], submit(1, vec![
             Op::Put { key: Key { table: table.clone(), bytes: bytes::Bytes::from_static(b"m/a") }, value: bytes::Bytes::from_static(b"v1") },

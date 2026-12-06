@@ -130,6 +130,13 @@ impl Transact {
         }
     }
 
+    /// Whether an adapter operation, in either branch, names an anchor: refused `rtdb.place/anchor-unsupported`
+    /// until the adapter receipt path is placed, since its positional encoding cannot carry one.
+    pub fn adapter_anchored(&self) -> bool {
+        self.ops.iter().chain(&self.otherwise)
+            .any(|op| matches!(op, Op::Adapter { submit, .. } if submit.anchor.is_some()))
+    }
+
     /// The transaction an adapter submission by `principal` resolves as: its one operation, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: crate::adapter_request::Submit) -> Self {
         Self {
@@ -189,6 +196,9 @@ impl Transact {
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
+        if self.adapter_anchored() {
+            return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "An adapter submission may not anchor its receipt at a place yet"));
+        }
         let payload = encoding::encode(self)
             .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?;
         let request = match self.store_close_batch() {

@@ -280,6 +280,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
             value: Bytes::from_static(b"value"),
         }],
         alternative: None,
+        anchor: None,
     }).await.unwrap();
     let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
     let parked = database.seat_lifecycle().park_cold().await.unwrap();
@@ -458,6 +459,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
             value: Bytes::from_static(b"undone"),
         }],
         alternative: None,
+        anchor: None,
     }).await.unwrap();
     let parked = database.seat_lifecycle().park_cold().await.unwrap();
     let predecessor = database.seat_lifecycle().seal_parked(parked).await.unwrap();

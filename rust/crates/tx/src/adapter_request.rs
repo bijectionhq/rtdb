@@ -237,6 +237,11 @@ pub struct Submit {
     pub guards: Vec<Guard>,
     pub ops: Vec<Op>,
     pub alternative: Option<Alternative>,
+    /// The locality value the submission names its receipt's anchor by (SHARD-v1 §11 F8), `None` at `Home`. The
+    /// positional encoding never carries it, so an unanchored submission keeps its bytes; [`crate::adapter`]'s
+    /// fingerprint covers it, and a canonical request refuses it until the adapter receipt path is placed.
+    #[serde(skip)]
+    pub anchor: Option<crate::transaction_api::request::Anchor>,
 }
 
 impl Submit {

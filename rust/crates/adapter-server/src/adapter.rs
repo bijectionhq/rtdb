@@ -11,7 +11,7 @@ use prost::Message;
 use crate::protocol::{
     ChangePoll, ChangeResponse, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
     SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
-    lifecycle_exchange, lower_data_submit, watch_memory, watch_session_exchange, watch_subscription_refusal,
+    lifecycle_exchange, lower_data_submit, refuse_anchored, watch_memory, watch_session_exchange, watch_subscription_refusal,
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, select_changes, submit_exchange,
 };
@@ -563,6 +563,7 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
+        refuse_anchored(&submit)?;
         let principal = rtdb_tx::adapter_request::principal_digest(&call.principal.user_id().unwrap_or_default());
         let kind = request.seal_evidence();
         let seal = match kind {

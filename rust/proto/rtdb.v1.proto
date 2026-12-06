@@ -234,6 +234,15 @@ message TransactRequest {
   // Funded requests also list transact.decision-clock-offer in require.
   optional bytes decision_clock_offer = 8;
   FundedAppointmentUse funded_appointment = 9;
+  // Absent anchors the receipt at Home. A funded or workload request that
+  // names one is refused rtdb.place/anchor-unsupported.
+  Anchor anchor = 10;
+}
+// The locality value a request's receipt is anchored at, under the locality
+// group that places it; the empty group names an ungrouped PLACE BY.
+message Anchor {
+  string group = 1;
+  Cell locality = 2;
 }
 message TxStatusRequest { bytes key = 1; }
 message OfferDecisionClockRequest {

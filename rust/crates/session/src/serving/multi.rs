@@ -2940,6 +2940,7 @@ mod tests {
                 guards: vec![],
                 ops: vec![op],
                 alternative: None,
+                anchor: None,
             };
             writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
             if index + 1 < writes.len() {
@@ -3116,6 +3117,7 @@ mod tests {
                 value: Bytes::from_static(value),
             }],
             alternative: None,
+            anchor: None,
         };
         let initial = request(1, 100, b"one");
         let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
@@ -3189,6 +3191,7 @@ mod tests {
                     value: Bytes::from_static(value),
                 }],
                 alternative: None,
+                anchor: None,
             };
             writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap()
         }
@@ -3272,6 +3275,7 @@ mod tests {
                 key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(key) }, value: Bytes::from_static(value),
             }).collect(),
             alternative: None,
+            anchor: None,
         };
         let written = writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap().basis.position();
         clock.store(120, Ordering::SeqCst);
@@ -3323,6 +3327,7 @@ mod tests {
             guards: vec![],
             ops,
             alternative: None,
+            anchor: None,
         };
         clock.store(110, Ordering::SeqCst);
         let put_erased = writer.writes().adapter_submit(epoch, [4; 32], submit(1, 110, vec![adapter::Op::Put {

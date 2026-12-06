@@ -95,6 +95,54 @@ fn put() -> (tx::Submit, (*const u8, *const u8)) {
 }
 
 #[test]
+fn an_adapter_anchor_round_trips_into_the_lowered_submit_and_is_refused_while_an_absent_one_keeps_its_bytes() {
+    use prost::Message as _;
+    use rtdb_tx::transaction_api::request::Anchor;
+    use rtdb_value::id::EntityId;
+
+    let rows = Rows::new(
+        RecordBatch::try_new(
+            Rows::schema(),
+            vec![
+                Arc::new(BinaryArray::from_vec(vec![b"key"])),
+                Arc::new(BinaryArray::from_opt_vec(vec![Some(b"value")])),
+                Arc::new(Int64Array::new_null(1)),
+            ],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut unanchored = submit();
+    unanchored.mutations = vec![proto::Mutation {
+        op: Some(proto::mutation::Op::Put(proto::Key {
+            table: Some(proto::Table { schema: "public".into(), name: "items".into() }),
+            row: 0,
+        })),
+    }];
+    let bytes = unanchored.encode_to_vec();
+    let decoded = proto::SubmitRequest::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded.anchor, None);
+    assert_eq!(proto::SubmitRequest { anchor: None, ..decoded.clone() }.encode_to_vec(), bytes, "an absent anchor adds no byte");
+    let lowered = lower_data_submit(&writer(), &decoded, &rows).unwrap();
+    assert_eq!(lowered.anchor, None);
+    assert_eq!(refuse_anchored(&lowered), Ok(()));
+
+    let anchored = proto::SubmitRequest {
+        anchor: Some(proto::Anchor { group: "accounts".into(), locality: Bytes::from_static(b"\x00acme") }),
+        ..unanchored.clone()
+    };
+    let decoded = proto::SubmitRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, anchored);
+    let lowered = lower_data_submit(&writer(), &decoded, &rows).unwrap();
+    assert_eq!(lowered.anchor, Some(Anchor { group: "accounts".into(), locality: EntityId::Binary(b"\x00acme".to_vec()) }));
+    assert_eq!(tx::Submit { anchor: None, ..lowered.clone() }, lower_data_submit(&writer(), &unanchored, &rows).unwrap(),
+        "the anchor is the only difference");
+    assert_eq!(refuse_anchored(&lowered), Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported {
+        feature: "rtdb.place/anchor-unsupported".into(),
+    })));
+}
+
+#[test]
 fn adapter_native_submit_retains_exact_arrow_keys_and_values_after_lowering() {
     let (request, (key_address, value_address)) = put();
     let [tx::Op::Put { key, value }] = request.ops.as_slice() else {

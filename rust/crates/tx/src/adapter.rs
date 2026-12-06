@@ -359,9 +359,17 @@ fn materialize(
     Ok(BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines })
 }
 
+/// An unanchored submission's fingerprint is its positional encoding under `rtdb.adapter.v1/submit`, as before
+/// anchors; an anchored one is taken under its own domain over its anchor's group and locality value first.
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1/submit\0");
+    match &submit.anchor {
+        None => digest.update(b"rtdb.adapter.v1/submit\0"),
+        Some(anchor) => {
+            digest.update(b"rtdb.adapter.v1/anchored-submit\0");
+            encoding::encode_into(&mut digest, &(&anchor.group, &anchor.locality)).map_err(|_| Refusal::EvidenceUnavailable)?;
+        }
+    }
     encoding::encode_into(&mut digest, submit).map_err(|_| Refusal::EvidenceUnavailable)?;
     Ok(digest.finalize().into())
 }

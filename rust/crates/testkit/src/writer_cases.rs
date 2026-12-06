@@ -201,6 +201,7 @@ macro_rules! writer_case_helpers {
                     value: bytes::Bytes::from_static(b"kept"),
                 }],
                 alternative: None,
+                anchor: None,
             };
             writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
         }
@@ -292,6 +293,7 @@ macro_rules! byte_submission_fixture {
                 guards,
                 ops,
                 alternative: None,
+                anchor: None,
             }
         }
 

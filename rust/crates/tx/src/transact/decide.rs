@@ -47,7 +47,9 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
             .or(appointment.and_then(FundingInput::managed_appointment_namespace))
     );
-    if !request.anchor.is_home() && (workload.is_some() || funding.is_some() || request.adapter_submit().is_some()) {
+    if (!request.anchor.is_home() && (workload.is_some() || funding.is_some() || request.adapter_submit().is_some()))
+        || request.adapter_anchored()
+    {
         return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "Only an ordinary transaction may anchor its receipt at a place"));
     }
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;

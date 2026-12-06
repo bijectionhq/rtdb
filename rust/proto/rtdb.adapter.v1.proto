@@ -261,6 +261,16 @@ message SubmitRequest {
   Alternative alternative = 6;
   // The kind of seal an Applied reply carries (SealKind).
   SealKind seal_evidence = 7;
+  // The locality value the receipt is anchored at. Absent keeps today's
+  // receipt; present is refused Unsupported{rtdb.place/anchor-unsupported}.
+  Anchor anchor = 8;
+}
+
+// A locality value under the locality group that places it; the empty group
+// names an ungrouped PLACE BY.
+message Anchor {
+  string group = 1;
+  bytes locality = 2;
 }
 
 // rtdb.adapter.v1.capabilities takes Empty and returns Capabilities with no rows.

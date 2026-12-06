@@ -112,6 +112,7 @@ fn submit() -> Submit {
         guards: Vec::new(),
         ops: Vec::new(),
         alternative: None,
+        anchor: None,
     }
 }
 
@@ -591,6 +592,32 @@ fn shared_bytes_and_streaming_preserve_the_canonical_receipt_fingerprint() {
         *append(decide(&View::default(), &request)).fingerprint(),
         expected
     );
+}
+
+#[test]
+fn an_anchor_enters_the_submit_fingerprint_and_an_absent_anchor_keeps_it() {
+    use crate::transaction_api::request::Anchor;
+    use rtdb_value::id::EntityId;
+
+    let mut request = submit();
+    request.ops.push(put(b"body"));
+    let mut previous = Sha256::new();
+    previous.update(b"rtdb.adapter.v1/submit\0");
+    previous.update(encoding::encode(&request).unwrap());
+    let unanchored: Digest = previous.finalize().into();
+    assert_eq!(fingerprint(&request).unwrap(), unanchored, "no anchor, no change");
+
+    let anchored = |group: &str, locality: &[u8]| Submit {
+        anchor: Some(Anchor { group: group.into(), locality: EntityId::Binary(locality.to_vec()) }),
+        ..request.clone()
+    };
+    let accounts = anchored("accounts", b"acme");
+    assert_eq!(encoding::encode(&accounts).unwrap(), encoding::encode(&request).unwrap(), "the positional encoding never carries it");
+    let digest = fingerprint(&accounts).unwrap();
+    assert_ne!(digest, unanchored);
+    assert_ne!(digest, fingerprint(&anchored("accounts", b"globex")).unwrap());
+    assert_ne!(digest, fingerprint(&anchored("", b"acme")).unwrap());
+    assert_eq!(digest, fingerprint(&anchored("accounts", b"acme")).unwrap());
 }
 
 #[test]

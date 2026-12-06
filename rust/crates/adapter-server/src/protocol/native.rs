@@ -274,7 +274,27 @@ pub fn lower_data_submit(
             .collect::<Result<_, _>>()?,
         ops: lower_mutations(&request.mutations, rows)?,
         alternative,
+        anchor: request.anchor.as_ref().map(lower_anchor),
     })
+}
+
+/// A submission's anchor as the native request names one: its locality value is the adapter's opaque bytes.
+fn lower_anchor(anchor: &proto::Anchor) -> rtdb_tx::transaction_api::request::Anchor {
+    rtdb_tx::transaction_api::request::Anchor {
+        group: anchor.group.clone(),
+        locality: rtdb_value::id::EntityId::Binary(anchor.locality.to_vec()),
+    }
+}
+
+/// An anchored submission is refused `Unsupported{rtdb.place/anchor-unsupported}` until the adapter receipt path is
+/// placed (SHARD-v1 §11 F8); its anchor is still lowered and fingerprinted. An unanchored one passes unchanged.
+pub fn refuse_anchored(submit: &tx::Submit) -> Result<(), proto::refusal::Reason> {
+    match submit.anchor {
+        None => Ok(()),
+        Some(_) => Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported {
+            feature: rtdb_tx::transact::ANCHOR_UNSUPPORTED.into(),
+        })),
+    }
 }
 
 fn lower_key(key: &proto::Key, rows: &Rows) -> Result<(tx::Key, Option<Bytes>), Status> {

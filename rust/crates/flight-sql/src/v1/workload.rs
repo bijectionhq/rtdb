@@ -47,7 +47,14 @@ impl Service {
             if request.key != key {
                 return Err(denied());
             }
-            transact::request(request, call.memory())
+            let request = transact::request(request, call.memory())?;
+            // A workload's follow-up lookups are home-keyed, so it may not anchor its receipt (SHARD-v1 §11 F8).
+            if request.anchor.is_some() {
+                return Err(error::anomaly(rtdb_value::error::Anomaly::incorrect(
+                    rtdb_tx::transact::ANCHOR_UNSUPPORTED, "A workload transaction may not anchor its receipt at a place",
+                )));
+            }
+            Ok(request)
         }).transpose()?;
         let (reply, namespace) = admitted.execute_workload(
             requested, key, transaction, digest, call.request_reservation(),

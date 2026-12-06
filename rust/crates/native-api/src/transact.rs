@@ -6,7 +6,7 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
     rtdb_fold_persisted::{custody_release::CustodyGroupId, valid_time::{ValidTime, ValidTimeBound}},
     rtdb_keys::claims::Claim,
-    rtdb_tx::transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation, GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window}},
+    rtdb_tx::transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Anchor, Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation, GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window}},
 };
 use tonic::Status;
 
@@ -55,9 +55,14 @@ pub fn request(
             .into_iter()
             .map(|op| decode_op(op, memory))
             .collect::<Result<_, _>>()?,
-        // `TransactRequest` carries no anchor yet, so a native client's receipt stays at Home (SHARD-v1 F8).
-        anchor: None,
+        // An absent anchor keeps the receipt at Home (SHARD-v1 §11 F8).
+        anchor: request.anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
     })
+}
+
+fn decode_anchor(anchor: proto::Anchor, memory: &Arc<MemoryBudget>) -> Result<Anchor, Status> {
+    let locality = anchor.locality.ok_or_else(|| error::incorrect("An anchor needs a locality value"))?;
+    Ok(Anchor { group: anchor.group, locality: entity(Some(locality), memory)? })
 }
 
 fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
@@ -605,6 +610,38 @@ mod tests {
             assert_eq!((refused.code(), refused.message(), refused.details()),
                 (baseline.code(), baseline.message(), baseline.details()));
         }
+    }
+
+    #[test]
+    fn a_transact_request_round_trips_its_anchor_and_an_absent_anchor_keeps_its_bytes_and_home() {
+        use prost::Message as _;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let unanchored = proto::TransactRequest { key: vec![7; 16], ..Default::default() };
+        let bytes = unanchored.encode_to_vec();
+        assert_eq!(bytes, [&[0x0a, 16][..], &[7; 16]].concat(), "an absent anchor adds no byte");
+        let decoded = proto::TransactRequest::decode(bytes.as_slice()).unwrap();
+        assert_eq!(decoded.anchor, None);
+        assert_eq!(request(decoded, &memory).unwrap().anchor, None);
+
+        let anchored = proto::TransactRequest {
+            anchor: Some(proto::Anchor { group: "accounts".into(), locality: Some(wire(Arc::new(Int64Array::from(vec![42])))) }),
+            ..unanchored.clone()
+        };
+        let decoded = proto::TransactRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded, anchored);
+        assert_eq!(request(decoded, &memory).unwrap().anchor,
+            Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
+
+        let ungrouped = proto::TransactRequest {
+            anchor: Some(proto::Anchor { group: String::new(), locality: Some(wire(Arc::new(Int64Array::from(vec![5])))) }),
+            ..unanchored.clone()
+        };
+        assert_eq!(request(ungrouped, &memory).unwrap().anchor,
+            Some(Anchor { group: String::new(), locality: EntityId::Integer(5) }));
+
+        let missing = proto::TransactRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
+        assert_eq!(request(missing, &memory).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
     }
 
     #[test]

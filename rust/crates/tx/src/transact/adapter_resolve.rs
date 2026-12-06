@@ -448,6 +448,7 @@ mod tests {
             guards: Vec::new(),
             ops: vec![adapter::Op::Put { key: key(b"k"), value: Bytes::from_static(b"value") }],
             alternative: None,
+            anchor: None,
         }
     }
 
@@ -486,6 +487,20 @@ mod tests {
         let decoded = request.canonical_request().unwrap().decode().unwrap();
         assert_eq!(decoded.adapter_submit(), Some((&PRINCIPAL, &submit())));
         assert_eq!(decoded.key, adapter::receipt_key(&PRINCIPAL, &[1; 16]));
+    }
+
+    #[test]
+    fn an_anchored_adapter_request_is_refused_and_an_unanchored_one_keeps_its_canonical_bytes() {
+        let home = Transact::adapter(PRINCIPAL, submit());
+        let bytes = home.canonical_request().unwrap();
+        let anchor = crate::transaction_api::request::Anchor {
+            group: "accounts".into(), locality: rtdb_value::id::EntityId::Binary(b"acme".to_vec()),
+        };
+        let anchored = Transact::adapter(PRINCIPAL, adapter::Submit { anchor: Some(anchor), ..submit() });
+        assert!(anchored.adapter_anchored() && !home.adapter_anchored());
+        assert_eq!(anchored.canonical_request().unwrap_err().code, ANCHOR_UNSUPPORTED);
+        assert_eq!(anchored.logical_sha256().unwrap_err().code, ANCHOR_UNSUPPORTED);
+        assert_eq!(Transact::adapter(PRINCIPAL, submit()).canonical_request().unwrap().as_bytes(), bytes.as_bytes());
     }
 
     #[test]
