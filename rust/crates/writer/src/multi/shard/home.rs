@@ -31,7 +31,7 @@
 //! submission whose outcome its shard did not learn keeps its versions outstanding until the shard's next frame lands
 //! above them, or a fence.
 
-use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak}};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
@@ -44,11 +44,14 @@ use tokio::sync::{Notify, oneshot, watch};
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
-    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ShardGrant, ShardPort, StreamRound, stale,
+    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardGrant, ShardPort, StreamRound,
+    stale,
 };
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
 pub struct Home {
+    /// Home itself, for the port's calls that begin a global record ([`ShardPort::reopen`]'s fence).
+    this: Weak<Home>,
     log: Arc<dyn HomeLog>,
     stream: StreamMap,
     state: Mutex<HomeState>,
@@ -172,7 +175,8 @@ impl Home {
         log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, last: Version, meta: FoldMeta,
         streams: BTreeMap<ShardId, Version>,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new_cyclic(|this| Self {
+            this: this.clone(),
             log,
             stream,
             state: Mutex::new(HomeState {
@@ -748,5 +752,33 @@ impl ShardPort for Home {
         let unwritten = state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=through).next().is_some());
         // A version not yet taken may still be granted at or below `through`.
         Ok(streamed || (through <= state.sequencer.last() && !unwritten))
+    }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        {
+            let state = self.lock();
+            if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {
+                return Err(stale("The reopened stream's shard epoch or home epoch is no longer current"));
+            }
+        }
+        let epoch = if shard == ShardId::HOME {
+            epoch
+        } else {
+            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home stopped while a shard reopened"))?;
+            // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.
+            home.fence(shard).await?
+        };
+        let landed = self.log.stream_end(shard, after).await?;
+        let mut state = self.lock();
+        // The stream's true last version: an append whose outcome was unknown moved it past its frames, landed or not.
+        let last = landed.last().map_or(after, |frame| frame.version.max(after));
+        if !landed.is_empty() || state.streams.contains_key(&shard) {
+            state.streams.insert(shard, last);
+        }
+        let outstanding = state.outstanding.entry(shard).or_default();
+        for version in owed.into_iter().filter(|version| *version > last) {
+            outstanding.insert(version);
+        }
+        Ok(Reopened { epoch, landed })
     }
 }

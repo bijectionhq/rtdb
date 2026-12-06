@@ -48,6 +48,14 @@ pub trait HomeLog: Send + Sync {
     /// Appends `frames` at consecutive log positions from [`Self::next`] as one group, and returns home's committed
     /// seal for it and the keepers' witness at it once the group is durable.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
+
+    /// `shard`'s frames above `after` that the log holds, read where they lie, in version order: what home reads when a
+    /// writer reopens its stream after a submission whose outcome is unknown ([`super::ShardPort::reopen`]). A log that
+    /// reads no frame back refuses.
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
+        let _ = (shard, after);
+        Err(Anomaly::unsupported(super::SHARD_UNSUPPORTED, "This home log reads no stream back"))
+    }
 }
 
 /// Home's log over its seated Logkeeper log: today's one append path (`SegmentLog::append`), which only home's writer
@@ -76,6 +84,10 @@ impl SegmentHomeLog {
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
     fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
+        StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let first = HomeLog::next(self);
@@ -175,6 +187,10 @@ impl MemoryHomeLog {
 #[async_trait::async_trait]
 impl HomeLog for MemoryHomeLog {
     fn next(&self) -> Lsn { self.state.lock().unwrap_or_else(|error| error.into_inner()).next }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
+        StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let upper = self.witness.as_ref().map_or(Timestamp::MAX, |witness| witness());

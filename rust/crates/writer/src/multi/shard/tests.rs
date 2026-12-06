@@ -393,6 +393,78 @@ async fn a_timed_write_past_its_cutoff_leaves_no_framed_version_unwritten() {
     assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "both framed versions were written or released");
 }
 
+/// Home's port losing the next terminal submission: its frames before home sees them, or, with `ack`, home's answer
+/// after it appended them.
+struct LoseTerminal {
+    home: Arc<Home>,
+    ack: bool,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl ShardPort for LoseTerminal {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        let terminal = batch.frames.iter().any(|frame| matches!(frame.record, Record::Settle { .. } | Record::Refuse { .. }));
+        if terminal && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            if self.ack {
+                self.home.submit(batch).await?;
+            }
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.shard-test/lost",
+                "The terminal's submission or its answer was lost"));
+        }
+        self.home.submit(batch).await
+    }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.home.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+        self.home.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.home.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+}
+
+#[tokio::test]
+async fn a_lost_terminal_submission_is_settled_by_the_writer_itself_under_a_fenced_epoch() {
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    for ack in [false, true] {
+        let database = Database::witnessed(1_500);
+        database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+        let port = Arc::new(LoseTerminal { home: Arc::clone(&database.home), ack, armed: std::sync::atomic::AtomicBool::new(true) });
+        let mut one = database.writer_on(ShardId(1), 1, port).await;
+        let replies = one.transact(&[timed(b"a", ONE, 2_000)]).await;
+        let receipt = replies[0].as_ref().unwrap_or_else(|error| panic!("ack {ack}: {error:?}"));
+        assert_eq!(receipt.basis.position(), 3, "ack {ack}: the receipt is the terminal's, at v + 1");
+        assert!(!matches!(receipt.outcome, Outcome::Refused { .. }), "ack {ack}: decided again by the same witness, it settles");
+
+        let frames = database.log.frames();
+        let terminals: Vec<_> = frames.iter().filter(|(_, frame)| matches!(frame.record, Record::Settle { .. })).collect();
+        assert_eq!(terminals.len(), 1, "ack {ack}: the terminal lands once");
+        assert_eq!(terminals[0].1.version(terminals[0].0).unwrap(), Version(3), "ack {ack}: at the original's adjacent version");
+        if !ack {
+            assert!(matches!(terminals[0].1.coordinates.stream, FrameStream::Shard { epoch: 2, .. }),
+                "the terminal that did not land is submitted under the fence's epoch");
+        }
+        assert_eq!(database.home.route(ONE).epoch, Some(2), "ack {ack}: home fenced the epoch whose submission was in doubt");
+        assert_eq!(one.epoch(), 2);
+        assert!(!one.fenced());
+        assert_eq!(one.head().cut().basis.position(), 3, "ack {ack}: nothing is left pending");
+        assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "ack {ack}: no granted version is unwritten");
+
+        let next = one.transact(&[delete(b"b", ONE)]).await;
+        assert!(version(&next[0]) > 3, "ack {ack}: the writer goes on under its new epoch");
+    }
+}
+
 /// A verifier that opens every claim to `footprint`: its regions, or the whole database for `None`.
 struct Footprint(Option<Vec<rtdb_keys::claims::ClaimRegion>>);
 

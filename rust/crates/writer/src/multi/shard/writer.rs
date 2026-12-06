@@ -93,6 +93,17 @@ pub struct ShardWriter {
     /// of its stream before it decides again. Home keeps its versions outstanding until this shard's next frame lands
     /// above them, or a fence (V5).
     uncertain: bool,
+    /// The terminal a failed submission left owed: its timed write's original is committed and pending, and the writer
+    /// settles it before its next batch ([`ShardWriter::settle_owed`]).
+    owed: Option<OwedTerminal>,
+}
+
+/// A committed timed write's terminal that did not land, or may not have: its original's version, and the witness its
+/// terminal is decided by.
+#[derive(Clone, Copy, Debug)]
+struct OwedTerminal {
+    original: Version,
+    upper: Timestamp,
 }
 
 /// One request of a batch, admitted and granted.
@@ -117,6 +128,7 @@ impl ShardWriter {
             pipeline: TransactPipeline::new(durable, BATCH)?,
             unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
             uncertain: false,
+            owed: None,
         })
     }
 
@@ -164,6 +176,8 @@ impl ShardWriter {
     pub async fn catch_up(&mut self) -> Result<()> {
         self.pipeline.withdraw();
         let applied = Version(self.pipeline.durable().cut().basis.position());
+        // A committed timed original pending its terminal leaves the cut below it; the last frame noted covers it.
+        let applied = self.last_frame.map_or(applied, |(last, _)| last.max(applied));
         let forwarded = self.port.forwarded(self.shard, applied, self.globals_through).await?;
         // Whatever the last submission's outcome, this writer now takes what home appended of it.
         self.uncertain = false;
@@ -227,6 +241,10 @@ impl ShardWriter {
     /// grant ships, decides each at its grant, submits the frames and acknowledges them. A refusal of the grant or of
     /// the submission fails the whole attempt, and nothing it decided is kept.
     async fn attempt(&mut self, requests: &[Transact]) -> Result<Vec<Result<Receipt>>> {
+        // No later decision may assume a terminal that is still owed; its timed write was answered already.
+        if self.owed.is_some() {
+            self.settle_owed().await?;
+        }
         if self.uncertain {
             self.catch_up().await?;
         }
@@ -338,13 +356,45 @@ impl ShardWriter {
 
     /// The terminal of the timed write whose original was appended at `version`, decided by `upper`, the keepers'
     /// witness `hi` at the append that held the original (SHARD-v1 §5), appended at `version + 1`; returns the receipts
-    /// it releases. Where it fails the terminal may have landed or not, so the writer takes what home holds of its stream.
+    /// it releases. Where its submission fails the terminal may have landed or not, and home holds its version no
+    /// longer, so the writer settles it at once ([`ShardWriter::settle_owed`]); a settlement that fails too leaves it
+    /// owed, and the next batch settles it first. The failed submission's error is the answer either way it fails.
     async fn terminal(&mut self, version: Version, upper: Timestamp) -> Result<Vec<Receipt>> {
-        let submitted = self.submit_terminal(version, upper).await;
-        if submitted.is_err() {
-            drop(self.catch_up().await);
+        match self.submit_terminal(version, upper).await {
+            Ok(receipts) => Ok(receipts),
+            Err(error) => {
+                self.owed = Some(OwedTerminal { original: version, upper });
+                self.settle_owed().await.map_err(|_| error)
+            }
         }
-        submitted
+    }
+
+    /// Settles the terminal a failed submission left owed, as today's writer recovers after an `Unknown` (SHARD-v1 §3,
+    /// §5): home fences this writer's epoch and reads its stream's end ([`ShardPort::reopen`]), the writer applies what
+    /// landed and takes the fence's epoch, and a terminal that did not land is decided again by the same witness, so to
+    /// the same record, and submitted at the version home grants it again. Returns the receipts it releases.
+    async fn settle_owed(&mut self) -> Result<Vec<Receipt>> {
+        let Some(OwedTerminal { original, upper }) = self.owed else { return Ok(Vec::new()) };
+        let terminal = Version(original.0.checked_add(1)
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A timed write's terminal version is exhausted"))?);
+        self.pipeline.withdraw();
+        // The original is acknowledged and pending: only what follows it is in doubt.
+        let reopened = self.port.reopen(self.shard, self.epoch, self.home_epoch, original, vec![terminal]).await?;
+        self.epoch = reopened.epoch;
+        let mut receipts = Vec::new();
+        for frame in reopened.landed {
+            self.note_frame(frame.version, frame.lsn);
+            if let Some(record) = stream_record(&frame.record)? {
+                receipts.extend(self.pipeline.recover_decoded(frame.version.0, record)?);
+            }
+        }
+        // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
+        self.catch_up().await?;
+        if self.pipeline.durable().pending_before(original.0).is_some() {
+            receipts.extend(self.submit_terminal(original, upper).await?);
+        }
+        self.owed = None;
+        Ok(receipts)
     }
 
     async fn submit_terminal(&mut self, version: Version, upper: Timestamp) -> Result<Vec<Receipt>> {

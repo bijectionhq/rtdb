@@ -166,6 +166,15 @@ pub struct StreamRound {
     pub head: Option<Version>,
 }
 
+/// What home answers a writer that reopens its stream ([`ShardPort::reopen`]): its epoch from now on, and the frames of
+/// its stream above the version it named that home's log holds, read where they lie, in version order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reopened {
+    /// The fence's epoch for a shard other than home; home's writer epoch, unchanged, for home.
+    pub epoch: u64,
+    pub landed: Vec<CommittedFrame>,
+}
+
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
 pub trait ShardPort: Send + Sync {
@@ -188,4 +197,15 @@ pub trait ShardPort: Send + Sync {
     /// version at or below `through` home granted it is in its stream or voided by an epoch fence, and no later grant
     /// can fall at or below `through`. The sequencer's side of completeness: one query.
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool>;
+
+    /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
+    /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`
+    /// with a `Place`, so nothing of the old epoch lands after it (home's own stream needs no fence, home being the one
+    /// appender), reads the stream's frames above `after` where they lie, and grants `shard` again each version of
+    /// `owed` that did not land. Refused [`SHARD_STALE`] when `(shard, epoch)` or `home_epoch` is no longer current. A
+    /// port that cannot reopen a stream refuses [`SHARD_UNSUPPORTED`], and the writer stays as the failure left it.
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        let _ = (shard, epoch, home_epoch, after, owed);
+        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port reopens no shard stream"))
+    }
 }
