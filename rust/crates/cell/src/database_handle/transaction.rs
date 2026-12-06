@@ -6,6 +6,7 @@ pub use custody_command::custody_command;
 pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
+use rtdb_tx::transaction_api::request::Anchor;
 use {rtdb_reclaim::erase::settlement::Erasure, rtdb_tx::transaction_api::settlement::Outcome};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::WireBasis as Basis},
@@ -108,29 +109,42 @@ pub fn native_appointment_status(receipt: OrderedReceipt, owner: Option<[u8; 32]
     NativeTxStatus::Appointment { receipt: native_receipt(receipt), evidence }
 }
 
-/// An owned request to the cell's ordered writer.
+/// An owned request to the cell's ordered writer, with the anchor a native client named for it, which the database's
+/// writer turns into its place.
 #[derive(Clone)]
-pub struct OrderedTransaction(Transact);
+pub struct OrderedTransaction(Transact, Option<Anchor>);
 
 impl From<Transact> for OrderedTransaction {
     fn from(request: Transact) -> Self {
-        Self(request)
+        Self(request, None)
     }
 }
 
 impl OrderedTransaction {
-    pub fn from_native(request: rtdb_tx::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn from_native(mut request: rtdb_tx::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
+        let anchor = request.anchor.take();
         let transaction = native_transaction(request, memory);
         if transaction.uses_reviewed_custody() {
             return Err(rtdb_tx::transaction_api::branches_retired());
         }
-        Ok(Self(transaction))
+        Ok(Self(transaction, anchor))
     }
 
     pub fn scoped_hold(command: ScopedHoldCommand, memory: Arc<MemoryReservation>) -> Self {
         let mut request = Transact::scoped_hold(command);
         request.request_memory = Some(memory);
-        Self(request)
+        Self(request, None)
+    }
+
+    /// The anchor the request's client named, which [`Self::anchored`] places.
+    pub fn anchor(&self) -> Option<&Anchor> { self.1.as_ref() }
+
+    /// The request anchored at the place its client's anchor names in a lineage keyed by `keys` (SHARD-v1 §11 F8).
+    /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
+    pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> Transact {
+        let Self(mut request, anchor) = self;
+        if let Some(anchor) = anchor { request.anchor = anchor.place(keys); }
+        request
     }
 
     pub fn ordinary(&self) -> Result<()> {
@@ -140,14 +154,21 @@ impl OrderedTransaction {
         Ok(())
     }
 
+    /// The request as one node forwards it to another. Refuses a request whose client anchor is not yet placed, because
+    /// the peer encoding carries only its place.
     pub fn encode_peer(&self) -> Result<Vec<u8>> {
+        if self.1.is_some() {
+            return Err(Anomaly::fault("rtdb.place/anchor-unplaced", "A request is forwarded before its anchor is placed"));
+        }
         rtdb_tx::transact::peer::encode(&self.0)
     }
 
     pub fn decode_peer(bytes: &[u8]) -> Result<Self> {
-        rtdb_tx::transact::peer::decode(bytes).map(Self)
+        rtdb_tx::transact::peer::decode(bytes).map(|request| Self(request, None))
     }
 
+    /// The request as built. Only [`Self::from_native`] takes a client anchor, which the database handle places with
+    /// [`Self::anchored`] before it reaches the writer.
     pub fn into_kernel_request(self) -> Transact {
         self.0
     }
@@ -195,4 +216,34 @@ fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
     assert_eq!(receipt.unreadable_by, Some(rtdb_value::timestamp::Timestamp(60)));
     assert!(matches!(receipt.outcome, NativeOutcome::Then));
     assert!(receipt.replayed);
+}
+
+#[cfg(test)]
+#[test]
+fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
+    use rtdb_tx::transaction_api::request as wire;
+    use rtdb_value::id::{EntityId, Place};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let request = |anchor| wire::Transact {
+        key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![],
+        ops: vec![], otherwise: vec![], anchor,
+    };
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let anchor = wire::Anchor { group: String::new(), locality: EntityId::String("acme".into()) };
+    let anchored = OrderedTransaction::from_native(request(Some(anchor.clone())), memory.reserve(64).unwrap()).unwrap();
+    assert_eq!(anchored.anchor(), Some(&anchor));
+    assert!(anchored.encode_peer().is_err(), "an unplaced anchor does not travel");
+    let placed = anchored.anchored(&keys);
+    assert_eq!(placed.anchor, Place::At(keys.place("", &EntityId::String("acme".into()))));
+    assert_eq!(placed.anchor, keys.place_of(&rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }, &EntityId::String("acme".into())),
+        "the anchor names the place of the rows its locality value places");
+
+    let grouped = wire::Anchor { group: "accounts".into(), ..anchor };
+    let grouped = OrderedTransaction::from_native(request(Some(grouped)), memory.reserve(64).unwrap()).unwrap().anchored(&keys);
+    assert_ne!(grouped.anchor, placed.anchor, "a group names its own place");
+
+    let home = OrderedTransaction::from_native(request(None), memory.reserve(64).unwrap()).unwrap();
+    assert!(home.anchor().is_none());
+    assert_eq!(home.anchored(&keys).anchor, Place::Home);
 }

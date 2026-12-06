@@ -55,6 +55,8 @@ pub fn request(
             .into_iter()
             .map(|op| decode_op(op, memory))
             .collect::<Result<_, _>>()?,
+        // `TransactRequest` carries no anchor yet, so a native client's receipt stays at Home (SHARD-v1 F8).
+        anchor: None,
     })
 }
 

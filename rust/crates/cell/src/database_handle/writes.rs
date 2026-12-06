@@ -8,8 +8,16 @@ use super::transaction::{OrderedReceipt, OrderedTransaction};
 use super::store_writer::StoreWriterSettlement;
 
 impl DatabaseHandle {
+    /// `request` as the writer takes it, anchored at the place its client's anchor names in this database's lineage.
+    /// A request with no client anchor reads no head.
+    async fn kernel_request(&self, request: OrderedTransaction) -> Result<rtdb_tx::transact::Transact> {
+        if request.anchor().is_none() { return Ok(request.into_kernel_request()); }
+        let head = self.current_head().await?;
+        Ok(request.anchored(head.fold().snapshot.lineage_keys()))
+    }
+
     pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
-        let mut request = request.into_kernel_request();
+        let mut request = self.kernel_request(request).await?;
         if request.uses_custody() && self.features.contains(&ROW_CUSTODY) {
             let head = self.current_head().await?;
             let vault = self.tokens.custody_vault().with_origins(head.fold().meta.custody_origins());
@@ -21,11 +29,11 @@ impl DatabaseHandle {
     pub async fn transact_scoped(
         &self, request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
     ) -> Result<OrderedReceipt> {
-        self.writes.transact_scoped(request.into_kernel_request(), labels, receipt_namespace).await.map(Into::into)
+        self.writes.transact_scoped(self.kernel_request(request).await?, labels, receipt_namespace).await.map(Into::into)
     }
 
     pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<OrderedReceipt> {
-        self.writes.transact_at_epoch(request.into_kernel_request(), epoch, expiry).await.map(Into::into)
+        self.writes.transact_at_epoch(self.kernel_request(request).await?, epoch, expiry).await.map(Into::into)
     }
 
     pub async fn submit_response(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {

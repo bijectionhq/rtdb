@@ -14,6 +14,25 @@ pub struct Transact {
     pub guards: Vec<Guard>,
     pub ops: Vec<Op>,
     pub otherwise: Vec<Op>,
+    /// The locality value the request anchors its receipt at (SHARD-v1 §3, §11 F8); `None` anchors it at `Home`.
+    pub anchor: Option<Anchor>,
+}
+
+/// A request's anchor as a client names it: a locality value, under the locality group that places it, or the empty
+/// group of an ungrouped `PLACE BY`. A client cannot derive a place, which is keyed by the lineage's `K_place`, so the
+/// database's writer turns the anchor into its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anchor {
+    pub group: String,
+    pub locality: EntityId,
+}
+
+impl Anchor {
+    /// The place this anchor names in a lineage keyed by `keys`: the place every row placed under its group with its
+    /// locality value takes.
+    pub fn place(&self, keys: &rtdb_keys::lineage::LineageKeys) -> rtdb_value::id::Place {
+        rtdb_value::id::Place::At(keys.place(&self.group, &self.locality))
+    }
 }
 
 #[derive(Default)]

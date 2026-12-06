@@ -515,6 +515,7 @@
    "rtdb.pgwire/installation",
    "rtdb.pgwire/integer-out-of-range",
    "rtdb.pgwire/replay-command",
+   "rtdb.place/anchor-unplaced",
    "rtdb.place/anchor-unsupported",
    "rtdb.place/immutable",
    "rtdb.place/invalid",

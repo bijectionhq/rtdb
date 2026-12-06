@@ -154,6 +154,7 @@ fn native_request_preserves_erase_and_alternate_operations() {
         guards: vec![],
         ops: vec![wire::Op::Erase { table: table.clone(), ids: vec![rtdb_value::id::EntityId::Integer(9)] }],
         otherwise: vec![wire::Op::Declare { table: table.clone(), change: wire::Declaration::Erasable }],
+        anchor: None,
     };
     let transaction = native_transaction(request, reservation.clone());
     assert!(matches!(&transaction.ops[..], [tx::Op::Erase { table: target, ids, permit_digest: None }]
