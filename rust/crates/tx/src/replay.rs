@@ -1071,7 +1071,10 @@ impl Committed {
     /// Builds the stream map from the frames (SHARD-v1 §11 F2) and returns the frame's version. Aligned: the first frame
     /// applied over no root fixes the offset, and every later frame, like every frame above a root, must sit at it.
     /// Multiplexed: the frame's version is its own header's and lies above its stream's last (V1), and another shard's
-    /// frame names that shard's current epoch, as home's placement map holds it here, and home's epoch (V9).
+    /// frame names that shard's current epoch, as home's placement map holds it here, and home's epoch (V9). A home-scope
+    /// replay also keeps `stream` at the aligned map the park hand-back resumes on (SHARD-v1 §9): offset
+    /// `d = v − lsn` of the frame holding the log's highest version `v`, so the single-stream writer's next frame, of
+    /// stream 0 at ordinal 0, holds `v + 1` at the next log position, above every version any stream holds (V1).
     fn read_stream(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
         let coordinates = &entry.coordinates;
         if self.multiplexed {
@@ -1080,7 +1083,12 @@ impl Committed {
             if !self.rooted(coordinates.version(lsn)?) {
                 check_epochs(self.transactions.head().meta.shard_placement(), entry.epoch, lsn, coordinates)?;
             }
-            return self.streams.push(lsn, coordinates);
+            let version = self.streams.push(lsn, coordinates)?;
+            if self.scope == FoldScope::Home {
+                let top = self.streams.heads().map(|(_, held)| held.0).max().unwrap_or(version.0);
+                self.stream = StreamMap::aligned(top.saturating_sub(lsn.0));
+            }
+            return Ok(version);
         }
         let stream = StreamMap::of_frame(coordinates)?;
         if self.stream_fixed {

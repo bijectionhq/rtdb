@@ -2255,6 +2255,50 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
 }
 
 #[tokio::test]
+async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_tx::replay::{Committed, StreamMap};
+    use rtdb_value::{id::Place, position::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    for key in 0..4 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+        writer.shard_transact(&placed_put(10 + key, i64::from(10 + key), "at home", Place::Home)).await.unwrap();
+    }
+    let retention = writer.options.adapter_receipt_retention;
+    let Ok(sharded) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("home's multiplexed log replays");
+    };
+    let top = sharded.streams.heads().map(|(_, held)| held).max().unwrap();
+
+    writer.park_shards().await.unwrap();
+    writer.options.shards = std::num::NonZeroU32::new(1).unwrap();
+    let Ok(parked) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("the parked log replays");
+    };
+    let (lsn, version) = parked.streams.stream(0).unwrap().last().unwrap();
+    assert!(version > top, "the park's own frames hold versions above every stream's (V1)");
+    let d = version.0 - lsn.0;
+    assert_eq!(parked.stream, StreamMap::aligned(d), "the hand-back map is the last frame's offset");
+
+    let receipt = writer.apply_transaction(&put(30, 30, "after the park")).await.unwrap();
+    assert_eq!(receipt.basis.position(), version.0 + 1, "today's writer takes the version after the last frame's");
+    let Ok(after) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("the log replays after the hand-back");
+    };
+    let (next_lsn, next_version) = after.streams.stream(0).unwrap().last().unwrap();
+    assert_eq!(next_version, Version(receipt.basis.position()), "the write is a frame of stream 0, at ordinal 0");
+    assert_eq!(next_version.0 - next_lsn.0, d, "at the offset d the last frame named");
+    assert!(next_lsn > lsn);
+}
+
+#[tokio::test]
 async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::id::Place;
