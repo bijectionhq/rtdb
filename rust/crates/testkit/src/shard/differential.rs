@@ -6,7 +6,14 @@
 //! - the same keyring unit names, modulo the naming scheme: a frame's payload was sealed as
 //!   `log-records/{db}/{lsn:016x}` and is now sealed as `log-records/{db}/{stream:08x}/{version:016x}/{ordinal:08x}`,
 //!   and at N = 1 the stream and ordinal are 0 and the version is the log position (F3);
-//! - byte-identical store units, the root top pages among them, which at N = 1 elide every empty optional field (F6).
+//! - byte-identical store units, the root top pages among them, which at N = 1 elide every empty optional field (F6),
+//!   and keep their names: home's catalog id is the database's own (`shard_catalog_id(id, HOME) == id`);
+//! - every frame on home's stream at its log position: offset 0, ordinal 0 (the header's offset is signed since F2, and
+//!   an aligned frame keeps its pre-SHARD bytes).
+//!
+//! The format version moved on since the baseline (142 there, [`rtdb_format::FORMAT_VERSION`] here), and a
+//! `FormatFloor` frame and any unit that records it carry it: a plaintext difference that vanishes once the baseline's
+//! version, encoded as a protobuf varint or a big-endian `u32` or `u64`, is replaced by today's is not a difference.
 //!
 //! A workload is a request stream of `Transact`s and flushes at fixed clock readings. [`capture`] runs one through
 //! today's writer on a [`crate::placed::TestCell`] and records it as JSON; [`compare`] diffs that against the golden
@@ -33,6 +40,9 @@ use uuid::Uuid;
 /// The last build before the SHARD changes (the parent line of `f5fd092042`, SHARD-v1 F1): golden fixtures are captured
 /// on a checkout of this commit.
 pub const BASELINE: &str = "9ee473557f";
+
+/// `FORMAT_VERSION` at [`BASELINE`], for a golden fixture that does not record its own.
+pub const BASELINE_FORMAT_VERSION: u64 = 142;
 
 /// The one database every workload writes.
 pub const DATABASE: Uuid = Uuid::from_u128(0x5ea7_0000_0000_4000_8000_0000_0000_0001);
@@ -193,13 +203,22 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
         let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
         let header = &stored.opening.header;
         let address = header.address(lsn)?;
-        let plaintext = keys.open(address, header, &record.plain_commit, stored.ciphertext).await?.map(|payload| hex(payload.plaintext()));
+        let opened = keys.open(address, header, &record.plain_commit, stored.ciphertext).await?;
+        let format_floor = opened.as_ref().and_then(|payload| match rtdb_format::log_record::Record::decode(payload.plaintext()) {
+            Ok(rtdb_format::log_record::Record::FormatFloor { version }) => Some(version),
+            _ => None,
+        });
+        let coordinates = header.coordinates;
         frames.push(json!({
             "lsn": position,
             "kind": kind_name(header.kind),
             "recorded_micros": header.recorded_micros,
-            "plaintext": plaintext,
+            "plaintext": opened.map(|payload| hex(payload.plaintext())),
             "unit": record_object(DATABASE, address)?.as_str(),
+            "stream": coordinates.stream.ordinal(),
+            "offset": coordinates.offset,
+            "ordinal": coordinates.ordinal,
+            "format_floor": format_floor,
         }));
     }
 
@@ -214,6 +233,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
 
     Ok(json!({
         "baseline": BASELINE,
+        "format_version": rtdb_format::FORMAT_VERSION,
         "workload": workload.name,
         "database": DATABASE.to_string(),
         "requests": requests,
@@ -230,9 +250,62 @@ fn entries(value: &Json, name: &str) -> Vec<Json> {
     field(value, name).as_array().cloned().unwrap_or_default()
 }
 
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 { return None; }
+    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
+}
+
+fn varint(mut value: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            bytes.push(byte);
+            return bytes;
+        }
+        bytes.push(byte | 0x80);
+    }
+}
+
+fn replace_all(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if !from.is_empty() && bytes[at..].starts_with(from) {
+            out.extend_from_slice(to);
+            at += from.len();
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Whether two hex plaintexts agree once format version `before`, in each of its encodings, is replaced by `now` in
+/// the golden one: the encodings a protobuf field (a `FormatFloor` record), a big-endian `u32` and a big-endian `u64`
+/// write.
+pub fn same_but_format_version(golden: &str, current: &str, before: u64, now: u64) -> bool {
+    let (Some(golden), Some(current)) = (unhex(golden), unhex(current)) else { return false };
+    if golden == current { return true; }
+    let encodings: [(Vec<u8>, Vec<u8>); 3] = [
+        (varint(before), varint(now)),
+        (u32::try_from(before).unwrap_or(u32::MAX).to_be_bytes().to_vec(), u32::try_from(now).unwrap_or(u32::MAX).to_be_bytes().to_vec()),
+        (before.to_be_bytes().to_vec(), now.to_be_bytes().to_vec()),
+    ];
+    encodings.iter().any(|(from, to)| replace_all(&golden, from, to) == current)
+}
+
 /// The differences between a golden capture and a current one, empty when they agree.
 pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
     let mut differences = Vec::new();
+    let before = field(golden, "format_version").as_u64().unwrap_or(BASELINE_FORMAT_VERSION);
+    let now = field(current, "format_version").as_u64().unwrap_or(u64::from(rtdb_format::FORMAT_VERSION));
+    let plaintexts_agree = |golden: &Json, current: &Json| golden == current || match (golden.as_str(), current.as_str()) {
+        (Some(golden), Some(current)) => same_but_format_version(golden, current, before, now),
+        _ => false,
+    };
     if field(golden, "baseline") != &json!(BASELINE) {
         differences.push(format!("the golden fixture was captured on {}, not on {BASELINE}", field(golden, "baseline")));
     }
@@ -246,14 +319,25 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
     }
     for (before, now) in golden_frames.iter().zip(&current_frames) {
         let lsn = field(before, "lsn");
-        for name in ["lsn", "kind", "recorded_micros", "plaintext"] {
+        for name in ["lsn", "kind", "recorded_micros"] {
             if field(before, name) != field(now, name) {
                 differences.push(format!("frame at {lsn}: {name} was {}, is {}", field(before, name), field(now, name)));
             }
         }
+        if !plaintexts_agree(field(before, "plaintext"), field(now, "plaintext")) {
+            differences.push(format!("frame at {lsn}: plaintext was {}, is {}", field(before, "plaintext"), field(now, "plaintext")));
+        }
         let unit = |frame: &Json| field(frame, "unit").as_str().map(normalize_unit);
         if unit(before) != unit(now) {
             differences.push(format!("frame at {lsn}: keyring unit {:?} does not name {:?} under the new scheme", unit(now), unit(before)));
+        }
+    }
+
+    // At N = 1 every frame of today's build is home's, at its log position (F2, F3).
+    for frame in &current_frames {
+        let aligned = [("stream", json!(0)), ("offset", json!(0)), ("ordinal", json!(0))];
+        if let Some((name, _)) = aligned.iter().find(|(name, value)| field(frame, name) != value) {
+            differences.push(format!("frame at {}: {name} is {} at N = 1", field(frame, "lsn"), field(frame, name)));
         }
     }
 
@@ -266,7 +350,7 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
     for (name, plaintext) in &golden_units {
         match current_units.get(name) {
             None => differences.push(format!("unit {name} is gone")),
-            Some(now) if now != plaintext => differences.push(format!("unit {name} has other bytes")),
+            Some(current) if !plaintexts_agree(plaintext, current) => differences.push(format!("unit {name} has other bytes")),
             Some(_) => {}
         }
     }

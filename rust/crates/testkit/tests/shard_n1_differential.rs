@@ -54,3 +54,51 @@ async fn dump_current_captures() {
         std::fs::write(&path, serde_json::to_string_pretty(&current).unwrap()).unwrap();
     }
 }
+
+/// Home's catalog id is the database's own, so at N = 1 every store unit keeps its name; another shard's catalog id
+/// is another, so its units never collide with home's.
+#[test]
+fn home_s_catalog_id_is_the_database_s_own_so_n1_unit_names_keep_their_bytes() {
+    use rtdb_budget::kernel::DatabaseId;
+    use rtdb_fold_persisted::pages::{catalog_id, database_id, shard_catalog_id};
+    use rtdb_format::log_record::shard::ShardId;
+
+    let id = DatabaseId([3; 32]);
+    assert_eq!(shard_catalog_id(id, ShardId::HOME), id);
+    assert_ne!(shard_catalog_id(id, ShardId(1)), id);
+    assert_ne!(shard_catalog_id(id, ShardId(1)), shard_catalog_id(id, ShardId(2)));
+    assert_eq!(catalog_id(differential::DATABASE, ShardId::HOME), database_id(differential::DATABASE));
+}
+
+/// A `FormatFloor` the baseline wrote at its format version agrees with today's at the current one, and no other
+/// change of its bytes does.
+#[test]
+fn a_format_version_bump_is_not_a_plaintext_difference() {
+    use rtdb_format::log_record::Record;
+
+    let before = differential::BASELINE_FORMAT_VERSION;
+    let now = u64::from(rtdb_format::FORMAT_VERSION);
+    let floor = |version| differential::hex(&Record::FormatFloor { version }.encode().unwrap());
+    assert!(differential::same_but_format_version(&floor(before), &floor(now), before, now));
+    assert!(!differential::same_but_format_version(&floor(before), &floor(now + 1), before, now));
+    assert!(!differential::same_but_format_version(&floor(before + 1), &floor(now), before, now));
+    let unit = |version: u64| differential::hex(&[b"page".as_slice(), version.to_be_bytes().as_slice(), b"tail".as_slice()].concat());
+    assert!(differential::same_but_format_version(&unit(before), &unit(now), before, now));
+}
+
+/// At N = 1 a current frame off home's stream or away from its log position is a difference, whatever the baseline.
+#[test]
+fn compare_flags_a_frame_that_is_not_home_s_at_its_log_position() {
+    use serde_json::json;
+
+    let frame = |offset: i64, stream: u32| json!({
+        "lsn": 1, "kind": "Batch", "recorded_micros": 7, "plaintext": "00", "unit": "log-records/db/0000000000000001",
+        "stream": stream, "offset": offset, "ordinal": 0,
+    });
+    let capture = |frame: serde_json::Value| json!({ "baseline": differential::BASELINE, "requests": [], "frames": [frame], "units": [] });
+    assert!(differential::compare(&capture(frame(0, 0)), &capture(frame(0, 0))).is_empty());
+    let shifted = differential::compare(&capture(frame(0, 0)), &capture(frame(-1, 0)));
+    assert!(shifted.iter().any(|difference| difference.contains("offset is -1")), "{shifted:?}");
+    let other = differential::compare(&capture(frame(0, 0)), &capture(frame(0, 1)));
+    assert!(other.iter().any(|difference| difference.contains("stream is 1")), "{other:?}");
+}

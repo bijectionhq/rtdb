@@ -15,7 +15,8 @@
 //! The workloads below are a copy of `rtdb_testkit::shard::differential::WORKLOADS`; the comparison checks that the
 //! recorded request streams agree, so a drift between the copies fails it. Each fixture records, per workload: the
 //! request stream; every committed frame's log position, kind, recorded time, opened plaintext and keyring unit name
-//! (`log-records/{db}/{lsn:016x}` in this build); and every store unit's name and opened plaintext.
+//! (`log-records/{db}/{lsn:016x}` in this build); every store unit's name and opened plaintext; and the build's
+//! `FORMAT_VERSION` (142 at the baseline), so the comparison can tell a format-version bump from any other change.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -164,6 +165,7 @@ async fn capture(workload: &Workload) -> Json {
 
     json!({
         "baseline": BASELINE,
+        "format_version": rtdb_format::FORMAT_VERSION,
         "workload": workload.name,
         "database": DATABASE.to_string(),
         "requests": requests,
