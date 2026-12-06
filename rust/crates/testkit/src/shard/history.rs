@@ -57,10 +57,11 @@ impl LogRecord {
     }
 
     /// The header a record at `lsn` with `version` carries: home's stream for home's records, the shard's with its
-    /// epochs otherwise, and the version as an offset from the log position, which a header cannot carry below 0.
+    /// epochs otherwise, and the version as a signed offset from the log position: a frame appended after a later
+    /// version of another stream lands above its own.
     pub fn header_for(lsn: Lsn, version: Version, body: &Body) -> Result<Vec<u8>> {
-        let offset = version.0.checked_sub(lsn.0).ok_or_else(|| Anomaly::fault(
-            "rtdb.shard-testkit/version-below-lsn", format!("version {} cannot be carried at log position {}", version.0, lsn.0),
+        let offset = i64::try_from(i128::from(version.0) - i128::from(lsn.0)).map_err(|_| Anomaly::fault(
+            "rtdb.shard-testkit/version-unmapped", format!("version {} cannot be carried at log position {}", version.0, lsn.0),
         ))?;
         let (kind, recorded_micros, stream) = match body {
             Body::Seal { .. } | Body::Place { .. } => (FrameKind::Control, 0, FrameStream::Home),

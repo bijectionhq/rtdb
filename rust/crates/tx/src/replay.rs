@@ -76,19 +76,19 @@ impl StreamMap {
     /// in aligned mode every frame has a version of its own (SHARD-v1 §11 F2).
     pub fn coordinates(self, lsn: Lsn) -> Result<FrameCoordinates> {
         self.version(lsn)?;
-        Ok(FrameCoordinates::aligned(self.offset))
+        let offset = i64::try_from(self.offset)
+            .map_err(|_| Anomaly::fault("rtdb/version-unmapped", "A stream's offset exceeds the frame offset range"))?;
+        Ok(FrameCoordinates::aligned(offset))
     }
 
-    /// The aligned map a frame's coordinates name. A database of one stream refuses another shard's frame, and a
-    /// second frame at one version, which only a map that is not aligned can place.
+    /// The aligned map a frame's coordinates name. A database of one stream refuses another shard's frame, a second
+    /// frame at one version, and a frame below its version, which only a multiplexed log ([`StreamIndexes`]) places.
     pub fn of_frame(coordinates: &FrameCoordinates) -> Result<Self> {
-        if *coordinates != FrameCoordinates::aligned(coordinates.offset) {
-            return Err(Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, format!(
-                "A frame of stream {} at ordinal {} is not supported at N = 1",
-                coordinates.stream.ordinal(), coordinates.ordinal,
-            )));
-        }
-        Ok(Self::aligned(coordinates.offset))
+        let offset = u64::try_from(coordinates.offset).ok().filter(|_| *coordinates == FrameCoordinates::aligned(coordinates.offset));
+        offset.map(Self::aligned).ok_or_else(|| Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, format!(
+            "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
+            coordinates.stream.ordinal(), coordinates.ordinal, coordinates.offset,
+        )))
     }
 
     /// The map a root fixes: its `frontier` is the version of its `through` record.
@@ -111,6 +111,93 @@ impl StreamMap {
 
 /// The code of the refusal a database of one stream gives another shard's frame.
 pub const SHARD_FRAME_UNSUPPORTED: &str = "rtdb/shard-frame-unsupported";
+
+/// The code of the fault a stream's frame gives when it does not follow the stream's last frame in both its log
+/// position and its version (V1).
+pub const STREAM_REGRESSED: &str = "rtdb/stream-regressed";
+
+/// One stream's map on a log that multiplexes several (stage 1, SHARD-v1 §0): home appends every shard's frames in
+/// arrival order, so versions strictly increase along each stream (V1) but not along the log, and no one offset maps
+/// the stream's log positions to its versions. The index holds the stream's frames in log order, which is also their
+/// version order, so either coordinate finds the other.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamIndex {
+    frames: Vec<(Lsn, Version)>,
+}
+
+impl StreamIndex {
+    /// The stream's last frame: its log position and its version.
+    pub fn last(&self) -> Option<(Lsn, Version)> {
+        self.frames.last().copied()
+    }
+
+    /// Records the stream's frame at `lsn`, holding `version`: both lie above the stream's last frame.
+    pub fn push(&mut self, lsn: Lsn, version: Version) -> Result<()> {
+        if let Some((at, last)) = self.last().filter(|&(at, last)| lsn <= at || version <= last) {
+            return Err(Anomaly::fault(STREAM_REGRESSED, format!(
+                "A stream's frame at log position {} holds version {}, not above its last frame's {} at {}",
+                lsn.0, version.0, last.0, at.0,
+            )));
+        }
+        self.frames.push((lsn, version));
+        Ok(())
+    }
+
+    /// The log position of the stream's frame at `version`, or `None` when no frame of this stream holds it: a hole,
+    /// another stream's version, or one below the trim floor.
+    pub fn lsn(&self, version: Version) -> Option<Lsn> {
+        self.frames.binary_search_by_key(&version, |&(_, held)| held).ok().map(|found| self.frames[found].0)
+    }
+
+    /// The log position of `version`, which a frame of this stream holds. A version the stream does not hold is a
+    /// fault.
+    pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
+        self.lsn(version).ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of this stream"))
+    }
+
+    /// The version of the stream's frame at `lsn`, or `None` when another stream's frame is there.
+    pub fn version(&self, lsn: Lsn) -> Option<Version> {
+        self.frames.binary_search_by_key(&lsn, |&(at, _)| at).ok().map(|found| self.frames[found].1)
+    }
+
+    /// Forgets the frames below `floor`, the log's trim floor. The last frame is kept, so the stream's order still
+    /// holds for the frames above it.
+    pub fn trim_below(&mut self, floor: Lsn) {
+        let below = self.frames.partition_point(|&(at, _)| at < floor).min(self.frames.len().saturating_sub(1));
+        self.frames.drain(..below);
+    }
+}
+
+/// The per-stream maps of a multiplexed log, by stream ordinal (0 for home).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamIndexes {
+    streams: BTreeMap<u32, StreamIndex>,
+}
+
+impl StreamIndexes {
+    /// Records the frame at `lsn` on its stream's map and returns its version, which lies above its stream's last
+    /// whatever the other streams hold. A second frame at one version (a nonzero ordinal) is not built yet.
+    pub fn push(&mut self, lsn: Lsn, coordinates: &FrameCoordinates) -> Result<Version> {
+        if coordinates.ordinal != 0 {
+            return Err(Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, "A second frame at one version is not supported"));
+        }
+        let version = coordinates.version(lsn)?;
+        self.streams.entry(coordinates.stream.ordinal()).or_default().push(lsn, version)?;
+        Ok(version)
+    }
+
+    /// The map of the stream with `ordinal`, once it has a frame.
+    pub fn stream(&self, ordinal: u32) -> Option<&StreamIndex> {
+        self.streams.get(&ordinal)
+    }
+
+    /// Forgets every stream's frames below `floor`.
+    pub fn trim_below(&mut self, floor: Lsn) {
+        for stream in self.streams.values_mut() {
+            stream.trim_below(floor);
+        }
+    }
+}
 
 /// An applied `RootPublish` and its log position.
 #[derive(Clone)]
@@ -1099,9 +1186,42 @@ mod stream_map_tests {
         assert_eq!(stream.coordinates(Lsn(u64::MAX)).unwrap_err().code, "rtdb/version-unmapped");
 
         let shard = FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 1 };
-        for refused in [FrameCoordinates { stream: shard, ..coordinates }, FrameCoordinates { ordinal: 1, ..coordinates }] {
+        for refused in [FrameCoordinates { stream: shard, ..coordinates }, FrameCoordinates { ordinal: 1, ..coordinates },
+            FrameCoordinates::aligned(-1)]
+        {
             assert_eq!(StreamMap::of_frame(&refused).unwrap_err().code, SHARD_FRAME_UNSUPPORTED, "{refused:?}");
         }
+    }
+
+    #[test]
+    fn a_multiplexed_log_maps_each_stream_on_its_own_while_versions_fall_across_streams() {
+        use rtdb_log::frame_header::FrameStream;
+        let shard = |ordinal| FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 1, home_epoch: 7 };
+        // Arrival order: home's version 9 at log position 4, then shard 1's version 6 at 5, home's 10 at 6, shard 1's
+        // 8 at 7, and shard 2's 7 at 8.
+        let frames = [(4, FrameStream::Home, 9), (5, shard(1), 6), (6, FrameStream::Home, 10), (7, shard(1), 8), (8, shard(2), 7)];
+        let mut streams = StreamIndexes::default();
+        for (at, stream, version) in frames {
+            let offset = i64::try_from(version).unwrap() - i64::try_from(at).unwrap();
+            let coordinates = FrameCoordinates { stream, offset, ordinal: 0 };
+            assert_eq!(streams.push(Lsn(at), &coordinates).unwrap(), Version(version));
+        }
+        let one = streams.stream(1).unwrap();
+        assert_eq!((one.lsn(Version(6)), one.lsn(Version(8)), one.lsn(Version(7))), (Some(Lsn(5)), Some(Lsn(7)), None));
+        assert_eq!(one.version(Lsn(7)), Some(Version(8)));
+        assert_eq!(one.version(Lsn(6)), None, "home's frame is there");
+        assert_eq!(streams.stream(0).unwrap().own_lsn(Version(10)).unwrap(), Lsn(6));
+        assert_eq!(streams.stream(2).unwrap().own_lsn(Version(6)).unwrap_err().code, "rtdb/version-unmapped");
+
+        // A stream's own regression is refused, whatever the other streams hold.
+        let regressed = FrameCoordinates { stream: shard(1), offset: 7 - 9, ordinal: 0 };
+        assert_eq!(streams.push(Lsn(9), &regressed).unwrap_err().code, STREAM_REGRESSED);
+        let second = FrameCoordinates { stream: shard(2), offset: 0, ordinal: 1 };
+        assert_eq!(streams.push(Lsn(9), &second).unwrap_err().code, SHARD_FRAME_UNSUPPORTED);
+
+        streams.trim_below(Lsn(7));
+        assert_eq!(streams.stream(1).unwrap().lsn(Version(6)), None);
+        assert_eq!(streams.stream(0).unwrap().last(), Some((Lsn(6), Version(10))), "a stream keeps its last frame");
     }
 
     #[test]

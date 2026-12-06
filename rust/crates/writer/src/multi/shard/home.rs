@@ -3,13 +3,21 @@
 //!
 //! Home is a Monitor Object: its state sits behind one lock that no `await` holds, and an append runs outside it. The
 //! submission that finds no append running leads one: it takes every queued submission, of every shard, checks each
-//! batch's epochs, merges their frames in version order and appends them as one group, then answers each batch
-//! (group commit). Later submissions queue behind it and the leader drains them too.
+//! batch's epochs, and appends every accepted frame as one group, then answers each batch (group commit). Later
+//! submissions queue behind it and the leader drains them too.
 //!
-//! Frames reach home's log in version order. A frame whose version a group already passed is a hole now, and its
-//! batch is refused [`SHARD_STALE`](super::SHARD_STALE): its shard re-admits the work. That order keeps every frame's
-//! `version − lsn` at or above the stream offset `d`, which the frame header encodes unsigned (§11 F2), and it keeps
-//! every stream's versions increasing through the log (V1).
+//! Home's log carries the shard streams in arrival order (§0, stage 1): versions strictly increase along each stream
+//! (V1), not along the log. A frame is appended when its `(shard, epoch)` and home epoch are current (V9) and its
+//! version lies above the last one appended for its stream; otherwise its batch is refused
+//! [`SHARD_STALE`](super::SHARD_STALE) and appends nothing. Arrival order across streams is free, so a slow shard's
+//! frame is never refused for another shard's later version, and a single-shard transaction never aborts (§3). A
+//! frame granted early and appended late lands above its version, so its header carries a negative offset (§11 F2).
+//! Within one group the frames are appended in version order, which keeps each stream's order and puts a fencing
+//! `Place` after every frame of the epoch it fences.
+//!
+//! Home's own stream has two submitters: home's writer and the global records home begins itself. Home's writer
+//! speculates past an uncommitted global record (V6), so its batch above one waits in home until that record is
+//! appended or released, and home's stream stays in version order.
 //!
 //! V6: a grant to a shard other than home waits while any global record of the visible class is uncommitted: one home
 //! began itself ([`Home::begin_global`]), or a version granted to home's own transaction that may write one. Home's own
@@ -50,12 +58,17 @@ struct HomeState {
     previous: Option<Timestamp>,
     /// The fold metadata home keeps of its own global records: the placement map.
     meta: FoldMeta,
-    /// The highest version appended to home's log.
+    /// The highest version appended to home's log, of any stream.
     appended: Version,
+    /// The last version appended for each stream: the next frame of a stream lies above it (V1).
+    streams: BTreeMap<ShardId, Version>,
     /// Versions granted and neither appended nor released, by shard.
     outstanding: BTreeMap<ShardId, BTreeSet<Version>>,
     /// Home's versions that hold a global record, or may, and have not committed: the V6 gate.
     armed: BTreeSet<Version>,
+    /// The global records home began itself ([`Home::begin_global`]) and has not yet appended or released: home's
+    /// writer's batches above one of them wait in `deferred`.
+    begun: BTreeSet<Version>,
     /// Committed global records, in version order, until every shard has applied them.
     globals: Vec<GlobalRecord>,
     /// The highest global record each shard has applied, as its last grant ask said.
@@ -64,7 +77,31 @@ struct HomeState {
     forwarded: BTreeMap<ShardId, Vec<CommittedFrame>>,
     /// Submissions waiting for the next group.
     queue: Vec<Queued>,
+    /// Home's own submissions that wait for a global record below them, in arrival order.
+    deferred: Vec<Queued>,
     appending: bool,
+}
+
+impl HomeState {
+    /// Forgets home's versions that will not be appended now: the gate and the begun records no longer wait on them.
+    /// Returns whether a begun record left, so that a deferred submission may go on.
+    fn settle_home(&mut self, versions: impl IntoIterator<Item = Version>) -> bool {
+        let begun = self.begun.len();
+        for version in versions {
+            self.armed.remove(&version);
+            self.begun.remove(&version);
+        }
+        self.begun.len() != begun
+    }
+
+    /// Moves every deferred submission back to the head of the queue, to be checked again by the next group.
+    fn requeue_deferred(&mut self) {
+        if !self.deferred.is_empty() {
+            let queued = std::mem::take(&mut self.queue);
+            self.queue = std::mem::take(&mut self.deferred);
+            self.queue.extend(queued);
+        }
+    }
 }
 
 struct Queued {
@@ -106,8 +143,17 @@ impl Drop for PendingGlobal {
 
 impl Home {
     /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
-    /// fold metadata `meta` of its head (its placement map) and its stream map `stream`.
+    /// fold metadata `meta` of its head (its placement map) and its stream map `stream`. `streams` is the last version
+    /// each stream holds in the log, which replay read; a stream it does not name holds none above `last`'s stream.
     pub fn new(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, last: Version, meta: FoldMeta) -> Arc<Self> {
+        Self::resuming(log, stream, home_epoch, last, meta, BTreeMap::new())
+    }
+
+    /// [`Home::new`], resuming each stream after the last version `streams` names for it.
+    pub fn resuming(
+        log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, last: Version, meta: FoldMeta,
+        streams: BTreeMap<ShardId, Version>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             log,
             stream,
@@ -116,12 +162,15 @@ impl Home {
                 previous: None,
                 meta,
                 appended: last,
+                streams,
                 outstanding: BTreeMap::new(),
                 armed: BTreeSet::new(),
+                begun: BTreeSet::new(),
                 globals: Vec::new(),
                 globals_applied: BTreeMap::new(),
                 forwarded: BTreeMap::new(),
                 queue: Vec::new(),
+                deferred: Vec::new(),
                 appending: false,
             }),
             globals_committed: watch::channel(0).0,
@@ -136,6 +185,9 @@ impl Home {
     /// The shard that owns `place` and its epoch: the edge routes by it (SHARD-v1 §3 step 1).
     pub fn route(&self, place: Place) -> PlaceOwner { self.lock().meta.shard_placement().owner(place) }
 
+    /// The last version appended for `shard`'s stream.
+    pub fn stream_head(&self, shard: ShardId) -> Option<Version> { self.lock().streams.get(&shard).copied() }
+
     /// Takes the next version for a global record of home's own stream, and gates every other shard's grants on it
     /// until it commits.
     pub fn begin_global(self: &Arc<Self>, record: Record) -> Result<PendingGlobal> {
@@ -146,6 +198,7 @@ impl Home {
         // A control record takes a version but no time (SHARD-v1 §5).
         let version = self.take(&mut state, seat, GlobalGate::Owner, &ask, false)?[0].version;
         state.armed.insert(version);
+        state.begun.insert(version);
         Ok(PendingGlobal { home: Arc::clone(self), version, record: Some(record) })
     }
 
@@ -175,13 +228,13 @@ impl Home {
         self.state.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    /// Whether `(shard, epoch)` and `home_epoch` are current (V9).
-    fn current(state: &HomeState, shard: ShardId, epoch: u64, home_epoch: Epoch) -> bool {
+    /// Whether `(shard, epoch)` and `home_epoch` are current (V9) under the placement map of `meta`.
+    fn current(state: &HomeState, meta: &FoldMeta, shard: ShardId, epoch: u64, home_epoch: Epoch) -> bool {
         let home = state.sequencer.home_epoch();
         home_epoch == home && if shard == ShardId::HOME {
             epoch == home.0
         } else {
-            state.meta.shard_placement().epoch(shard) == Some(epoch)
+            meta.shard_placement().epoch(shard) == Some(epoch)
         }
     }
 
@@ -206,9 +259,10 @@ impl Home {
         Ok(grants)
     }
 
-    /// Releases versions `shard` was granted and leaves unwritten; a released global version opens the gate.
-    fn release(&self, shard: ShardId, versions: &[Version]) {
-        let opened = {
+    /// Releases versions `shard` was granted and leaves unwritten; a released global version opens the gate, and a
+    /// released begun record lets home's deferred submissions go on.
+    fn release(self: &Arc<Self>, shard: ShardId, versions: &[Version]) {
+        let (opened, lead) = {
             let mut state = self.lock();
             if let Some(outstanding) = state.outstanding.get_mut(&shard) {
                 for version in versions {
@@ -216,15 +270,27 @@ impl Home {
                 }
             }
             let before = state.armed.len();
-            if shard == ShardId::HOME {
-                for version in versions {
-                    state.armed.remove(version);
-                }
+            let resumed = shard == ShardId::HOME && state.settle_home(versions.iter().copied());
+            let opened = state.armed.len() != before;
+            let mut lead = false;
+            if resumed && !state.deferred.is_empty() {
+                state.requeue_deferred();
+                lead = !std::mem::replace(&mut state.appending, true);
             }
-            state.armed.len() != before
+            (opened, lead)
         };
         if opened {
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        }
+        if lead {
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => {
+                    let home = Arc::clone(self);
+                    drop(runtime.spawn(async move { home.lead().await }));
+                }
+                // With no runtime to drain it, the queue waits for the next submission, which leads.
+                Err(_) => self.lock().appending = false,
+            }
         }
     }
 
@@ -243,15 +309,34 @@ impl Home {
         }
     }
 
-    /// Checks each queued batch, appends every accepted frame in version order as one group, and answers each batch.
+    /// Checks each queued batch in arrival order, appends every accepted frame as one group in version order, and
+    /// answers each batch. Home's own batch that lies above a begun global record outside the group is deferred.
     async fn append_group(&self, queued: Vec<Queued>) {
         let mut accepted = Vec::with_capacity(queued.len());
         let mut frames = Vec::new();
+        let mut resumed = false;
         {
             let mut state = self.lock();
+            // The versions of home's stream this group settles: a begun record among them does not defer the rest.
+            let in_group: BTreeSet<Version> = queued.iter().filter(|queued| queued.batch.shard == ShardId::HOME)
+                .flat_map(|queued| queued.batch.frames.iter().map(|frame| frame.version).chain(queued.batch.released.iter().copied()))
+                .collect();
+            // The placement map as the group's own `Place` records leave it, which later batches of the group are
+            // checked against, so a fenced epoch's frame queued after its fence is refused.
+            let mut group_meta: Option<FoldMeta> = None;
             for Queued { batch, reply } in queued {
-                let verdict = Self::admit_batch(&state, &batch);
+                if batch.shard == ShardId::HOME
+                    && let Some(first) = batch.frames.first()
+                    && state.begun.range(..first.version).any(|begun| !in_group.contains(begun))
+                {
+                    state.deferred.push(Queued { batch, reply });
+                    continue;
+                }
+                let verdict = Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch);
                 if let Err(error) = verdict {
+                    if batch.shard == ShardId::HOME {
+                        resumed |= state.settle_home(batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()));
+                    }
                     drop(reply.send(Err(error)));
                     continue;
                 }
@@ -261,8 +346,14 @@ impl Home {
                     }
                 }
                 if batch.shard == ShardId::HOME {
-                    for version in &batch.released {
-                        state.armed.remove(version);
+                    resumed |= state.settle_home(batch.released.iter().copied());
+                    for frame in &batch.frames {
+                        if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = &frame.record {
+                            let meta = group_meta.as_ref().unwrap_or(&state.meta);
+                            if let Ok(next) = meta.apply(place_effect(places, *shard, *epoch, frame.version.0)) {
+                                group_meta = Some(next);
+                            }
+                        }
                     }
                 }
                 if batch.frames.is_empty() {
@@ -278,6 +369,7 @@ impl Home {
         }
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         if frames.is_empty() {
+            self.resume_deferred(resumed);
             return;
         }
         frames.sort_by_key(|(version, ..)| *version);
@@ -294,10 +386,28 @@ impl Home {
         let seal = match appended {
             Ok(seal) => seal,
             Err(error) => {
-                // Nothing of the group is known appended: every batch learns the outcome is unknown.
+                // Nothing of the group is known appended, and any of it may be: every batch learns the outcome is
+                // unknown, and each stream goes on above the group's versions so no later frame lands below one.
+                {
+                    let mut state = self.lock();
+                    for (version, index, _) in &frames {
+                        let shard = accepted[*index].0.shard;
+                        let last = state.streams.entry(shard).or_insert(*version);
+                        *last = (*last).max(*version);
+                        state.appended = state.appended.max(*version);
+                        if let Some(outstanding) = state.outstanding.get_mut(&shard) {
+                            outstanding.remove(version);
+                        }
+                        if shard == ShardId::HOME {
+                            resumed |= state.settle_home([*version]);
+                        }
+                    }
+                }
                 for (_, reply) in accepted {
                     drop(reply.send(Err(error.clone())));
                 }
+                self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                self.resume_deferred(resumed);
                 return;
             }
         };
@@ -309,11 +419,13 @@ impl Home {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
+                state.streams.insert(shard, version);
                 if let Some(outstanding) = state.outstanding.get_mut(&shard) {
                     outstanding.remove(&version);
                 }
                 if shard == ShardId::HOME {
-                    let armed = state.armed.remove(&version);
+                    let armed = state.armed.contains(&version);
+                    resumed |= state.settle_home([version]);
                     // A record that cannot be classified without its settled effects gates as a global one.
                     let global = rtdb_tx::log_entry::gates_shard_grants(&record, None).unwrap_or(true);
                     if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = &record {
@@ -337,24 +449,31 @@ impl Home {
         for ((_, reply), bound) in accepted.into_iter().zip(bounds) {
             drop(reply.send(Ok(bound)));
         }
+        self.resume_deferred(resumed);
     }
 
-    /// V9 and the version order: a batch is appended only while its epochs are current, every frame holds a version
-    /// its shard was granted and has not written, and no frame lies at or below a version home's log already holds.
-    fn admit_batch(state: &HomeState, batch: &FrameBatch) -> Result<()> {
-        if !Self::current(state, batch.shard, batch.epoch, batch.home_epoch) {
+    /// Requeues home's deferred submissions once a begun global record they waited on was appended or released; the
+    /// leader drains them with the next group.
+    fn resume_deferred(&self, resumed: bool) {
+        if resumed {
+            self.lock().requeue_deferred();
+        }
+    }
+
+    /// V9 and V1: a batch is appended only while its epochs are current under `meta`, every frame holds a version its
+    /// shard was granted and has not written, in version order, and above the last version appended for its stream.
+    /// Another stream's versions do not bound it.
+    fn admit_batch(state: &HomeState, meta: &FoldMeta, batch: &FrameBatch) -> Result<()> {
+        if !Self::current(state, meta, batch.shard, batch.epoch, batch.home_epoch) {
             return Err(stale("The frame's shard epoch or home epoch is no longer current"));
         }
         let outstanding = state.outstanding.get(&batch.shard);
-        let mut previous = None;
+        let mut previous = state.streams.get(&batch.shard).copied();
         for frame in &batch.frames {
             if previous.is_some_and(|previous| frame.version <= previous) {
-                return Err(Anomaly::fault("rtdb/transaction-order", "A shard's frames follow its versions"));
+                return Err(stale("The frame's version is not above the last one appended for its stream"));
             }
             previous = Some(frame.version);
-            if frame.version <= state.appended {
-                return Err(stale("A later append passed the frame's version, which is a hole now"));
-            }
             if !outstanding.is_some_and(|outstanding| outstanding.contains(&frame.version)) {
                 return Err(stale("The frame's version was not granted to its shard, or was released"));
             }
@@ -364,14 +483,14 @@ impl Home {
 }
 
 /// The coordinates of `batch`'s frame at `version`, landing at `at`: home's stream, or the shard with its epochs, and
-/// the version as an offset from `at`, which the version order keeps at or above the stream offset.
+/// the version as a signed offset from `at`.
 fn coordinates(batch: &FrameBatch, version: Version, at: Lsn) -> Result<FrameCoordinates> {
     let stream = match NonZeroU32::new(batch.shard.0) {
         None => FrameStream::Home,
         Some(shard) => FrameStream::Shard { shard, epoch: batch.epoch, home_epoch: batch.home_epoch.0 },
     };
-    let offset = version.0.checked_sub(at.0).ok_or_else(|| Anomaly::fault("rtdb/stream-misaligned",
-        format!("A frame at version {} would land above it, at log position {}", version.0, at.0)))?;
+    let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::fault("rtdb/stream-misaligned",
+        format!("A frame at version {} lies too far from its log position {}", version.0, at.0)))?;
     Ok(FrameCoordinates { stream, offset, ordinal: 0 })
 }
 
@@ -393,7 +512,7 @@ impl ShardPort for Home {
         loop {
             {
                 let mut state = self.lock();
-                if !Self::current(&state, ask.shard, ask.epoch, ask.home_epoch) {
+                if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {
                     return Err(stale("The grant's shard epoch or home epoch is no longer current"));
                 }
                 state.globals_applied.insert(ask.shard, ask.globals_through);

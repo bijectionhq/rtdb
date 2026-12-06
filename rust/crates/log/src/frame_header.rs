@@ -68,24 +68,28 @@ impl FrameStream {
 /// Where a frame sits on its database's version line (SHARD-v1 §3 step 4, §11 F2): its stream, its version as an
 /// offset from its own log position, and its ordinal among its stream's frames at that version.
 /// The header elides each one while it holds its N = 1 value, so a database that never split writes none.
+///
+/// The offset is signed. In aligned mode it is the stream's constant `d ≥ 0`. In stage 1 home appends every shard's
+/// frames to its one log in arrival order, and versions increase only along each stream (V1), so a frame granted early
+/// and appended late lands above its version and its offset is negative.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameCoordinates {
     pub stream: FrameStream,
     /// `version − lsn`.
-    pub offset: u64,
+    pub offset: i64,
     pub ordinal: u32,
 }
 
 impl FrameCoordinates {
     /// Home's frame in a stream whose versions are the log positions plus `offset`: in that aligned stream every frame
     /// has a version of its own, so its ordinal is 0.
-    pub fn aligned(offset: u64) -> Self {
+    pub fn aligned(offset: i64) -> Self {
         Self { stream: FrameStream::Home, offset, ordinal: 0 }
     }
 
     /// The version of the frame at `at`.
     pub fn version(&self, at: Lsn) -> Result<Version> {
-        at.0.checked_add(self.offset).map(Version).ok_or_else(malformed)
+        at.0.checked_add_signed(self.offset).map(Version).ok_or_else(malformed)
     }
 
     /// What the frame at `at` binds besides its database.
@@ -116,6 +120,8 @@ const KIND: u8 = 0x0f;
 const OFFSET: u8 = 0x10;
 const SHARD: u8 = 0x20;
 const ORDINAL: u8 = 0x40;
+/// With [`OFFSET`]: the offset is negative and its bytes are its magnitude.
+const NEGATIVE: u8 = 0x80;
 
 /// The recorded time is write metadata. The digest is hiding, and the header carries
 /// no subject or user identifier. Fork metadata identifies databases and the parent cut.
@@ -130,8 +136,9 @@ pub struct FrameHeader {
 
 impl FrameHeader {
     /// The version byte, the time and the digest, then one byte whose low bits are the kind and whose high bits flag
-    /// each coordinate present; then the terminal's original, the offset, the shard with its epochs and the ordinal,
-    /// each only where present; then the fork birth.
+    /// each coordinate present and the offset's sign; then the terminal's original, the offset's magnitude, the shard
+    /// with its epochs and the ordinal, each only where present; then the fork birth. A nonnegative offset is written
+    /// as it was before offsets were signed, so an aligned stream's headers keep their bytes.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut bytes = vec![HEADER_VERSION];
         bytes.extend(self.recorded_micros.to_be_bytes());
@@ -144,11 +151,12 @@ impl FrameHeader {
             FrameKind::Terminal(_) => 3,
         };
         if offset != 0 { tag |= OFFSET; }
+        if offset < 0 { tag |= NEGATIVE; }
         if stream != FrameStream::Home { tag |= SHARD; }
         if ordinal != 0 { tag |= ORDINAL; }
         bytes.push(tag);
         if let FrameKind::Terminal(original) = self.kind { bytes.extend(original.0.to_be_bytes()); }
-        if offset != 0 { bytes.extend(offset.to_be_bytes()); }
+        if offset != 0 { bytes.extend(offset.unsigned_abs().to_be_bytes()); }
         if let FrameStream::Shard { shard, epoch, home_epoch } = stream {
             bytes.extend(shard.get().to_be_bytes());
             bytes.extend(epoch.to_be_bytes());
@@ -175,7 +183,7 @@ impl FrameHeader {
         let (time, bytes) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
         let (digest, bytes) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
         let (&tag, mut bytes) = bytes.split_first().ok_or_else(malformed)?;
-        if tag & !(KIND | OFFSET | SHARD | ORDINAL) != 0 { return Err(malformed()); }
+        if tag & !(KIND | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0 { return Err(malformed()); }
         let kind = match tag & KIND {
             0 => FrameKind::Control,
             1 => FrameKind::Batch,
@@ -184,7 +192,11 @@ impl FrameHeader {
             _ => return Err(malformed()),
         };
         // A present coordinate differs from its elided value, so a header has one encoding.
-        let offset = if tag & OFFSET != 0 { nonzero(u64::from_be_bytes(take(&mut bytes)?))? } else { 0 };
+        let offset = match (tag & OFFSET != 0, tag & NEGATIVE != 0) {
+            (false, false) => 0,
+            (false, true) => return Err(malformed()),
+            (true, negative) => signed(nonzero(u64::from_be_bytes(take(&mut bytes)?))?, negative)?,
+        };
         let stream = if tag & SHARD != 0 {
             let shard = std::num::NonZeroU32::new(u32::from_be_bytes(take(&mut bytes)?)).ok_or_else(malformed)?;
             let epoch = u64::from_be_bytes(take(&mut bytes)?);
@@ -286,6 +298,16 @@ fn nonzero(value: u64) -> Result<u64> {
     if value == 0 { Err(malformed()) } else { Ok(value) }
 }
 
+/// The offset whose magnitude is `magnitude`, negative where `negative`. A magnitude no `i64` of that sign holds is
+/// refused, so a header has one encoding.
+fn signed(magnitude: u64, negative: bool) -> Result<i64> {
+    if negative {
+        0_i64.checked_sub_unsigned(magnitude).ok_or_else(malformed)
+    } else {
+        i64::try_from(magnitude).map_err(|_| malformed())
+    }
+}
+
 fn malformed() -> Anomaly {
     Anomaly::fault("rtdb.adapter/frame-header", "Invalid committed frame header")
 }
@@ -359,7 +381,7 @@ mod tests {
             cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: None },
             filter_digest: None,
         };
-        for offset in [0, 7] {
+        for offset in [0, 7, -7, i64::MIN] {
             for stream in [FrameStream::Home, shard(3)] {
                 for ordinal in [0, 1] {
                     for (kind, birth) in [(FrameKind::Batch, None), (FrameKind::Terminal(Version(12)), None), (FrameKind::Control, Some(birth.clone()))] {
@@ -370,8 +392,9 @@ mod tests {
                         let elided = FrameHeader { coordinates: FrameCoordinates::default(), ..header.clone() }.encode().unwrap();
                         let carried = (offset != 0) as usize * 8 + (stream != FrameStream::Home) as usize * 20 + (ordinal != 0) as usize * 4;
                         assert_eq!(bytes.len(), elided.len() + carried, "{coordinates:?}");
-                        assert_eq!(header.address(Lsn(10)).unwrap(),
-                            FrameAddress { stream: stream.ordinal(), version: Version(10 + offset), ordinal });
+                        let at = Lsn(10_u64.saturating_add(offset.unsigned_abs()));
+                        assert_eq!(header.address(at).unwrap(),
+                            FrameAddress { stream: stream.ordinal(), version: Version(at.0.checked_add_signed(offset).unwrap()), ordinal });
                     }
                 }
             }
@@ -397,8 +420,35 @@ mod tests {
         bytes.extend([0; 16]);
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
         let mut bytes = header.encode().unwrap();
-        bytes[1 + 8 + 32] |= 0x80;
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        bytes[1 + 8 + 32] |= NEGATIVE;
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header", "a sign with no offset");
+        let mut bytes = header.encode().unwrap();
+        bytes[1 + 8 + 32] |= OFFSET;
+        bytes.extend((1_u64 << 63).to_be_bytes());
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header", "a positive offset past i64");
+        let mut bytes = header.encode().unwrap();
+        bytes[1 + 8 + 32] = (bytes[1 + 8 + 32] & !KIND) | 4;
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header", "an unknown kind");
+    }
+
+    #[test]
+    fn an_aligned_offset_keeps_the_bytes_it_had_before_offsets_were_signed_and_a_negative_one_flags_its_sign() {
+        let header = |offset| FrameHeader {
+            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::aligned(offset), digest: [1; 32], birth: None,
+        };
+        let mut aligned = vec![HEADER_VERSION];
+        aligned.extend(3_i64.to_be_bytes());
+        aligned.extend([1; 32]);
+        aligned.push(1 | OFFSET);
+        aligned.extend(7_u64.to_be_bytes());
+        assert_eq!(header(7).encode().unwrap(), aligned, "N = 1: the offset d, unsigned, as before");
+        let mut negative = aligned.clone();
+        negative[1 + 8 + 32] |= NEGATIVE;
+        assert_eq!(header(-7).encode().unwrap(), negative);
+        assert_eq!(FrameHeader::decode(&negative).unwrap(), header(-7));
+        assert_eq!(header(-7).address(Lsn(12)).unwrap().version, Version(5));
+        assert_eq!(header(-7).address(Lsn(6)).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(header(i64::MIN).encode().unwrap()[1 + 8 + 32 + 1..], (1_u64 << 63).to_be_bytes());
     }
 
     #[test]
@@ -408,7 +458,7 @@ mod tests {
         };
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
-        for coordinates in [FrameCoordinates::aligned(1), FrameCoordinates { ordinal: 1, ..FrameCoordinates::default() },
+        for coordinates in [FrameCoordinates::aligned(1), FrameCoordinates::aligned(-1), FrameCoordinates { ordinal: 1, ..FrameCoordinates::default() },
             FrameCoordinates { stream: shard(1), ..FrameCoordinates::default() }]
         {
             assert_ne!(FrameHeader { coordinates, ..header.clone() }.commitment(&leaf).unwrap(), commit, "{coordinates:?}");

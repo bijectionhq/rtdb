@@ -102,8 +102,8 @@ async fn two_shards_write_their_own_places_through_one_home_log() {
     let second = home.transact(&[delete(b"b", Place::Home)]).await;
     assert_eq!((version(&first[0]), version(&second[0])), (2, 3));
 
-    // Concurrent batches of both shards: home appends them in version order, possibly in one group, and a frame a
-    // later append passed is re-admitted at a new version.
+    // Concurrent batches of both shards: home appends them in arrival order, possibly in one group, and refuses none
+    // for the other shard's versions.
     let (left, right) = tokio::join!(
         one.transact(&[delete(b"c", ONE), delete(b"d", ONE)]),
         home.transact(&[delete(b"e", Place::Home)]),
@@ -114,17 +114,99 @@ async fn two_shards_write_their_own_places_through_one_home_log() {
     assert_eq!(versions.len(), 3, "every committed transaction has a version of its own (V1)");
 
     let frames = database.log.frames();
-    let mut previous = Version(0);
+    let mut last = std::collections::BTreeMap::new();
     for (lsn, frame) in &frames {
         let at = frame.version(*lsn).unwrap();
-        assert!(at > previous, "home's log holds every version in order");
-        previous = at;
+        let previous = last.insert(frame.coordinates.stream.ordinal(), at);
+        assert!(previous.is_none_or(|previous| at > previous), "each stream's versions increase through the log (V1)");
     }
     let streams: Vec<_> = frames.iter().take(3).map(|(_, frame)| frame.coordinates.stream).collect();
     assert_eq!(streams[0], FrameStream::Home, "the Place is home's");
     assert!(matches!(streams[1], FrameStream::Shard { shard, epoch: 1, home_epoch: 7 } if shard.get() == 1));
     assert_eq!(streams[2], FrameStream::Home);
     assert_eq!(one.head().cut().basis.position(), left.iter().map(version).max().unwrap());
+}
+
+/// Submits one frame of `shard`'s stream at `version`.
+async fn submit_one(home: &Home, shard: ShardId, epoch: u64, version: Version) -> Result<Option<Bound>> {
+    home.submit(FrameBatch {
+        shard, epoch, home_epoch: HOME_EPOCH, released: Vec::new(), frames: vec![ShardFrame { version, record: Record::Beacon }],
+    }).await
+}
+
+#[tokio::test]
+async fn home_appends_the_streams_in_arrival_order_with_versions_out_of_order_across_shards() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let slow = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let middle = database.home.grant(ask(ShardId(2), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let fast = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
+    assert!(slow < middle && middle < fast);
+
+    let landed_fast = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, fast).await.unwrap().unwrap();
+    let landed_slow = submit_one(&database.home, ShardId(1), 1, slow).await.unwrap().unwrap();
+    let landed_middle = submit_one(&database.home, ShardId(2), 1, middle).await.unwrap().unwrap();
+    assert!(landed_fast.lsn < landed_slow.lsn && landed_slow.lsn < landed_middle.lsn, "arrival order");
+    assert_eq!((landed_fast.through, landed_slow.through, landed_middle.through), (fast, slow, middle));
+
+    let frames = database.log.frames();
+    let (lsn, frame) = frames.iter().find(|(lsn, _)| *lsn == landed_slow.lsn).unwrap();
+    assert!(frame.coordinates.offset < 0, "a frame appended after a later version lands above its own");
+    assert_eq!(frame.version(*lsn).unwrap(), slow);
+    let mut streams = rtdb_tx::replay::StreamIndexes::default();
+    for (lsn, frame) in &frames {
+        streams.push(*lsn, &frame.coordinates).unwrap();
+    }
+    assert_eq!(streams.stream(1).unwrap().lsn(slow), Some(landed_slow.lsn));
+    assert_eq!(streams.stream(2).unwrap().lsn(middle), Some(landed_middle.lsn));
+    assert_eq!(streams.stream(0).unwrap().lsn(fast), Some(landed_fast.lsn));
+}
+
+#[tokio::test]
+async fn a_frame_not_above_its_own_stream_s_last_version_is_refused_stale_and_appends_nothing() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut two = ask(ShardId(1), 1, HOME_EPOCH);
+    two.asks.push(two.asks[0]);
+    let granted = database.home.grant(two).await.unwrap();
+    let (low, high) = (granted.grants[0].version, granted.grants[1].version);
+    let home = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
+    assert!(low < high && high < home);
+
+    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, home).await.unwrap().unwrap();
+    submit_one(&database.home, ShardId(1), 1, high).await.unwrap().unwrap();
+    let before = database.log.frames().len();
+    let refused = submit_one(&database.home, ShardId(1), 1, low).await.unwrap_err();
+    assert!(is_stale(&refused), "shard 1's own regression (V1)");
+    assert_eq!(database.log.frames().len(), before, "a refused batch appends nothing");
+    assert_eq!(database.home.stream_head(ShardId(1)), Some(high));
+    assert_eq!(database.home.stream_head(ShardId::HOME), Some(home));
+}
+
+#[tokio::test]
+async fn home_s_own_frame_above_a_begun_global_record_waits_for_it_and_home_s_stream_stays_in_order() {
+    let database = Database::new();
+    let split = Record::Shard(ShardRecord::Place { places: vec![quarter(0x40)], shard: ShardId(1), epoch: 1 });
+    let pending = database.home.begin_global(split).unwrap();
+    let global = pending.version();
+    let own = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
+    assert!(own > global, "home speculates past its own global record (V6)");
+    let mut waiting = Box::pin(submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, own));
+    assert!(futures::poll!(waiting.as_mut()).is_pending());
+    assert!(database.log.frames().is_empty());
+    pending.commit().await.unwrap();
+    assert_eq!(waiting.await.unwrap().unwrap().through, own);
+
+    // A begun record dropped unwritten is a hole, and lets the frame above it go on.
+    let dropped = database.home.begin_global(Record::Beacon).unwrap();
+    let after = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let mut waiting = Box::pin(submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, after));
+    assert!(futures::poll!(waiting.as_mut()).is_pending());
+    drop(dropped);
+    assert_eq!(waiting.await.unwrap().unwrap().through, after);
+    let versions: Vec<_> = database.log.frames().iter().map(|(lsn, frame)| frame.version(*lsn).unwrap()).collect();
+    assert_eq!(versions, vec![global, own, after]);
 }
 
 #[tokio::test]

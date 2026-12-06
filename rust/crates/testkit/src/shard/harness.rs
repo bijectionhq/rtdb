@@ -16,10 +16,11 @@
 //! every stream is complete through the fence (V5). A split hands a span to another shard with a `Place`; the receiver
 //! takes it over once every stream is complete through the `Place` (V8).
 //!
-//! Stage 1 needs one rule the spec leaves implicit, since a frame carries its version as a non-negative offset from its
-//! log position (F2): home appends in version order, and refuses, definitely, a frame whose version the log has already
-//! passed; the shard re-admits it at a new version and the old one is a hole. This is lane runtime's choice in
-//! `rtdb_writer::shard::Home` (`e51564ee45`), so the model and the runtime refuse the same frames.
+//! Stage 1 appends the streams to home's log in arrival order (§0): versions strictly increase along each stream (V1),
+//! not along the log, and a frame carries its version as a signed offset from its log position (F2). Home refuses,
+//! definitely, only a frame whose version is not above the last one its own stream holds; another stream's later
+//! version never refuses it. This is `rtdb_writer::shard::Home`'s rule, so the model and the runtime refuse the same
+//! frames.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -476,8 +477,9 @@ impl Harness {
             }
             if state != Some(GrantState::Pending) { return Some(Outcome::Refused { stale: false }); }
         }
-        // Version order: the log's last record holds its highest version.
-        let passed = self.log.last().and_then(|record| record.version().ok()).unwrap_or(Version(0));
+        // V1: above the last version of the frames' own stream; other streams do not bound them.
+        let passed = self.log.iter().rev().find(|record| record.stream() == shard)
+            .and_then(|record| record.version().ok()).unwrap_or(Version(0));
         if frames.first().is_some_and(|frame| frame.version <= passed) {
             self.settle_grant(key, GrantState::Voided);
             return Some(Outcome::Refused { stale: false });

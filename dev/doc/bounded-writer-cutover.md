@@ -660,6 +660,7 @@ The register of formats:
 | 188 | The pool's due queue accepts addressed row-deadline invitations with individual event subjects. Upgrade pool nodes together before enqueuing row deadlines. Readers refuse format 187 stores. |
 | 189 | Adapter Submit version 3 and adapter transaction records version 18 carry addressed row-deadline mutation receipts. Readers refuse version 2 frames, version 17 adapter records and format 188 stores. Upgrade clients and nodes before admitting row-deadline mutations. |
 | 190 | The adapter carries row-due events and signed tickets on row watch pages, pending dues on prefix snapshots, and Exact pending row due pages with bound continuations. Readers refuse format 189 stores. Upgrade clients and nodes before admitting row watches and pending row due reads. |
+| 191 | Version 3 frame headers carry a signed version offset (SHARD-v1 F2): the kind byte's high bit marks a negative offset, whose bytes are its magnitude. A nonnegative offset keeps its bytes, so an aligned stream writes the same headers as format 190. In stage 1 home appends the shard streams in arrival order, and a frame appended after a later version carries a negative offset. Readers refuse format 190 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

@@ -1,5 +1,6 @@
-//! Home's log in stage 1 (SHARD-v1 §0, §3 step 5): one Logkeeper log that home appends for every shard, each frame
-//! carrying its stream, its epochs and its version as an offset from its own log position (§11 F2).
+//! Home's log in stage 1 (SHARD-v1 §0, §3 step 5): one Logkeeper log that home appends for every shard in arrival
+//! order, each frame carrying its stream, its epochs and its version as a signed offset from its own log position
+//! (§11 F2).
 
 use std::sync::Mutex;
 
@@ -73,7 +74,7 @@ impl HomeLog for MemoryHomeLog {
                 FrameStream::Home => (0, 0, 0),
                 FrameStream::Shard { shard, epoch, home_epoch } => (shard.get(), epoch, home_epoch),
             };
-            for word in [at.0, offset, u64::from(ordinal), u64::from(shard), epoch, home_epoch] {
+            for word in [at.0, offset.cast_unsigned(), u64::from(ordinal), u64::from(shard), epoch, home_epoch] {
                 digest.update(word.to_be_bytes());
             }
             appended.push((at, frame));

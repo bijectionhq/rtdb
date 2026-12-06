@@ -9,8 +9,8 @@ use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
-/// current, or a frame whose version a later append already passed (V9). Nothing it names was appended, so the shard
-/// re-admits the work.
+/// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
+/// was appended, so the shard re-admits the work.
 pub const SHARD_STALE: &str = "rtdb.shard/stale";
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.

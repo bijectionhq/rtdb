@@ -124,7 +124,8 @@ enum Line {
     /// One stream: every version is its record's log position plus `d`, which the grant checks.
     Aligned,
     /// Stage 1 with more than one shard: every shard's frames share home's log, so a version is not a function of the
-    /// position its frame lands at. Home appends in version order, which keeps every frame at or above `d`.
+    /// position its frame lands at. Home appends in arrival order, so a frame's offset from its log position may fall
+    /// below `d`, or below 0.
     Multiplexed,
 }
 
