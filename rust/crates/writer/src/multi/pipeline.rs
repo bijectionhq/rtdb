@@ -2514,7 +2514,7 @@ mod waiting_tests {
     fn record(inputs: u64, absorbs_erase: Option<Pos>) -> Box<PublishRecord> {
         let publication = Publication {
             table_oid: 1,
-            base: Pos(1),
+            base: rtdb_value::position::Lsn(1),
             inputs: (0..inputs).map(|seq| ObjectName { database_id: DatabaseId([1; 32]), seq }).collect(),
             tail: None,
             outputs: Vec::new(),

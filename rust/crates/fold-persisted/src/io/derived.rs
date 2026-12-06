@@ -233,7 +233,7 @@ mod tests {
         assert!(published.is_derived());
         assert!(published.derivations().is_empty());
         assert_eq!(published.retirements(), [retirement]);
-        assert_eq!(published.publication().base, Pos(3));
+        assert_eq!(published.publication().base, rtdb_value::position::Lsn(3));
         assert_eq!(published.publication().table_oid, 7, "the publication names its table by oid alone");
     }
 }

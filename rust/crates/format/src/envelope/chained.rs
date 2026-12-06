@@ -402,7 +402,7 @@ mod tests {
         let publication = crate::PublishRecord::new(
             &rtdb_budget::kernel::Publication {
                 table_oid: 7,
-                base: Pos(12),
+                base: rtdb_value::position::Lsn(12),
                 inputs: vec![],
                 tail: Some((Pos(12), Pos(14))),
                 outputs: vec![output],

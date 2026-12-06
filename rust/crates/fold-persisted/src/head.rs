@@ -445,7 +445,7 @@ mod tests {
             trie_key: Some(TrieKey::l0(Pos(hi)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
+        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::position::Lsn(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
             drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
     }
@@ -646,7 +646,7 @@ mod tests {
             trie_key: Some(TrieKey::l0(Pos(20)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: Pos(4), inputs: vec![flushed_docs()], tail: None,
+        let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::position::Lsn(4), inputs: vec![flushed_docs()], tail: None,
             outputs: vec![output], drop_markers_below: None, absorbs_erase: Some(Pos(5)), horizon: None };
         (CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()), key)
     }

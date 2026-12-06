@@ -49,7 +49,7 @@ pub async fn rewrite(
     }
     let publication = Publication {
         table_oid: catalog.table_catalog().require_entry(table)?.oid,
-        base,
+        base: rtdb_value::position::Lsn(base.0),
         inputs: files.to_vec(),
         tail: None,
         outputs: outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,

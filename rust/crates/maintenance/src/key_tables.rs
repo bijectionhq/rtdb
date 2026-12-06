@@ -64,7 +64,7 @@ impl SegmentCompactor {
         }
         let publication = Publication {
             table_oid: entry.oid,
-            base: job.base,
+            base: rtdb_value::position::Lsn(job.base.0),
             inputs: job.names().collect(),
             tail: None,
             outputs: files.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?,

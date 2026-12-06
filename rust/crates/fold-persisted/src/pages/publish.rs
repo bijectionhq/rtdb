@@ -7,7 +7,7 @@ use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
 use crate::table_catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::{Lsn, Pos}}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
 use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan, input_available, output_excludes_revoked_group, revocation_carried, revocation_witness_covers_input};
 use super::Revocation;
@@ -186,7 +186,8 @@ impl TableCat {
         let retiring = record.retirements().iter()
             .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))));
         if fresh.is_empty() && !retiring { return Decision::AlreadyApplied; }
-        if at <= record.publication().base { return Decision::BaseNotBeforePublication; }
+        // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
+        if Lsn(at.0) <= record.publication().base { return Decision::BaseNotBeforePublication; }
         let witness = record.ordered_index_erase();
         if let Some(witness) = witness
             && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase))
@@ -226,7 +227,7 @@ impl TableCat {
             return Decision::AlreadyApplied;
         }
         if p.inputs.is_empty() && p.tail.is_none() { return Decision::Empty; }
-        if at <= p.base { return Decision::BaseNotBeforePublication; }
+        if Lsn(at.0) <= p.base { return Decision::BaseNotBeforePublication; }
         if let Some(input) = p.inputs.iter().find(|input| {
             let covers_cuts = self.life_of(input).is_some_and(|life| {
                 let close = life.removed.map(|removed| removed.0);
@@ -424,11 +425,11 @@ mod tests {
     }
     const TABLE: u32 = 1;
     fn flush(lo: u64, hi: u64, out: u64) -> Publication {
-        Publication { table_oid: TABLE, base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))), outputs: vec![object(out)],
+        Publication { table_oid: TABLE, base: Lsn(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))), outputs: vec![object(out)],
             drop_markers_below: None, absorbs_erase: None, horizon: None }
     }
     fn compact(base: u64, inputs: &[u64], out: u64) -> Publication {
-        Publication { table_oid: TABLE, base: Pos(base), inputs: inputs.iter().map(|seq| name(*seq)).collect(), tail: None,
+        Publication { table_oid: TABLE, base: Lsn(base), inputs: inputs.iter().map(|seq| name(*seq)).collect(), tail: None,
             outputs: vec![object(out)], drop_markers_below: None, absorbs_erase: None, horizon: None }
     }
 

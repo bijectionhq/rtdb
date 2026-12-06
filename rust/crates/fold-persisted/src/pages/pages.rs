@@ -948,7 +948,7 @@ mod tests {
     fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent { flush_of(oid(&table()), lo, hi, out) }
     /// [`flush`] into the table `table_oid` names.
     fn flush_of(table_oid: u32, lo: u64, hi: u64, out: u64) -> CatalogEvent {
-        let publication = Publication { table_oid, base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
+        let publication = Publication { table_oid, base: Lsn(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
             outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
     }
@@ -961,7 +961,7 @@ mod tests {
             .step(Pos(7), &flush(5, 6, 2)).unwrap();
         let compact = |base, inputs: &[u64], out, horizon| {
             let publication = Publication {
-                table_oid: oid(&table()), base: Pos(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
+                table_oid: oid(&table()), base: Lsn(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
                 tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon,
             };
             PublishRecord::new(&publication, vec![l0(out)]).unwrap()
@@ -998,7 +998,7 @@ mod tests {
             _ => panic!("Invalid catalog fixture position {at}"),
         };
         let publication = Publication {
-            table_oid: oid(&table()), base: Pos(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
+            table_oid: oid(&table()), base: Lsn(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
             outputs: outputs.iter().copied().map(output).collect(), tail: tail.map(|(lo, hi)| (Pos(lo), Pos(hi))),
             drop_markers_below: prune.map(Pos), absorbs_erase: witness.map(Pos), horizon: None,
         };
@@ -1192,7 +1192,7 @@ mod tests {
     async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-        let publish = |sequence: u64, base: Pos, tail, inputs| {
+        let publish = |sequence: u64, base: Lsn, tail, inputs| {
             let mut file = l0(sequence);
             let metadata = output(sequence + 1_000);
             file.metadata = Some(publication::PhysicalObject { sealed: None,
@@ -1207,8 +1207,8 @@ mod tests {
             };
             CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
         };
-        let first = empty.step(Pos(2), &publish(100, Pos(1), Some((Pos(0), Pos(1))), vec![])).unwrap();
-        let replaced = first.step(Pos(3), &publish(101, Pos(2), None, vec![output(100).name])).unwrap();
+        let first = empty.step(Pos(2), &publish(100, Lsn(1), Some((Pos(0), Pos(1))), vec![])).unwrap();
+        let replaced = first.step(Pos(3), &publish(101, Lsn(2), None, vec![output(100).name])).unwrap();
         for (delta, sequence) in [
             (first.write_delta(&empty, Lsn(1)).unwrap(), 100),
             (replaced.write_delta(&first, Lsn(2)).unwrap(), 101),
@@ -1311,7 +1311,7 @@ mod tests {
         let live_table = TableRef::new("public", "still_live");
         let live = Publication {
             table_oid: oid(&live_table),
-            base: Pos(1),
+            base: Lsn(1),
             inputs: vec![],
             tail: Some((Pos(0), Pos(1))),
             outputs: vec![output(200)],
@@ -1355,7 +1355,7 @@ mod tests {
 
     /// [`flush_of`] of a file whose summary records `custody`, or no summary for `None`.
     fn flush_indexed(table: &str, lo: u64, hi: u64, out: u64, custody: Option<CustodyIndex>) -> CatalogEvent {
-        let publication = Publication { table_oid: oid(&TableRef::new("public", table)), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
+        let publication = Publication { table_oid: oid(&TableRef::new("public", table)), base: Lsn(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
             outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let file = publication::File { summary: custody.map(|custody| publication::Summary::default().with_custody(&custody)), ..l0(out) };
         CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
@@ -1380,7 +1380,7 @@ mod tests {
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(holding(&installed, [5; 16]), BTreeSet::from([docs.clone(), archive.clone()]), "the index is read from the top page alone");
 
-        let compaction = Publication { table_oid: oid(&docs), base: Pos(5), inputs: vec![output(100).name, output(101).name], tail: None,
+        let compaction = Publication { table_oid: oid(&docs), base: Lsn(5), inputs: vec![output(100).name, output(101).name], tail: None,
             outputs: vec![output(104)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let file = publication::File { summary: Some(publication::Summary::default().with_custody(&CustodyIndex::of([[7; 16]]))), ..l0(104) };
         let rewritten = catalog.step(Pos(6), &CatalogEvent::Publish(rtdb_format::PublishRecord::new(&compaction, vec![file]).unwrap())).unwrap();
@@ -1391,7 +1391,7 @@ mod tests {
     /// A rewrite, planned at `base` with filter set `filtered`, of `input` in `table` into `out`, whose summary records
     /// `custody`.
     fn rewrite_indexed(table: &str, base: u64, input: u64, out: u64, custody: Option<CustodyIndex>, filtered: &[CustodyGroup]) -> CatalogEvent {
-        let publication = Publication { table_oid: oid(&TableRef::new("public", table)), base: Pos(base), inputs: vec![output(input).name],
+        let publication = Publication { table_oid: oid(&TableRef::new("public", table)), base: Lsn(base), inputs: vec![output(input).name],
             tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let file = publication::File { summary: custody.map(|custody| publication::Summary::default().with_custody(&custody)), ..l0(out) };
         let record = rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap();
@@ -1622,7 +1622,7 @@ mod tests {
             .step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
             .step(Pos(4), &flush(1, 3, 101)).unwrap();
         let first_root = written(&first, &empty, &store).await;
-        let compaction = Publication { table_oid: oid(&table()), base: Pos(4), inputs: vec![output(100).name, output(101).name], tail: None,
+        let compaction = Publication { table_oid: oid(&table()), base: Lsn(4), inputs: vec![output(100).name, output(101).name], tail: None,
             outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let second = first.step(Pos(5), &CatalogEvent::Publish(rtdb_format::PublishRecord::new(&compaction, vec![l0(102)]).unwrap())).unwrap();
         let second_root = written(&second, &first, &store).await;

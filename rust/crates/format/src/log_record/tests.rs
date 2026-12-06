@@ -161,7 +161,7 @@ fn name(seq: u64) -> kernel::ObjectName {
 fn publication() -> kernel::Publication {
     kernel::Publication {
         table_oid: 1,
-        base: Pos(3),
+        base: rtdb_value::position::Lsn(3),
         inputs: vec![],
         tail: Some((Pos(3), Pos(8))),
         outputs: vec![ObjectRef { name: name(4), digest: [5; 32] }],

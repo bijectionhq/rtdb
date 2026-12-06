@@ -258,12 +258,17 @@ pub struct ObjectRef {
 pub struct Publication {
     /// The oid the database's table registry gave the table: a publication is a log record, which names no table.
     pub table_oid: u32,
-    pub base: Pos,
+    /// The catalog position the job was planned at: the log position of the record the planning catalog had folded
+    /// through, which the catalog compares with its own fold positions (SHARD-v1 §11 F1, engine audit A8).
+    pub base: Lsn,
     pub inputs: Vec<ObjectName>,
-    pub tail: Option<(Pos, Pos)>,
+    /// The versions `(lo, hi]` of the live rows a flush publishes.
+    pub tail: Option<(Version, Version)>,
     pub outputs: Vec<ObjectRef>,
-    pub drop_markers_below: Option<Pos>,
-    pub absorbs_erase: Option<Pos>,
+    /// The version below which the publication closes the table's markers.
+    pub drop_markers_below: Option<Version>,
+    /// The version of the erase transaction the outputs absorb.
+    pub absorbs_erase: Option<Version>,
     /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
     pub horizon: Option<Timestamp>,
 }

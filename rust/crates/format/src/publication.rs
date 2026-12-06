@@ -1,6 +1,6 @@
 use prost::Message;
 use crate::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
+use {rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, position::{Lsn, Pos}}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
 use sha2::{Digest as _, Sha256};
 
 use crate::log::proto::{self, publication};
@@ -494,7 +494,7 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
         }).transpose()?;
         Ok(Self {
             table_oid,
-            base: Pos(wire.base.ok_or_else(|| missing("publication base"))?),
+            base: Lsn(wire.base.ok_or_else(|| missing("publication base"))?),
             inputs: wire.inputs.iter().cloned().map(kernel::ObjectName::try_from).collect::<Result<_>>()?,
             tail,
             outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
@@ -600,7 +600,7 @@ mod tests {
     fn kernel_publication() -> kernel::Publication {
         kernel::Publication {
             table_oid: 7,
-            base: Pos(4),
+            base: Lsn(4),
             inputs: vec![name(1), name(2)],
             tail: Some((Pos(4), Pos(9))),
             outputs: outputs().iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),

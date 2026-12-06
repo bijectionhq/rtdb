@@ -127,7 +127,8 @@ pub async fn flush_cut(
         .await?;
         let publication = Publication {
             table_oid,
-            base: through,
+            // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
+            base: rtdb_value::position::Lsn(through.0),
             inputs: Vec::new(),
             tail: Some((flushed, through)),
             outputs: vec![ObjectRef::try_from(&file)?],
