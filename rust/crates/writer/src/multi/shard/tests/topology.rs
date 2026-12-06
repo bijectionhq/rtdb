@@ -330,3 +330,32 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     assert!(later > bound.through.0);
     assert!(two.globals_through() >= bound.through, "a shard applies the Restored before its next version (V6)");
 }
+
+#[tokio::test]
+async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_past_two_u() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let ledger = TrimLedger::new(1, rtdb_value::position::Lsn(3));
+    let gate = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, ledger));
+    let port = Arc::clone(&gate) as Arc<dyn ShardPort>;
+    let mut one = ShardWriter::open(ShardWriterParts { port: Arc::clone(&port), ..parts(&database, ShardId(1), 1) }).await.unwrap();
+    let mut two = ShardWriter::open(ShardWriterParts { port, ..parts(&database, ShardId(2), 1) }).await.unwrap();
+
+    let first = ok(one.transact(&[delete(b"a", ONE)]).await);
+    assert_eq!(gate.ledger().laggard(), Some(ShardId(1)));
+    assert_eq!(gate.ledger().must_flush(), vec![ShardId(1)], "a shard whose own frames exceed U is flushed");
+    let refused = two.transact(&[delete(b"b", TWO)]).await;
+    assert_eq!(refused[0].as_ref().unwrap_err().code, rtdb_value::error::OverloadCause::UnpublishedBytes.code(),
+        "past 2U a shard other than the laggard is refused");
+    let again = ok(one.transact(&[delete(b"c", ONE)]).await);
+    assert!(again > first, "the laggard is admitted so its flush can land");
+    assert!(database.home.complete_through(ShardId(2), Version(again)), "the refused frame's version is a hole");
+
+    let roots = gate.enforce(&RootAt, std::slice::from_mut(&mut one)).await.unwrap();
+    assert_eq!(roots.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
+    let mut ledger = gate.ledger();
+    assert_eq!(ledger.trim(), ledger.replay_start(ShardId(1)), "the flushed laggard counts as the log tail");
+    assert_eq!(ledger.above(), 0);
+    ok(two.transact(&[delete(b"b", TWO)]).await);
+}

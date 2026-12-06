@@ -10,6 +10,7 @@
 //!   places to a new shard, a merge ([`merge_into_home`]) gives them back, and a park merges every shard into home
 //!   first ([`merge_for_park`]). A fork is taken from every shard's root and born at one shard ([`roots_for_fork`],
 //!   [`child_catalog`]), and a restore is home's global `Restored` ([`restore`]).
+//! - Home's shared log is trimmed below every shard's replay start, and a [`TrimGate`] keeps it within `2U` above it.
 //!
 //! - [`ShardRuntime`] is the runtime of a database configured with more than one shard (`MultiOptions::shards`):
 //!   `MultiDatabase::shard_runtime` hands its seated log to home over a [`SegmentHomeLog`].
@@ -37,7 +38,7 @@ pub use port::{
     Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale,
 };
-pub use flush::ShardFlush;
+pub use flush::{ShardFlush, TrimGate, TrimLedger};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use runtime::ShardRuntime;
 pub use park::{merge_for_park, wake_stream};
