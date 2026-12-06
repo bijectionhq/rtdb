@@ -3,17 +3,18 @@
 
 use std::collections::BTreeMap;
 
+use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
 use rtdb_value::position::Version;
 
 use super::harness::{self, Bugs, Config, Faults, Run};
-use super::history::{Ack, History};
+use super::history::{Ack, Body, History, LogRecord};
 use super::laws;
 use super::matrix::Topology;
 use super::placement::{Owner, Placement, Span, Unit};
 use super::rng::Rng;
-use super::workload::{Key, Shape, TxnId, tables};
+use super::workload::{Key, Op, Shape, Txn, TxnId, tables};
 
 fn checked(run: &Run, topology: &str) {
     if let Err(violation) = run.check() {
@@ -198,4 +199,56 @@ fn a_topology_at_n1_draws_no_split_and_places_everything_at_home() {
     assert_eq!(topology.splits, 0);
     assert_eq!(topology.placement(1), Placement::single(1));
     assert_eq!(Topology::new(4, 3).splits, super::matrix::SPLITS);
+}
+
+/// A transaction frame of `shard` at log position `lsn` and `version`, granted at `time`.
+fn frame(lsn: u64, version: u64, shard: u32, time: i64) -> LogRecord {
+    let body = Body::Tx {
+        shard: ShardId(shard), epoch: 1, home_epoch: 1, time, txn: Txn { id: TxnId(version), anchor: Place::Home, ops: Vec::new() },
+    };
+    let lsn = Lsn(lsn);
+    let header = LogRecord::header_for(lsn, Version(version), &body).unwrap();
+    LogRecord { lsn, header, body, step: 0 }
+}
+
+#[test]
+fn v1_takes_the_streams_in_arrival_order_and_refuses_only_a_stream_s_own_regression() {
+    // Shard 1's version 5 lands before shard 2's version 4: arrival order across streams, at a signed offset of −1.
+    let arrival = History { log: vec![frame(4, 5, 1, 50), frame(5, 4, 2, 40)], ..History::default() };
+    laws::v1_one_line(&arrival).expect("another stream's later version never bounds a frame");
+    assert!(arrival.log[1].coordinates().unwrap().offset < 0, "the frame lands above its version");
+    let regressed = History { log: vec![frame(4, 5, 1, 50), frame(5, 3, 1, 30)], ..History::default() };
+    assert_eq!(laws::v1_one_line(&regressed).unwrap_err().law, "V1", "a stream's own versions only rise");
+}
+
+#[test]
+fn at_n_above_1_some_frame_lands_after_a_later_version_of_another_stream() {
+    let inverted = (1..=16).any(|seed| {
+        let run = harness::run(&Config::new(4, seed));
+        checked(&run, &format!("N = 4, seed {seed}"));
+        run.history.log.iter().any(|record| record.coordinates().unwrap().offset < 0)
+    });
+    assert!(inverted, "home appends in arrival order, so some frame carries a negative offset");
+}
+
+#[test]
+fn a_history_s_seated_home_epochs_must_rise_and_cover_every_frame() {
+    let unsealed = History { log: vec![frame(1, 1, 0, 10)], ..History::default() };
+    assert_eq!(laws::v9_epochs(&unsealed).unwrap_err().law, "V9", "no home epoch is current before a seal");
+    let seated = History { seals: vec![(Lsn(1), 1)], ..unsealed.clone() };
+    laws::v9_epochs(&seated).expect("home's frame under the home epoch seated at its position");
+    let lowered = History { seals: vec![(Lsn(1), 2), (Lsn(1), 1)], ..unsealed };
+    assert_eq!(laws::v9_epochs(&lowered).unwrap_err().law, "V9", "a later seat must raise the home epoch");
+}
+
+#[test]
+fn a_toggle_puts_an_absent_row_and_deletes_a_present_one() {
+    let [settings, ..] = <[_; 3]>::try_from(tables()).unwrap();
+    let key = Key::of(&settings, 1, 1);
+    let txn = Txn { id: TxnId(0), anchor: key.place, ops: vec![Op::Toggle { key }] };
+    let mut rows = BTreeMap::new();
+    assert_eq!(super::workload::execute(&txn, &mut rows), vec![Some(1)]);
+    assert_eq!(rows.get(&key), Some(&1));
+    assert_eq!(super::workload::execute(&txn, &mut rows), vec![Some(0)]);
+    assert!(rows.is_empty());
 }

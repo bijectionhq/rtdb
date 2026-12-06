@@ -47,18 +47,21 @@ impl Key {
     }
 }
 
-/// One write. `Add` reads the row, so the order of transactions on a row decides the answers.
+/// One write. `Add` and `Toggle` read the row, so the order of transactions on a row decides the answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     Put { key: Key, value: i64 },
     Add { key: Key, delta: i64 },
     Delete { key: Key },
+    /// Puts the row at 1 when it is absent and deletes it otherwise, answering 1 or 0: what the runtime runs as a
+    /// transaction guarded on the row's absence, with a delete as its `otherwise`.
+    Toggle { key: Key },
 }
 
 impl Op {
     pub fn key(self) -> Key {
         match self {
-            Self::Put { key, .. } | Self::Add { key, .. } | Self::Delete { key } => key,
+            Self::Put { key, .. } | Self::Add { key, .. } | Self::Delete { key } | Self::Toggle { key } => key,
         }
     }
 }
@@ -174,6 +177,11 @@ pub fn execute(txn: &Txn, rows: &mut impl Rows) -> Results {
             rows.set(key, None);
             old
         }
+        Op::Toggle { key } => {
+            let present = rows.get(&key).is_some();
+            rows.set(key, if present { None } else { Some(1) });
+            Some(if present { 0 } else { 1 })
+        }
     }).collect()
 }
 
@@ -210,5 +218,17 @@ pub fn generate(shape: Shape, rng: &mut Rng) -> Vec<Txn> {
         }).collect::<Vec<_>>();
         let anchor = ops[0].key().place;
         Txn { id: TxnId(index), anchor, ops }
+    }).collect()
+}
+
+/// `shape.transactions` transactions of one `Toggle` each, on a row of one place of one table, drawn from `rng`: the
+/// workload the runtime recorder runs, since one guarded transaction toggles one row (`shape.max_ops` is not read).
+pub fn generate_toggles(shape: Shape, rng: &mut Rng) -> Vec<Txn> {
+    let tables = tables();
+    (0..shape.transactions as u64).map(|index| {
+        let table = &tables[rng.index(tables.len())];
+        let locality = rng.below(shape.localities.max(1) as u64) as i64;
+        let key = Key::of(table, locality, rng.below(shape.rows.max(1) as u64) as i64);
+        Txn { id: TxnId(index), anchor: key.place, ops: vec![Op::Toggle { key }] }
     }).collect()
 }

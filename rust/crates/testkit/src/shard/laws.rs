@@ -113,46 +113,60 @@ pub fn v1_one_line(history: &History) -> Checked {
     Ok(())
 }
 
-/// V9: in log order, every transaction frame names its shard's current epoch and the current home epoch, both read
-/// back from its header; home's own frames are on home's stream under the home epoch.
+/// V9: in log order, every frame of a shard's stream names its shard's current epoch and the current home epoch, both
+/// read back from its header; home's own frames are on home's stream under the home epoch. A home epoch is taken by a
+/// home seal in the log, or seated outside it from a log position ([`History::seals`]).
 pub fn v9_epochs(history: &History) -> Checked {
     let mut home_epoch = None;
     let mut epochs: BTreeMap<ShardId, u64> = BTreeMap::new();
+    let mut seals = history.seals.iter().peekable();
     for record in &history.log {
+        while let Some(&&(at, epoch)) = seals.peek() {
+            if at > record.lsn { break; }
+            seat(epoch, at.0, &mut home_epoch, &mut epochs)?;
+            seals.next();
+        }
         let coordinates = record.coordinates()
             .map_err(|error| Violation::new("F2", format!("the header at log position {} does not decode: {error}", record.lsn.0)))?;
-        match &record.body {
+        let (shard, epoch, frame_home_epoch) = match &record.body {
             Body::Seal { home_epoch: epoch } => {
-                if home_epoch.is_some_and(|current| *epoch <= current) {
-                    return Err(Violation::new("V9", format!("a home seal at log position {} does not raise the home epoch", record.lsn.0)));
-                }
-                home_epoch = Some(*epoch);
-                epochs.insert(ShardId::HOME, *epoch);
+                seat(*epoch, record.lsn.0, &mut home_epoch, &mut epochs)?;
+                continue;
             }
             Body::Place { owner, .. } => {
                 if owner.shard != ShardId::HOME { epochs.insert(owner.shard, owner.epoch); }
+                continue;
             }
-            Body::Tx { shard, epoch, home_epoch: frame_home_epoch, .. } => {
-                let Some(current_home) = home_epoch else {
-                    return Err(Violation::new("V9", format!("a frame at log position {} precedes every home seal", record.lsn.0)));
-                };
-                let (header_shard, header_epoch, header_home) = match coordinates.stream {
-                    FrameStream::Home => (ShardId::HOME, current_home, current_home),
-                    FrameStream::Shard { shard, epoch, home_epoch } => (ShardId(shard.get()), epoch, home_epoch),
-                };
-                if header_shard != *shard || (header_shard != ShardId::HOME && (header_epoch, header_home) != (*epoch, *frame_home_epoch)) {
-                    return Err(Violation::new("F2", format!("the header at log position {} names another stream than its frame", record.lsn.0)));
-                }
-                let current = epochs.get(shard).copied();
-                if *frame_home_epoch != current_home || Some(*epoch) != current {
-                    return Err(Violation::new("V9", format!(
-                        "shard {} appended at log position {} under (epoch {}, home epoch {}) while (epoch {:?}, home epoch {}) was current",
-                        shard.0, record.lsn.0, epoch, frame_home_epoch, current, current_home,
-                    )));
-                }
-            }
+            Body::Tx { shard, epoch, home_epoch, .. } | Body::Marker { shard, epoch, home_epoch } => (*shard, *epoch, *home_epoch),
+        };
+        let Some(current_home) = home_epoch else {
+            return Err(Violation::new("V9", format!("a frame at log position {} precedes every home seal", record.lsn.0)));
+        };
+        let (header_shard, header_epoch, header_home) = match coordinates.stream {
+            FrameStream::Home => (ShardId::HOME, current_home, current_home),
+            FrameStream::Shard { shard, epoch, home_epoch } => (ShardId(shard.get()), epoch, home_epoch),
+        };
+        if header_shard != shard || (header_shard != ShardId::HOME && (header_epoch, header_home) != (epoch, frame_home_epoch)) {
+            return Err(Violation::new("F2", format!("the header at log position {} names another stream than its frame", record.lsn.0)));
+        }
+        let current = epochs.get(&shard).copied();
+        if frame_home_epoch != current_home || Some(epoch) != current {
+            return Err(Violation::new("V9", format!(
+                "shard {} appended at log position {} under (epoch {}, home epoch {}) while (epoch {:?}, home epoch {}) was current",
+                shard.0, record.lsn.0, epoch, frame_home_epoch, current, current_home,
+            )));
         }
     }
+    Ok(())
+}
+
+/// A home seal of `epoch` at log position `lsn`: it must raise the home epoch, and home's places carry it from here.
+fn seat(epoch: u64, lsn: u64, home_epoch: &mut Option<u64>, epochs: &mut BTreeMap<ShardId, u64>) -> Checked {
+    if home_epoch.is_some_and(|current| epoch <= current) {
+        return Err(Violation::new("V9", format!("a home seal at log position {lsn} does not raise the home epoch")));
+    }
+    *home_epoch = Some(epoch);
+    epochs.insert(ShardId::HOME, epoch);
     Ok(())
 }
 
@@ -166,8 +180,10 @@ pub fn v3_one_owner(history: &History) -> Checked {
     let mut placement = Placement::single(0);
     for (at, record) in ordered {
         match &record.body {
-            Body::Seal { .. } => {}
-            Body::Place { span, owner } => placement.assign(*span, *owner),
+            Body::Seal { .. } | Body::Marker { .. } => {}
+            Body::Place { spans, owner } => {
+                for span in spans { placement.assign(*span, *owner); }
+            }
             Body::Tx { shard, txn, .. } => {
                 let owner = placement.owner(txn.anchor).shard;
                 if owner != *shard {

@@ -31,10 +31,14 @@ pub struct LogRecord {
 pub enum Body {
     /// A home writer took the log under `home_epoch` (its seal).
     Seal { home_epoch: u64 },
-    /// A global record (V6): from this record's version, `span` belongs to `owner`.
-    Place { span: Span, owner: Owner },
+    /// A global record (V6): from this record's version, every span of `spans` belongs to `owner`.
+    Place { spans: Vec<Span>, owner: Owner },
     /// A shard's transaction, granted at the frame's version and `time` under `(epoch, home_epoch)`.
     Tx { shard: ShardId, epoch: u64, home_epoch: u64, time: i64, txn: Txn },
+    /// A frame of `shard`'s stream under `(epoch, home_epoch)` that holds no transaction of the workload: an `Adopted`,
+    /// say, or another global record than a `Place`. It takes its stream's next version (V1) under current epochs
+    /// (V9), and folds nothing.
+    Marker { shard: ShardId, epoch: u64, home_epoch: u64 },
 }
 
 impl LogRecord {
@@ -52,8 +56,19 @@ impl LogRecord {
     pub fn stream(&self) -> ShardId {
         match &self.body {
             Body::Seal { .. } | Body::Place { .. } => ShardId::HOME,
-            Body::Tx { shard, .. } => *shard,
+            Body::Tx { shard, .. } | Body::Marker { shard, .. } => *shard,
         }
+    }
+
+    /// A record of the runtime's log at `lsn`, under the coordinates its frame was appended with, which it keeps as an
+    /// encoded v3 header like every record the harness writes.
+    pub fn appended(lsn: Lsn, coordinates: FrameCoordinates, body: Body, step: u64) -> Result<Self> {
+        let (kind, recorded_micros) = match &body {
+            Body::Tx { time, .. } => (FrameKind::Batch, *time),
+            Body::Seal { .. } | Body::Place { .. } | Body::Marker { .. } => (FrameKind::Control, 0),
+        };
+        let header = FrameHeader { recorded_micros, kind, coordinates, digest: [0; 32], birth: None }.encode()?;
+        Ok(Self { lsn, header, body, step })
     }
 
     /// The header a record at `lsn` with `version` carries: home's stream for home's records, the shard's with its
@@ -65,18 +80,21 @@ impl LogRecord {
         ))?;
         let (kind, recorded_micros, stream) = match body {
             Body::Seal { .. } | Body::Place { .. } => (FrameKind::Control, 0, FrameStream::Home),
-            Body::Tx { shard, epoch, home_epoch, time, .. } => {
-                let stream = match std::num::NonZeroU32::new(shard.0) {
-                    None => FrameStream::Home,
-                    Some(shard) => FrameStream::Shard { shard, epoch: *epoch, home_epoch: *home_epoch },
-                };
-                (FrameKind::Batch, *time, stream)
-            }
+            Body::Tx { shard, epoch, home_epoch, time, .. } => (FrameKind::Batch, *time, shard_stream(*shard, *epoch, *home_epoch)),
+            Body::Marker { shard, epoch, home_epoch } => (FrameKind::Control, 0, shard_stream(*shard, *epoch, *home_epoch)),
         };
         let header = FrameHeader {
             recorded_micros, kind, coordinates: FrameCoordinates { stream, offset, ordinal: 0 }, digest: [0; 32], birth: None,
         };
         header.encode()
+    }
+}
+
+/// Home's stream for home, the shard's with its epochs otherwise.
+fn shard_stream(shard: ShardId, epoch: u64, home_epoch: u64) -> FrameStream {
+    match std::num::NonZeroU32::new(shard.0) {
+        None => FrameStream::Home,
+        Some(shard) => FrameStream::Shard { shard, epoch, home_epoch },
     }
 }
 
@@ -111,6 +129,10 @@ pub struct Applied {
 pub struct History {
     pub shards: u32,
     pub log: Vec<LogRecord>,
+    /// The home epochs seated outside the log, each from the log position it was seated at, in order: the runtime's
+    /// home writer takes its epoch from Logkeeper's seal rather than by a record of its log, where the harness writes
+    /// a [`Body::Seal`].
+    pub seals: Vec<(Lsn, u64)>,
     /// The step each transaction was first submitted at.
     pub submitted: BTreeMap<TxnId, u64>,
     pub acks: Vec<Ack>,

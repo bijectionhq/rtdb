@@ -229,8 +229,10 @@ struct Frame {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
     Landed,
-    /// `stale` when the shard's own epoch is no longer current: it is fenced.
-    Refused { stale: bool },
+    /// Home's definite `Stale`, which appended nothing: the shard re-admits the work, unless `fenced`, when the
+    /// refusal named an epoch that is no longer current and the shard stops (`rtdb_writer::shard::ShardWriter` learns
+    /// the same by catching up).
+    Refused { fenced: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -392,7 +394,7 @@ impl Harness {
         harness.append_control(Body::Seal { home_epoch });
         // The initial placement is global records of home's stream: none at N = 1.
         for &(span, owner) in target.spans() {
-            if owner.shard != ShardId::HOME { harness.append_control(Body::Place { span, owner }); }
+            if owner.shard != ShardId::HOME { harness.append_control(Body::Place { spans: vec![span], owner }); }
         }
         let seen = harness.log.len();
         harness.processes = (0..config.shards).map(|id| {
@@ -426,15 +428,20 @@ impl Harness {
     fn append_control(&mut self, body: Body) -> Version {
         let version = self.next_version();
         self.home.last = version;
-        if let Body::Place { span, owner } = &body { self.home.placement.assign(*span, *owner); }
+        if let Body::Place { spans, owner } = &body {
+            for span in spans { self.home.placement.assign(*span, *owner); }
+        }
         self.push(version, body).expect("a control record's version is at least its log position");
         version
     }
 
     fn places_after(&self, seen: usize) -> Vec<(Version, Span, Owner)> {
-        self.log.iter().skip(seen).filter_map(|record| match record.body {
-            Body::Place { span, owner } => Some((record.version().expect("the harness writes decodable headers"), span, owner)),
-            _ => None,
+        self.log.iter().skip(seen).flat_map(|record| match &record.body {
+            Body::Place { spans, owner } => {
+                let version = record.version().expect("the harness writes decodable headers");
+                spans.iter().map(|span| (version, *span, *owner)).collect()
+            }
+            _ => Vec::new(),
         }).collect()
     }
 
@@ -473,16 +480,16 @@ impl Harness {
         if !self.config.bugs.skip_epoch_check {
             if current != Some(epoch) || home_epoch != self.home.epoch {
                 self.settle_grant(key, GrantState::Voided);
-                return Some(Outcome::Refused { stale: current != Some(epoch) });
+                return Some(Outcome::Refused { fenced: current != Some(epoch) });
             }
-            if state != Some(GrantState::Pending) { return Some(Outcome::Refused { stale: false }); }
+            if state != Some(GrantState::Pending) { return Some(Outcome::Refused { fenced: false }); }
         }
         // V1: above the last version of the frames' own stream; other streams do not bound them.
         let passed = self.log.iter().rev().find(|record| record.stream() == shard)
             .and_then(|record| record.version().ok()).unwrap_or(Version(0));
         if frames.first().is_some_and(|frame| frame.version <= passed) {
             self.settle_grant(key, GrantState::Voided);
-            return Some(Outcome::Refused { stale: false });
+            return Some(Outcome::Refused { fenced: false });
         }
         for frame in frames {
             let body = Body::Tx { shard, epoch, home_epoch, time: frame.time, txn: frame.txn };
@@ -699,7 +706,7 @@ impl Harness {
         if shard.inflight.as_ref().is_none_or(|inflight| inflight.first != first) { return; }
         match outcome {
             Outcome::Landed => self.commit(shard),
-            Outcome::Refused { stale } => self.abandon(shard, stale),
+            Outcome::Refused { fenced } => self.abandon(shard, fenced),
         }
     }
 
@@ -715,12 +722,12 @@ impl Harness {
         }
     }
 
-    /// The batch will never land: re-admit its work; a stale shard stops.
-    fn abandon(&mut self, shard: &mut Shard, stale: bool) {
+    /// The batch will never land: re-admit its work; a fenced shard stops.
+    fn abandon(&mut self, shard: &mut Shard, fenced: bool) {
         if let Some(inflight) = shard.inflight.take() {
             for txn in inflight.txns.into_iter().rev() { shard.queue.push_front(txn); }
         }
-        if stale { shard.fenced = true; }
+        if fenced { shard.fenced = true; }
     }
 
     fn acknowledge(&mut self, txn: TxnId, version: Version, results: Vec<Option<i64>>) {
@@ -783,7 +790,7 @@ impl Harness {
         if spans.is_empty() { return; }
         let mut through = self.home.last;
         for span in spans {
-            through = self.append_control(Body::Place { span, owner: Owner { shard, epoch } });
+            through = self.append_control(Body::Place { spans: vec![span], owner: Owner { shard, epoch } });
         }
         self.history.faults.push(format!("step {}: shard {} fenced to epoch {epoch}", self.step, shard.0));
         let pending = self.home.placement.units_of(shard).into_iter().map(|unit| (unit, through)).collect();
@@ -800,9 +807,11 @@ impl Harness {
         for record in &self.log {
             if let Ok(at) = record.version() { last = last.max(at); }
             match &record.body {
-                Body::Place { span, owner } => placement.assign(*span, *owner),
+                Body::Place { spans, owner } => {
+                    for span in spans { placement.assign(*span, *owner); }
+                }
                 Body::Tx { time: at, .. } => time = time.max(*at),
-                Body::Seal { .. } => {}
+                Body::Seal { .. } | Body::Marker { .. } => {}
             }
         }
         placement.set_home_epoch(epoch);
@@ -861,7 +870,7 @@ impl Harness {
         let at = span.start + 1 + (u64::from(cut) % (width - 1)) as u32;
         let Some((_, high)) = span.split(at) else { return };
         let Some(epoch) = self.home.placement.epoch(to) else { return };
-        let version = self.append_control(Body::Place { span: high, owner: Owner { shard: to, epoch } });
+        let version = self.append_control(Body::Place { spans: vec![high], owner: Owner { shard: to, epoch } });
         self.splits += 1;
         self.history.faults.push(format!("step {}: split {high:?} from shard {} to shard {} at version {}", self.step, from.0, to.0, version.0));
     }
