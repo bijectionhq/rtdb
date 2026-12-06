@@ -9,11 +9,11 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
-use rtdb_fold_persisted::{meta::place_effect, pages::{ShardRoot, exact_read_root}};
+use rtdb_fold_persisted::{meta::{KeptFork, RestoreRecord, place_effect}, pages::{ShardRoot, exact_read_root}};
 use rtdb_tx::{replay::StreamIndexes, transact::{Effect, TransactState, TransactionRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
 
-use super::port::{CommittedFrame, GlobalRecord, SHARD_UNSUPPORTED};
+use super::port::{CommittedFrame, GlobalRecord};
 use super::topology::{StreamTail, global_records};
 
 /// The code of the refusal of an exact read at a version below every root a shard has listed: an older root of roots
@@ -76,23 +76,46 @@ pub async fn exact_suffix(log: &dyn StreamTail, part: &ExactShard, v: Version) -
 
 /// Folds one shard's suffix into `state`, its state opened at the part's root: every transaction of its stream, and,
 /// interleaved by version, the global records it applies before any later version (V6): a `Place`, and metadata
-/// effects that address no table. Home's own frames fold whole. A `Restored` in the suffix is refused
-/// [`SHARD_UNSUPPORTED`]: an exact read past a restore starts from a root at or above it.
+/// effects that address no table. Home's own frames fold whole.
+///
+/// A `Restored` at or below `v` caps the read as the single-stream read is capped (SHARD-v1 §8 "Restore"): every batch
+/// of the stream in `(position, at)` reads as never written, so its rows are not folded, while its metadata effects
+/// that address no table are, so that the restore takes the definitions and custody back to the cap and keeps every
+/// revocation, as [`FoldMeta::restored`] keeps them. At the record itself the shard restores as its live writer does
+/// ([`HeadState::restored_shard`]): a root holding rows above the restored batch is restored in place under the cap,
+/// its live index still empty since every frame after the root was undone, and a shard whose head lies at or below the
+/// restored batch restores only its global replica. Every shard reads one restore list: home's global records.
+///
+/// [`FoldMeta::restored`]: rtdb_fold_persisted::meta::FoldMeta::restored
+/// [`HeadState::restored_shard`]: rtdb_fold_persisted::head::HeadState::restored_shard
 pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals: &[GlobalRecord], v: Version) -> Result<()> {
+    // Home's part carries the restores in its own frames; every other part in home's global records.
+    let undone: Vec<(u64, Version)> = frames.iter().map(|frame| (frame.version, &frame.record))
+        .chain(globals.iter().map(|global| (global.version, &global.record)))
+        .filter(|(version, _)| *version <= v)
+        .filter_map(|(version, record)| match record {
+            Record::Restored { position, .. } => Some((position.0, version)),
+            _ => None,
+        })
+        .collect();
+    let reads_unwritten = |version: Version| undone.iter().any(|(position, at)| *position < version.0 && version < *at);
     let mut globals = globals.iter().filter(|global| global.version <= v).peekable();
     for frame in frames.iter().filter(|frame| frame.version <= v) {
         while let Some(global) = globals.next_if(|global| global.version < frame.version) {
             fold_global(state, global)?;
+        }
+        if reads_unwritten(frame.version) {
+            fold_table_free_meta(state, &frame.record)?;
+            continue;
         }
         match &frame.record {
             Record::Tx { payload, .. } => { state.apply(frame.version.0, TransactionRecord::decode(payload)?)?; }
             // A timed write's terminal on the shard's own stream (SHARD-v1 §5).
             Record::Settle { tx } => { state.apply(frame.version.0, TransactionRecord::Settle { tx: tx.0 })?; }
             Record::Refuse { tx } => { state.apply(frame.version.0, TransactionRecord::Refuse { tx: tx.0 })?; }
-            Record::Shard(ShardRecord::Place { .. }) => {
+            Record::Shard(ShardRecord::Place { .. }) | Record::Restored { .. } => {
                 fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone() })?;
             }
-            Record::Restored { .. } => return Err(past_restore()),
             _ => {}
         }
     }
@@ -105,24 +128,32 @@ pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals:
 fn fold_global(state: &mut TransactState, global: &GlobalRecord) -> Result<()> {
     match &global.record {
         Record::Shard(ShardRecord::Place { places, shard, epoch }) => state.fold_control(place_effect(places, *shard, *epoch, global.version.0)),
-        Record::Restored { .. } => Err(past_restore()),
-        Record::Tx { payload, .. } => {
-            if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
-                let time = tx.receipt().system_time;
-                for effect in tx.effects() {
-                    if let Effect::Meta(change) = effect
-                        && change.addressed_table().is_none()
-                    {
-                        state.fold_global(change.clone(), time)?;
-                    }
-                }
-            }
-            Ok(())
+        Record::Restored { cap, position, at, root, kept, scope_change } => {
+            let restore = RestoreRecord {
+                position: position.0, cap: Timestamp(*cap), at: global.version.0, through: at.0, root: *root,
+                kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
+                scope_change: scope_change.clone(),
+            };
+            let restored = state.head().restored_shard(restore)?;
+            state.rebase(restored)
         }
-        _ => Ok(()),
+        record => fold_table_free_meta(state, record),
     }
 }
 
-fn past_restore() -> Anomaly {
-    Anomaly::unsupported(SHARD_UNSUPPORTED, "An exact read past a restore starts from a root at or above it")
+/// Folds the metadata effects of a transaction `record` that address no table (definitions, custody), stamped at the
+/// time the record took. Any other record folds nothing here.
+fn fold_table_free_meta(state: &mut TransactState, record: &Record) -> Result<()> {
+    let Record::Tx { payload, .. } = record else { return Ok(()) };
+    if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
+        let time = tx.receipt().system_time;
+        for effect in tx.effects() {
+            if let Effect::Meta(change) = effect
+                && change.addressed_table().is_none()
+            {
+                state.fold_global(change.clone(), time)?;
+            }
+        }
+    }
+    Ok(())
 }

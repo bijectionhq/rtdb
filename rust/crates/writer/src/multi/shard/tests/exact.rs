@@ -73,6 +73,40 @@ async fn an_exact_read_across_shards_starts_each_shard_at_a_root_below_the_versi
     assert_eq!(error.code, SHARD_EXACT_ROOT_MISSING, "a version below every root of the shard needs an older root of roots");
 }
 
+/// Shard 1's state at `v`, read exactly from an empty root plus its suffix in home's log.
+async fn shard_one_at(database: &Database, indexes: &StreamIndexes, v: Version) -> TransactState {
+    let plan = plan_exact(Version(0), &[root(ShardId(1), Version(0))], &BTreeSet::from([ShardId(1)]), indexes, v).unwrap();
+    let (frames, globals) = exact_suffix(&*database.log, &plan[0], v).await.unwrap();
+    let mut state = empty_state(database);
+    fold_exact(&mut state, &frames, &globals, v).unwrap();
+    state
+}
+
+#[tokio::test]
+async fn an_exact_read_across_a_restore_reads_the_shard_s_undone_batches_as_never_written() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let kept = version(&one.transact(&[delete(b"a1", ONE)]).await[0]);
+    let cap = one.head().cut().system_time;
+    let undone = version(&one.transact(&[delete(b"a2", ONE)]).await[0]);
+    // Home's global `Restored` back to shard 1's first batch; the shard writer itself never applies it here.
+    let restored = database.home.begin_global(Record::Restored {
+        cap: cap.0, position: Version(kept), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None,
+    }).unwrap().commit().await.unwrap().through;
+    assert!(kept < undone && undone < restored.0);
+
+    let mut indexes = StreamIndexes::default();
+    for (lsn, frame) in database.log.frames() {
+        indexes.push(lsn, &frame.coordinates).unwrap();
+    }
+    assert_eq!(shard_one_at(&database, &indexes, Version(undone)).await.cut().basis.position(), undone,
+        "below the restore its batch is read");
+    let past = shard_one_at(&database, &indexes, restored).await;
+    assert_eq!(past.cut().basis.position(), kept, "past the restore the batch in (position, at) reads as never written");
+    assert_eq!(past.head().meta.shard_placement().owner(ONE).shard, ShardId(1), "the placement survives the restore");
+}
+
 #[test]
 fn a_stream_index_gives_the_frames_between_two_versions_in_log_order() {
     let mut index = rtdb_tx::replay::StreamIndex::default();
