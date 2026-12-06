@@ -4,7 +4,7 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{Expr, Scan};
-use {rtdb_value::{id::{EntityId, Iid}, value::Value}, rtdb_keys::lineage::{RowIids, TableIids}};
+use {rtdb_value::{id::{EntityId, Iid, Place}, value::Value}, rtdb_keys::lineage::{RowIids, TableIids}};
 
 /// A scan's borrowed parameter cells for narrowing an identity lookup.
 pub trait IdentityParameters {
@@ -32,6 +32,16 @@ pub fn row_selection(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized
     let localities = selected_ids(scan, parameters, column)?;
     if ids.len().checked_mul(localities.len())? > SELECTION_LIMIT { return None; }
     ids.iter().flat_map(|id| localities.iter().map(move |locality| rows.of(id, Some(locality)))).collect()
+}
+
+/// The places a scan reads (SHARD-v1 §4, §7): `Home` for a home table, and for a placed table the place of each
+/// locality value a predicate on its locality column (`_id` for a table placed by id) selects. `None` where no
+/// predicate bounds the locality values, so the read touches every place.
+pub fn scan_places(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized), rows: &RowIids) -> Option<BTreeSet<Place>> {
+    let Some(column) = rows.class().column() else { return Some(BTreeSet::from([Place::Home])) };
+    let localities = selected_ids(scan, parameters, column)?;
+    if localities.len() > SELECTION_LIMIT { return None; }
+    Some(localities.iter().map(|locality| rows.place(locality)).collect())
 }
 
 /// The most values one array parameter, or one placed selection's pairs of `_id` and locality value, narrows a scan to.
@@ -196,6 +206,24 @@ mod tests {
             Some([iid(Value::I64(7)), iid(Value::I64(9))].into()));
         assert_eq!(select_any(vec![Value::Null]), Some(BTreeSet::new()));
         assert_eq!(select_any(vec![Value::F64(7.0)]), None);
+    }
+
+    #[test]
+    fn a_placed_scan_touches_the_places_of_the_locality_values_its_predicates_select() {
+        let tenant = Field { id: ColumnId(1), name: "tenant".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::Utf8) };
+        let table = rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, None, Default::default());
+        let iids = rtdb_testkit::keys::lineage_keys().table(&table.name.table);
+        let placed = RowIids::new(iids.clone(), rtdb_value::id::PlacementClass::PlaceBy { column: "tenant".into() });
+        let home = RowIids::new(iids, rtdb_value::id::PlacementClass::Home);
+        let scan = |predicates: Vec<Expr>| Scan { table: table.clone(), columns: vec![tenant.clone()], valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates,
+            nullness: Default::default(), };
+        let equals = |value: &str| Expr::binary(rtdb_plan::BinaryOp::Eq, tenant.expression(), Expr::Literal(Value::Utf8(value.into())));
+        let place = |value: &str| placed.place(&Value::Utf8(value.into()).entity_id().unwrap());
+        let either = Expr::binary(rtdb_plan::BinaryOp::Or, equals("a"), equals("b"));
+        assert_eq!(scan_places(&scan(vec![either]), &[] as &[Value], &placed), Some(BTreeSet::from([place("a"), place("b")])));
+        assert_eq!(scan_places(&scan(Vec::new()), &[] as &[Value], &placed), None, "an unbounded scan touches every place");
+        assert_eq!(scan_places(&scan(Vec::new()), &[] as &[Value], &home), Some(BTreeSet::from([Place::Home])));
     }
 
     #[test]

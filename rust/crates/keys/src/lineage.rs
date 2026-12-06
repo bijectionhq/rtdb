@@ -244,6 +244,9 @@ impl RowIids {
     /// whose rows' iids follow from `_id` alone.
     pub fn locality_column(&self) -> Option<&str> { self.class.column().filter(|column| *column != "_id") }
 
+    /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
+    pub fn place(&self, locality: &EntityId) -> Place { self.iids.key.place_of(&self.class, locality) }
+
     /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
     /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
     pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
