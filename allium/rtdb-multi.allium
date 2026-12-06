@@ -1676,7 +1676,7 @@ rule RankReadsBoundedRecords {
     -- Placement ranks live candidates in a bounded window in memory by rendezvous weighted by their reported admission headroom.
     -- The edge keys its candidate window by connection peer address.
     -- Lifecycle acts key their candidate window by database id or name.
-    -- Background owners and feed brokers use the unweighted rank.
+    -- Background owners and feed brokers use the unweighted rank, with feed brokers sharded by key interval and load, filtering Changes and Summary notices to each subscriber's registered intervals and per-database keys under byte admission.
     -- Names and routes address the first SHA-256 byte of the name before the name in their scoped keys.
     -- If S3 denies a register read, a scoped listing for that exact key must establish absence before the read reports it as missing.
     -- A node writes, beside its member record, two aliases pointing at it, `alias/<pool>/writer/<key digest>` and `alias/<pool>/node/<node>`, so a lookup by writer key or node id is two reads.

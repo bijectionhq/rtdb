@@ -87,8 +87,9 @@ Summary notices carry the changed feed keys, invalidate the root observation and
 A relay gap invalidates the affected root and prompts its listeners to catch up.
 Cached observations expire so later reads recover from missed notices.
 Acknowledged log appends signal the database and matching range watches directly.
-The pool membership ring locates the shard's relays.
-Each node opens one shared notification stream for a shard while it has watchers there.
+The pool membership ring locates each key interval's feed brokers and splits hot intervals across the ring by load.
+Each node opens one filtered notification stream per active broker interval, registers its feed-key intervals and held per-database keys with the broker, and receives only matching Changes and Summary keys.
+Feed brokers admit subscriber streams and registered filters against a byte budget rather than a fixed stream cap.
 
 The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
 

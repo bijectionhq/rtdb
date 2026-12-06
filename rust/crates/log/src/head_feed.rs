@@ -1572,7 +1572,8 @@ mod tests {
         #[derive(Default)]
         struct Relay(Mutex<Vec<(u8, BTreeSet<Vec<u8>>)>>);
         impl NoticeRelay for Relay {
-            fn interest(&self, _: &PoolId, _: u8, _: bool) {}
+            fn range_interest(&self, _: &PoolId, _: &FeedInterval, _: bool) {}
+            fn database_interest(&self, _: &PoolId, _: &[u8], _: u128, _: bool) {}
             fn publish_key(&self, _: &PoolId, _: u8, _: &[u8], _: u128, wake_ranges: bool) {
                 assert!(!wake_ranges);
             }

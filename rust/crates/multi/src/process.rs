@@ -330,7 +330,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     }
     let feed_notices = settings.logs.head_feed.as_ref().map(|feed| {
         rtdb_cell::feed_notices::PeerNotices::new(
-            pool.clone(), feed, Arc::clone(&membership), settings.identity.clone(), settings.runtime_clock,
+            pool.clone(), feed, Arc::clone(&membership), settings.identity.clone(), Arc::clone(&settings.memory),
+            settings.runtime_clock,
         )
     }).transpose()?;
     if let Some(notices) = feed_notices.clone() {

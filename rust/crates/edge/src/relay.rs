@@ -87,15 +87,17 @@ impl Handler for NodeHandler {
                     AnomalyCategory::Unavailable, "rtdb.multi/adapter-relay", "This member cannot relay Flight",
                 ))
             }
-            Request::WatchFeedShard { shard } => {
+            Request::WatchFeedInterval { interval, parent } => {
                 if let Some(notices) = &self.feed_notices {
-                    notices.watch_shard(&peer, shard, stream).await;
+                    notices.watch_interval(&peer, interval, parent, stream).await;
                     return;
                 }
                 no_feed_notifier()
             }
-            Request::WakeFeedShard { shard, notice } => self.feed_notices.as_ref()
-                .map_or_else(no_feed_notifier, |notices| notices.wake_shard(&peer, shard, notice)),
+            Request::WakeFeedInterval { interval, notice, confirmed } => self.feed_notices.as_ref()
+                .map_or_else(no_feed_notifier, |notices| notices.wake_interval(&peer, interval, notice, confirmed)),
+            Request::RenewFeedSplit { parent, split, hot } => self.feed_notices.as_ref()
+                .map_or_else(no_feed_notifier, |notices| notices.renew_split(&peer, parent, split, hot)),
             Request::TimerChanged { key, armed } => {
                 let cell = self.node.cell();
                 done(cell.registers().receive_timer_notice(cell.pool(), &key, armed))
