@@ -2,6 +2,8 @@ use logkeeper_contract::{Digest32, EndCause, Head, Lsn, Refusal, Versioned, Writ
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 
+pub mod row;
+
 pub fn valid_role(role: &str) -> bool {
     (1..=64).contains(&role.len())
         && role.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))

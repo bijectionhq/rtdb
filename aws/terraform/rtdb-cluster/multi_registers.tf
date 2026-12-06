@@ -19,6 +19,7 @@
 #   due/<pool>/shards              versioned timer shard map           that pool's nodes; CAS
 #   due/<pool>/summary/<shard>    next-due summaries and generation fences  that pool's nodes; CAS
 #   due/<pool>/by-db/<id>          pending timers for one subject      that pool's nodes; CAS, then delete by tag
+#   due/<pool>/row-deadlines/<db>  immutable row-deadline index pages  that pool's nodes; create-only
 #   deadline/<pool>/slots/<db>    armed deadline roles                 that pool's nodes; CAS, then delete on disposal
 #   deadline-receipt/<cell>/...   deadline edit receipts               the cell's nodes; create-only, then delete by tag
 #   source-watch/<pool>/...       source index, checkpoints and waits   that pool's nodes; CAS, then delete waits and their indexes
@@ -138,7 +139,7 @@ locals {
       local.multi_services ? ["quarantine/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : [],
       flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
       flatten([for pool in local.multi_pools : ["name/${pool}/v2/", "fork-disposition/${pool}/", "source-watch/${pool}/by-db/",
-        "due/${pool}/by-db/", "due/${pool}/summary/", "due/${pool}/queue/"]]),
+        "due/${pool}/by-db/", "due/${pool}/summary/", "due/${pool}/queue/", "due/${pool}/row-deadlines/"]]),
     )
     create = concat([local.multi_route_prefix, local.multi_named_prefix],
       [for pool in local.multi_pools : "fork-disposition/${pool}/"],
@@ -149,7 +150,7 @@ locals {
     delete = concat([local.multi_route_prefix, local.multi_named_prefix, "terminal/${local.multi_config.cell}/"],
       local.multi_disposal_prefixes, local.multi_control_root_feed_entries, local.multi_control_membership,
       flatten([for pool in local.multi_pools : ["name/${pool}/v2/", "fork-disposition/${pool}/", "deadline/${pool}/slots/",
-        "source-watch/${pool}/by-db/", "source-watch/${pool}/waiting/", "due/${pool}/by-db/", "due/${pool}/queue/"]]),
+        "source-watch/${pool}/by-db/", "source-watch/${pool}/waiting/", "due/${pool}/by-db/", "due/${pool}/queue/", "due/${pool}/row-deadlines/"]]),
     )
   }
 }

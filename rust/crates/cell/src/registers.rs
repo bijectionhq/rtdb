@@ -20,6 +20,7 @@
 //! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS; delete the empty index by tag |
 //! | `due/<pool>/shards` | Versioned timer shard topology | a node of that pool | CAS |
 //! | `due/<pool>/summary/<shard>` | The next deadline, invitations being published and the retired generation fence | a node of that pool | CAS |
+//! | `due/<pool>/row-deadlines/<db>/<shard>/<kind>/<digest>` | Immutable row-deadline index roots and pages | a node of that pool | create-only, then delete |
 //! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
 //! | `deadline/<pool>/slots/<db>` | Armed deadline roles and a pending change | a node of that pool | CAS |
 //! | `deadline-receipt/<cell>/<db>/<operation>` | A deadline edit receipt with its retry expiry | the cell's nodes | create only; delete by tag at expiry |

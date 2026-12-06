@@ -2270,6 +2270,20 @@ class ShellTests(unittest.TestCase):
             ("Self::Open(roots)", "Self::Frozen { through: *end, fired: None }"),
         )
 
+    def test_a_row_deadline_fire_cannot_remove_the_pending_slot_at_publication(self):
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "firing replaces the armed slot with the same event still pending",
+            "*slot = Slot::FiredPending(fired);",
+            ("self.0.remove(role);", ""),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "the fired slot is included in the prepared index roots",
+            "self.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await?",
+            ("self.stage_rows(roots, BTreeMap::from([(row.clone(), Slots::default())])).await?",),
+        )
+
     def test_row_prefix_feed_cannot_skip_or_reorder_custody_and_erase_masking(self):
         predicate = (
             "rtdb_fold_persisted::snapshot::hides_stored_event(masks, table, event)\n"

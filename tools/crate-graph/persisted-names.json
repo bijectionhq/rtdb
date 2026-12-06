@@ -1,5 +1,5 @@
 {
- "format_version": 179,
+ "format_version": 180,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -163,6 +163,7 @@
    "rtdb.fold/format-gate-closed",
    "rtdb.fold/format-unsupported",
    "rtdb.fold/install-refused",
+   "rtdb.fold/row-deadline-index",
    "rtdb.fold/unaddressed-effect",
    "rtdb.fold/unregistered-address",
    "rtdb.format/arrow-schema",
@@ -4416,6 +4417,9 @@
    "DueKind::source",
    "DueKind::sweep",
    "DueKind::unbound",
+   "Edit::Cancel",
+   "Edit::Move",
+   "Edit::Set",
    "EdnKind::AnonymousFunction",
    "EdnKind::BigInteger",
    "EdnKind::Bool",
@@ -4969,6 +4973,8 @@
    "SettingValue::Unevaluated",
    "SizeFamily::Index",
    "SizeFamily::Row",
+   "Slot::Armed",
+   "Slot::FiredPending",
    "Source::external",
    "Source::source",
    "SourceCursor::Partitions",

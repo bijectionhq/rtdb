@@ -20,6 +20,7 @@ pub mod persisted;
 pub mod placed_roots;
 pub mod read;
 pub mod root_metadata;
+pub mod row_deadlines;
 #[cfg(test)]
 mod row_address;
 pub mod search;

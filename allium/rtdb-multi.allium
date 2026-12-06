@@ -1813,9 +1813,19 @@ rule NamedDeadlineFires {
 
 rule PublishRowDeadlineIndexRoots {
     -- The open head names the durable row-deadline slot and fired indexes in one version with the restorable floor.
+    -- The fired index orders fired slots by witnessed firing time and event identity.
     when: RowDeadlineIndexRootsPublished(database, observed_head, roots)
     requires: CurrentOpenHead(database, observed_head)
     ensures: RowDeadlineIndexRootsPublishedAtNextHead(database, roots)
+}
+
+rule FireRowDeadlineSlot {
+    -- Each row counts its armed and fired slots against its own eight-role limit.
+    -- Firing compares the invitation to the current armed event identity and keeps the slot pending at witnessed time.
+    -- Row deletion, a re-arm, or cancellation naming the current event identity removes the fired index entry.
+    when: RowDeadlineFiringRequested(database, row, role, event_id)
+    requires: CurrentArmedRowDeadline(database, row, role, event_id) and DeadlineWitnessed(database, row, role)
+    ensures: RowDeadlineFiredPending(database, row, role, event_id)
 }
 
 rule RetireRowDeadlineIndexes {
