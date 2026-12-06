@@ -223,7 +223,10 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let memory = &self.reads.context.memory;
         while let Some(batch) = cursor.next_batch().await? {
             match kind {
-                MutationKind::Put => mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &batch, memory)?,
+                MutationKind::Put => {
+                    let rows = self.writes.row_iids(&table.table);
+                    mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, &batch, memory)?
+                }
                 MutationKind::Tombstone(tombstone) => {
                     let batch = batch.batch();
                     mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch, tombstone, memory)?;
@@ -275,9 +278,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let memory = &self.reads.context.memory;
         let _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>() + 64).ok_or_else(overflow)?)?;
         let reader = documents.id_reader()?;
-        let table_iids = self.writes.buffer.iids(table);
+        // A patch of a placed table names the locality value of each row it patches, which keys the row (SHARD-v1 §7).
+        let rows = self.writes.row_iids(table);
         let iids = (0..documents.array().len())
-            .map(|row| documents.with_entity_id(row, reader.as_ref(), memory, |id| id.iid_in(&table_iids)))
+            .map(|row| documents.with_entity_id(row, reader.as_ref(), memory,
+                |id| super::transaction_writes::document_iid(&rows, id, |column| documents.value_at(row, column, memory)))?)
             .collect::<Result<Vec<_>>>()?;
         let batch = documents.patch_parameter(&iids, &self.reads.context.memory)?;
         let ty = rtdb_columnar::from_field(batch.batch().schema_ref().field(0))?;

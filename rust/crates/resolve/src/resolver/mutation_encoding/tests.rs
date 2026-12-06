@@ -33,7 +33,8 @@ fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -
     };
     let table = TableRef::new("public", "items");
     let iids = rtdb_testkit::keys::lineage_keys().table(&table);
-    let put = encode_argument_put(page(2, 20)?, vec![page(1, 30)?], &iids, Timestamp(10), &output)?
+    let rows = RowIids::new(iids.clone(), rtdb_value::id::PlacementClass::Home);
+    let put = encode_argument_put(page(2, 20)?, vec![page(1, 30)?], &rows, Timestamp(10), &output)?
         .expect("scalar argument pages can be buffered");
     assert_eq!(input.used_bytes(), 0);
 
@@ -675,7 +676,8 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
             let append = |event| { actual.push(event); Ok(()) };
             match kind {
                 MutationKind::Put => {
-                    let (page, _charge) = with_put_iids(&batch, &iids, &memory).unwrap();
+                    let rows = RowIids::new(iids.clone(), rtdb_value::id::PlacementClass::Home);
+                    let (page, _charge) = with_put_iids(&batch, &rows, &memory).unwrap();
                     put_events(page.batch(), system_time, append).unwrap();
                 }
                 MutationKind::Delete => tombstone_events(batch.batch(), Tombstone::Delete, system_time, append).unwrap(),
@@ -685,4 +687,39 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
         written += actual.len();
     }
     assert!(written > 15, "the statements should write events, wrote {written}");
+}
+
+/// SHARD-v1 §7: SQL derives no iid, so the resolver keys a SQL put to a placed table at the place of the locality
+/// value the put's document carries, the iid the writer keys it under. A home table keeps its 16-byte iid.
+#[tokio::test]
+async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value() -> Result<()> {
+    use rtdb_value::id::PlacementClass;
+
+    let memory = MemoryBudget::new(1 << 26);
+    let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+        owned_witness_scope: None, database: "xtdb".into(),
+        storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), indexes: Default::default(),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+        execution_observer: None, tracer: None,
+    };
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let options = SubmitOptions::default();
+    let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(1_000_000) };
+    let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), key, &options, &resolve)?;
+    let (orders, notes) = (TableRef::new("public", "orders"), TableRef::new("public", "notes"));
+    let class = PlacementClass::PlaceBy { column: "customer".into() };
+    tx.writes.buffer.declare_placement(orders.clone(), class.clone())?;
+    tx.sql().execute_sql("INSERT INTO orders (_id, customer) VALUES (1, 'acme')", None).await?;
+    tx.sql().execute_sql("INSERT INTO notes (_id, customer) VALUES (1, 'acme')", None).await?;
+    let refused = tx.sql().execute_sql("INSERT INTO orders (_id, total) VALUES (2, 5)", None).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_value::id::PLACEMENT_LOCALITY, "a placed put names its locality value");
+
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
+    let staged = tx.writes.buffer.stage()?;
+    assert_eq!(staged.tables()[&orders].batch().unwrap().header(0)?.iid, placed);
+    assert_eq!(staged.tables()[&notes].batch().unwrap().header(0)?.iid, keys.table(&notes).of(&EntityId::Integer(1)));
+    assert_ne!(placed, keys.table(&orders).of(&EntityId::Integer(1)));
+    Ok(())
 }

@@ -316,7 +316,8 @@ impl TransactionReceipts<'_, '_> {
 
             let unit = metadata.erasure_unit()?;
             let linked = match &unit {
-                Some(MetadataErasureUnit::Table { table, id }) => Some((table.clone(), self.writes.buffer.iids(table).of(id))),
+                // A row of a table placed by another column is not named by its _id alone, so it links no metadata.
+                Some(MetadataErasureUnit::Table { table, id }) => self.writes.buffer.row_iid(table, id, None).ok().map(|iid| (table.clone(), iid)),
                 None => None,
             };
             let mut retained = StructFields::new();

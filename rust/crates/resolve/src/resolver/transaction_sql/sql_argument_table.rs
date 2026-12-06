@@ -203,8 +203,8 @@ impl TransactionSql<'_, '_> {
         }
         drop(cursor);
         drop(parameter);
-        let iids = self.writes.buffer.iids(table);
-        let Some(put) = encode_argument_put(first, rest, &iids, self.writes.tx_key().system_time, memory)? else {
+        let rows = self.writes.row_iids(table);
+        let Some(put) = encode_argument_put(first, rest, &rows, self.writes.tx_key().system_time, memory)? else {
             return Ok(ArgumentTable::Unsupported);
         };
         drop(inventory);

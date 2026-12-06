@@ -611,7 +611,7 @@ impl<'a> OpenTransaction<'a> {
                 check_table(table)?;
                 for id in ids.ids() {
                     self.writes.buffer.erase(table.clone(), id)?;
-                    let iid = self.writes.buffer.iids(table).of(id);
+                    let iid = self.writes.buffer.row_iid(table, id, None)?;
                     self.receipts().retire_unit_metadata(table, iid, None).await?;
                 }
                 Ok(())

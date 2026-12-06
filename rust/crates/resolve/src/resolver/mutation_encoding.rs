@@ -7,19 +7,21 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{live::TransactionBuffer, snapshot::Snapshot};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_tx::{ArrowDocuments, overflow, values::{IngestMode, plain_scalar_field}};
+use rtdb_keys::lineage::RowIids;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use super::{interval, time_value};
 
+/// Stages a SQL put's output in `table`, each row keyed as `rows` keys it (SHARD-v1 §7).
 pub(super) fn stage_put(
-    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, page: &OwnedBatch, memory: &Arc<MemoryBudget>,
+    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, page: &OwnedBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    let (page, _iids) = with_put_iids(page, &buffer.iids(table), memory)?;
+    let (page, _iids) = with_put_iids(page, rows, memory)?;
     stage_put_with_iids(buffer, table, &page, memory)
 }
 
 pub(in crate::resolver) fn encode_argument_put(
-    first: OwnedBatch, rest: Vec<OwnedBatch>, iids: &rtdb_keys::lineage::TableIids,
+    first: OwnedBatch, rest: Vec<OwnedBatch>, iids: &RowIids,
     system_time: Timestamp, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<OwnedBatch>> {
     let (first, _first_iids) = {
@@ -450,8 +452,9 @@ fn mutation_run_batch(
     rtdb_format::data::owned_put_batch(content, &headers, None, memory).map(Some)
 }
 
-/// A put's output with the `_iid` its rows' document `_id`s have in their table: SQL derives no iid, the resolver does.
-fn with_put_iids(page: &OwnedBatch, iids: &rtdb_keys::lineage::TableIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
+/// A put's output with the `_iid` its rows' document `_id`s have in their table, at the place of their locality value
+/// in a placed table (SHARD-v1 §7): SQL derives no iid, the resolver does.
+fn with_put_iids(page: &OwnedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
     let batch = page.batch();
     let rows = batch.num_rows();
     let charge = memory.reserve(rows.checked_mul(std::mem::size_of::<Iid>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
@@ -472,14 +475,21 @@ fn with_put_iids(page: &OwnedBatch, iids: &rtdb_keys::lineage::TableIids, memory
     Ok((page.with_retained_buffers(batch), charge))
 }
 
-fn put_iid(documents: &dyn Array, iids: &rtdb_keys::lineage::TableIids, row: usize) -> Result<Iid> {
+fn put_iid(documents: &dyn Array, iids: &RowIids, row: usize) -> Result<Iid> {
     let (document, offset) = mutation_document(documents, row)
         .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"))?;
-    let index = document.fields().iter().position(|field| field.name() == "_id")
-        .ok_or_else(|| Anomaly::invalid_entity_id("A put document has no _id"))?;
-    let field = &document.fields()[index];
-    let id = rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, document.column(index).as_ref(), offset)?;
-    Ok(iids.of(&id.entity_id()?))
+    let read = |name: &str| -> Result<Option<Value>> {
+        let Some(index) = document.fields().iter().position(|field| field.name() == name) else { return Ok(None) };
+        let field = &document.fields()[index];
+        rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, document.column(index).as_ref(), offset).map(Some)
+    };
+    let id = read("_id")?.ok_or_else(|| Anomaly::invalid_entity_id("A put document has no _id"))?;
+    let id = id.entity_id()?;
+    let locality = match iids.locality_column() {
+        Some(column) => Some(super::transaction_writes::locality_value(iids.table_iids().table(), column, read(column)?)?),
+        None => None,
+    };
+    iids.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::fault(rtdb_value::id::PLACEMENT_LOCALITY, "A placed row's iid was keyed without its locality value"))
 }
 
 pub(super) fn mutation_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<OutputColumn<'a>> {

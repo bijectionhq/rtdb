@@ -544,6 +544,15 @@ impl ArrowDocuments {
         Ok(Some(Anomaly::incorrect("missing-id", "missing '_id'").with_transit_context("doc", &document)?))
     }
 
+    /// The value of `column` in `row`: `None` where the documents have no such column or `row` holds it null.
+    pub fn value_at(&self, row: usize, column: &str, memory: &Arc<MemoryBudget>) -> Result<Option<Value>> {
+        let Some(index) = self.array.fields().iter().position(|field| field.name() == column) else { return Ok(None) };
+        let (field, array) = (&self.array.fields()[index], self.array.column(index));
+        if array.data_type() == &DataType::Null || array.is_null(row) { return Ok(None); }
+        let _scratch = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), row)?)?;
+        rtdb_columnar::read_value(field, array.as_ref(), row).map(Some)
+    }
+
     pub fn id_reader(&self) -> Result<Option<(usize, ColumnReader)>> {
         self.array.fields().iter().enumerate().find(|(_, field)| field.name() == "_id")
             .map(|(index, field)| Ok((index, ColumnReader::new(field)?))).transpose()

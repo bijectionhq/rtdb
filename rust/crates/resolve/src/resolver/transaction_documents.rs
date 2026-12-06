@@ -51,9 +51,10 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
             match column { Some(column) => column.time(row, default), None => Ok(default) }
         };
         let system_from = self.writes.tx_key().system_time;
-        let table_iids = self.writes.buffer.iids(table);
+        let rows = self.writes.row_iids(table);
         let header = |row| {
-            let iid = documents.with_entity_id(row, id.as_ref(), &memory, |id| id.iid_in(&table_iids))?;
+            let iid = documents.with_entity_id(row, id.as_ref(), &memory,
+                |id| super::transaction_writes::document_iid(&rows, id, |column| documents.value_at(row, column, &memory)))??;
             let valid_time = interval(row_time(&row_from, row, from.unwrap_or(system_from))?, row_time(&row_to, row, to.unwrap_or(Timestamp::MAX))?)?;
             Ok(EventHeader { position: None, commit_position: 0, iid, system_from, valid_time, op: EventOp::Put })
         };
