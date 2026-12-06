@@ -1193,6 +1193,7 @@
    "rtdb/segment-needed",
    "rtdb/selection-allocation-bound",
    "rtdb/serialization-failure",
+   "rtdb/shard-frame-stale",
    "rtdb/shard-frame-unsupported",
    "rtdb/shared-allocation-reservation",
    "rtdb/slice-bounds",

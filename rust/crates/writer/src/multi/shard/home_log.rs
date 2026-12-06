@@ -2,12 +2,14 @@
 //! order, each frame carrying its stream, its epochs and its version as a signed offset from its own log position
 //! (§11 F2).
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::Record;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_value::{error::{Anomaly, Result}, position::Version};
+use rtdb_log::segment_log::{Entry, Epoch, SegmentLog, log_error, next, segment_log_error};
+use rtdb_tx::log_entry::RecordLog;
+use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 /// A frame as home appends it: its coordinates on the version line, and its record.
@@ -31,6 +33,69 @@ pub trait HomeLog: Send + Sync {
     /// Appends `frames` at consecutive log positions from [`Self::next`] as one group, and returns home's committed
     /// seal for it once the group is durable.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<[u8; 32]>;
+}
+
+/// Home's log over its seated Logkeeper log: today's one append path (`SegmentLog::append`), which only home's writer
+/// holds. Each frame is sealed under home's writer epoch at the coordinates home placed it at, so its header names its
+/// stream, its epochs and its signed offset, and the group's seal is the keepers' committed seal over its last frame.
+pub struct SegmentHomeLog {
+    db_log: SegmentLog,
+    epoch: Epoch,
+    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    /// The log position the next append starts at: one past the acknowledged head.
+    next: Mutex<Lsn>,
+}
+
+impl SegmentHomeLog {
+    /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`. `clock` is the
+    /// recorded time a control frame's header carries.
+    pub fn new(db_log: SegmentLog, epoch: Epoch, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, head: Lsn) -> Result<Self> {
+        Ok(Self { db_log, epoch, clock, next: Mutex::new(next(head)?) })
+    }
+
+    fn set_next(&self, at: Lsn) {
+        *self.next.lock().unwrap_or_else(|error| error.into_inner()) = at;
+    }
+}
+
+#[async_trait::async_trait]
+impl HomeLog for SegmentHomeLog {
+    fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<[u8; 32]> {
+        let first = HomeLog::next(self);
+        let mut at = first;
+        let mut records = Vec::with_capacity(frames.len());
+        for frame in frames {
+            let mut entry = Entry {
+                epoch: self.epoch, record: frame.record, fork_filter_digest: None, witnessed: Vec::new(),
+                coordinates: frame.coordinates,
+            };
+            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, None, (self.clock)().0).await?;
+            records.push((at, prepared.record));
+            at = next(at)?;
+        }
+        let last = Lsn(at.0.checked_sub(1).filter(|_| at > first)
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"))?);
+        match self.db_log.append(records).await {
+            Ok(head) if head == last => self.set_next(at),
+            Ok(head) => {
+                self.set_next(next(head)?);
+                return Err(Anomaly::fault("rtdb/transaction-order", "The log acknowledged another head than home's group"));
+            }
+            Err(error) => {
+                // A committed prefix may remain: the next group starts after whatever the log now holds.
+                if let Ok(head) = self.db_log.head().await {
+                    self.set_next(next(head)?);
+                }
+                return Err(segment_log_error(error));
+            }
+        }
+        let seat = self.db_log.seat()
+            .ok_or_else(rtdb_log::no_writer)?;
+        let seal = seat.writer.committed_seal(last).await.map_err(|error| segment_log_error(log_error(error)))?;
+        Ok(seal.chain)
+    }
 }
 
 /// Home's log held in memory, for one process and its tests: every appended frame at its log position, and a seal

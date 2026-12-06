@@ -1968,3 +1968,55 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     assert!(!writer.db_log.seat().unwrap().writer.holds().await);
     assert_eq!(writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
 }
+
+#[tokio::test]
+async fn home_appends_the_shard_streams_to_its_seated_log_in_arrival_order() {
+    use crate::multi::shard::{Ask, FrameBatch, GrantAsk, Home, HomeLog, SegmentHomeLog, ShardFrame, ShardPort};
+    use futures::StreamExt as _;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_log::frame_header::FrameStream;
+    use rtdb_tx::log_entry::RecordLog as _;
+    use rtdb_value::{position::Version, timestamp::Timestamp};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let writer = wake(&cell, &handle, cold).await;
+    let crate::multi::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };
+    let head = writer.state().head;
+    let stream = writer.state().stream;
+    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(1_000));
+    let home_log = Arc::new(SegmentHomeLog::new(writer.db_log.clone(), epoch, clock, head).unwrap());
+    let home = Home::new(Arc::clone(&home_log) as Arc<dyn HomeLog>, stream, epoch, stream.version(head).unwrap(),
+        writer.head().meta.as_ref().clone());
+    let placed = home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
+        .await.unwrap();
+    assert_eq!(placed.lsn, Lsn(head.0 + 1));
+
+    let ask = |shard, shard_epoch| GrantAsk {
+        shard, epoch: shard_epoch, home_epoch: epoch, globals_through: Version(0), applied_through: Version(0),
+        asks: vec![Ask { floor: Timestamp(1_000), time: rtdb_tx::system_time::TimeReq::Observed(1_000), framed: false, global: false }],
+    };
+    let slow = home.grant(ask(ShardId(1), 1)).await.unwrap().grants[0].version;
+    let fast = home.grant(ask(ShardId::HOME, epoch.0)).await.unwrap().grants[0].version;
+    let batch = |shard, shard_epoch, version| FrameBatch {
+        shard, epoch: shard_epoch, home_epoch: epoch, released: Vec::new(), frames: vec![ShardFrame { version, record: Record::Beacon }],
+    };
+    let first = home.submit(batch(ShardId::HOME, epoch.0, fast)).await.unwrap().unwrap();
+    let last = home.submit(batch(ShardId(1), 1, slow)).await.unwrap().unwrap();
+    assert_eq!(writer.db_log.head().await.unwrap(), last.lsn);
+    assert_eq!(home_log.next(), Lsn(last.lsn.0 + 1));
+
+    let mut frames = Vec::new();
+    let mut records = writer.db_log.records(placed.lsn..=last.lsn);
+    while let Some(record) = records.next().await {
+        let Ok((at, bytes)) = record else { panic!("home's appended frames are retained") };
+        frames.push((at, writer.db_log.decode(at, &bytes).unwrap().coordinates));
+    }
+    assert_eq!(frames.iter().map(|(at, _)| *at).collect::<Vec<_>>(), vec![placed.lsn, first.lsn, last.lsn]);
+    let (at, coordinates) = frames[2];
+    assert!(matches!(coordinates.stream, FrameStream::Shard { shard, epoch: 1, home_epoch } if shard.get() == 1 && home_epoch == epoch.0));
+    assert_eq!(coordinates.version(at).unwrap(), slow);
+    assert!(coordinates.offset < 0, "shard 1's frame landed after home's later version");
+    assert_eq!(frames[1].1.stream, FrameStream::Home);
+}

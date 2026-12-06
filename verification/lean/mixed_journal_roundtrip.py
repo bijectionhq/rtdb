@@ -182,8 +182,8 @@ def lower(provider, crates, upstream_policy):
     require_in_order(provider[PIPELINE], 'let bytes = prepared.record.encode()?;', 'Decision::Append { position, record: bytes }')
     replay = section(provider[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx }')
     require_in_order(replay, 'let record = TransactionRecord::decode(payload)?;',
-                     'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(lsn)?',
-                     'receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;')
+                     'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(frame_version)',
+                     'receipt = self.transactions.apply(frame_version.0, record)?;')
     require_in_order(provider[STATE], 'pub fn apply(', 'self.apply_staged(position, record).map(|applied| applied.receipt)',
                      'pub fn apply_staged(', 'TransactionRecord::Tx(tx) => {', 'self.check_record(position, &tx)?;',
                      'self.publish(tx.receipt.clone(), &tx, tx.effects.clone())', 'fn publish(',

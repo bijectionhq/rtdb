@@ -5,7 +5,7 @@ use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
-use {rtdb_log::frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
+use {rtdb_log::frame_header::{ForkBirthRecord, FrameCoordinates, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
 use crate::{replay::StreamMap, transact::{Effect, TransactionRecord}};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -22,6 +22,12 @@ pub trait RecordLog {
         &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
     ) -> Result<PreparedFrame>;
 
+    /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's multiplexed log in stage 1,
+    /// another shard's stream or a version no aligned map names (SHARD-v1 §0, §11 F2).
+    async fn encode_placed(
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+    ) -> Result<PreparedFrame>;
+
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
 
     fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)> {
@@ -34,7 +40,13 @@ impl RecordLog for SegmentLog {
     async fn encode(
         &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
     ) -> Result<PreparedFrame> {
-        let coordinates = stream.coordinates(lsn)?;
+        self.encode_placed(lsn, stream.coordinates(lsn)?, entry, settled, now).await
+    }
+
+    async fn encode_placed(
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+    ) -> Result<PreparedFrame> {
+        coordinates.version(lsn)?;
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
         let (kind, time) = frame_kind(&entry.record, now)?;

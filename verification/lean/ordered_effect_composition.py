@@ -57,8 +57,8 @@ def lower(files):
     require_in_order(files[PUBLICATION], 'fn receipt_position(', 'if timed { original.checked_add(1) } else { Some(original) }')
     replay = section(files[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx }')
     require_in_order(replay, 'let record = TransactionRecord::decode(payload)?;',
-                     'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(lsn)?',
-                     'receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;')
+                     'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(frame_version)',
+                     'receipt = self.transactions.apply(frame_version.0, record)?;')
     require_in_order(files[WRITER], 'fn stage_over(', 'for effect in effects',
                      'Effect::Put { table, valid, cells }', 'buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;',
                      'Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?')
