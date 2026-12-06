@@ -465,6 +465,96 @@ async fn a_lost_terminal_submission_is_settled_by_the_writer_itself_under_a_fenc
     }
 }
 
+/// Home's port holding every submission of frames until `barrier`'s parties all submit: only writers that run at once
+/// get past it.
+struct Together {
+    home: Arc<Home>,
+    barrier: Arc<tokio::sync::Barrier>,
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Together {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        if !batch.frames.is_empty() {
+            self.barrier.wait().await;
+        }
+        self.home.submit(batch).await
+    }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.home.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+        self.home.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_frames_in_stream_order() {
+    use super::lane::{Job, Lane, Routes};
+
+    const ROUNDS: u8 = 8;
+    let database = Database::new();
+    for (shard, first) in [(1, 0x40), (2, 0x80), (3, 0xc0)] {
+        database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
+    }
+    let barrier = Arc::new(tokio::sync::Barrier::new(4));
+    let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
+    let trim = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, TrimLedger::new(1 << 40, logkeeper_contract::Lsn(1))));
+    let due = Arc::new(tokio::sync::Notify::new());
+    let mut lanes = Vec::new();
+    for shard in 0..4 {
+        let epoch = if shard == 0 { HOME_EPOCH.0 } else { 1 };
+        let port = Arc::new(Together { home: Arc::clone(&database.home), barrier: Arc::clone(&barrier) });
+        let writer = database.writer_on(ShardId(shard), epoch, port).await;
+        let queue = routes.open(ShardId(shard));
+        lanes.push(Lane::spawn(writer, queue, Arc::clone(&routes), Arc::clone(&trim), Arc::clone(&due)));
+    }
+    let anchors = [Place::Home, ONE, TWO, Place::At([0xd0, 0, 0, 0])];
+    let before = database.log.frames().len();
+    let mut versions: Vec<Vec<u64>> = vec![Vec::new(); 4];
+    for round in 0..ROUNDS {
+        // One request per shard: a writer that waited on another's batch would never reach the barrier.
+        let mut answers = Vec::new();
+        for (shard, anchor) in anchors.iter().enumerate() {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            routes.dispatch(Job { request: delete(&[u8::try_from(shard).unwrap(), round], *anchor), hops: 0, reply });
+            answers.push(answer);
+        }
+        let answered = tokio::time::timeout(std::time::Duration::from_secs(10), futures::future::join_all(answers)).await
+            .expect("the four writers submit at once");
+        for (shard, answer) in answered.into_iter().enumerate() {
+            versions[shard].push(answer.unwrap().unwrap().basis.position());
+        }
+    }
+
+    let mut all: Vec<u64> = versions.iter().flatten().copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), 4 * usize::from(ROUNDS), "every write has a version of its own (V1)");
+    let frames: Vec<_> = database.log.frames().into_iter().skip(before).collect();
+    assert_eq!(frames.len(), 4 * usize::from(ROUNDS));
+    let mut last = std::collections::BTreeMap::new();
+    for (lsn, frame) in &frames {
+        let at = frame.version(*lsn).unwrap();
+        let previous = last.insert(frame.coordinates.stream.ordinal(), at);
+        assert!(previous.is_none_or(|previous| at > previous), "each stream's versions increase along home's log (V1)");
+    }
+    for (round, appended) in frames.chunks(4).enumerate() {
+        let streams: std::collections::BTreeSet<_> = appended.iter().map(|(_, frame)| frame.coordinates.stream.ordinal()).collect();
+        assert_eq!(streams.len(), 4, "round {round}: home's log interleaves the four shards' frames");
+    }
+    for (shard, lane) in lanes.into_iter().enumerate() {
+        let (writer, _) = lane.rest().await.unwrap();
+        assert_eq!(writer.applied_through().0, *versions[shard].iter().max().unwrap(), "shard {shard} wrote its own places");
+    }
+}
+
 /// A verifier that opens every claim to `footprint`: its regions, or the whole database for `None`.
 struct Footprint(Option<Vec<rtdb_keys::claims::ClaimRegion>>);
 

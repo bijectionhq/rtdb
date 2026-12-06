@@ -774,6 +774,12 @@ async fn run(
         waiting.held = Arc::clone(&database.write_state.waiting_held);
     }
     loop {
+        // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
+        // lane ask a flush; at N = 1 no runtime is running.
+        let trim_due = database.sharded.as_deref_mut().map(|sharded| {
+            sharded.resume();
+            sharded.trim_due()
+        });
         let command = if let Some(control) = pending.take() {
             match control {
                 Control::Shutdown(reply) => Command::Shutdown(reply),
@@ -797,6 +803,15 @@ async fn run(
                     Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
                     continue;
                 }
+                () = async { trim_due.as_ref().expect("guarded by the branch condition").notified().await }, if trim_due.is_some() => {
+                    if let Some(sharded) = database.sharded.as_deref_mut()
+                        && let Err(error) = Box::pin(sharded.enforce_trim()).await
+                    {
+                        tracing::warn!(code = %error.code, "A shard's flush the trim gate asked did not finish; the next batch asks it again");
+                    }
+                    status.publish(&database);
+                    continue;
+                }
             }
         };
         match &command {
@@ -816,14 +831,13 @@ async fn run(
             }
             _ => {}
         }
-        // A database of more than one shard routes its writes to the shard writers, and flushes and parks through them
-        // (SHARD-v1 §3, §8); at N = 1 no runtime is running and every command takes today's path.
+        // A database of more than one shard routes its writes to the queues of the shard writers, each running as its
+        // own task and answering for itself, and flushes and parks through them (SHARD-v1 §3, §8); at N = 1 no runtime
+        // is running and every command takes today's path.
         let command = if database.sharded.is_some() {
             match command {
                 Command::Transact(work) => {
-                    let result = Box::pin(database.shard_transact(&work.request)).await;
-                    status.publish(&database);
-                    let _ = work.reply.send(result);
+                    database.shard_dispatch(work.request, work.reply);
                     continue;
                 }
                 Command::ServingSubmit { reply, .. } => {

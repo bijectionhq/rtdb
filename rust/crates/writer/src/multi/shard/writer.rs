@@ -45,7 +45,7 @@ use super::port::{
 };
 
 /// The most transactions one batch decides: the pipeline's speculative suffix.
-const BATCH: usize = 64;
+pub(super) const BATCH: usize = 64;
 
 /// How many times a batch is re-admitted after a [`SHARD_STALE`](super::SHARD_STALE) refusal before the refusal is
 /// final.

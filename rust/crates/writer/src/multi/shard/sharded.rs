@@ -4,17 +4,24 @@
 //! - [`MultiDatabase::start_shards`] builds it when the database's writer is seated with `MultiOptions::shards` above 1:
 //!   from the seated writer's state at a first start, or, at the wake of a database that ran shards, home from its
 //!   multiplexed log and every other shard from the root home's root of roots lists for it plus its stream's suffix.
-//! - The pipeline routes a transaction by its anchor place to the writer that owns it ([`Sharded::transact`]): `HOME`
-//!   and every operation only home runs go to home's writer. A writer that answers `Moved` catches up and the request
-//!   is routed again, at most [`REROUTES`] times.
+//! - Each shard writer runs as its own task ([`Lane`]), with its own pipeline, `U`, prefetch, resolve and seal path, so
+//!   the shards decide their batches at once and home commits their frames together (requirement 4).
+//! - The pipeline is a router ([`Sharded::dispatch`]): it sends each transaction to the queue of the writer that owns
+//!   its anchor place, home's for `HOME` and for every operation only home runs, and goes on to the next command; the
+//!   writer answers the request itself. A writer that answers `Moved` catches up and the request is routed again, at
+//!   most [`REROUTES`](super::REROUTES) times.
 //! - A flush flushes every shard into its own catalog and home publishes the root of roots listing them; the trim
-//!   gate records each root, and a shard whose own frames exceed `U` is flushed after the transaction that crossed it.
-//! - Split, merge, failover, park, fork and restore run the topology's functions over the writers held here.
+//!   gate records each root, and a shard whose own frames exceed `U` is flushed once a lane signals it.
+//! - Split, merge, failover, park, fork and restore run the topology's functions over the writers at rest: each first
+//!   stops every lane between two batches ([`Sharded::rest`]), and the next dispatch, or the pipeline's next turn,
+//!   starts them again over the queues they left ([`Sharded::resume`]).
 //!
-//! In stage 1 the writers run one request at a time, in the order the pipeline takes them: a shard's grant waits on
-//! home, never on the pipeline, so nothing here waits on itself. At N = 1 nothing here is built.
+//! A shard's grant waits on home, never on the pipeline or on another shard's task, so nothing here waits on itself. At
+//! N = 1 nothing here is built.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use tokio::sync::{Notify, oneshot};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
@@ -27,17 +34,13 @@ use rtdb_tx::{replay::{Committed, ReplayError}, transact::{Receipt, Transact, Tr
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{Lsn, Version}};
 
 use super::super::{MultiDatabase, Parked, flush::Publications};
+use super::lane::{Job, Lane, Queue, Routes};
 use super::runtime::ShardFactory;
-use super::writer::home_only;
 use super::{
-    Bound, CatalogFlush, FailedOver, Handoff, Home, Merged, SHARD_MOVED, SHARD_UNSUPPORTED, SegmentHomeLog, ShardFlush, ShardPort,
+    Bound, CatalogFlush, FailedOver, Handoff, Home, Merged, SHARD_UNSUPPORTED, SegmentHomeLog, ShardFlush, ShardPort,
     ShardReads, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, TrimGate, TrimLedger, adopt, child_catalog, fail_over, merge_for_park,
     merge_into_home, restore, roots_for_fork, split,
 };
-
-/// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
-/// second move landing meanwhile.
-pub const REROUTES: usize = 2;
 
 /// Chooses the splits a database of shards makes (SHARD-v1 §9 step 1). Stage 1 runs it only when asked
 /// ([`MultiDatabase::apply_placement_policy`]).
@@ -64,8 +67,17 @@ pub struct Sharded {
     factory: ShardFactory,
     trim: Arc<TrimGate>,
     flush: CatalogFlush,
-    /// Every running writer, home's included.
+    /// Every writer at rest, home's included: a writer is here or in `lanes`, never both.
     writers: BTreeMap<ShardId, ShardWriter>,
+    /// The queue each writer at rest left, with the requests its lane did not take; a shard with a writer at rest and no
+    /// queue here has never run as a task.
+    queues: BTreeMap<ShardId, Queue>,
+    /// Every writer running as its own task.
+    lanes: BTreeMap<ShardId, Lane>,
+    /// The router into the lanes' queues.
+    routes: Arc<Routes>,
+    /// Signalled by a lane after a batch that left the trim gate asking a flush.
+    due: Arc<Notify>,
     /// The newest root of each shard other than home, which home's next root lists.
     roots: BTreeMap<ShardId, ShardRoot>,
     /// The `Place` version of each receiver split off here: the change feed takes from it only the versions above.
@@ -84,14 +96,19 @@ fn replay_failure(error: ReplayError) -> Anomaly {
 }
 
 impl Sharded {
-    /// The shards running here, home included.
-    pub fn shards(&self) -> BTreeSet<ShardId> { self.writers.keys().copied().collect() }
+    /// The shards running here, home included, at rest or as tasks.
+    pub fn shards(&self) -> BTreeSet<ShardId> { self.writers.keys().chain(self.lanes.keys()).copied().collect() }
 
     /// Home, which grants, sequences and appends for every shard.
     pub fn home(&self) -> &Arc<Home> { &self.home }
 
-    /// The writer of `shard`, while it runs here.
+    /// The writer of `shard`, while it runs here and is at rest: after a topology operation, a flush or
+    /// [`Sharded::transact`], and before the next dispatch.
     pub fn writer(&self, shard: ShardId) -> Option<&ShardWriter> { self.writers.get(&shard) }
+
+    /// What a lane signals after a batch that left the trim gate asking a flush: the pipeline then runs
+    /// [`Sharded::enforce_trim`].
+    pub(crate) fn trim_due(&self) -> Arc<Notify> { Arc::clone(&self.due) }
 
     /// The newest root of each shard other than home, as home's next root lists them.
     pub fn roots(&self) -> Vec<ShardRoot> { self.roots.values().cloned().collect() }
@@ -103,7 +120,9 @@ impl Sharded {
     /// placement map, and each split receiver's birth version.
     pub fn reads(&self) -> ShardReads {
         ShardReads {
-            readers: self.writers.iter().map(|(shard, writer)| (*shard, writer.reader())).collect(),
+            readers: self.writers.iter().map(|(shard, writer)| (*shard, writer.reader()))
+                .chain(self.lanes.iter().map(|(shard, lane)| (*shard, lane.reader())))
+                .collect(),
             placement: self.home.placement(),
             born: self.born.clone(),
         }
@@ -115,39 +134,74 @@ impl Sharded {
         Ok(ShardWriterParts { port: Arc::clone(&self.trim) as Arc<dyn ShardPort>, ..parts })
     }
 
-    /// Routes `request` by its anchor place (SHARD-v1 §3 step 1) to the writer that owns it, home's for `HOME` and for
-    /// every operation only home runs, and answers it. A writer that answers `Moved` catches up on the placement map
-    /// and the request is routed again; past [`REROUTES`] the `Moved` is the answer.
+    /// Routes `request` by its anchor place (SHARD-v1 §3 step 1) to the queue of the writer that owns it, home's for
+    /// `HOME` and for every operation only home runs, starting every writer at rest first; the writer answers on
+    /// `reply`. A writer that answers `Moved` catches up on the placement map and the request is routed again; past
+    /// [`REROUTES`](super::REROUTES) the `Moved` is the answer. Waits on nothing: the pipeline goes on at once.
+    pub(crate) fn dispatch(&mut self, request: Transact, reply: oneshot::Sender<Result<Receipt>>) {
+        self.resume();
+        self.routes.dispatch(Job { request, hops: 0, reply });
+    }
+
+    /// Answers `request` as [`Sharded::dispatch`] routes it, then brings every writer to rest and flushes each shard
+    /// the trim gate asks: the serial entry point, after which every writer can be looked at ([`Sharded::writer`]).
     pub async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
-        let mut hops = 0;
-        loop {
-            let shard = if home_only(request) { ShardId::HOME } else { self.home.route(request.anchor).shard };
-            let Some(writer) = self.writers.get_mut(&shard) else {
-                return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_MOVED,
-                    format!("Shard {} owns the request's place, and no writer of it runs here", shard.0)));
-            };
-            let reply = writer.transact(std::slice::from_ref(request)).await.pop()
-                .unwrap_or_else(|| Err(Anomaly::fault("rtdb/transaction-order", "A shard writer answers every request")));
-            match reply {
-                Err(error) if error.code == SHARD_MOVED && hops < REROUTES => {
-                    hops += 1;
-                    writer.catch_up().await?;
-                }
-                reply => {
-                    self.enforce_trim().await?;
-                    return reply;
-                }
+        let (reply, answer) = oneshot::channel();
+        self.dispatch(request.clone(), reply);
+        let reply = answer.await
+            .unwrap_or_else(|_| Err(Anomaly::fault("rtdb/transaction-order", "A shard writer answers every request")));
+        self.rest().await?;
+        self.enforce_trim().await?;
+        reply
+    }
+
+    /// Starts every writer at rest as its own task over the queue it left, or a new one, and routes again the requests
+    /// left in the queue of a shard that runs no writer any more, a merged one, to the shard that owns them now.
+    pub(crate) fn resume(&mut self) {
+        for (shard, writer) in std::mem::take(&mut self.writers) {
+            let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));
+            let lane = Lane::spawn(writer, queue, Arc::clone(&self.routes), Arc::clone(&self.trim), Arc::clone(&self.due));
+            self.lanes.insert(shard, lane);
+        }
+        for (shard, mut queue) in std::mem::take(&mut self.queues) {
+            self.routes.close(shard);
+            while let Ok(job) = queue.try_recv() {
+                self.routes.dispatch(job);
             }
         }
     }
 
-    /// Flushes each shard whose own frames above its root exceed `U` (SHARD-v1 §8 "Trim, stage 1"), and publishes the
-    /// root of roots listing the new roots.
-    async fn enforce_trim(&mut self) -> Result<()> {
+    /// Stops every lane between two batches, each once its batch in flight is answered, and takes its writer and queue
+    /// back: the operation that follows runs over writers at rest. A lane whose task ended early loses its writer and
+    /// its queue, and the error is the answer once every other lane is at rest.
+    pub async fn rest(&mut self) -> Result<()> {
+        for lane in self.lanes.values() {
+            lane.halt();
+        }
+        let mut failed = None;
+        for (shard, lane) in std::mem::take(&mut self.lanes) {
+            match lane.rest().await {
+                Ok((writer, queue)) => {
+                    self.writers.insert(shard, writer);
+                    self.queues.insert(shard, queue);
+                }
+                Err(error) => {
+                    self.routes.close(shard);
+                    failed = Some(error);
+                }
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Flushes each shard whose own frames above its root exceed `U` (SHARD-v1 §8 "Trim, stage 1"), over writers at
+    /// rest, and publishes the root of roots listing the new roots.
+    pub(crate) async fn enforce_trim(&mut self) -> Result<()> {
         let due = self.trim.must_flush();
         if due.is_empty() {
             return Ok(());
         }
+        self.rest().await?;
         for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME) {
             self.flush_shard(shard).await?;
         }
@@ -176,6 +230,7 @@ impl Sharded {
     /// Flushes every shard into its own catalog and publishes the root of roots listing them (SHARD-v1 §8 "Flush").
     /// Returns home's entry: the log position of the `RootPublish` is one past its `through`.
     pub async fn flush_all(&mut self) -> Result<ShardRoot> {
+        self.rest().await?;
         let shards: Vec<ShardId> = self.writers.iter()
             .filter(|(shard, writer)| **shard != ShardId::HOME && !writer.places().is_empty())
             .map(|(shard, _)| *shard).collect();
@@ -193,6 +248,7 @@ impl Sharded {
     /// The receiver's catalog takes over every file of the giver's, as a fork's does: the moved places' rows are among
     /// them, and its reads never reach the others, which it does not own.
     pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
+        self.rest().await?;
         if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
             return Err(invalid("A split gives places to a configured shard that runs no writer yet"));
         }
@@ -223,6 +279,7 @@ impl Sharded {
         if shard == ShardId::HOME {
             return Err(invalid("Home never merges into another shard"));
         }
+        self.rest().await?;
         let giver = self.writers.remove(&shard).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let root = self.roots.remove(&shard);
         self.born.remove(&shard);
@@ -239,6 +296,7 @@ impl Sharded {
         if shard == ShardId::HOME {
             return Err(invalid("Home fails over by its writer epoch, not by a Place"));
         }
+        self.rest().await?;
         let failed_over = fail_over(&self.home, self.database, shard, nodes, failed).await?;
         if let Some(old) = self.writers.remove(&shard) {
             // The global records the old writer's state applied, which its successor goes on from (V6).
@@ -253,6 +311,7 @@ impl Sharded {
     /// Merges every shard into home so the database parks as one shard (SHARD-v1 §8 "Park"), and publishes home's
     /// root listing none. Home's writer is all that runs afterwards.
     pub async fn merge_for_park(&mut self) -> Result<Vec<Merged>> {
+        self.rest().await?;
         let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();
         let givers: Vec<ShardWriter> = shards.iter().filter_map(|shard| self.writers.remove(shard)).collect();
         let roots: Vec<ShardRoot> = std::mem::take(&mut self.roots).into_values().collect();
@@ -266,6 +325,7 @@ impl Sharded {
     /// Every placed shard's root a fork at `c` lists (SHARD-v1 §8 "Fork at c"), flushing the shards whose newest root
     /// falls short; home publishes the root of roots listing them, so the parent's root reaches every one.
     pub async fn fork_roots(&mut self, c: Version) -> Result<Vec<ShardRoot>> {
+        self.rest().await?;
         let placement = self.home.placement();
         let listed = self.roots();
         let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();
@@ -283,7 +343,8 @@ impl Sharded {
         Ok(roots)
     }
 
-    /// The fork child's catalog from home's image, listing `roots` ([`child_catalog`]).
+    /// The fork child's catalog from home's image, listing `roots` ([`child_catalog`]), while home's writer is at rest, as
+    /// [`Sharded::fork_roots`] leaves it.
     pub fn fork_catalog(&self, roots: Vec<ShardRoot>) -> Result<BoundedCatalog> {
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         child_catalog(&home_writer.head().catalog, roots)
@@ -291,6 +352,7 @@ impl Sharded {
 
     /// Restores the database by home's global `record`, a `Restored` (SHARD-v1 §8 "Restore"), across every writer here.
     pub async fn restore(&mut self, record: Record) -> Result<Bound> {
+        self.rest().await?;
         let mut writers: Vec<ShardWriter> = std::mem::take(&mut self.writers).into_values().collect();
         let bound = restore(&self.home, &self.flush, &mut writers, record).await;
         for writer in writers {
@@ -335,7 +397,9 @@ impl MultiDatabase {
         let flush = CatalogFlush::new(self.options.database, Arc::clone(&home), publications, Arc::clone(&self.options.memory));
         let mut sharded = Sharded {
             database: self.options.database, home: Arc::clone(&home), log, factory, trim, flush,
-            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
+            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), queues: BTreeMap::new(), lanes: BTreeMap::new(),
+            routes: Arc::new(Routes::new(Arc::clone(&home))), due: Arc::new(Notify::new()),
+            roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), limits: self.options.limits,
         };
         let placement = home.placement();
@@ -375,6 +439,16 @@ impl MultiDatabase {
     /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
     pub async fn shard_transact(&mut self, request: &Transact) -> Result<Receipt> {
         self.sharded_or_refuse()?.transact(request).await
+    }
+
+    /// Routes `request` to the queue of the shard writer that owns its anchor place ([`Sharded::dispatch`]), which
+    /// answers on `reply`; at N = 1 it is refused, as no shard runtime runs.
+    pub(crate) fn shard_dispatch(&mut self, request: Transact, reply: oneshot::Sender<Result<Receipt>>) {
+        match self.sharded.as_deref_mut() {
+            Some(sharded) => sharded.dispatch(request, reply),
+            None => drop(reply.send(Err(Anomaly::unsupported(SHARD_UNSUPPORTED,
+                "The database runs one shard: no shard runtime is running")))),
+        }
     }
 
     /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`

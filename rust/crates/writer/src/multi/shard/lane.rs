@@ -1,0 +1,160 @@
+//! The shard writers' tasks (SHARD-v1 §3, requirement 4): each shard writer runs as its own task, with its own pipeline
+//! of speculative staged writes, its own `U`, and its own prefetch, resolve and seal path, so N shards decide N batches
+//! at once and home commits their frames together.
+//!
+//! - [`Routes`] is the router: it sends each request to the queue of the shard that owns its anchor place by home's
+//!   placement map, home's for `HOME` and for every operation only home runs.
+//! - A [`Lane`] is one writer's task: it drains its queue into batches of up to the pipeline's speculative suffix, runs
+//!   each to its acknowledgement, and answers every request. A request its writer answers `Moved` is routed again once
+//!   the writer has caught up on the placement map, at most [`REROUTES`] times.
+//! - [`Lane::rest`] stops the task between two batches and hands the writer and its queue back, so a flush, a split, a
+//!   merge, a failover, a fork, a restore or a park runs over writers at rest. The queue keeps the requests not yet
+//!   taken, and the next lane over it answers them.
+
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_tx::transact::{Receipt, Transact};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use tokio::sync::{Notify, mpsc, oneshot};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+
+use super::writer::{BATCH, home_only};
+use super::{Home, SHARD_MOVED, ShardReader, ShardWriter, TrimGate};
+
+/// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
+/// second move landing meanwhile.
+pub const REROUTES: usize = 2;
+
+/// A request on its way to the writer of the shard that owns it, and where its answer goes.
+pub(crate) struct Job {
+    pub(crate) request: Transact,
+    /// How many times a writer answered it `Moved` and it was routed again.
+    pub(crate) hops: usize,
+    pub(crate) reply: oneshot::Sender<Result<Receipt>>,
+}
+
+/// The requests routed to one shard and not yet taken by its writer.
+pub(crate) type Queue = mpsc::UnboundedReceiver<Job>;
+
+/// Each shard's queue, and home, whose placement map routes into them.
+pub(crate) struct Routes {
+    home: Arc<Home>,
+    queues: Mutex<BTreeMap<ShardId, mpsc::UnboundedSender<Job>>>,
+}
+
+impl Routes {
+    pub(crate) fn new(home: Arc<Home>) -> Self { Self { home, queues: Mutex::new(BTreeMap::new()) } }
+
+    /// The shard whose writer runs `request` (SHARD-v1 §3 step 1): home for `HOME` and for every operation only home
+    /// runs, otherwise the owner of its anchor place by home's committed placement map.
+    pub(crate) fn owner(&self, request: &Transact) -> ShardId {
+        if home_only(request) { ShardId::HOME } else { self.home.route(request.anchor).shard }
+    }
+
+    /// A new queue for `shard`, which its writer's lane drains; requests routed to `shard` go to it from now on.
+    pub(crate) fn open(&self, shard: ShardId) -> Queue {
+        let (sender, queue) = mpsc::unbounded_channel();
+        self.lock().insert(shard, sender);
+        queue
+    }
+
+    /// Forgets `shard`'s queue: a request routed to `shard` from now on is answered `Moved`.
+    pub(crate) fn close(&self, shard: ShardId) { self.lock().remove(&shard); }
+
+    /// Sends `job` to the queue of the shard that owns it, or answers it `Moved` when no writer of that shard runs here.
+    pub(crate) fn dispatch(&self, job: Job) {
+        let shard = self.owner(&job.request);
+        let sender = self.lock().get(&shard).cloned();
+        let unrouted = match sender {
+            Some(sender) => sender.send(job).err().map(|mpsc::error::SendError(job)| job),
+            None => Some(job),
+        };
+        if let Some(job) = unrouted {
+            drop(job.reply.send(Err(Anomaly::new(AnomalyCategory::Busy, SHARD_MOVED,
+                format!("Shard {} owns the request's place, and no writer of it runs here", shard.0)))));
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<ShardId, mpsc::UnboundedSender<Job>>> {
+        self.queues.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+/// One shard writer running as its own task over its queue.
+pub(crate) struct Lane {
+    /// The writer's read side, taken when the task started: fresh reads on its places while it runs.
+    reader: ShardReader,
+    stop: CancellationToken,
+    task: AbortOnDropHandle<(ShardWriter, Queue)>,
+}
+
+impl Lane {
+    /// Runs `writer` as its own task, answering the requests of `queue`. After each batch it signals `due` when the
+    /// trim gate asks a flush, which only writers at rest can run.
+    pub(crate) fn spawn(writer: ShardWriter, queue: Queue, routes: Arc<Routes>, trim: Arc<TrimGate>, due: Arc<Notify>) -> Self {
+        let reader = writer.reader();
+        let stop = CancellationToken::new();
+        let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, queue, routes, trim, due, stop.clone())));
+        Self { reader, stop, task }
+    }
+
+    /// The running writer's read side (SHARD-v1 §4).
+    pub(crate) fn reader(&self) -> ShardReader { self.reader.clone() }
+
+    /// Asks the task to stop once its batch in flight is answered; [`Lane::rest`] waits for it.
+    pub(crate) fn halt(&self) { self.stop.cancel(); }
+
+    /// Stops the task once its batch in flight is answered, and hands back the writer and its queue, which keeps the
+    /// requests not yet taken.
+    pub(crate) async fn rest(self) -> Result<(ShardWriter, Queue)> {
+        self.stop.cancel();
+        self.task.await.map_err(|error| Anomaly::fault("rtdb/shard-writer-task", format!("A shard writer's task ended early: {error}")))
+    }
+}
+
+/// A lane's task: one batch at a time, each of every request queued when it starts, up to the pipeline's speculative
+/// suffix. A stop is taken only between two batches, so every request a batch took is answered.
+async fn drive(
+    mut writer: ShardWriter, mut queue: Queue, routes: Arc<Routes>, trim: Arc<TrimGate>, due: Arc<Notify>, stop: CancellationToken,
+) -> (ShardWriter, Queue) {
+    loop {
+        let first = tokio::select! {
+            biased;
+            () = stop.cancelled() => break,
+            job = queue.recv() => match job {
+                Some(job) => job,
+                None => break,
+            },
+        };
+        let mut jobs = vec![first];
+        while jobs.len() < BATCH {
+            match queue.try_recv() {
+                Ok(job) => jobs.push(job),
+                Err(_) => break,
+            }
+        }
+        let (requests, waiting): (Vec<Transact>, Vec<(usize, oneshot::Sender<Result<Receipt>>)>) =
+            jobs.into_iter().map(|Job { request, hops, reply }| (request, (hops, reply))).unzip();
+        let replies = writer.transact(&requests).await;
+        let mut moved = Vec::new();
+        for ((request, (hops, reply)), result) in requests.into_iter().zip(waiting).zip(replies) {
+            match result {
+                Err(error) if error.code == SHARD_MOVED && hops < REROUTES => moved.push(Job { request, hops: hops + 1, reply }),
+                result => drop(reply.send(result)),
+            }
+        }
+        if !moved.is_empty() {
+            // The writer takes the placement map that moved the places, so a request routed back here is not moved again
+            // for the same move.
+            match writer.catch_up().await {
+                Ok(()) => moved.into_iter().for_each(|job| routes.dispatch(job)),
+                Err(error) => moved.into_iter().for_each(|job| drop(job.reply.send(Err(error.clone())))),
+            }
+        }
+        if !trim.must_flush().is_empty() {
+            due.notify_one();
+        }
+    }
+    (writer, queue)
+}
