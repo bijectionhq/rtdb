@@ -7,6 +7,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- DEPLOY BLOCKER (2026-12-07, audit-4 B4): the owner-addressed pool feed (FORMAT 192, 3612c96662 + 639032ee31; Logkeeper 33e0e6f1) landed before its prerequisites. It must not roll out until Logkeeper's production forwarding and checkpoint replication wired to the shard map and membership, and split and membership hand-off with backfill, are on main and verified (lane a4-b4g). Until then a cold owner stream can answer Busy and stall pool feeds.
 - OWNER DECISIONS (2026-12-04): Azure and GCS object-store backends are kept (no lane deletes rust/crates/azure, rust/crates/gcs or the edges that back them; they get clean band positions). EQUIV-RECOVER is approved as designed and in implementation. Owned relations, worlds and hosted controls stay deleted (final).
 - SECURITY ITEM (EQUIV-RECOVER): RTDB records the keeper-verified held chain, quarantines the database before ordinary recovery, and can accept an exact fenced end or terminally drop the database without replay. A fence that reaches another end or chain leaves quarantine in force, because Logkeeper needs a bounded successor transition. Rootless quarantine drops still need authorized keeper disposal before they complete.
 - Post-final (n2) LOSS-GROWTH: a declared-loss database is never disposed, so its manifest, prefixes and `collection/loss-released/<D>` marker live as long as its lineage; bounded by the number of losses, not collected today.
