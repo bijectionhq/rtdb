@@ -33,7 +33,7 @@ fn seeded_checkpoint_envelopes() {
             let level = (seed + index as u64) % 3;
             let recency = (level > 0 && seed % 2 == 1).then(|| rtdb_value::calendar::CivilDate::from_epoch_day((seed % 30_000) as i64).unwrap());
             let part = (0..level).map(|depth| ((seed >> depth) % 4) as u8).collect();
-            let key = rtdb_columnar::object_keys::TrieKey::new(level as i64, recency, part, kernel::Pos(seed % 1024)).unwrap();
+            let key = rtdb_columnar::object_keys::TrieKey::new(level as i64, recency, part, Pos(seed % 1024)).unwrap();
             crate::log::proto::publication::File {
                 data: Some(crate::log::proto::publication::PhysicalObject { sealed: None,
                     name: Some(object.name.into()), sha256: Some(object.digest.to_vec()), length: Some(seed), version: None,
@@ -45,12 +45,12 @@ fn seeded_checkpoint_envelopes() {
         let lower = seed % 1024;
         let publish = Record::publish(&kernel::Publication {
             table_oid: 1 + (seed % 7) as u32,
-            base: kernel::Pos(lower),
-            tail: (seed % 2 == 0).then_some((kernel::Pos(lower), kernel::Pos(lower + 1 + seed % 64))),
+            base: Pos(lower),
+            tail: (seed % 2 == 0).then_some((Pos(lower), Pos(lower + 1 + seed % 64))),
             inputs: inputs.clone(),
             outputs,
-            drop_markers_below: (seed % 5 == 0).then_some(kernel::Pos(lower / 2)),
-            absorbs_erase: (seed % 3 == 0).then_some(kernel::Pos(lower)), horizon: None,
+            drop_markers_below: (seed % 5 == 0).then_some(Pos(lower / 2)),
+            absorbs_erase: (seed % 3 == 0).then_some(Pos(lower)), horizon: None,
         }, files).unwrap();
         let root_publish = Record::RootPublish(kernel::RootPublish {
             frontier: rtdb_value::position::Version(seed | 1),
