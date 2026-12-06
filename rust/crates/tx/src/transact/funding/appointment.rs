@@ -139,7 +139,7 @@ impl Transact {
         Ok(Self {
             key, require: vec![FUNDED_APPOINTMENT.into()], window: Window { not_before: None, before: Some(before) },
             guards: Vec::new(), ops: Vec::new(), otherwise: Vec::new(), requires: vec![absent],
-            custody_request_digest: None, request_memory: None,
+            custody_request_digest: None, request_memory: None, anchor: Default::default(),
         })
     }
 
@@ -497,7 +497,9 @@ pub(in crate::transact) const APPOINTMENT_ADDRESS_NAMESPACE: [u8; 32] = *b"rtdb/
 
 /// The marker row a prepared appointment writes for its receipt point.
 pub(in crate::transact) fn address_marker(address: [u8; 32], key: &[u8]) -> Effect {
-    let row = db_writer::ReceiptRow { namespace: Some(APPOINTMENT_ADDRESS_NAMESPACE), key: address.to_vec(), encoded: key.to_vec() };
+    let row = db_writer::ReceiptRow {
+        namespace: Some(APPOINTMENT_ADDRESS_NAMESPACE), key: address.to_vec(), encoded: key.to_vec(), anchor: rtdb_value::id::Place::Home,
+    };
     Effect::Put { table: receipts_table(), valid: Interval::ALL, cells: row.cells() }
 }
 

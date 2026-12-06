@@ -309,7 +309,7 @@ impl TransactPipeline {
             address_close::scan::require_writer(&view, writer)?;
             let Some(scan) = address_close::scan::PreparedScan::take(&view, route)? else { return Ok(None); };
             let (tx, cut) = scan.stage(&view, writer, position, now)?;
-            if view.receipt(tx.receipt_namespace, &tx.receipt.key)?.is_some() {
+            if view.receipt_at(tx.anchor(), tx.receipt_namespace, &tx.receipt.key)?.is_some() {
                 return Err(invalid_record());
             }
             Ok(Some((tx, cut)))
@@ -759,7 +759,7 @@ mod reclaim_tests {
             otherwise: Vec::new(),
             requires: Vec::new(),
             custody_request_digest: None,
-            request_memory: None,
+            request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -904,7 +904,7 @@ mod reclaim_tests {
     fn transact(key: &[u8], ops: Vec<Op>) -> Transact {
         Transact {
             key: key.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), ops,
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 

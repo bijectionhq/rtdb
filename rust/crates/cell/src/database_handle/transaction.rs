@@ -166,7 +166,7 @@ impl ResolvedEffects {
     pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let mut request = Transact {
             key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops: self.0,
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: Some(fingerprint), request_memory: None,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: Some(fingerprint), request_memory: None, anchor: Default::default(),
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);

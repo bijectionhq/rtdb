@@ -748,7 +748,9 @@ fn placement_marker_key() -> ReadKey {
 }
 
 pub(super) fn placement_marker() -> Effect {
-    let row = db_writer::ReceiptRow { namespace: Some(PLACEMENT_MARKER_NAMESPACE), key: PLACEMENT_MARKER_KEY.to_vec(), encoded: Vec::new() };
+    let row = db_writer::ReceiptRow {
+        namespace: Some(PLACEMENT_MARKER_NAMESPACE), key: PLACEMENT_MARKER_KEY.to_vec(), encoded: Vec::new(), anchor: rtdb_value::id::Place::Home,
+    };
     Effect::Put { table: receipts_table(), valid: Interval::ALL, cells: row.cells() }
 }
 
@@ -793,7 +795,7 @@ fn empty_transaction(key: Vec<u8>) -> Transact {
         otherwise: Vec::new(),
         requires: Vec::new(),
         custody_request_digest: None,
-        request_memory: None,
+        request_memory: None, anchor: Default::default(),
     }
 }
 

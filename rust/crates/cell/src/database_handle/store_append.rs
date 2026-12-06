@@ -146,7 +146,7 @@ impl StoreAppendPort for PlacedStoreAppend {
             otherwise: Vec::new(),
             requires: Vec::new(),
             custody_request_digest: None,
-            request_memory: Some(memory),
+            request_memory: Some(memory), anchor: Default::default(),
         }
     }
 }

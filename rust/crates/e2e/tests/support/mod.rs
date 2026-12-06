@@ -839,7 +839,7 @@ impl Node {
         let writer = database.serving().write();
         let request = Transact {
             custody_request_digest: None,
-            request_memory: None,
+            request_memory: None, anchor: Default::default(),
             key: key.to_vec(),
             require,
             window: Window::default(),

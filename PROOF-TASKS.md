@@ -1170,3 +1170,11 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: for every placed table, the iid the decision reads a row under (`Reads::entity_iid` after `key_placed`) equals the iid `stage_over` writes it under (`TransactionBuffer::row_iid`), given the same placement class and cells; an `Effect::Place` precedes every row effect of its table in a record; and at N = 1 with no `Effect::Place`, both reduce to `TableIids::of`, so every existing effect stages exactly as before.
 - maps-to: SHARD-v1 §7 (iid row) and §11 F5.
 - mutation-controls: key the decision's read at the home iid of a placed row, stage a put before the record's `Effect::Place`, or let a delete by `_id` alone of a table placed by another column stage.
+
+## Anchored receipts are read where they are written
+
+- status: todo
+- files: `rust/crates/tx/src/transact.rs` (`ANCHOR_CANONICAL`, `split_anchor`, `canonical_request`, `decode_canonical_request`, `ResolvedTransact::anchor`), `rust/crates/tx/src/transact/db_writer.rs` (`ReceiptRow::{id, from_cells, append}`, `Reads::receipt_at`), `rust/crates/tx/src/transact/receipts.rs` (`StoredReceipt::{of, row}`), `rust/crates/fold-core/src/temporal/time_map.rs` (`anchored_receipt_id`, `receipt_anchor`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadKey::Receipt`), and the `ordered_effect_composition` Lean binding.
+- obligation: the iid a decision reads a request's receipt under (`ReadKey::Receipt` at the request's anchor) is the iid staging writes its row under (`ReceiptRow::append` at the anchor `from_cells` recovers from `_id`), for every anchor; a record's anchor is recovered from its canonical request alone, so replay keys the row as the leader did; at `Home` both reduce to today's `receipt_id` and `TableIids::of`, and a home request's canonical bytes are unchanged.
+- maps-to: SHARD-v1 §11 F8.
+- mutation-controls: key an anchored row at its home iid, recover the anchor from the stored body instead of `_id`, or drop the anchor prefix from the canonical bytes the digest covers.

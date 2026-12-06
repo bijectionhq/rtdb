@@ -74,7 +74,7 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
         ops: vec![],
         otherwise: vec![],
         custody_request_digest: None,
-        request_memory: None,
+        request_memory: None, anchor: Default::default(),
     }.into()).await.unwrap();
     let stored = handle.tx_status(&key).await.unwrap();
     assert_eq!(stored.basis, settled.basis);

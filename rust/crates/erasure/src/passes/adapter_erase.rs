@@ -170,7 +170,7 @@ impl AdapterErase<'_> {
                     otherwise: vec![],
                     requires: vec![],
                     custody_request_digest: None,
-                    request_memory: None,
+                    request_memory: None, anchor: Default::default(),
                 }).await?, true)
             }
         };

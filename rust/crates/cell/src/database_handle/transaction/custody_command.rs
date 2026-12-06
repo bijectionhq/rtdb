@@ -44,6 +44,6 @@ fn request(key: Vec<u8>, op: Op, writer: CustodyWriterFence) -> Transact {
         otherwise: Vec::new(),
         requires: vec![requirement],
         custody_request_digest: None,
-        request_memory: None,
+        request_memory: None, anchor: Default::default(),
     }
 }

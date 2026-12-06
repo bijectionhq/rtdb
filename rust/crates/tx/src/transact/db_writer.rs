@@ -23,10 +23,10 @@ use rtdb_fold_persisted::store::StoreView;
 use rtdb_fold_persisted::store::sizes::{SIZE_COLUMNS, SizeBalance, SizeBucket, store_sizes_table};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value},
     rtdb_keys::lineage::LineageKeys,
     rtdb_budget::memory::MemoryBudget,
     rtdb_format::protected_row::WRITTEN_BASIS_COLUMN,
@@ -228,10 +228,15 @@ impl<'a> Reads<'a> {
         self.set.count(&key).ok_or_else(need_reads)
     }
 
-    /// The encoded receipt under `(namespace, key)`, if one was ever recorded.
+    /// The encoded receipt under `(namespace, key)` at `Home`, if one was ever recorded.
     pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        self.held(ReadKey::Receipt { namespace, key: key.to_vec() })?;
-        let Some(cells) = self.set.receipt(namespace.as_ref(), key)? else { return Ok(None); };
+        self.receipt_at(Place::Home, namespace, key)
+    }
+
+    /// The encoded receipt under `(namespace, key)` at `anchor`, if one was ever recorded.
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        self.held(ReadKey::Receipt { anchor, namespace, key: key.to_vec() })?;
+        let Some(cells) = self.set.receipt(anchor, namespace.as_ref(), key)? else { return Ok(None); };
         match cells.get(RECEIPT_BODY) {
             Some(Value::Binary(body)) => Ok(Some(body.clone())),
             _ => Err(Anomaly::fault("rtdb/receipt-decoding", "A receipt row has no encoded body")),
@@ -444,20 +449,26 @@ fn renewed_tables(before: &FoldMeta, effects: &[Effect]) -> BTreeSet<TableRef> {
     }).collect()
 }
 
-/// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read.
+/// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read. A row anchored at a
+/// place has `place ‖ hash(namespace ‖ key)[..12]` as its `_id` and is keyed at that place (SHARD-v1 §11 F8).
 #[derive(Clone)]
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,
     pub(crate) key: Vec<u8>,
     pub(crate) encoded: Vec<u8>,
+    pub(crate) anchor: Place,
 }
 
 impl ReceiptRow {
     pub(crate) fn read_key(namespace: Option<[u8; 32]>, key: &[u8]) -> ReadKey {
-        ReadKey::Receipt { namespace, key: key.to_vec() }
+        Self::read_key_at(Place::Home, namespace, key)
     }
 
-    pub(crate) fn id(&self) -> EntityId { receipt_id(self.namespace, &self.key) }
+    pub(crate) fn read_key_at(anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> ReadKey {
+        ReadKey::Receipt { anchor, namespace, key: key.to_vec() }
+    }
+
+    pub(crate) fn id(&self) -> EntityId { anchored_receipt_id(self.anchor, self.namespace, &self.key) }
 
     fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
         let invalid = || Anomaly::fault("rtdb.tx/receipt-row", "A receipt-row effect lacks its namespace, key or body");
@@ -470,7 +481,12 @@ impl ReceiptRow {
             Some(Value::Binary(bytes)) => Ok(bytes.clone()),
             _ => Err(invalid()),
         };
-        Ok(Self { namespace, key: binary(RECEIPT_KEY)?, encoded: binary(RECEIPT_BODY)? })
+        let key = binary(RECEIPT_KEY)?;
+        let anchor = match cells.get("_id") {
+            Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, &key),
+            _ => None,
+        }.ok_or_else(invalid)?;
+        Ok(Self { namespace, key, encoded: binary(RECEIPT_BODY)?, anchor })
     }
 
     pub(crate) fn cells(self) -> StructFields<Value> {
@@ -485,7 +501,7 @@ impl ReceiptRow {
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
     fn append(self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
         let table = receipts_table();
-        let iid = buffer.iids(&table).of(&self.id());
+        let iid = buffer.iids(&table).at(self.anchor, &self.id());
         buffer.append(
             table.clone(),
             StoredEvent {

@@ -50,7 +50,7 @@ mod tests {
     fn request(digest: Option<[u8; 32]>) -> Transact {
         Transact {
             key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(),
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: digest, request_memory: None,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: digest, request_memory: None, anchor: Default::default(),
         }
     }
 

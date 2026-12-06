@@ -62,7 +62,7 @@ impl Transact {
         Self {
             key: bind_key(retry_key), require: Vec::new(), window: Window::default(), guards: Vec::new(),
             ops: vec![Op::BindSource { binding, cursor }], otherwise: Vec::new(), requires: Vec::new(),
-            custody_request_digest: None, request_memory: None,
+            custody_request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -71,7 +71,7 @@ impl Transact {
         Self {
             key: unbind_key(retry_key), require: Vec::new(), window: Window::default(), guards: Vec::new(),
             ops: vec![Op::UnbindSource], otherwise: Vec::new(), requires: Vec::new(),
-            custody_request_digest: None, request_memory: None,
+            custody_request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -83,7 +83,7 @@ impl Transact {
         ops.push(Op::AdvanceSource { bound_at, end, reinstated });
         Self {
             key, require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise: Vec::new(),
-            requires: Vec::new(), custody_request_digest: None, request_memory: None,
+            requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 

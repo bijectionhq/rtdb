@@ -230,7 +230,7 @@ mod tests {
                     link_column: Some("link".into()), commitments: None,
                 },
             }],
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
         };
         let logical = request.logical_sha256().unwrap();
         prepare(&mut request, &vault).await.unwrap();
@@ -273,7 +273,7 @@ mod tests {
                 rows: vec![row(1, live_group, "first"), row(2, erased_group, "second")],
             }],
             otherwise: Vec::new(), requires: Vec::new(),
-            custody_request_digest: None, request_memory: None,
+            custody_request_digest: None, request_memory: None, anchor: Default::default(),
         };
         let expected_digest = request.logical_sha256().unwrap();
 
@@ -296,7 +296,7 @@ mod tests {
     fn request(key: u8, ops: Vec<Op>) -> Transact {
         Transact {
             key: vec![key; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops,
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 

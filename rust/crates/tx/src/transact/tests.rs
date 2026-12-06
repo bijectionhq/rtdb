@@ -13,7 +13,7 @@ fn receipt(key: &[u8]) -> Receipt {
 fn stored(key: &[u8]) -> StoredReceipt {
     StoredReceipt {
         receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]), workload: None,
-        workload_digest: None, timed_store: None, installed: None,
+        workload_digest: None, timed_store: None, installed: None, anchor: Default::default(),
     }
 }
 
@@ -50,8 +50,70 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: vec![4; 16], encoded: vec![1] };
+    let row = ReceiptRow { namespace: None, key: vec![4; 16], encoded: vec![1], anchor: rtdb_value::id::Place::Home };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
+}
+
+/// SHARD-v1 §11 F8 vectors: the lineage secret is `0x5a` × 32, the namespace `[1; 32]`, the key `attempt`, and the
+/// anchor `place("", "acme")`.
+#[test]
+fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receipt_keeps_its_own() {
+    use rtdb_value::id::Place;
+    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
+    let anchor = Place::At(keys.place("", &EntityId::String("acme".into())));
+    assert_eq!(anchor, Place::At([0x15, 0xb7, 0x45, 0x9a]));
+    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: b"attempt".to_vec(), encoded: vec![1], anchor };
+    let table = keys.table(&rtdb_fold_core::temporal::time_map::receipts_table());
+
+    let home = row(Place::Home);
+    assert_eq!(home.id(), receipt_id(Some([1; 32]), b"attempt"), "a home receipt keeps today's id");
+    assert_eq!(home.id(), EntityId::Binary(hex_bytes("74e028198f06e88021d28ad647cbaec8")));
+    assert_eq!(hex(&table.at(Place::Home, &home.id()).0), "efe9e50224e952ffd7133032632018de");
+    assert_eq!(table.at(Place::Home, &home.id()), table.of(&home.id()));
+
+    let anchored = row(anchor);
+    assert_eq!(anchored.id(), EntityId::Binary(hex_bytes("15b7459a74e028198f06e88021d28ad6")));
+    assert_eq!(hex(&table.at(anchor, &anchored.id()).0), "15b7459ae8705bab445cb756a4612b4d");
+
+    for row in [home, anchored] {
+        let anchor = row.anchor;
+        let cells = row.cells();
+        let Some(Value::Binary(id)) = cells.get("_id") else { panic!("a binary _id") };
+        assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(&EntityId::Binary(id.clone()), Some([1; 32]), b"attempt"),
+            Some(anchor), "staging reads the anchor back from the row's _id");
+    }
+    assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(&EntityId::Binary(vec![0; 16]), Some([1; 32]), b"attempt"), None);
+}
+
+fn hex_bytes(hex: &str) -> Vec<u8> {
+    (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_request_keeps_its_bytes() {
+    use rtdb_value::id::Place;
+    let home = Transact {
+        key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(), otherwise: Vec::new(),
+        requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Place::Home,
+    };
+    let bytes = home.canonical_request().unwrap();
+    assert_eq!(bytes.as_bytes(), encoding::encode(&home).unwrap().as_slice(), "a home request's canonical bytes are its payload");
+    assert_eq!(bytes.anchor(), Place::Home);
+
+    let anchored = Transact { anchor: Place::At([0x15, 0xb7, 0x45, 0x9a]), ..home.clone() };
+    let canonical = anchored.canonical_request().unwrap();
+    assert!(canonical.as_bytes().ends_with(bytes.as_bytes()));
+    assert_ne!(canonical, bytes, "the anchor is part of what the request's digest covers");
+    assert_ne!(anchored.logical_sha256().unwrap(), home.logical_sha256().unwrap());
+    assert_eq!(canonical.anchor(), anchored.anchor);
+    let decoded = canonical.decode().unwrap();
+    assert_eq!(decoded.anchor, anchored.anchor);
+    assert_eq!(decoded.key, anchored.key);
+    assert_eq!(bytes.decode().unwrap().anchor, Place::Home);
+
+    let truncated = &canonical.as_bytes()[..canonical.as_bytes().len() - bytes.as_bytes().len() - 1];
+    assert!(Transact::decode_canonical_request(truncated).is_err());
 }
 
 #[test]
@@ -85,7 +147,7 @@ fn store_record() -> (ResolvedTransact, FoldMeta) {
     let request = Transact {
         key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(),
         ops: vec![Op::Store(StoreAppend { writes: Vec::new(), bounds: Vec::new(), derives: Vec::new(), window: Window::default(), alternative: None })],
-        otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+        otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
     };
     let canonical = request.canonical_request().unwrap();
     let mut receipt = receipt(&request.key);
@@ -136,7 +198,7 @@ fn only_a_store_record_writes_receiver_owned_address_state() {
 fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     let request = |ops: Vec<Op>, otherwise: Vec<Op>| Transact {
         key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise, requires: Vec::new(),
-        custody_request_digest: None, request_memory: None,
+        custody_request_digest: None, request_memory: None, anchor: Default::default(),
     };
     let erase = || Op::Erase { table: store_table(), ids: vec![EntityId::Binary(vec![1])], permit_digest: None };
     let scope = || Op::EraseScope { table: store_table(), permit_digest: None };

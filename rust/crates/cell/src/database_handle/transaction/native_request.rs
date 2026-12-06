@@ -15,7 +15,7 @@ pub fn native_transaction(request: wire::Transact, memory: Arc<MemoryReservation
         ops: request.ops.into_iter().map(operation).collect(),
         otherwise: request.otherwise.into_iter().map(operation).collect(),
         custody_request_digest: None,
-        request_memory: Some(memory),
+        request_memory: Some(memory), anchor: Default::default(),
     }
 }
 

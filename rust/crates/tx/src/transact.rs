@@ -13,7 +13,7 @@ use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use {rtdb_reclaim::erase::settlement::Erasure, crate::transaction_api::settlement::Outcome};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
     rtdb_format::protected_row::WRITTEN_BASIS_COLUMN,
     rtdb_budget::kernel::LabelScope,
@@ -97,11 +97,20 @@ pub struct Transact {
     pub custody_request_digest: Option<[u8; 32]>,
     #[serde(skip)]
     pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
+    /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
+    /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
+    #[serde(skip)]
+    pub anchor: Place,
 }
+
+/// The code an anchored request is refused with where only an ordinary transaction may anchor its receipt.
+pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 
 const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v4\0";
 const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v5\0";
 const EPOCH_SEEDS_CANONICAL: &[u8] = b"\xffrtdb.store.readmission-epoch-seeds.v1\0";
+/// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes.
+const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 impl Transact {
     /// The ordinary append payload of a single Store operation.
@@ -132,7 +141,7 @@ impl Transact {
             otherwise: Vec::new(),
             requires: Vec::new(),
             custody_request_digest: None,
-            request_memory: None,
+            request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -182,11 +191,15 @@ impl Transact {
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
         let payload = encoding::encode(self)
             .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?;
-        Ok(CanonicalRequest(match self.store_close_batch() {
+        let request = match self.store_close_batch() {
             Some(address_close::CloseBatch::Address(_)) => [ADDRESS_CLOSE_CANONICAL, payload.as_slice()].concat(),
             Some(address_close::CloseBatch::WithFacts(_)) => [FACT_CLOSE_CANONICAL, payload.as_slice()].concat(),
             None if self.readmission_epoch_seeds().is_some() => [EPOCH_SEEDS_CANONICAL, payload.as_slice()].concat(),
             None => payload,
+        };
+        Ok(CanonicalRequest(match self.anchor {
+            Place::Home => request,
+            Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), request.as_slice()].concat(),
         }))
     }
 
@@ -194,9 +207,10 @@ impl Transact {
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let payload = strip_owned_store_domain(bytes);
-        let request: Self = encoding::decode(payload).map_err(|error| {
+        let mut request: Self = encoding::decode(payload).map_err(|error| {
             Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
         })?;
+        request.anchor = split_anchor(bytes).0;
         validate_key(&request.key)?;
         if request.canonical_request()?.as_bytes() != bytes {
             return Err(Anomaly::incorrect("rtdb/transaction-encoding", "The logged transaction request is not canonical"));
@@ -262,7 +276,7 @@ impl Transact {
         Self {
             key: hash.finalize().to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(),
             ops: vec![Op::ScopedHold(command)], otherwise: Vec::new(), requires: Vec::new(),
-            custody_request_digest: None, request_memory: None,
+            custody_request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -285,7 +299,17 @@ impl Transact {
     }
 }
 
+/// A canonical request's anchor place and the encoding that follows it: `Home` and the whole encoding unless it
+/// begins with [`ANCHOR_CANONICAL`].
+fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
+    match bytes.strip_prefix(ANCHOR_CANONICAL).and_then(|rest| rest.split_first_chunk::<4>()) {
+        Some((place, rest)) => (Place::At(*place), rest),
+        None => (Place::Home, bytes),
+    }
+}
+
 fn strip_owned_store_domain(bytes: &[u8]) -> &[u8] {
+    let bytes = split_anchor(bytes).1;
     bytes.strip_prefix(EPOCH_SEEDS_CANONICAL)
         .or_else(|| bytes.strip_prefix(ADDRESS_CLOSE_CANONICAL))
         .or_else(|| bytes.strip_prefix(FACT_CLOSE_CANONICAL)).unwrap_or(bytes)
@@ -298,12 +322,16 @@ pub struct CanonicalRequest(Vec<u8>);
 
 impl CanonicalRequest {
     fn is_store_close(&self) -> bool {
-        self.0.starts_with(ADDRESS_CLOSE_CANONICAL) || self.0.starts_with(FACT_CLOSE_CANONICAL)
+        let bytes = split_anchor(&self.0).1;
+        bytes.starts_with(ADDRESS_CLOSE_CANONICAL) || bytes.starts_with(FACT_CLOSE_CANONICAL)
     }
 
     fn is_epoch_seed(&self) -> bool {
-        self.0.starts_with(EPOCH_SEEDS_CANONICAL)
+        split_anchor(&self.0).1.starts_with(EPOCH_SEEDS_CANONICAL)
     }
+
+    /// The place the request anchored its receipt at.
+    pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
 
     fn payload(&self) -> &[u8] {
         strip_owned_store_domain(self.as_bytes())
@@ -745,6 +773,9 @@ impl ResolvedTransact {
     }
 
     pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
+
+    /// The place its receipt row is anchored at: the one its request named, else `Home`.
+    pub fn anchor(&self) -> Place { self.request.as_ref().map_or(Place::Home, CanonicalRequest::anchor) }
 
     pub fn effects(&self) -> &[Effect] { &self.effects }
 

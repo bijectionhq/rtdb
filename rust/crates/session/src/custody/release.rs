@@ -427,7 +427,7 @@ mod tests {
 
         async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt> {
             let state = self.state.lock().await;
-            let keys = BTreeSet::from([rtdb_fold_persisted::persisted::ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
+            let keys = BTreeSet::from([rtdb_fold_persisted::persisted::ReadKey::Receipt { anchor: Default::default(), key: key.to_vec(), namespace: None }]);
             let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&self.memory)?;
             let (receipt, _) = cancellation.run_until_cancelled(rtdb_tx::transact::read_until(
                 state.head(), self.storage.engine_files(), &mut admission, keys, |reads| state.tx_status(reads, key, None),
@@ -536,7 +536,7 @@ mod tests {
             otherwise: Vec::new(),
             requires: Vec::new(),
             custody_request_digest: None,
-            request_memory: None,
+            request_memory: None, anchor: Default::default(),
         }
     }
 

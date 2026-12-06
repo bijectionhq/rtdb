@@ -8,7 +8,7 @@ use crate::meta::{store_rows::StoreReads, store_rows::store_keys_table, store_ro
 use crate::table_catalog::Admission;
 use rtdb_log::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_fold_core::temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
+use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
 use {
     rtdb_value::{error::{Anomaly, AnomalyKind, OverloadCause, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
     crate::erase_predicate::ErasePredicate,
@@ -26,7 +26,8 @@ pub enum ReadKey {
     Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
     /// How many visible rows a count constraint sees: an aggregate, not rows.
     Count { table: TableRef, range: CountRange },
-    Receipt { namespace: Option<[u8; 32]>, key: Vec<u8> },
+    /// The receipt row of `(namespace, key)` at `anchor`, `Home` unless its request named an anchor place.
+    Receipt { anchor: rtdb_value::id::Place, namespace: Option<[u8; 32]>, key: Vec<u8> },
     /// The system time of the last batch at or below `pos`.
     BatchTime { pos: u64 },
 }
@@ -90,7 +91,7 @@ pub struct ReadSet {
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
-    receipts: BTreeMap<(Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
+    receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     bytes: usize,
 }
@@ -111,7 +112,7 @@ impl ReadSet {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
-            ReadKey::Receipt { namespace, key } => self.receipts.contains_key(&(*namespace, key.clone())),
+            ReadKey::Receipt { anchor, namespace, key } => self.receipts.contains_key(&(*anchor, *namespace, key.clone())),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
         }
     }
@@ -136,9 +137,9 @@ impl ReadSet {
         self.counts.get(&(table.clone(), range.clone())).copied()
     }
 
-    /// The receipt row visible at the cut, or `None` where there is none.
-    pub fn receipt(&self, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<&StructFields<Value>>> {
-        self.receipts.get(&(namespace.copied(), key.to_vec())).map(Option::as_ref).ok_or_else(miss)
+    /// The receipt row at `anchor` visible at the cut, or `None` where there is none.
+    pub fn receipt(&self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<&StructFields<Value>>> {
+        self.receipts.get(&(anchor, namespace.copied(), key.to_vec())).map(Option::as_ref).ok_or_else(miss)
     }
 
     pub fn batch_time(&self, pos: u64) -> Result<Option<Timestamp>> {
@@ -215,11 +216,11 @@ pub async fn prefetch(
             ReadKey::Count { table, range } => {
                 set.counts.insert((table.clone(), range.clone()), reader.count(table, range).await?);
             }
-            ReadKey::Receipt { namespace, key } => {
+            ReadKey::Receipt { anchor, namespace, key } => {
                 let table = receipts_table();
-                let iid = reader.snapshot.iids(&table).of(&receipt_id(*namespace, key));
+                let iid = reader.snapshot.iids(&table).at(*anchor, &anchored_receipt_id(*anchor, *namespace, key));
                 let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
-                set.receipts.insert((*namespace, key.clone()), visible_at(&events, at.system_time).cloned());
+                set.receipts.insert((*anchor, *namespace, key.clone()), visible_at(&events, at.system_time).cloned());
             }
             ReadKey::BatchTime { pos } => {
                 let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;

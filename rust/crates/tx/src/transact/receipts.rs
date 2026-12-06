@@ -51,6 +51,9 @@ pub(crate) struct StoredReceipt {
     /// Set only on the pending erase receipt, once replication installs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) installed: Option<InstalledReceipt>,
+    /// The place its row is anchored at, which the row's `_id` carries rather than its body (SHARD-v1 §11 F8).
+    #[serde(skip)]
+    pub(super) anchor: Place,
 }
 
 impl StoredReceipt {
@@ -58,6 +61,7 @@ impl StoredReceipt {
         Self {
             receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
             workload: tx.workload, workload_digest: tx.workload_digest, timed_store: tx.timed_store, installed: None,
+            anchor: tx.anchor(),
         }
     }
 
@@ -72,8 +76,9 @@ impl StoredReceipt {
         ciborium::from_reader(bytes).map_err(|error| Anomaly::fault("rtdb/receipt-decoding", error.to_string()))
     }
 
+    /// The receipt's row under `namespace`, at the anchor place its request named.
     pub(super) fn row(&self, namespace: Option<[u8; 32]>) -> Result<ReceiptRow> {
-        Ok(ReceiptRow { namespace, key: self.receipt.key.clone(), encoded: self.encode()? })
+        Ok(ReceiptRow { namespace, key: self.receipt.key.clone(), encoded: self.encode()?, anchor: self.anchor })
     }
 
     pub(super) fn require_comparable_body(&self) -> Result<()> {
@@ -97,8 +102,12 @@ pub struct InstalledReceipt {
 
 /// The committed receipt under `(namespace, key)`; a booked funding offer is still pending.
 pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
+    find_receipt_at(reads, Place::Home, key, namespace)
+}
+
+pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
     validate_key(key)?;
-    let Some(stored) = reads.receipt(namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()? else {
+    let Some(stored) = reads.receipt_at(anchor, namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()? else {
         return Ok(None);
     };
     if stored.receipt.decision_clock.is_some_and(|offer| offer.booked()) {
@@ -148,16 +157,28 @@ impl TransactState {
         ReceiptRow::read_key(namespace, key)
     }
 
+    /// The read a `TxStatus` for `key` anchored at `anchor` needs.
+    pub fn anchored_receipt_read_key(key: &[u8], namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_fold_persisted::persisted::ReadKey {
+        ReceiptRow::read_key_at(anchor, namespace, key)
+    }
+
     /// `TxStatus`: the receipt under `key` in this history. A key whose timed write is still
     /// pending yields a pending error.
     pub fn tx_status(&self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
+        self.anchored_tx_status(set, key, namespace, Place::Home)
+    }
+
+    /// `TxStatus` for a request that named `anchor`: the receipt under `key` at that place.
+    pub fn anchored_tx_status(
+        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place,
+    ) -> Result<Lookup<Receipt>> {
         if self.pending.as_ref().is_some_and(|pending| {
             pending.tx.receipt_namespace == namespace && pending.tx.receipt.key == key
         }) {
             return Err(pending_error());
         }
         lookup(set, self.head(), |reads| {
-            let stored = find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?;
+            let stored = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
             Ok(replay(&self.settle_erasure(stored.receipt)))
         })
     }

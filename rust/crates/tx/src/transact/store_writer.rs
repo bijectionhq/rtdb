@@ -100,7 +100,7 @@ impl WriterCommand {
             key: hash.finalize().to_vec(), require: Vec::new(), window: Window::default(),
             guards: vec![guard],
             ops: vec![Op::Store(StoreAppend { alternative: None, writes: Vec::new(), bounds: Vec::new(), derives: Vec::new(), window: Window::default() })],
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 }

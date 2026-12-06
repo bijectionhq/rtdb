@@ -1157,7 +1157,7 @@ mod tests {
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {
             custody_request_digest: None,
-            request_memory: None,
+            request_memory: None, anchor: Default::default(),
             key: vec![key; 16],
             require: vec![],
             window: Window {
@@ -1306,7 +1306,7 @@ mod tests {
         let request = |key, op| Transact {
             key: vec![key; 16], require: vec![], window: Window::default(),
             guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
-            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None,
+            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None, anchor: Default::default(),
         };
         let route = ClosureRoute { partition: [4; 16], world: [0; 16], relation: [5; 16] };
         let key = [&[0, 16][..], &route.partition, &[17, 1]].concat();
@@ -1375,7 +1375,7 @@ mod tests {
         let request = |key, op| Transact {
             key: vec![key; 16], require: vec![], window: Window::default(),
             guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
-            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None,
+            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None, anchor: Default::default(),
         };
         let routes = [4, 7].map(|partition| ClosureRoute { partition: [partition; 16], world: [0; 16], relation: [5; 16] });
         let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
@@ -1468,7 +1468,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let store_write = |request_key, key: &[u8], value: &[u8]| Transact {
             custody_request_digest: None,
-            request_memory: None,
+            request_memory: None, anchor: Default::default(),
             key: vec![request_key; 16],
             require: Vec::new(),
             window: Window::default(),

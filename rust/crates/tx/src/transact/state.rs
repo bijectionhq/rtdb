@@ -114,7 +114,12 @@ impl View<'_> {
     pub(crate) fn meta(&self) -> &FoldMeta { &self.head.meta }
 
     pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<StoredReceipt>> {
-        self.reads.receipt(namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()
+        self.receipt_at(Place::Home, namespace, key)
+    }
+
+    /// The stored receipt under `(namespace, key)` at `anchor`.
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<StoredReceipt>> {
+        self.reads.receipt_at(anchor, namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()
     }
 
     /// The cut of an applied basis of this database id, from `rtdb$batches`.
@@ -667,7 +672,7 @@ pub(super) fn read_keys(
     let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);
     let mut keys = BTreeSet::new();
     let namespace = request.receipt_namespace(authority.map(|authority| authority.receipt_namespace));
-    keys.insert(ReceiptRow::read_key(namespace, &request.key));
+    keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
     keys.extend(funding::appointment::address_read_key(request));
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {

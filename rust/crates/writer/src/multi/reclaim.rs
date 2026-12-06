@@ -65,7 +65,7 @@ impl ErasureWork<'_> {
             let request = Transact {
                 key: digest[..16].to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(),
                 ops: vec![Op::RevokeCustodyGroup { group, inventory_sha256: inventory.sha256 }],
-                otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+                otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
             };
             self.database.apply_transaction(&request).await?;
         }

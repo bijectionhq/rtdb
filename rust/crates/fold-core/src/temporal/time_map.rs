@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{id::{EntityId, Iid, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
+use rtdb_value::{id::{EntityId, Iid, Place, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 pub const SCHEMA: &str = "rtdb";
@@ -67,6 +67,27 @@ pub fn receipt_id(namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
     hash.update((key.len() as u64).to_be_bytes());
     hash.update(key);
     EntityId::Binary(hash.finalize()[..16].to_vec())
+}
+
+/// The `_id` of a receipt's row anchored at `anchor` (SHARD-v1 §11 F8): at `Home` it is [`receipt_id`] unchanged, and
+/// at a place it is that place's 4 bytes followed by the first 12 bytes of the home id, so the row's iid lies in the
+/// place's key range like any row placed there.
+pub fn anchored_receipt_id(anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
+    let home = receipt_id(namespace, key);
+    match (anchor, home) {
+        (Place::At(place), EntityId::Binary(digest)) => EntityId::Binary([place.as_slice(), &digest[..12]].concat()),
+        (_, home) => home,
+    }
+}
+
+/// The anchor a receipt row's `_id` names: `Home` where it is the home id of `(namespace, key)`, a place where its last
+/// 12 bytes are the home id's first 12; `None` for any other `_id`.
+pub fn receipt_anchor(id: &EntityId, namespace: Option<[u8; 32]>, key: &[u8]) -> Option<Place> {
+    let home = receipt_id(namespace, key);
+    if *id == home { return Some(Place::Home); }
+    let (EntityId::Binary(bytes), EntityId::Binary(digest)) = (id, home) else { return None; };
+    let (place, rest) = bytes.split_first_chunk::<4>()?;
+    (rest.len() == 12 && *rest == digest[..12]).then_some(Place::At(*place))
 }
 
 /// Where the system time of a cut comes from.
