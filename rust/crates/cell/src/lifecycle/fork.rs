@@ -2,12 +2,12 @@ use std::time::Duration;
 
 use rtdb_store::directory::{Db, Millis};
 use crate::registers::due::{DueKind, DueMarker};
-use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalRecord};
+use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_RETIRED, CUT_UNSEALABLE, Result};
 use rtdb_value::lineage::ForkFilter;
 
 use logkeeper_contract::WriteError;
-use rtdb_log::write_error;
+use rtdb_log::{log_error, restorable_floor::RestorableFloor, write_error};
 use crate::decide::{self, Outcome, Place, check_window, unended};
 use crate::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection};
 
@@ -166,15 +166,23 @@ impl CellLifecycle {
         let current = self.head(parent).await?.ok_or_else(|| unknown(&parent_name))?;
         let place = decide::place(&current, self.options.me);
         match &place {
-            Place::Ended { .. } => return Ok(Outcome::Gone),
+            Place::Ended { .. } => {
+                if !self.retained_terminal_cut(parent, &current, cut).await? {
+                    return Ok(Outcome::Gone);
+                }
+            }
             Place::Writer(writer) => return Ok(Outcome::Redirect { writer: *writer }),
             Place::Here | Place::Parked { .. } => {}
         }
         let unavailable = || Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut");
         let asked = rtdb_log::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
-        let exact = match self.cut_seal_for(parent, cut.position).await? {
-            Some(exact) => exact,
-            None => self.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
+        let exact = if matches!(place, Place::Ended { .. }) {
+            self.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?
+        } else {
+            match self.cut_seal_for(parent, cut.position).await? {
+                Some(exact) => exact,
+                None => self.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
+            }
         };
         let header = exact.genesis.header();
         if exact.genesis != asked.genesis
@@ -214,6 +222,45 @@ impl CellLifecycle {
         }
         unended(&db_name, adopted?)?;
         Ok(Outcome::Created { db: child })
+    }
+
+    async fn retained_terminal_cut(
+        &self, parent: Db, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, cut: TerminalCut,
+    ) -> Result<bool> {
+        let logkeeper_contract::Head::End { end, .. } = &head.value else { return Ok(false); };
+        let terminals = self.registers.shared().terminals();
+        let Some(record) = terminals.terminal(&self.options.cell, parent).await?.map(|record| record.value) else {
+            return Ok(false);
+        };
+        if record.pool != self.options.pool {
+            return Ok(false);
+        }
+        if matches!(&record.record, TerminalRecord::Deciding(decision)
+            if decision.retain_for > 0 && decision.matches_head(&head.value))
+        {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/terminal-undecided",
+                "The parent's terminal retention is still settling; retry the fork"));
+        }
+        let Some(until) = record.retain_until.filter(|_| record.record.replay().is_some_and(|decision| decision.matches_head(&head.value))) else {
+            return Ok(false);
+        };
+        let (lower, upper) = self.fork_time().await?;
+        if lower >= until.0 {
+            return Ok(false);
+        }
+        if upper >= until.0 {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/terminal-retention",
+                "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
+        }
+        let at = super::parent_cut_lsn(cut.position)?;
+        let floor = RestorableFloor::from_head(head).map_err(log_error)?;
+        if at.0 < floor.position {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
+        }
+        if at > *end {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));
+        }
+        Ok(true)
     }
 
     pub(crate) async fn read_fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {

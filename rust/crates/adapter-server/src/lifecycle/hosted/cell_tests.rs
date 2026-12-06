@@ -1646,6 +1646,37 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
 }
 
 #[tokio::test]
+async fn a_fork_below_a_sealed_parents_floor_returns_cut_retired() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let parent = db_of(&backend.create(create("orders", 1)).await.unwrap().database_id);
+    let retired = exact_fork(&local.node, "orders", parent, 2).await;
+
+    local.node.lifecycle.wake(parent, false).await.unwrap();
+    let writer = local.node.writer_of(parent);
+    writer.append(writer.segment().genesis.base,
+        vec![logkeeper_contract::Record::plain(Bytes::from_static(b"closing batch"), [0; 32])]).await.unwrap();
+    let closing = exact_fork(&local.node, "orders", parent, 3).await;
+    let cut = closing.parent_cut.clone().unwrap();
+    let successor = db_of(&backend.fork(closing).await.unwrap().database_id);
+    let log = local.node.db(parent);
+    let floor = RestorableFloor { position: cut.position, time_micros: cut.time_micros };
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    let sealed = backend.seal_terminal(proto::SealTerminalRequest {
+        expected_head: Some(cut), retain_for: Some(60),
+        ..seal_terminal_request(parent, successor, proto::LifecycleMode::Order)
+    }).await.unwrap();
+    assert_eq!(sealed.retain_for, Some(60));
+
+    let refusal = Err(Reason::CutRetired(proto::refusal::CutRetired { cut: retired.parent_cut.clone() }));
+    assert_eq!(backend.fork(retired.clone()).await, refusal);
+    assert_eq!(backend.fork(retired).await, refusal);
+}
+
+#[tokio::test]
 async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its_receipt() {
     use logkeeper_contract::{EndCause, Ending, Next, Record, Refusal, WriteError};
     use proto::{fork_request, refusal::split_child_rejected::Cause, seal_terminal_request};

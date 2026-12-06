@@ -133,6 +133,9 @@ contract DomainCollection {
 
     @invariant ForkAttachesAfterAdmission
         -- The parent cut and its verified Exact writer seal determine a parked child with the caller's reserved UUID.
+        -- An ended parent admits a new reservation from a settled terminal seal in the serving pool while a keeper upper bound precedes its retention deadline.
+        -- Its fork cut lies between the frozen restorable floor and the terminal end, inclusive, and its time and Exact seal come from retained cold history.
+        -- A keeper lower bound at or beyond the deadline closes new admission.
         -- One `fork-disposition/<pool>/<db>` CAS chooses attachment with its exact name and grants, or discard of that reserved fork.
         -- Discard ends an installed hidden child or fences an unborn child at its head key and retains the original disposal receipt.
         -- Every admitted fork staging attempt durably arms its own collector before it can modify storage.

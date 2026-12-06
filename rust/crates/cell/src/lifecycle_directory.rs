@@ -96,7 +96,7 @@ pub enum LifecycleRefusal {
     KeyConflict,
     Redirect(Option<NodeRef>),
     Unsupported(&'static str),
-    RestoreCut { db: Db, cut: TerminalCut, reason: serve::RestoreRefusal },
+    Cut { db: Db, cut: TerminalCut, reason: serve::CutRefusal },
     Suspension { pool: Pool, cell: Cell, refusal: SuspensionRefusal },
     Anomaly(Anomaly),
 }

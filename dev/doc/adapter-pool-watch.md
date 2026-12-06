@@ -29,6 +29,9 @@ Every terminal seal request supplies `retain_for` in seconds, with zero for ordi
 The receipt echoes the accepted duration on the original response and on replay.
 Standard databases, including catalog databases, allow up to 35 days, and Free databases allow up to one day.
 During the hold, RTDB defers disposal and preserves the restorable floor from the terminal seal.
+A reserved fork can use a sealed parent during its hold at an Exact cut from that floor through the terminal end, inclusive.
+RTDB checks the supplied seal and cut time against retained cold history and leaves the sealed parent ended.
+A fork request below that floor receives `CutRetired` for the supplied cut.
 Erases, predicate erases and custody key destroys continue during the hold.
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.

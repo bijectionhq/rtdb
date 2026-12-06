@@ -2241,3 +2241,105 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() 
     exact_seal(acted.sealed, old);
     node.kill().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires() {
+    use rtdb_cell::{registers::route::Tier, wire::TerminalAnswer};
+    use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
+    use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
+    use rtdb_value::{error::{CUT_RETIRED, CUT_UNSEALABLE}, lineage::ForkFilter};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (older, older_time) = node.put_recorded(parent, &[(1, "older")]).await.unwrap();
+    let session = node.session(parent).await.unwrap();
+    session.execute("INSERT INTO docs (_id, v) VALUES (X('01'), 'at cut'), (X('02'), 'excluded by filter')").await.unwrap();
+    let (position, time) = node.put_recorded(parent, &[(2, "cut marker")]).await.unwrap();
+    session.execute("INSERT INTO docs (_id, v) VALUES (X('01'), 'after cut')").await.unwrap();
+    drop(session);
+    let Head::Hot { segment, .. } = head(&node, parent).await else { panic!("expected a writer"); };
+    node.park(parent).await.unwrap();
+    assert_eq!(cell.segment_key(POOL, parent, segment).await.unwrap(), SegmentKey::Retired);
+
+    let lifecycle = node.lifecycle();
+    let evidence = lifecycle.cut_seal("parent", position).await.unwrap().unwrap().bytes().unwrap();
+    let older_evidence = lifecycle.cut_seal("parent", older).await.unwrap().unwrap().bytes().unwrap();
+    let log = lifecycle.log().database(parent.0);
+    let floor = RestorableFloor { position, time_micros: Some(time) };
+    let parked = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    let end = parked.value.recorded().0;
+    assert!(end > position);
+    let expected = TerminalCut { position: end, time_micros: lifecycle.cut_time("parent", end).await.unwrap() };
+    let Outcome::Created { db: successor } = fork_at(&node, "parent", "successor", end).await.outcome.outcome().unwrap() else {
+        panic!("expected a successor at the terminal end");
+    };
+    let decision = TerminalDecision { retain_for: 60, ..TerminalDecision::successor(successor, expected, [5; 32]) };
+    let (_, Some(TerminalAnswer::Sealed { evidence: Some(TerminalEvidence::Exact(end_evidence)), .. })) =
+        lifecycle.seal_terminal("parent", decision, false).await.unwrap() else { panic!("expected a sealed terminal"); };
+    let sealed = log.head().await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
+
+    let filter = ForkFilter::Prefix(vec![1]);
+    let prepare = |child, cut, evidence| wire::run(lifecycle, Act::PrepareFilteredFork {
+        parent, child, cut, evidence, tier: Tier::Standard, filter: filter.clone(), expires_at: now_micros().div_euclid(1_000) + 60_000,
+    });
+    let cut = TerminalCut { position, time_micros: Some(time) };
+    let older_cut = TerminalCut { position: older, time_micros: Some(older_time) };
+    let past_end = TerminalCut { position: end + 1, ..expected };
+    let child = Db(uuid::Uuid::new_v4());
+    assert_eq!(prepare(child, older_cut, older_evidence.clone()).await.unwrap_err().code, CUT_RETIRED);
+    assert_eq!(prepare(child, past_end, end_evidence.clone()).await.unwrap_err().code, CUT_UNSEALABLE);
+    assert_eq!(prepare(child, cut, older_evidence).await.unwrap_err().code, "rtdb.multi/fork-evidence");
+    assert_eq!(prepare(child, TerminalCut { time_micros: Some(time + 1), ..cut }, evidence.clone())
+        .await.unwrap_err().code, "rtdb.multi/fork-evidence");
+
+    let acted = prepare(child, cut, evidence.clone()).await.unwrap();
+    assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: child });
+    let birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap();
+    let header = birth.frame.opening.header.birth.unwrap();
+    assert_eq!((header.cut.parent, header.cut.child, header.cut.position, header.cut.time_micros), (parent.0, child.0, position, Some(time)));
+    let opening = node.storage().open_fork_filter(&lifecycle.log().database(child.0)).await.unwrap().unwrap();
+    assert_eq!(opening.filter, filter);
+    assert!(opening.verifies(&header).unwrap());
+    let attached = wire::run(lifecycle, Act::AttachFork { name: "filtered".into(), db: child, tier: Tier::Standard }).await.unwrap();
+    assert_eq!(attached.outcome.outcome().unwrap(), Outcome::Created { db: child });
+    assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
+
+    let end_child = Db(uuid::Uuid::new_v4());
+    let acted = wire::run(lifecycle, Act::PrepareFork {
+        parent, child: end_child, cut: expected, evidence: end_evidence, tier: Tier::Standard,
+        expires_at: now_micros().div_euclid(1_000) + 60_000,
+    }).await.unwrap();
+    assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: end_child });
+    let end_birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap().frame.opening.header.birth.unwrap();
+    assert_eq!((end_birth.cut.position, end_birth.cut.time_micros), (end, expected.time_micros));
+    assert_eq!(log.head().await.unwrap(), sealed);
+
+    cell.advance_witness(Duration::from_secs(120));
+    let expired = prepare(Db(uuid::Uuid::new_v4()), cut, evidence).await.unwrap();
+    assert_eq!(expired.outcome.outcome().unwrap(), Outcome::Gone);
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
+    use rtdb_cell::registers::route::Tier;
+    use rtdb_store::directory::registers::terminal::TerminalCut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (position, time) = node.put_recorded(parent, &[(1, "dropped")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let lifecycle = node.lifecycle();
+    let evidence = lifecycle.cut_seal("parent", position).await.unwrap().unwrap().bytes().unwrap();
+    assert_eq!(lifecycle.end(parent).await.unwrap(), Outcome::Done);
+
+    let acted = wire::run(lifecycle, Act::PrepareFork {
+        parent, child: Db(uuid::Uuid::new_v4()), cut: TerminalCut { position, time_micros: Some(time) }, evidence,
+        tier: Tier::Standard, expires_at: now_micros().div_euclid(1_000) + 60_000,
+    }).await.unwrap();
+    assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Gone);
+    node.kill().await;
+}

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, RestoreRefusal, Scope, Served, ServingResult, SourceBinding}};
+use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, Scope, Served, ServingResult, SourceBinding}};
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
@@ -356,12 +356,12 @@ fn lifecycle_refusal(reason: &LifecycleRefusal) -> Reason {
             addr: member.as_ref().and_then(|member| member.addr.clone()),
         }),
         LifecycleRefusal::Unsupported(feature) => Reason::Unsupported(Unsupported { feature: (*feature).to_owned() }),
-        LifecycleRefusal::RestoreCut { db, cut, reason } => {
+        LifecycleRefusal::Cut { db, cut, reason } => {
             let cut = Some(proto::Cut { database_id: wire(*db), position: cut.position, time_micros: cut.time_micros });
             match reason {
-                RestoreRefusal::Retired => Reason::CutRetired(proto::refusal::CutRetired { cut }),
-                RestoreRefusal::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut }),
-                RestoreRefusal::SealUnavailable => Reason::SealUnavailable(proto::refusal::SealUnavailable { cut }),
+                CutRefusal::Retired => Reason::CutRetired(proto::refusal::CutRetired { cut }),
+                CutRefusal::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut }),
+                CutRefusal::SealUnavailable => Reason::SealUnavailable(proto::refusal::SealUnavailable { cut }),
             }
         }
         LifecycleRefusal::Suspension { pool, cell, refusal } => suspension_refusal(refusal, pool, cell),

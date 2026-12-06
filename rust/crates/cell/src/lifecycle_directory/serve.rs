@@ -478,7 +478,7 @@ impl CellLifecycle {
             None => Act::PrepareFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), tier, expires_at },
             Some(filter) => Act::PrepareFilteredFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), tier, expires_at, filter: filter.clone() },
         };
-        let acted = self.act(pool, Some(*parent), &act).await?;
+        let acted = self.act(pool, Some(*parent), &act).await.map_err(|error| LifecycleRefusal::at_cut(*parent, *cut, error))?;
         if self.answer(pool, "", None, &acted).await?? != Some(child) { return Err(LifecycleRefusal::Unavailable); }
         self.fork_outcome(pool, child, fork, &acted)
     }
@@ -577,15 +577,7 @@ impl CellLifecycle {
         };
         let retry_digest = Sha256::new().chain_update(writer_key(id)).chain_update(request_bytes).finalize().into();
         let act = Act::Restore { name: resolved.name.clone(), scope, to, retry_digest: Some(retry_digest), keep_as: keep_as.map(str::to_owned), kept };
-        let acted = self.act(&resolved.pool, Some(db), &act).await.map_err(|error| {
-            let reason = match error.code.as_str() {
-                rtdb_value::error::CUT_RETIRED => RestoreRefusal::Retired,
-                rtdb_value::error::CUT_UNSEALABLE => RestoreRefusal::Unsealable,
-                "rtdb.adapter/seal-unavailable" => RestoreRefusal::SealUnavailable,
-                _ => return error.into(),
-            };
-            LifecycleRefusal::RestoreCut { db, cut: to, reason }
-        })?;
+        let acted = self.act(&resolved.pool, Some(db), &act).await.map_err(|error| LifecycleRefusal::at_cut(db, to, error))?;
         self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await??;
         if let (Some(name), Some(kept)) = (keep_as, acted.kept) {
             self.name_database(&resolved.pool, kept, name).await?;
@@ -660,16 +652,26 @@ enum SuspensionCommand<'a> {
     Resume(&'a [u8]),
 }
 
-pub enum RestoreRefusal { Retired, Unsealable, SealUnavailable }
+pub enum CutRefusal { Retired, Unsealable, SealUnavailable }
 
 impl From<Anomaly> for LifecycleRefusal {
     fn from(error: Anomaly) -> Self { Self::Anomaly(error) }
 }
 
 impl LifecycleRefusal {
+    fn at_cut(db: Db, cut: TerminalCut, error: Anomaly) -> Self {
+        let reason = match error.code.as_str() {
+            rtdb_value::error::CUT_RETIRED => CutRefusal::Retired,
+            rtdb_value::error::CUT_UNSEALABLE => CutRefusal::Unsealable,
+            "rtdb.adapter/seal-unavailable" => CutRefusal::SealUnavailable,
+            _ => return error.into(),
+        };
+        Self::Cut { db, cut, reason }
+    }
+
     fn settled(&self) -> bool {
         match self {
-            Self::Unavailable | Self::Redirect(_) | Self::RestoreCut { reason: RestoreRefusal::SealUnavailable, .. }
+            Self::Unavailable | Self::Redirect(_) | Self::Cut { reason: CutRefusal::SealUnavailable, .. }
             | Self::Suspension { refusal: SuspensionRefusal::Suspended { .. }, .. } => false,
             Self::Anomaly(error) => {
                 if error.overload_cause().is_some() || error.is(AnomalyKind::NoWriter) { return false; }
