@@ -53,7 +53,7 @@ pub async fn require_retained_store_delivery(
                     }
                 }
                 Record::StorePurgeFloor { keep_from, .. } | Record::StorePurgeReclaim { keep_from, .. }
-                    if oldest.position() < keep_from => return Err(store_delivery_expired()),
+                    if oldest.position() < keep_from.0 => return Err(store_delivery_expired()),
                 _ => {},
             }
         }

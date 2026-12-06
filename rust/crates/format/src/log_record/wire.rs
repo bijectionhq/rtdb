@@ -412,14 +412,14 @@ impl TryFrom<&super::Record> for Record {
             Commissioned => Kind::Commissioned(self::Commissioned {}),
             StorePurgeFloor { since, keep_from } => Kind::StorePurgeFloor(self::StorePurgeFloor {
                 since: since.to_bytes().to_vec(),
-                keep_from: *keep_from,
+                keep_from: keep_from.0,
             }),
             StorePurgeReclaim { since, keep_from, clock } => {
                 if !clock.covers_census() {
                     return Err(invalid("The Store purge census is ahead of its lower clock bound"));
                 }
                 Kind::StorePurgeReclaim(self::StorePurgeReclaim {
-                    since: since.to_bytes().to_vec(), keep_from: *keep_from,
+                    since: since.to_bytes().to_vec(), keep_from: keep_from.0,
                     census_micros: Some(clock.census_micros), lower_bound_micros: Some(clock.lower_bound_micros),
                 })
             },
@@ -431,7 +431,8 @@ impl TryFrom<&super::Record> for Record {
             }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: at.0 }),
             HistoryPin { name, time, expires, after, original_at } => Kind::HistoryPin(self::HistoryPin {
-                name: name.clone(), time: *time, expires: *expires, after: *after, original_at: *original_at,
+                name: name.clone(), time: *time, expires: *expires, after: after.map(|after| after.0),
+                original_at: original_at.map(|at| at.0),
             }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
             Restored { cap, position, at, root, kept, scope_change } => Kind::Restored(self::Restored {
@@ -445,9 +446,9 @@ impl TryFrom<&super::Record> for Record {
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => Kind::Beacon(self::Beacon {}),
             EraseRecorded { at, ledger_at, masked_through } => Kind::EraseRecorded(self::EraseRecorded {
-                at: *at, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
+                at: at.0, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
             }),
-            Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: *erase }),
+            Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: erase.0 }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
             }),
@@ -497,7 +498,7 @@ impl TryFrom<Record> for super::Record {
                 Kind::StorePurgeFloor(floor) => Self::StorePurgeFloor {
                     since: Basis::from_bytes(&floor.since)
                         .map_err(|_| invalid("The store purge floor has an invalid basis"))?,
-                    keep_from: floor.keep_from,
+                    keep_from: Version(floor.keep_from),
                 },
                 Kind::StorePurgeReclaim(floor) => {
                     let clock = super::StorePurgeClock {
@@ -510,7 +511,7 @@ impl TryFrom<Record> for super::Record {
                     Self::StorePurgeReclaim {
                         since: Basis::from_bytes(&floor.since)
                             .map_err(|_| invalid("The store purge floor has an invalid basis"))?,
-                        keep_from: floor.keep_from, clock,
+                        keep_from: Version(floor.keep_from), clock,
                     }
                 },
                 Kind::Fork(fork) => Self::Fork {
@@ -525,7 +526,8 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: Version(materialized.at) },
                 Kind::HistoryPin(pin) => Self::HistoryPin {
-                    name: pin.name, time: pin.time, expires: pin.expires, after: pin.after, original_at: pin.original_at,
+                    name: pin.name, time: pin.time, expires: pin.expires, after: pin.after.map(Version),
+                    original_at: pin.original_at.map(Version),
                 },
                 Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
                 Kind::Restored(restored) => Self::Restored {
@@ -546,13 +548,13 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::Beacon(_) => Self::Beacon,
                 Kind::EraseRecorded(recorded) => Self::EraseRecorded {
-                    at: recorded.at,
+                    at: Version(recorded.at),
                     ledger_at: recorded.ledger_at.ok_or_else(|| invalid("An erase acknowledgement names its ledger entry"))?,
                     masked_through: recorded.masked_through.ok_or_else(|| invalid("An erase acknowledgement carries its observed masking mark"))?,
                 },
                 Kind::Punctured(punctured) => Self::Punctured {
                     issuer: Uuid::from_slice(&punctured.issuer).map_err(|_| invalid("A puncture names its issuer by 16 bytes"))?,
-                    erase: punctured.erase,
+                    erase: Version(punctured.erase),
                 },
                 Kind::SketchesDropped(dropped) => {
                     if dropped.tables.is_empty() {

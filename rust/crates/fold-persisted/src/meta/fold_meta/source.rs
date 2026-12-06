@@ -16,7 +16,8 @@ pub enum SourcePhase {
     Stream,
 }
 
-/// One erase of the lineage chain: its issuer and the position of its record in the issuer's log.
+/// One erase of the lineage chain: its issuer and the version of its erase transaction in the issuer's line, which is
+/// compared with transaction versions and ledger entries, not with log positions (engine audit A12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct EraseRef {
     pub issuer: [u8; 16],

@@ -1,10 +1,11 @@
-use rtdb_value::{id::{Iid, TableRef}, error::Result, position::Pos};
+use rtdb_value::{id::{Iid, TableRef}, error::Result, position::{Pos, Version}};
 use serde::{Deserialize, Serialize};
 
 /// One erase of a table: where it committed, and how many pages of the subjects it removed its source holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Erased {
-    pub at: Pos,
+    /// The erase transaction's version (engine audit A12).
+    pub at: Version,
     pub pages: u32,
 }
 

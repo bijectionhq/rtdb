@@ -31,7 +31,7 @@ impl StoreRetention<'_> {
             self.database.flush_read().advance_restorable_floor(
                 writer_epoch, head.cut().system_time, head.meta.readable_window(), keep_from,
             ).await?;
-            self.database.writes().append_control(writer_epoch, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
+            self.database.writes().append_control(writer_epoch, Record::StorePurgeReclaim { since, keep_from: rtdb_value::position::Version(keep_from), clock }).await?;
         }
         Ok(())
     }

@@ -61,7 +61,7 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
     assert!(outcome.punctured > 0, "{outcome:?}");
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let logged = |database: &MultiDatabase| database.state().records.iter()
-        .any(|record| matches!(record, Record::Punctured { issuer, erase } if *issuer == DATABASE && *erase == position));
+        .any(|record| matches!(record, Record::Punctured { issuer, erase } if *issuer == DATABASE && erase.0 == position));
 
     cell.at(5_000);
     parent.apply_transaction(&put(7, 9, "after the puncture")).await.unwrap();

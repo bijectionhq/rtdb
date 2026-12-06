@@ -75,14 +75,14 @@ pub enum Record {
     },
     /// Establishes the activation scope of a fresh immutable application history.
     Commissioned,
-    /// Store versions are transaction positions in `since`'s database id.
+    /// Store versions are transaction versions in `since`'s database id (engine audit A13).
     StorePurgeFloor {
         since: Basis,
-        keep_from: u64,
+        keep_from: Version,
     },
     StorePurgeReclaim {
         since: Basis,
-        keep_from: u64,
+        keep_from: Version,
         clock: StorePurgeClock,
     },
     /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
@@ -115,12 +115,13 @@ pub enum Record {
     /// Holds this database's history from system time `time`, in microseconds, under `name` until `expires`.
     /// `after` is the feed cursor a feed hold was taken from, which identifies a repeat of it.
     /// `original_at` is the first record's version on renewal, including when this append witnesses the previous expiry.
+    /// A feed cursor is a version (engine audit A14).
     HistoryPin {
         name: String,
         time: i64,
         expires: i64,
-        after: Option<u64>,
-        original_at: Option<u64>,
+        after: Option<Version>,
+        original_at: Option<Version>,
     },
     /// Drops the pin `name`.
     HistoryPinReleased {
@@ -144,16 +145,17 @@ pub enum Record {
         version: u64,
     },
     /// The pending receipt at `at` is armed by the entry at `ledger_at` and the masking mark observed after publishing it.
+    /// `at` is the erase transaction's version (engine audit A12).
     EraseRecorded {
-        at: u64,
+        at: Version,
         ledger_at: u64,
         masked_through: u64,
     },
-    /// An erase job's keyring swap punctured objects for the erase at ledger position `erase` of `issuer`, this database
-    /// or an ancestor of it: a cut below this record may have read a page that no longer opens. Masking.
+    /// An erase job's keyring swap punctured objects for the erase at version `erase` in the line of `issuer`, this
+    /// database or an ancestor of it: a cut below this record may have read a page that no longer opens. Masking.
     Punctured {
         issuer: Uuid,
-        erase: u64,
+        erase: Version,
     },
     /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current
     /// files.

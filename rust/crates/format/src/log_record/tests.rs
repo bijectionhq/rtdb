@@ -54,14 +54,14 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::FlushCut { through_tx: rtdb_value::position::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
         Record::Beacon,
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300, after: None, original_at: None },
-        Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(7), original_at: None },
-        Record::HistoryPin { name: "feed".into(), time: 150, expires: 350, after: Some(7), original_at: Some(8) },
+        Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(Version(7)), original_at: None },
+        Record::HistoryPin { name: "feed".into(), time: 150, expires: 350, after: Some(Version(7)), original_at: Some(Version(8)) },
         Record::HistoryPinReleased { name: "nightly".into() },
         Record::Restored { cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: None, scope_change: None },
         Record::Restored { cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }), scope_change: None },
-        Record::EraseRecorded { at: u64::MAX, ledger_at: u64::MAX - 1, masked_through: u64::MAX },
+        Record::EraseRecorded { at: Version(u64::MAX), ledger_at: u64::MAX - 1, masked_through: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
-        Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
+        Record::Punctured { issuer: Uuid::from_u128(11), erase: Version(4) },
     ];
     // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 27, 35 and 40 stay unused.
     let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 26, 28, 31, 36, 33, 33, 33, 34, 41, 41, 37, 38, 39];
@@ -377,12 +377,12 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
         (Record::Settle { tx: rtdb_value::position::Version(1) }, Stream),
         (Record::Refuse { tx: rtdb_value::position::Version(1) }, Stream),
-        (Record::StorePurgeFloor { since, keep_from: 1 }, Stream),
-        (Record::StorePurgeReclaim { since, keep_from: 1, clock: StorePurgeClock { census_micros: 0, lower_bound_micros: 0 } }, Stream),
+        (Record::StorePurgeFloor { since, keep_from: Version(1) }, Stream),
+        (Record::StorePurgeReclaim { since, keep_from: Version(1), clock: StorePurgeClock { census_micros: 0, lower_bound_micros: 0 } }, Stream),
         (Record::Beacon, Stream),
         (Record::Pin(Pin { id: Uuid::from_u128(1), manifest, until: None }), Global),
         (Record::Unpin { id: Uuid::from_u128(1) }, Global),
-        (Record::HistoryPin { name: "n".into(), time: 1, expires: 2, after: None }, Global),
+        (Record::HistoryPin { name: "n".into(), time: 1, expires: 2, after: None, original_at: None }, Global),
         (Record::HistoryPinReleased { name: "n".into() }, Global),
         (Record::HistoryWindow { micros: 1 }, Global),
         (Record::Commissioned, Global),
@@ -392,8 +392,8 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::ForkMaterialized { at: Version(1) }, Global),
         (Record::Restored { cap: 1, position: Version(1), at: Lsn(2), root: [0; 32], kept: None, scope_change: None }, Global),
         (Record::FormatFloor { version: 2 }, Global),
-        (Record::EraseRecorded { at: 1, ledger_at: 1, masked_through: 1 }, Global),
-        (Record::Punctured { issuer: Uuid::from_u128(3), erase: 1 }, Global),
+        (Record::EraseRecorded { at: Version(1), ledger_at: 1, masked_through: 1 }, Global),
+        (Record::Punctured { issuer: Uuid::from_u128(3), erase: Version(1) }, Global),
     ];
     for (record, scope) in cases {
         assert_eq!(record.scope(), scope, "{record:?}");

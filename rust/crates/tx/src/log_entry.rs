@@ -249,13 +249,13 @@ mod tests {
         }
 
         for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx: Version(1) },
-            Record::EraseRecorded { at: 3, ledger_at: 3, masked_through: 3 },
+            Record::EraseRecorded { at: Version(3), ledger_at: 3, masked_through: 3 },
             Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 },
             Record::FormatFloor { version: 2 }]
         {
             assert!(!masking(&record, None).unwrap(), "{record:?}");
         }
-        assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: 3 }, None).unwrap(), "a puncture is masking");
+        assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap(), "a puncture is masking");
     }
 
     #[test]

@@ -1611,7 +1611,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     let successor = cell.writer(DATABASE, 2).await;
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(pending));
     assert!(successor.state().records.contains(&Record::EraseRecorded {
-        at: pending, ledger_at: pending, masked_through: pending,
+        at: rtdb_value::position::Version(pending), ledger_at: pending, masked_through: pending,
     }));
     let history = cell.storage.placed_reclaim(DATABASE).unwrap().history().await.unwrap().unwrap();
     assert!(history.authorizes_ledger_entry(pending));

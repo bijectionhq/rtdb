@@ -1746,7 +1746,7 @@ impl Writes<'_> {
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record));
         let store_purge_floor = writes.iter().find_map(|write| match &write.entry.record {
-            Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
+            Record::StorePurgeReclaim { keep_from, .. } => Some(keep_from.0),
             _ => None,
         });
         let writer_history_floor = writes.iter().filter_map(|write| match &write.entry.record {
@@ -1955,7 +1955,7 @@ impl Writes<'_> {
                     None
                 }
                 Record::StorePurgeReclaim { keep_from, .. } => {
-                    writer.pipeline.reclaim_store_history(*keep_from)?;
+                    writer.pipeline.reclaim_store_history(keep_from.0)?;
                     None
                 }
                 record => {
@@ -2460,8 +2460,8 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
         Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: at.0 }),
         Record::HistoryPin { name, time, expires, after, original_at } => Some(FoldMetaEffect::Pin {
-            name: name.clone(), time: rtdb_value::timestamp::Timestamp(*time), expires: rtdb_value::timestamp::Timestamp(*expires), at: Some(original_at.unwrap_or(position)),
-            after: *after,
+            name: name.clone(), time: rtdb_value::timestamp::Timestamp(*time), expires: rtdb_value::timestamp::Timestamp(*expires), at: Some(original_at.map_or(position, |at| at.0)),
+            after: after.map(|after| after.0),
         }),
         Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),
         _ => None,

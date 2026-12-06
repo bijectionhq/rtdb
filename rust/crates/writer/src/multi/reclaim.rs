@@ -99,7 +99,7 @@ impl ErasureWork<'_> {
                 let at = basis.position();
                 let (ledger_at, masked_through) = self.database.erasure().ensure_pending_ledger_entry(at).await?;
                 self.refresh_ledgers_now().await?;
-                self.database.writes().append_control(writer_epoch, Record::EraseRecorded { at, ledger_at, masked_through }).await
+                self.database.writes().append_control(writer_epoch, Record::EraseRecorded { at: rtdb_value::position::Version(at), ledger_at, masked_through }).await
             }.await;
             self.database.erasure().arm_obligations().await;
             recorded
@@ -302,12 +302,12 @@ impl super::MultiDatabase {
                     return Err(uncertified());
                 }
                 Some(match recovered {
-                    None => self.state().transactions.admit_recorded_erase(*at, *ledger_at, *masked_through)?,
+                    None => self.state().transactions.admit_recorded_erase(at.0, *ledger_at, *masked_through)?,
                     Some(state) => {
                         let offset = position.0.checked_sub(state.floor.0).and_then(|offset| usize::try_from(offset).ok());
                         if offset.and_then(|offset| state.records.get(offset)) != Some(expected) { return Err(uncertified()); }
                         let database = rtdb_budget::kernel::log_database_id(*database.as_bytes());
-                        admit_erase_recorded(database, *at, *ledger_at, *masked_through, Some((*at, Some(Erasure::Pending))))
+                        admit_erase_recorded(database, at.0, *ledger_at, *masked_through, Some((at.0, Some(Erasure::Pending))))
                             .map_err(|_| uncertified())?
                     }
                 })

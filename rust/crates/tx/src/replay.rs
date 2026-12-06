@@ -703,6 +703,7 @@ impl Committed {
             }
             Record::HistoryPin { name, time, expires, after, original_at } => {
                 if !self.rooted(lsn)? {
+                    let (after, original_at) = (&after.map(|after| after.0), original_at.map(|at| at.0));
                     let position = self.stream.version(lsn)?.0;
                     if original_at.is_some_and(|at| at >= position || after.is_some_and(|cursor| at <= cursor)) {
                         return Err(invalid("A history pin renewal names an invalid original position"));
@@ -909,6 +910,7 @@ impl Committed {
                 }
             }
             Record::StorePurgeFloor { since, keep_from } | Record::StorePurgeReclaim { since, keep_from, .. } => {
+                let keep_from = &keep_from.0;
                 if let Record::StorePurgeReclaim { clock, .. } = &entry.record
                     && !clock.covers_census()
                 {
@@ -930,7 +932,7 @@ impl Committed {
                 self.store_purge_floor = self.store_purge_floor.max(*keep_from);
             }
             Record::EraseRecorded { at, ledger_at, masked_through } => {
-                self.transactions.arm_erasure(*at, *ledger_at, *masked_through)?;
+                self.transactions.arm_erasure(at.0, *ledger_at, *masked_through)?;
             }
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}
