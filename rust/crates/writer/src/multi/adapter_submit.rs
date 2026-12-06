@@ -66,7 +66,7 @@ impl Writes<'_> {
         self.database.refresh().await?;
         self.database.require_admitted(false)?;
         match self.database.role() {
-            Role::Writer(epoch) => Ok(AdapterWriter { db_log: adapter::log_database_id(self.database.database_id()), epoch: epoch.0 }),
+            Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_budget::kernel::log_database_id(self.database.database_id()), epoch: epoch.0 }),
             Role::Follower => Err(no_writer()),
         }
     }

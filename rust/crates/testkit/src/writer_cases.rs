@@ -192,7 +192,7 @@ macro_rules! writer_case_helpers {
             use rtdb_tx::adapter_request as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
-                database_id: adapter::log_database_id(writer.database_id()).0,
+                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
                 requested: Timestamp(writer.head().cut().system_time.0.max(0) + 1),
                 guards: vec![],
@@ -287,7 +287,7 @@ macro_rules! byte_submission_fixture {
             let requested = writer.head().cut().system_time.0.max(0) + 1;
             cell.reach(requested);
             adapter::Submit {
-                database_id: adapter::log_database_id(writer.database_id()).0,
+                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
                 requested: Timestamp(requested),
                 guards,

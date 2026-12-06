@@ -597,3 +597,73 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     assert_eq!(seal.last.0, applied.basis.position(), "the batch the submit ended");
     assert_eq!(writer.write_view().adapter_exact_seal(&resent).await.unwrap(), taken, "every resend returns the original batch seal");
 }
+
+#[tokio::test]
+async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_slot_on_delete() {
+    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use rtdb_store::directory::{Db, Pool, Registers, obligations::{ObligationSet, ObligationSink, RowDeadlineTimer}};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Invitations(Mutex<Vec<RowDeadlineTimer>>);
+
+    impl ObligationSink for Invitations {
+        fn arm(&self, _: Uuid, _: &ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineTimer) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async move {
+                self.0.lock().unwrap().push(timer.clone());
+                Ok(())
+            })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
+    writer.options.domain_storage = writer.options.domain_storage.clone().with_directory_registers(registers.clone());
+    let invitations = Arc::new(Invitations::default());
+    writer.options.obligation_sink = Some(invitations.clone());
+
+    let key = key(b"seat");
+    let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
+    let request = submission(&cell, &writer, 1, vec![], vec![
+        put_value(b"seat", b"standing"),
+        adapter::Op::RowDeadline(adapter::RowDeadlineEdit {
+            address: adapter::RowDeadlineAddress { key: key.clone(), role: "expire".into() },
+            edit: Edit::Set { at_millis: 10 },
+        }),
+    ]);
+    let applied = submit(&mut writer, epoch, request.clone()).await;
+    let Some(Evidence::Applied { row_deadlines, .. }) = &applied.adapter else { panic!("expected an applied receipt"); };
+    let armed = row_deadlines[0].armed.unwrap();
+    let repeated = submit(&mut writer, epoch, request).await;
+    assert!(repeated.replayed);
+    assert_eq!(applied.basis, repeated.basis);
+    assert_eq!(applied.adapter, repeated.adapter);
+    assert_eq!(invitations.0.lock().unwrap()[0].event_id, armed.event_id);
+    assert_eq!(invitations.0.lock().unwrap().len(), 1);
+    assert_eq!(fork_byte_rows(&writer).await, [(b"seat".to_vec(), b"standing".to_vec())]);
+
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let memory = Arc::clone(&writer.options.memory);
+    let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).unwrap() else { panic!("expected an open head"); };
+    let (fired, notice) = index.stage_fire(roots, row.clone(), "expire", armed.event_id, 10).await.unwrap().unwrap();
+    assert_eq!(notice.slot.armed.event_id, armed.event_id);
+    log.compare_row_deadline_roots(observed, fired).await.unwrap();
+
+    let deleting = submission(&cell, &writer, 2, vec![], vec![adapter::Op::Delete(key)]);
+    submit(&mut writer, epoch, deleting).await;
+    assert!(fork_byte_rows(&writer).await.is_empty());
+    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+        else { panic!("expected an open head"); };
+    assert!(index.slots(roots, &row).await.unwrap().is_empty());
+    assert_eq!(roots.fired, None);
+}

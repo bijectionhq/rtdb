@@ -302,7 +302,7 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
     ));
 
     let mut confirmed = head(12, 300);
-    confirmed.cut.database_id = tx::log_database_id(other.0);
+    confirmed.cut.database_id = rtdb_budget::kernel::log_database_id(other.0);
     receipt.adapter = Some(tx::Evidence::Validated {
         head: confirmed,
         branch: tx::Branch::Primary,
@@ -312,7 +312,7 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
         receipt_submit(DATABASE, &receipt.clone().into()),
         Err(proto::refusal::Reason::Unavailable(_))
     ));
-    confirmed.cut.database_id = tx::log_database_id(DATABASE.0);
+    confirmed.cut.database_id = rtdb_budget::kernel::log_database_id(DATABASE.0);
     receipt.adapter = Some(tx::Evidence::Validated {
         head: confirmed,
         branch: tx::Branch::Primary,
@@ -404,7 +404,7 @@ fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() 
         else {
             panic!("expected an ordered fallback");
         };
-        let tx::BatchOutcome::Writes { branch, writes, .. } = batch.outcome() else {
+        let rtdb_tx::adapter::BatchOutcome::Writes { branch, writes, .. } = batch.outcome() else {
             panic!("expected one fallback effect");
         };
         assert_eq!(*branch, tx::Branch::Alternative);
@@ -431,7 +431,7 @@ fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
         panic!("expected a prepared refusal");
     };
     let cause = tx::Refusal::LeadsTooFar;
-    assert_eq!(batch.outcome(), &tx::BatchOutcome::Refused(cause));
+    assert_eq!(batch.outcome(), &rtdb_tx::adapter::BatchOutcome::Refused(cause));
     let refused_at = head(batch.position().0, batch.time().0);
     view.head = head(8, 120);
     view.receipt = Some(tx::RetainedReceipt::Comparable {

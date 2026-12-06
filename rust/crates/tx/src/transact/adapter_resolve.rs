@@ -74,7 +74,7 @@ fn entity_id(key: &[u8]) -> EntityId {
 fn head(view: &View<'_>) -> Head {
     let position = view.cut.basis.position();
     Head {
-        cut: KernelCut { database_id: adapter::log_database_id(view.cut.basis.database_id()), through: Pos(position) },
+        cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(view.cut.basis.database_id()), through: Pos(position) },
         time: (position > 0).then_some(view.cut.system_time),
     }
 }
@@ -349,7 +349,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;
     let applied = frame.head();
-    let db_log = adapter::log_database_id(head.basis.database_id());
+    let db_log = rtdb_budget::kernel::log_database_id(head.basis.database_id());
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
     if predecessor < head.basis.position() || request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
@@ -429,7 +429,7 @@ mod tests {
 
     impl Predecessor for Genesis {
         fn head(&self) -> Head {
-            Head { cut: KernelCut { database_id: adapter::log_database_id(DATABASE), through: Pos(0) }, time: None }
+            Head { cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(DATABASE), through: Pos(0) }, time: None }
         }
         fn receipt(&self, _: &[u8; 32], _: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
         fn changes(&self, _: &TableRef, _: Pos) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
@@ -442,7 +442,7 @@ mod tests {
 
     fn submit() -> adapter::Submit {
         adapter::Submit {
-            database_id: adapter::log_database_id(DATABASE).0,
+            database_id: rtdb_budget::kernel::log_database_id(DATABASE).0,
             retry_key: vec![1; 16],
             requested: Timestamp(100),
             guards: Vec::new(),

@@ -119,7 +119,7 @@ pub fn receipt_submit(
     if receipt.basis.database_id() != database.0 {
         return Err(unavailable());
     }
-    let db_log = tx::log_database_id(database.0);
+    let db_log = rtdb_budget::kernel::log_database_id(database.0);
     let applied = tx::Head {
         cut: Cut {
             database_id: db_log,

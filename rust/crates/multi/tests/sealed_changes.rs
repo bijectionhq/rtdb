@@ -212,7 +212,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     let mut writer = cell.writer(db.0, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let database_id = adapter::log_database_id(writer.database_id()).0;
+    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
     let table = TableRef::new("public", "bytes");
     writer.apply_transaction(&single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
 
@@ -432,7 +432,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
 
     let mut child = cell.writer(child_db.0, 2).await;
     let child_epoch = child.writes().adapter_writer().await.unwrap().epoch;
-    let child_database_id = adapter::log_database_id(child.database_id()).0;
+    let child_database_id = rtdb_budget::kernel::log_database_id(child.database_id()).0;
     let submit = |retry: u8, micros: i64, ops| adapter::Submit {
         database_id: child_database_id,
         retry_key: vec![retry; 16],

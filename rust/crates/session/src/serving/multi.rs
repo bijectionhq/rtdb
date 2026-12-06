@@ -2934,7 +2934,7 @@ mod tests {
                 None => adapter::Op::Delete(key),
             };
             let submit = adapter::Submit {
-                database_id: adapter::log_database_id(writer.database_id()).0,
+                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: (index as u64 + 1).to_be_bytes().repeat(2),
                 requested: Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10),
                 guards: vec![],
@@ -3108,7 +3108,7 @@ mod tests {
         let table = TableRef::new("public", "bytes");
         let principal = [4; 32];
         let request = |retry, micros, value: &'static [u8]| adapter::Submit {
-            database_id: adapter::log_database_id(*id.as_bytes()).0,
+            database_id: rtdb_budget::kernel::log_database_id(*id.as_bytes()).0,
             retry_key: vec![retry; 16],
             requested: Timestamp(micros),
             guards: vec![],
@@ -3182,7 +3182,7 @@ mod tests {
         async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
             let requested = Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10);
             let submit = adapter::Submit {
-                database_id: adapter::log_database_id(writer.database_id()).0,
+                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
                 requested,
                 guards: vec![],
@@ -3267,7 +3267,7 @@ mod tests {
         writer.apply_transaction(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
         clock.store(110, Ordering::SeqCst);
         let submit = adapter::Submit {
-            database_id: adapter::log_database_id(writer.database_id()).0,
+            database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
             retry_key: vec![1; 16],
             requested: Timestamp(110),
             guards: vec![],
@@ -3319,7 +3319,7 @@ mod tests {
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
         writer.apply_transaction(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-        let database_id = adapter::log_database_id(writer.database_id()).0;
+        let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
         let submit = |retry: u8, micros: i64, ops| adapter::Submit {
             database_id,
             retry_key: vec![retry; 16],
