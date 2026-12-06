@@ -13,9 +13,9 @@
 //!
 //! A timed write takes a framed grant `(v, v + 1)` and ends its batch. Its original is appended at `v`; its terminal is
 //! decided by the keepers' witness `hi` at the append that held the original, which home returns with the bound (§5),
-//! and appended at `v + 1`. Home's timed write that may write a global record is refused
-//! [`SHARD_UNSUPPORTED`](super::SHARD_UNSUPPORTED): every shard applies a global record at its own version, before its
-//! terminal decides it.
+//! and appended at `v + 1`. Home's own timed write may write a global record: home owns every global record, so it is a
+//! home transaction like any other. Its grant keeps the V6 gate shut through `v + 1`, and home ships it to the other
+//! shards at its `Settle`, or not at all on a `Refuse`.
 //!
 //! The writer opens its batch's claims before the grant and verifies each against the places it owns at the head it
 //! decides at: a claim that reaches another shard's places is refused
@@ -485,9 +485,6 @@ impl ShardWriter {
     fn admit(&self, request: &Transact) -> Result<Admission> {
         if request.validates_only() {
             return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
-        }
-        if request.takes_terminal(None) && self.shard == ShardId::HOME && may_gate(request) {
-            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A shard writer runs no timed write that may write a global record"));
         }
         self.route(request)?;
         let head = self.pipeline.durable().head();

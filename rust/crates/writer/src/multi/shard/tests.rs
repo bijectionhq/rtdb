@@ -624,3 +624,70 @@ async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     assert!(Home::resuming(log, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
 }
 
+#[tokio::test]
+async fn a_shard_s_grant_waits_through_the_terminal_of_home_s_timed_global_write() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut own = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
+    own.asks[0].framed = true;
+    own.asks[0].global = true;
+    let grant = database.home.grant(own).await.unwrap().grants[0];
+    let terminal = grant.terminal.unwrap();
+    let mut gated = Box::pin(database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)));
+    assert!(futures::poll!(gated.as_mut()).is_pending(), "V6: no grant to shard 1 passes home's uncommitted global record");
+    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, grant.version).await.unwrap().unwrap();
+    assert!(futures::poll!(gated.as_mut()).is_pending(), "the original's commit leaves the gate shut through its terminal");
+    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, terminal).await.unwrap().unwrap();
+    assert!(gated.await.unwrap().grants[0].version > terminal);
+}
+
+/// Home's timed declaration that `public.orders` is placed by `customer`, a global record of the visible class.
+fn timed_declaration(before: i64) -> Transact {
+    Transact {
+        key: b"declare orders".to_vec(),
+        require: Vec::new(),
+        window: Window { not_before: None, before: Some(Timestamp(before)) },
+        guards: Vec::new(),
+        ops: vec![Op::Declare {
+            table: TableRef::new("public", "orders"),
+            change: rtdb_tx::transact::Declaration::Place(rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }),
+        }],
+        otherwise: Vec::new(),
+        requires: Vec::new(),
+        custody_request_digest: None,
+        request_memory: None,
+        anchor: Place::Home,
+    }
+}
+
+#[tokio::test]
+async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_at_its_settle() {
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    for (witness, settles) in [(1_500, true), (2_500, false)] {
+        let database = Database::witnessed(witness);
+        let placed = database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+        let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+        let replies = home.transact(&[timed_declaration(2_000)]).await;
+        let receipt = replies[0].as_ref().unwrap_or_else(|error| panic!("witness {witness}: home runs its own timed global write: {error:?}"));
+        assert_eq!(matches!(receipt.outcome, Outcome::Refused { .. }), !settles, "witness {witness}: {receipt:?}");
+        let terminal = Version(receipt.basis.position());
+
+        let shipped = database.home.forwarded(ShardId(1), Version(0), placed.through).await.unwrap().globals;
+        if settles {
+            assert_eq!(shipped.iter().map(|global| global.version).collect::<Vec<_>>(), vec![terminal],
+                "witness {witness}: the settled original ships at its Settle's version");
+            assert!(matches!(shipped[0].record, Record::Tx { .. }), "it ships as the original's record");
+        } else {
+            assert!(shipped.is_empty(), "witness {witness}: a refused timed write ships nothing: {shipped:?}");
+        }
+        let granted = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
+        assert!(granted.grants[0].version > terminal, "witness {witness}: the gate opens once the terminal lands");
+
+        // A home resumed over the log rebuilds the same global records.
+        let (resume, _) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+        let expected = if settles { vec![placed.through, terminal] } else { vec![placed.through] };
+        assert_eq!(resume.globals.iter().map(|global| global.version).collect::<Vec<_>>(), expected, "witness {witness}");
+    }
+}
+

@@ -317,6 +317,9 @@ pub struct Committed {
     /// The version frontier of the shard root a [`FoldScope::Shard`] replay opened from: its frames at or below it are
     /// in the root already.
     shard_frontier: Option<Version>,
+    /// Home's timed originals a [`FoldScope::Shard`] replay read and whose terminals it has not: their global effects
+    /// fold at their `Settle`, and not at all on a `Refuse` (V6).
+    timed_globals: BTreeMap<Version, Record>,
     pub store_purge_floor: u64,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
@@ -419,6 +422,7 @@ impl Committed {
             streams: StreamIndexes::default(),
             scope: FoldScope::Home,
             shard_frontier: None,
+            timed_globals: BTreeMap::new(),
             store_purge_floor: 0,
             root,
             root_publishes,
@@ -846,7 +850,8 @@ impl Committed {
     /// a transaction's metadata effects that address no table (definitions, custody) at the time home's record took,
     /// and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
     /// Home's rows, and its catalog and retention records, are home's. An erase-ledger record or another masking record
-    /// is an ordering point only, until the erasure of shards is built.
+    /// is an ordering point only, until the erasure of shards is built. Home's timed transaction folds at its `Settle`,
+    /// as home ships it to a live shard, and not at all on a `Refuse`.
     fn fold_global(&mut self, version: Version, record: &Record) -> Result<()> {
         if self.rooted(version) {
             return Ok(());
@@ -857,15 +862,22 @@ impl Committed {
             }
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
-                    let time = tx.receipt().system_time;
-                    for effect in tx.effects() {
-                        if let Effect::Meta(change) = effect
-                            && change.addressed_table().is_none()
-                        {
-                            self.transactions.fold_global(change.clone(), time)?;
-                        }
+                    if tx.needs_terminal() {
+                        self.timed_globals.insert(version, record.clone());
+                    } else {
+                        self.fold_global_effects(&tx)?;
                     }
                 }
+            }
+            Record::Settle { tx } => {
+                if let Some(Record::Tx { payload, .. }) = self.timed_globals.remove(tx)
+                    && let TransactionRecord::Tx(original) = TransactionRecord::decode(&payload)?
+                {
+                    self.fold_global_effects(&original)?;
+                }
+            }
+            Record::Refuse { tx } => {
+                self.timed_globals.remove(tx);
             }
             Record::Restored { cap, position, at, root, kept, scope_change } => {
                 let restore = Restore {
@@ -877,6 +889,20 @@ impl Committed {
                 self.transactions.rebase(restored)?;
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Folds home's transaction `tx`'s metadata effects that address no table (definitions, custody) at the time it
+    /// took, as a shard applies a global record.
+    fn fold_global_effects(&mut self, tx: &crate::transact::ResolvedTransact) -> Result<()> {
+        let time = tx.receipt().system_time;
+        for effect in tx.effects() {
+            if let Effect::Meta(change) = effect
+                && change.addressed_table().is_none()
+            {
+                self.transactions.fold_global(change.clone(), time)?;
+            }
         }
         Ok(())
     }

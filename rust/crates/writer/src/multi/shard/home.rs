@@ -81,6 +81,8 @@ struct HomeState {
     begun: BTreeSet<Version>,
     /// Committed global records, in version order, until every shard has applied them.
     globals: Vec<GlobalRecord>,
+    /// Home's timed originals awaiting their terminals: a global one ships at its `Settle` (V6).
+    timed: TimedGlobals,
     /// The highest global record each shard has applied, as its last grant ask said.
     globals_applied: BTreeMap<ShardId, Version>,
     /// Each shard's committed frames that it has not yet said it applied.
@@ -179,12 +181,14 @@ pub struct HomeResume {
     /// The highest home epoch a shard frame of the log names, 0 for none: a resuming home runs under a later one, or
     /// this one where the same seat resumes.
     pub home_epoch: u64,
+    /// Home's timed originals the log holds without their terminals.
+    pub(super) timed: TimedGlobals,
 }
 
 impl HomeResume {
     /// A home over a log that holds nothing above `last`, whose last transaction took `last_time`.
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
-        Self { last, last_time, streams: BTreeMap::new(), globals: Vec::new(), home_epoch: 0 }
+        Self { last, last_time, streams: BTreeMap::new(), globals: Vec::new(), home_epoch: 0, timed: TimedGlobals::default() }
     }
 
     /// Where a home over `frames`, every frame of its log at its log position, resumes, and the placement map their
@@ -213,7 +217,9 @@ impl HomeResume {
                 meta = meta.apply(place_effect(places, *shard, *epoch, version.0))?;
             }
         }
-        resume.globals = global_records(&home_frames);
+        for (version, record) in &home_frames {
+            resume.globals.extend(resume.timed.step(*version, record));
+        }
         Ok((resume, meta))
     }
 
@@ -229,13 +235,41 @@ impl HomeResume {
     }
 }
 
-/// The global records among `frames`, home's stream in version order: each record of the visible class (V6), as home
-/// classifies a record it appends, a record it cannot classify without its settled effects included.
-fn global_records(frames: &[(Version, Record)]) -> Vec<GlobalRecord> {
-    frames.iter()
-        .filter(|(_, record)| rtdb_tx::log_entry::gates_shard_grants(record, None).unwrap_or(true))
-        .map(|(version, record)| GlobalRecord { version: *version, record: record.clone() })
-        .collect()
+/// Home's timed transactions between their originals and their terminals (SHARD-v1 §5, V6). Home's own timed write
+/// may write a global record, and is a home transaction like any other; but its effects take hold only at its
+/// `Settle`, so it ships to the shards at the `Settle`'s version, as its original's record, and a `Refuse` ships
+/// nothing. Its grant keeps the gate shut through the terminal's version.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct TimedGlobals {
+    /// Each original awaiting its terminal, by its version.
+    pending: BTreeMap<Version, Record>,
+}
+
+impl TimedGlobals {
+    /// What the frame of home's stream at `version`, holding `record`, ships to the shards, in version order: a record
+    /// of the visible class at its own version, a settled original at its `Settle`'s, and nothing for a timed original
+    /// or a `Refuse`. A record that cannot be classified without its settled effects ships as a global one.
+    fn step(&mut self, version: Version, record: &Record) -> Option<GlobalRecord> {
+        let global = |record: &Record| rtdb_tx::log_entry::gates_shard_grants(record, None).unwrap_or(true);
+        match record {
+            Record::Tx { payload, .. } if rtdb_tx::transact::TransactionRecord::decode(payload)
+                .is_ok_and(|decoded| matches!(decoded, rtdb_tx::transact::TransactionRecord::Tx(tx) if tx.needs_terminal())) =>
+            {
+                self.pending.insert(version, record.clone());
+                None
+            }
+            Record::Settle { tx } => match self.pending.remove(tx) {
+                Some(original) => global(&original).then_some(GlobalRecord { version, record: original }),
+                // An original this home never held, as before it resumed past a trim: the `Settle` gates on its own.
+                None => global(record).then(|| GlobalRecord { version, record: record.clone() }),
+            },
+            Record::Refuse { tx } => {
+                self.pending.remove(tx);
+                None
+            }
+            record => global(record).then(|| GlobalRecord { version, record: record.clone() }),
+        }
+    }
 }
 
 impl Home {
@@ -261,7 +295,7 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, streams, globals, .. } = resume;
+        let HomeResume { last, last_time, streams, globals, timed, .. } = resume;
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
             log,
@@ -276,6 +310,7 @@ impl Home {
                 armed: BTreeSet::new(),
                 begun: BTreeSet::new(),
                 globals,
+                timed,
                 globals_applied: BTreeMap::new(),
                 forwarded: BTreeMap::new(),
                 queue: Vec::new(),
@@ -304,8 +339,14 @@ impl Home {
         ordered.sort_by_key(|(version, _)| *version);
         let mut state = self.lock();
         let mut globals: BTreeMap<Version, GlobalRecord> = state.globals.drain(..).map(|global| (global.version, global)).collect();
-        for global in global_records(&ordered) {
-            globals.entry(global.version).or_insert(global);
+        let mut timed = TimedGlobals::default();
+        for (version, record) in &ordered {
+            if let Some(global) = timed.step(*version, record) {
+                globals.entry(global.version).or_insert(global);
+            }
+        }
+        for (version, original) in timed.pending {
+            state.timed.pending.entry(version).or_insert(original);
         }
         state.globals = globals.into_values().collect();
     }
@@ -677,18 +718,15 @@ impl Home {
                 if shard == ShardId::HOME {
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
-                    // A record that cannot be classified without its settled effects gates as a global one.
-                    let global = rtdb_tx::log_entry::gates_shard_grants(&record, None).unwrap_or(true);
                     if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = &record {
                         match state.meta.apply(place_effect(places, *shard, *epoch, version.0)) {
                             Ok(meta) => state.meta = meta,
                             Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
                         }
                     }
-                    if global {
-                        state.globals.push(GlobalRecord { version, record: record.clone() });
-                    }
-                    committed_globals |= armed || global;
+                    let global = state.timed.step(version, &record);
+                    committed_globals |= armed || global.is_some();
+                    state.globals.extend(global);
                 }
                 state.forwarded.entry(shard).or_default().push(CommittedFrame { version, lsn, record });
                 bounds[index] = Some(Bound { lsn, seal, through: version, upper });
@@ -799,7 +837,9 @@ impl ShardPort for Home {
                     if ask.shard == ShardId::HOME {
                         for (grant, ask) in grants.iter().zip(&ask.asks) {
                             if ask.global {
+                                // A timed write's effects take hold at its terminal: the gate stays shut through it.
                                 state.armed.insert(grant.version);
+                                state.armed.extend(grant.terminal);
                             }
                         }
                     }

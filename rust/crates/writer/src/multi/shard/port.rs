@@ -15,8 +15,7 @@ pub const SHARD_STALE: &str = "rtdb.shard/stale";
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
-/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation, a funded write, or a
-/// timed write that may write a global record.
+/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation or a funded write.
 pub const SHARD_UNSUPPORTED: &str = "rtdb.shard/unsupported";
 
 pub(super) fn stale(message: &str) -> Anomaly {
