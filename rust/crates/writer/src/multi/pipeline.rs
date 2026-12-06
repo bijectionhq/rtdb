@@ -2454,11 +2454,11 @@ fn pipeline_closed() -> Anomaly {
 fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
     match record {
         Record::Fork { child, at, root } => Some(FoldMetaEffect::ForkPinned {
-            child: child.into_bytes(), pin: PinnedRoot { at: *at, root: *root },
+            child: child.into_bytes(), pin: PinnedRoot { at: at.0, root: *root },
         }),
         Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
-        Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: *at }),
+        Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: at.0 }),
         Record::HistoryPin { name, time, expires, after, original_at } => Some(FoldMetaEffect::Pin {
             name: name.clone(), time: rtdb_value::timestamp::Timestamp(*time), expires: rtdb_value::timestamp::Timestamp(*expires), at: Some(original_at.unwrap_or(position)),
             after: *after,

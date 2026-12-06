@@ -352,6 +352,7 @@ pub enum FoldMetaEffect {
     /// Sets the database's history window; logged as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
+    /// `at` is the record's version (engine audit A11).
     ForkMaterialized { at: u64 },
     /// A `Fork` pinned `pin`, this database's root, for the fork child `child`.
     ForkPinned { child: [u8; 16], pin: PinnedRoot },
@@ -408,7 +409,11 @@ fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
 /// capped inputs, so an output is never capped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkCap {
+    /// The basis root's log position for a fork, or the `Restored` record's version for a restore. It is compared with
+    /// versions (file admissions, `ForkMaterialized`), so it stays untyped until a split stream gives a fork's cap the
+    /// root's frontier (engine audit A10); at one aligned stream they are equal.
     pub at: u64,
+    /// The version of the cut, in the parent's line (engine audit A10).
     pub position: u64,
     pub system_time: Timestamp,
 }

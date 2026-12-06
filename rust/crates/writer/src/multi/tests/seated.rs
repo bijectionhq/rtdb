@@ -590,7 +590,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let rtdb_format::log_record::Record::Restored { scope_change: Some(bound), position, .. } = entry.record else {
         panic!("a scoped restore record")
     };
-    assert_eq!(position, cap);
+    assert_eq!(position.0, cap);
     assert_eq!(entry.epoch.0, scope.successor_epoch);
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
     let Some(rtdb_format::log_record::restore::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };

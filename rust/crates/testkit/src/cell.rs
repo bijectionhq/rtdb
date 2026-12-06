@@ -786,7 +786,7 @@ impl RestoreStorage for FakeStorage {
             let cap = scope_change.cut_time_micros.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
             let root = root_digest(&root_at(through));
             let bytes = rtdb_format::log_record::Record::Restored {
-                position: to.position, cap: cap.0, at: through.0, root, kept: None, scope_change: Some(scope_change.clone()),
+                position: rtdb_value::position::Version(to.position), cap: cap.0, at: rtdb_value::position::Lsn(through.0), root, kept: None, scope_change: Some(scope_change.clone()),
             }.encode()?;
             let frame_digest = rtdb_fold_core::digest::stored_frame_digest(&bytes);
             let (hot, writer) = log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.map_err(write_error)?.into_parts();

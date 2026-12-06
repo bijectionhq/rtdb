@@ -424,8 +424,8 @@ impl Committed {
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
         let forked = match decoded.first().map(|first| (first.at, &first.entry.0.record)) {
-            Some((first, Record::Forked { parent, at, root, cap, .. })) if first == floor && at.checked_add(1) == Some(first.0) => {
-                Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }))
+            Some((first, Record::Forked { parent, at, root, cap, .. })) if first == floor && at.0.checked_add(1) == Some(first.0) => {
+                Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp) }))
             }
             _ => None,
         };
@@ -613,8 +613,8 @@ impl Committed {
             && !self.rooted(lsn)?
         {
             let head = self.transactions.head();
-            if head.meta.fork_edge().is_some_and(|edge| edge.predecessor.through.0 <= *at)
-                && head.meta.fork_caps().iter().all(|cap| cap.at <= *at)
+            if head.meta.fork_edge().is_some_and(|edge| edge.predecessor.through.0 <= at.0)
+                && head.meta.fork_caps().iter().all(|cap| cap.at <= at.0)
             {
                 let localized = head.localize_fork_pages().await?;
                 self.transactions.rebase(localized)?;
@@ -660,7 +660,7 @@ impl Committed {
         match &entry.record {
             Record::Fork { child, at, root } => {
                 if !self.rooted(lsn)? {
-                    let pin = PinnedRoot { at: *at, root: *root };
+                    let pin = PinnedRoot { at: at.0, root: *root };
                     self.transactions.fold_control(FoldMetaEffect::ForkPinned { child: child.into_bytes(), pin })?;
                 }
             }
@@ -673,11 +673,11 @@ impl Committed {
                 let expected = ForkEdge {
                     predecessor: Cut {
                         database_id: rtdb_fold_persisted::pages::database_id(*parent),
-                        through: Pos(*at),
+                        through: Pos(at.0),
                     },
                     evidence: *root,
                 };
-                if self.root.is_some() || Some(self.stream.version(lsn)?.0) != at.checked_add(1)
+                if self.root.is_some() || Some(self.stream.version(lsn)?.0) != at.0.checked_add(1)
                     || self.head.0.checked_add(1) != Some(lsn.0)
                     || self.transactions.head().meta.birth_edge() != Some(expected)
                 {
@@ -687,11 +687,11 @@ impl Committed {
                     return Err(invalid("The first fork record carries another birth filter"));
                 }
                 self.expected_fork_filter_digest = None;
-                self.forked = Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }));
+                self.forked = Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp) }));
             }
             Record::ForkMaterialized { at } => {
                 if !self.rooted(lsn)? {
-                    self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: *at })?;
+                    self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: at.0 })?;
                 }
             }
             // Never skipped: a node below the floor stops here and redirects to a newer one.
@@ -724,24 +724,24 @@ impl Committed {
                         let meta = &self.transactions.head().meta;
                         let matches_basis = match proof {
                             RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
-                                && meta.birth_edge().is_some_and(|edge| *position <= edge.predecessor.through.0),
+                                && meta.birth_edge().is_some_and(|edge| position.0 <= edge.predecessor.through.0),
                             RestoreCutProof::DeclaredLoss(loss) => meta.succeeds_loss() == Some(loss.predecessor)
-                                && *position == meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
+                                && position.0 == meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
                             _ => true,
                         };
                         if scope.database != self.transactions.head().cut().basis.database_id()
-                            || scope.successor_epoch != entry.epoch.0 || at.checked_add(1) != Some(marker)
+                            || scope.successor_epoch != entry.epoch.0 || at.0.checked_add(1) != Some(marker)
                             || scope.cut_time_micros.map_or(
                                 *cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
                                 |time| time != *cap,
                             )
-                            || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, *position, scope.cut_time_micros)
+                            || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position.0, scope.cut_time_micros)
                         {
                             return Err(invalid("A restore frame disagrees with its scope or cut"));
                         }
                     }
                     let restore = Restore {
-                        position: *position, cap: Timestamp(*cap), at: self.stream.version(lsn)?.0, through: *at, root: *root,
+                        position: position.0, cap: Timestamp(*cap), at: self.stream.version(lsn)?.0, through: at.0, root: *root,
                         kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                         scope_change: scope_change.clone(),
                     };

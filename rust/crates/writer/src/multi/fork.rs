@@ -194,7 +194,7 @@ impl Forks<'_> {
             {
                 return Ok(true);
             }
-            self.database.writes().append_control(writer_epoch, Record::ForkMaterialized { at }).await?;
+            self.database.writes().append_control(writer_epoch, Record::ForkMaterialized { at: rtdb_value::position::Version(at) }).await?;
             Ok(false)
         }).await
     }
@@ -216,7 +216,7 @@ impl Forks<'_> {
             };
             let pin = PinnedRoot { at: through, root };
             self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
-            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
+            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.0, at: rtdb_value::position::Lsn(through), root }).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await

@@ -1,6 +1,6 @@
 use prost::{Message, Oneof};
 use crate::log_record::restore::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_value::{error::{Anomaly, Result}, position::{Version, WireBasis as Basis}};
+use rtdb_value::{error::{Anomaly, Result}, position::{Lsn, Version, WireBasis as Basis}};
 use uuid::Uuid;
 
 use super::{ObjectKind, invalid, require_kind};
@@ -423,19 +423,19 @@ impl TryFrom<&super::Record> for Record {
                     census_micros: Some(clock.census_micros), lower_bound_micros: Some(clock.lower_bound_micros),
                 })
             },
-            Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
+            Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: at.0, root: root.to_vec() }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
             Forked { parent, at, root, cap, filter } => Kind::Forked(self::Forked {
-                parent: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap,
+                parent: parent.as_bytes().to_vec(), at: at.0, root: root.to_vec(), cap: *cap,
                 filter: filter.as_ref().map(WireForkFilter::try_from).transpose()?,
             }),
-            ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
+            ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: at.0 }),
             HistoryPin { name, time, expires, after, original_at } => Kind::HistoryPin(self::HistoryPin {
                 name: name.clone(), time: *time, expires: *expires, after: *after, original_at: *original_at,
             }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
             Restored { cap, position, at, root, kept, scope_change } => Kind::Restored(self::Restored {
-                cap: *cap, position: *position, at: *at, root: root.to_vec(),
+                cap: *cap, position: position.0, at: at.0, root: root.to_vec(),
                 kept: kept.as_ref().map_or_else(Vec::new, |kept| kept.child.as_bytes().to_vec()),
                 kept_name: kept.as_ref().map_or_else(String::new, |kept| kept.name.clone()),
                 scope_change: scope_change.as_ref().map(RestoreScope::from),
@@ -514,22 +514,22 @@ impl TryFrom<Record> for super::Record {
                     }
                 },
                 Kind::Fork(fork) => Self::Fork {
-                    child: uuid(&fork.database_id)?, at: fork.at,
+                    child: uuid(&fork.database_id)?, at: Lsn(fork.at),
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
                 },
                 Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
                 Kind::Forked(fork) => Self::Forked {
-                    parent: uuid(&fork.parent)?, at: fork.at,
+                    parent: uuid(&fork.parent)?, at: Lsn(fork.at),
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
                     filter: fork.filter.map(TryInto::try_into).transpose()?,
                 },
-                Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },
+                Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: Version(materialized.at) },
                 Kind::HistoryPin(pin) => Self::HistoryPin {
                     name: pin.name, time: pin.time, expires: pin.expires, after: pin.after, original_at: pin.original_at,
                 },
                 Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
                 Kind::Restored(restored) => Self::Restored {
-                    cap: restored.cap, position: restored.position, at: restored.at,
+                    cap: restored.cap, position: Version(restored.position), at: Lsn(restored.at),
                     scope_change: restored.scope_change.map(RestoreScopeChange::try_from).transpose()?,
                     root: restored.root.try_into().map_err(|_| invalid("A restored root digest has 32 bytes"))?,
                     kept: match (restored.kept.is_empty(), restored.kept_name.is_empty()) {

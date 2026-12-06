@@ -1147,7 +1147,7 @@ class ShellTests(unittest.TestCase):
             ("the birth proof verifies the childs opening at its singleton batch", "if seal.last != genesis.base || seal.previous_last",
              "if seal.last < genesis.base || seal.previous_last"),
             ("restore replay checks cut proof and lineage before applying the fold",
-             "|| !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, *position, scope.cut_time_micros)", ""),
+             "|| !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position.0, scope.cut_time_micros)", ""),
             ("the saved proof and exact marker are checked before exposure",
              "if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {", "if false {"),
         ):

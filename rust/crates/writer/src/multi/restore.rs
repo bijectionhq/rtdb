@@ -84,7 +84,9 @@ impl Forks<'_> {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
             let position = rtdb_fold_persisted::persisted::batch_at(&point.head, &self.database.buffers, point.cap).await?;
-            let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone(), scope_change: None };
+            let record = Record::Restored {
+                cap: point.cap.0, position: rtdb_value::position::Version(position), at: rtdb_value::position::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
+            };
             self.database.writes().append_control(writer_epoch, record).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
@@ -251,7 +253,7 @@ impl Forks<'_> {
                 let mut entry = Entry {
                     epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None,
                     record: Record::Restored {
-                        cap: cap.unwrap_or(Timestamp::MIN).0, position: to.position, at: parked.root_publish.through.0,
+                        cap: cap.unwrap_or(Timestamp::MIN).0, position: rtdb_value::position::Version(to.position), at: parked.root_publish.through,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
                     },
                 };
@@ -263,7 +265,7 @@ impl Forks<'_> {
         let Record::Restored { position, at: through, root, scope_change: Some(bound), kept: None, .. } = &entry.record else {
             return Err(invalid_restore());
         };
-        if !frame.masking || *position != to.position || *through != parked.root_publish.through.0 || *root != parked.root_publish.root
+        if !frame.masking || position.0 != to.position || *through != parked.root_publish.through || *root != parked.root_publish.root
             || bound.database != scope.database || bound.retry_digest != retry || bound.predecessor_epoch != scope.predecessor_epoch
             || bound.successor_epoch != scope.successor_epoch || bound.pool != scope.pool || bound.cell != scope.cell
             || to.time_micros.is_some_and(|time| Some(time) != bound.cut_time_micros)
@@ -581,7 +583,9 @@ impl ForkHistory<'_> {
             birth.verify()?;
             return Ok(Some(birth));
         }
-        let at = next(Lsn(basis))?;
+        // The child's first record follows the predecessor root's cut on its version line (engine audit A9).
+        let Some(through) = self.database.state().stream.lsn(rtdb_value::position::Version(basis)) else { return Ok(None) };
+        let at = next(through)?;
         if at > self.database.state().head { return Ok(None); }
         let Some(segment) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)? else { return Ok(None); };
         Ok(Some(SealedBirth::from_batch(log.frame_batch(&segment, at).await?)?))

@@ -28,9 +28,14 @@ pub const MAX_RESTORES: usize = 64;
 /// its name among the named state; its record names it as a [`KeptFork`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Restore<K = [u8; 16]> {
+    /// The version of the batch restored to (engine audit A9).
     pub position: u64,
     pub cap: Timestamp,
+    /// The version of the `Restored` record.
     pub at: u64,
+    /// The log position the restored root covers, its object name. It is compared with versions as the root's coverage,
+    /// which is its frontier once a stream's versions leave its log positions (engine audit A9); at one aligned stream
+    /// they are equal.
     pub through: u64,
     pub root: [u8; 32],
     pub kept: Option<K>,

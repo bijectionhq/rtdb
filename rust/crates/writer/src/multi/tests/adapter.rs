@@ -94,7 +94,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
     let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
     assert_eq!(writer.db_log.decode(at, &opened).unwrap().record, rtdb_format::log_record::Record::Forked {
-        parent: DATABASE, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(range),
+        parent: DATABASE, at: rtdb_value::position::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(range),
     });
     assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
 }

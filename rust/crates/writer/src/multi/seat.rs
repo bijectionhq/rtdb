@@ -329,7 +329,7 @@ impl SeatLifecycle<'_> {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
                 Some(rtdb_format::log_record::Record::Forked {
-                    parent: fork.parent, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,
+                    parent: fork.parent, at: rtdb_value::position::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,
                 })
             }
             _ => None,

@@ -64,7 +64,7 @@
       ],
       "require": {
         "log entry metadata must match the opened record": "let\\s+framed\\s+=\\s+rtdb_log::segment_log::unframe_payload\\(plain\\)\\?;\\s+Record::decode\\(\\&framed\\.record\\)\\s+\\}[\\s\\S]*?let\\s+\\(kind,\\s+time\\)\\s+=\\s+frame_kind\\(record,\\s+header\\.recorded_micros\\)\\?;\\s+if\\s+\\(header\\.kind,\\s+header\\.recorded_micros\\)\\s+!=\\s+\\(kind,\\s+time\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+match\\s+\\(record,\\s+\\&header\\.birth\\)\\s+\\{[\\s\\S]*?\\(Record::Forked\\s+\\{\\s+\\.\\.\\s+\\},\\s+None\\)\\s+\\|\\s+\\(_,\\s+Some\\(_\\)\\)\\s+=>\\s+Ok\\(false\\),\\s+\\(_,\\s+None\\)\\s+=>\\s+Ok\\(true\\),",
-        "the decrypted fork filter must open the header commitment": "birth\\.cut\\.child == database\\s+&& birth\\.cut\\.parent == \\*parent && birth\\.cut\\.position <= \\*at\\s+&& cap\\.is_none_or\\(\\|cap\\| Some\\(cap\\) == birth\\.cut\\.time_micros\\)\\s+&& filter\\.as_ref\\(\\)\\.map\\(filter_digest\\)\\.transpose\\(\\)\\? == birth\\.filter_digest"
+        "the decrypted fork filter must open the header commitment": "birth\\.cut\\.child == database\\s+&& birth\\.cut\\.parent == \\*parent && birth\\.cut\\.position <= at\\.0\\s+&& cap\\.is_none_or\\(\\|cap\\| Some\\(cap\\) == birth\\.cut\\.time_micros\\)\\s+&& filter\\.as_ref\\(\\)\\.map\\(filter_digest\\)\\.transpose\\(\\)\\? == birth\\.filter_digest"
       }
     },
     {

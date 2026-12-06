@@ -97,7 +97,7 @@ pub fn agrees_with_header(
     if (header.kind, header.recorded_micros) != (kind, time) { return Ok(false); }
     match (record, &header.birth) {
         (Record::Forked { parent, at, cap, filter, .. }, Some(birth)) => Ok(birth.cut.child == database
-            && birth.cut.parent == *parent && birth.cut.position <= *at
+            && birth.cut.parent == *parent && birth.cut.position <= at.0
             && cap.is_none_or(|cap| Some(cap) == birth.cut.time_micros)
             && filter.as_ref().map(filter_digest).transpose()? == birth.filter_digest),
         (Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
@@ -295,7 +295,7 @@ mod tests {
         let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 
-        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: 3, at: 10, root: [1; 32], kept: None, scope_change: None }];
+        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: rtdb_value::position::Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None }];
         let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
         assert!(!head.agrees_through(committed).unwrap());
     }

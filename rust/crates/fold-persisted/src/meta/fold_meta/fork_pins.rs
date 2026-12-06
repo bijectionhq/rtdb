@@ -11,6 +11,8 @@ use super::retention::Retention;
 /// The parent root a fork child starts from: the position its `RootPublish` covers, and its top-page digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PinnedRoot {
+    /// A log position, the root's object name, as a `Fork` record's `at` is; not the version a `ForkMaterialized` names
+    /// (engine audit A10, A11).
     pub at: u64,
     pub root: [u8; 32],
 }

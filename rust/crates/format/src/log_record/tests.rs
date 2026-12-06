@@ -41,13 +41,13 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
-        Record::Fork { child: Uuid::from_u128(7), at: u64::MAX, root: [7; 32] },
-        Record::Forked { parent: Uuid::from_u128(8), at: 1, root: [8; 32], cap: None, filter: None },
-        Record::Forked { parent: Uuid::from_u128(8), at: 4, root: [8; 32], cap: Some(150),
+        Record::Fork { child: Uuid::from_u128(7), at: Lsn(u64::MAX), root: [7; 32] },
+        Record::Forked { parent: Uuid::from_u128(8), at: Lsn(1), root: [8; 32], cap: None, filter: None },
+        Record::Forked { parent: Uuid::from_u128(8), at: Lsn(4), root: [8; 32], cap: Some(150),
             filter: Some(ForkFilter::Prefix(Vec::new())) },
-        Record::Forked { parent: Uuid::from_u128(8), at: 4, root: [8; 32], cap: Some(150),
+        Record::Forked { parent: Uuid::from_u128(8), at: Lsn(4), root: [8; 32], cap: Some(150),
             filter: Some(ForkFilter::Range { start: vec![0xff], end: None }) },
-        Record::ForkMaterialized { at: 4 },
+        Record::ForkMaterialized { at: Version(4) },
         Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::FormatFloor { version: 2 },
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
@@ -57,8 +57,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(7), original_at: None },
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 350, after: Some(7), original_at: Some(8) },
         Record::HistoryPinReleased { name: "nightly".into() },
-        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None, scope_change: None },
-        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }), scope_change: None },
+        Record::Restored { cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: None, scope_change: None },
+        Record::Restored { cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }), scope_change: None },
         Record::EraseRecorded { at: u64::MAX, ledger_at: u64::MAX - 1, masked_through: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
@@ -98,7 +98,7 @@ fn a_format_114_store_hold_record_is_refused() {
 
 #[test]
 fn an_older_forked_record_without_filter_evidence_is_refused() {
-    let birth = Record::Forked { parent: Uuid::from_u128(8), at: 4, root: [8; 32], cap: Some(150), filter: None };
+    let birth = Record::Forked { parent: Uuid::from_u128(8), at: Lsn(4), root: [8; 32], cap: Some(150), filter: None };
     let mut previous = birth.encode().unwrap();
     previous[RECORD_HEADER.len()..][..2].copy_from_slice(&[0xca, 0x01]);
     assert_eq!(Record::decode(&previous).unwrap_err().code, "rtdb.format/invalid-log-envelope");
@@ -117,7 +117,7 @@ fn a_restore_record_carries_the_scopes_retry_and_surviving_receipt() {
     use crate::log_record::restore::{RestoreCutProof, RestoredCutSeal};
 
     let record = Record::Restored {
-        cap: 150, position: 3, at: 9, root: [9; 32], kept: None,
+        cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: None,
         scope_change: Some(RestoreScopeChange {
             database: [1; 16], retry_digest: [2; 32], predecessor_epoch: 6, successor_epoch: 8,
             pool: "pool".into(), cell: "cell".into(), cut_time_micros: Some(150), kept_database: Some([7; 16]),
@@ -386,11 +386,11 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::HistoryPinReleased { name: "n".into() }, Global),
         (Record::HistoryWindow { micros: 1 }, Global),
         (Record::Commissioned, Global),
-        (Record::Fork { child: Uuid::from_u128(2), at: 1, root: [0; 32] }, Global),
+        (Record::Fork { child: Uuid::from_u128(2), at: Lsn(1), root: [0; 32] }, Global),
         (Record::ForkReleased { child: Uuid::from_u128(2) }, Global),
-        (Record::Forked { parent: Uuid::from_u128(2), at: 1, root: [0; 32], cap: None, filter: None }, Global),
-        (Record::ForkMaterialized { at: 1 }, Global),
-        (Record::Restored { cap: 1, position: 1, at: 2, root: [0; 32], kept: None, scope_change: None }, Global),
+        (Record::Forked { parent: Uuid::from_u128(2), at: Lsn(1), root: [0; 32], cap: None, filter: None }, Global),
+        (Record::ForkMaterialized { at: Version(1) }, Global),
+        (Record::Restored { cap: 1, position: Version(1), at: Lsn(2), root: [0; 32], kept: None, scope_change: None }, Global),
         (Record::FormatFloor { version: 2 }, Global),
         (Record::EraseRecorded { at: 1, ledger_at: 1, masked_through: 1 }, Global),
         (Record::Punctured { issuer: Uuid::from_u128(3), erase: 1 }, Global),

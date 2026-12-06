@@ -9,7 +9,7 @@ use prost::Message;
 use crate::log_record::restore::RestoreScopeChange;
 use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::lineage::ForkFilter;
-use {rtdb_value::{error::{Anomaly, Result}, position::{Pos, Version, WireBasis as Basis}}, rtdb_budget::kernel};
+use {rtdb_value::{error::{Anomaly, Result}, position::{Lsn, Pos, Version, WireBasis as Basis}}, rtdb_budget::kernel};
 use uuid::Uuid;
 
 use crate::PublishRecord;
@@ -86,10 +86,10 @@ pub enum Record {
         clock: StorePurgeClock,
     },
     /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
-    /// page digest is `root`.
+    /// page digest is `root`. `at` is the log position the root covers, its object name (engine audit A10).
     Fork {
         child: Uuid,
-        at: u64,
+        at: Lsn,
         root: [u8; 32],
     },
     /// Drops the pin a `Fork` holds for `child`: the child has a registered root of its own, or has been disposed.
@@ -98,17 +98,19 @@ pub enum Record {
     },
     /// A fork child's first record: its basis is `parent`'s catalog root published at `at`, pinned by its digest `root`,
     /// read as of the parent's system time `cap`, in microseconds, when the fork is at a cut below the root.
+    /// `at` is the log position the parent root covers; the child's own log starts right after it (engine audit A10).
     Forked {
         parent: Uuid,
-        at: u64,
+        at: Lsn,
         root: [u8; 32],
         cap: Option<i64>,
         filter: Option<ForkFilter>,
     },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: the child has rewritten every file
-    /// its caps named, so its reads skip nothing more.
+    /// its caps named, so its reads skip nothing more. `at` is a cap, a cut, so a version (engine audit A11), unlike a
+    /// pinned root's `at`, the log position its `RootPublish` covers.
     ForkMaterialized {
-        at: u64,
+        at: Version,
     },
     /// Holds this database's history from system time `time`, in microseconds, under `name` until `expires`.
     /// `after` is the feed cursor a feed hold was taken from, which identifies a repeat of it.
@@ -127,11 +129,12 @@ pub enum Record {
     /// Restores this database in place, at its head at position `at` whose root's top-page digest is `root`, to its
     /// batch at `position` at system time `cap`, in microseconds: every batch in `(position, at]` reads as never
     /// written, and the log goes on. `kept` is the fork the record pins that root for, to keep the undone head
-    /// under a name.
+    /// under a name. `position` is the version of the batch restored to; `at` is the log position the head's root
+    /// covers (engine audit A9).
     Restored {
         cap: i64,
-        position: u64,
-        at: u64,
+        position: Version,
+        at: Lsn,
         root: [u8; 32],
         kept: Option<KeptFork>,
         scope_change: Option<RestoreScopeChange>,
