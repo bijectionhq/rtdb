@@ -66,7 +66,7 @@ use super::{
 };
 
 const CAPACITY: usize = 64;
-const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
+pub(super) const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
 const CUSTODY_FEATURES: &[&str] = &[
     LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE,
@@ -1383,7 +1383,7 @@ impl Planned {
 }
 
 /// Prefetches the first-round keys of `request` within its admission and decides; a decision that names more keys prefetches them at the same cut and decides again (§2.5).
-async fn resolve_rounds(
+pub(super) async fn resolve_rounds(
     pipeline: &mut TransactPipeline,
     buffers: &Arc<BufferPool>,
     request: &Transact,
@@ -2442,7 +2442,7 @@ fn reload_writer_fold(record: &Record) -> bool {
     matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. })
 }
 
-fn log_record(payload: Bytes) -> Result<Record> {
+pub(super) fn log_record(payload: Bytes) -> Result<Record> {
     Ok(match TransactionRecord::decode(&payload)? {
         TransactionRecord::Tx(_) => Record::Tx {
             payload: payload.to_vec(),

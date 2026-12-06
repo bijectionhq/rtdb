@@ -1,0 +1,42 @@
+//! The stage-1 shard runtime (SHARD-v1 §0, §3, V6, V9): N shard writers inside one database, in one process, behind a
+//! port that can go over the network later.
+//!
+//! - [`Home`] is shard 0. It owns `HOME` and every global record, grants versions and times to every shard, keeps the
+//!   placement map, and is the one appender of home's log ([`HomeLog`]). It forwards each shard its own committed
+//!   frames and the global records, so no shard writer tails the whole log.
+//! - A [`ShardWriter`] owns a set of places, its own live index and its own `U`, and runs today's pipeline at the
+//!   versions and times home grants it, through a [`ShardPort`].
+//!
+//! At N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
+//! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
+
+mod home;
+mod home_log;
+mod port;
+mod writer;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+pub use home::{Home, PendingGlobal};
+pub use home_log::{HomeLog, LoggedFrame, MemoryHomeLog};
+pub use port::{
+    Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, SHARD_MOVED, SHARD_STALE,
+    SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale,
+};
+pub use writer::{ShardWriter, ShardWriterParts};
+
+use logkeeper_contract::Lsn;
+use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_log::segment_log::Epoch;
+use rtdb_tx::replay::StreamMap;
+use rtdb_value::position::Version;
+
+/// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
+/// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard testkit builds on it.
+pub fn in_memory_home(home_epoch: Epoch, meta: FoldMeta) -> (Arc<Home>, Arc<MemoryHomeLog>) {
+    let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, home_epoch, Version(0), meta);
+    (home, log)
+}

@@ -18,6 +18,7 @@ pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkHistory, ForkPoint, F
 pub use multi::seat::{SeatLifecycle, SeatStatus};
 pub use multi::suspension::{ReadTo, SUSPENSION_NON_ERASE_RECORD, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};
+pub use multi::shard;
 #[cfg(test)]
 use multi::test_support;
 #[cfg(test)]

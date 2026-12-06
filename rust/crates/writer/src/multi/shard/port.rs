@@ -1,0 +1,151 @@
+//! The port between a shard writer and home (SHARD-v1 §3, stage 1): grants, frame submission and the forwarding of
+//! committed frames. Its one implementation today is home in the same process ([`super::Home`]); the same calls can go
+//! over the network later.
+
+use logkeeper_contract::Lsn;
+use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_log::segment_log::Epoch;
+use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
+
+/// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
+/// current, or a frame whose version a later append already passed (V9). Nothing it names was appended, so the shard
+/// re-admits the work.
+pub const SHARD_STALE: &str = "rtdb.shard/stale";
+/// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
+/// version and the shard that owns the place.
+pub const SHARD_MOVED: &str = "rtdb.shard/moved";
+/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a timed or funded write.
+pub const SHARD_UNSUPPORTED: &str = "rtdb.shard/unsupported";
+
+pub(super) fn stale(message: &str) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, SHARD_STALE, message.to_owned())
+}
+
+pub(super) fn moved(placement: u64, owner: ShardId) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, SHARD_MOVED, "The place belongs to another shard")
+        .with_context("placement", placement.into())
+        .with_context("shard", owner.0.into())
+}
+
+/// Whether `error` is home's definite [`SHARD_STALE`] refusal.
+pub fn is_stale(error: &Anomaly) -> bool { error.code == SHARD_STALE }
+
+/// One arrived transaction's ask (SHARD-v1 §3 step 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ask {
+    /// The time its system time may not fall below: the shard's ordering clock sample.
+    pub floor: Timestamp,
+    pub time: TimeReq,
+    /// Whether it takes the adjacent version of a terminal record too.
+    pub framed: bool,
+    /// Whether home's own transaction may write a global record of the visible class (V6), which gates the grants
+    /// of every other shard until it commits or is released. Only home's asks carry it.
+    pub global: bool,
+}
+
+/// A shard's grant request for its whole arrived batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantAsk {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: Epoch,
+    /// The highest global record the shard has applied: home ships every later one with the grant.
+    pub globals_through: Version,
+    /// The highest version of the shard's own stream it has applied: home forwards nothing at or below it again.
+    pub applied_through: Version,
+    pub asks: Vec<Ask>,
+}
+
+/// One transaction's grant: `(v, v + 1?, t, shard, epoch, home epoch)` (V9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShardGrant {
+    pub version: Version,
+    pub terminal: Option<Version>,
+    pub time: GrantedTime,
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: Epoch,
+}
+
+impl ShardGrant {
+    /// The frame the transaction is decided in.
+    pub fn frame(self) -> Frame {
+        Frame { position: self.version, terminal: self.terminal, time: Some(self.time) }
+    }
+}
+
+/// A committed global record of home's stream at `version` (V6), which every shard applies before any later version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobalRecord {
+    pub version: Version,
+    pub record: Record,
+}
+
+/// A grant, with every global record committed since the shard's `globals_through`, in version order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Granted {
+    pub grants: Vec<ShardGrant>,
+    pub globals: Vec<GlobalRecord>,
+}
+
+/// A frame a shard decided at its granted version.
+///
+/// In process the record travels as plaintext, and home seals it at its append under its version-line address
+/// `(database, stream, version, ordinal)` (SHARD-v1 §3 step 4), which names no log position, so the sealed bytes are
+/// those the shard would have sealed itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShardFrame {
+    pub version: Version,
+    pub record: Record,
+}
+
+/// A shard's frames for one submission, in version order, and the versions it was granted and leaves unwritten: holes,
+/// which release home's global gate where they were home's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameBatch {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: Epoch,
+    pub frames: Vec<ShardFrame>,
+    pub released: Vec<Version>,
+}
+
+/// Where home appended a submission: the log position of its last frame, home's committed seal for the append that
+/// held it, and the version of its last frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bound {
+    pub lsn: Lsn,
+    pub seal: [u8; 32],
+    pub through: Version,
+}
+
+/// A committed frame of one shard's stream, at its version and its log position in home's log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommittedFrame {
+    pub version: Version,
+    pub lsn: Lsn,
+    pub record: Record,
+}
+
+/// What home forwards one shard: its own committed frames and the global records, never another shard's frames.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Forwarded {
+    pub frames: Vec<CommittedFrame>,
+    pub globals: Vec<GlobalRecord>,
+}
+
+/// The calls a shard writer makes on home.
+#[async_trait::async_trait]
+pub trait ShardPort: Send + Sync {
+    /// Grants `ask`'s batch, or refuses it [`SHARD_STALE`] when its epochs are not current. A grant to a shard other
+    /// than home waits while a global record of the visible class is uncommitted (V6).
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted>;
+
+    /// Appends `batch`'s frames, possibly in one append with other shards' frames, and answers where they landed;
+    /// `None` when the batch only released versions. A refusal [`SHARD_STALE`] appended none of them.
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>>;
+
+    /// `shard`'s committed frames above `after`, and every global record above `globals_after`.
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded>;
+}

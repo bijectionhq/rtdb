@@ -223,6 +223,26 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
     })
 }
 
+/// Whether `record`, appended by home, is a global record of the visible class (SHARD-v1 V6), which no grant to another
+/// shard may pass until it commits: a definition or a table's placement class, a custody revocation, a `Place` or a
+/// `Stream`, a `Restored`, an erase-ledger record, or any masking record. Retention records (pins, holds, the window)
+/// are global but never gate a grant. A `Settle` is classified by `settled`, as [`masking`] classifies it.
+pub fn gates_shard_grants(record: &Record, settled: Option<&[Effect]>) -> Result<bool> {
+    Ok(match record {
+        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
+            TransactionRecord::Tx(tx) => tx.effects().iter().any(|effect| {
+                effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))
+            }),
+            TransactionRecord::Settle { .. } => masking(record, settled)?,
+            TransactionRecord::Refuse { .. } => false,
+        },
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
+        Record::Shard(_) => false,
+        Record::Restored { .. } | Record::EraseRecorded { .. } => true,
+        record => masking(record, settled)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_format::log_record::BATCH_SEAL_BYTES;
@@ -311,6 +331,22 @@ mod tests {
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1 });
         assert!(!masking(&place, None).unwrap());
         assert!(commits_beyond_erasure(&place).unwrap());
+    }
+
+    #[test]
+    fn only_the_visible_class_of_global_records_gates_a_shard_grant() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 });
+        assert!(gates_shard_grants(&place, None).unwrap());
+        assert!(gates_shard_grants(&Record::Restored { cap: 4, position: Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None }, None).unwrap());
+        assert!(gates_shard_grants(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap());
+        for retention in [Record::HistoryWindow { micros: 1 }, Record::Beacon, Record::Shard(ShardRecord::VersionLease { through_version: 9, through_micros: 1 }), Record::Shard(ShardRecord::Void { slot: 2 })] {
+            assert!(!gates_shard_grants(&retention, None).unwrap(), "{retention:?}");
+        }
+        let revoke = Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] });
+        let settle = Record::Settle { tx: Version(1) };
+        assert!(gates_shard_grants(&settle, Some(&[revoke][..])).unwrap());
+        assert!(!gates_shard_grants(&Record::Refuse { tx: Version(1) }, None).unwrap());
     }
 
     #[test]

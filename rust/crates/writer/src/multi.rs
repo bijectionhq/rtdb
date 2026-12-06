@@ -53,6 +53,7 @@ mod fresh;
 pub(crate) mod test_support;
 pub(crate) mod pipeline;
 mod sequencer;
+pub mod shard;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
 mod store_floor;
 pub mod suspension;

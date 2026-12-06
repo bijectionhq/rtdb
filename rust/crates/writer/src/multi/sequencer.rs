@@ -92,21 +92,40 @@ impl Grant {
 }
 
 /// V6: the global records a grant may not pass. Home owns every global record and speculates past its own in-flight
-/// ones, so it has no gate; the gate for the other shards, which stops at the oldest uncommitted global record, is
-/// built with them.
+/// ones, so it has no gate; a grant to any other shard stops below the oldest uncommitted global record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum GlobalGate {
     /// The grant goes to the owner of every global record: home.
     Owner,
+    /// The grant goes to another shard, which may take no version at or above the oldest uncommitted global record.
+    Shard { uncommitted: Option<Version> },
 }
 
 impl GlobalGate {
     /// The highest version a grant may take, `None` where nothing bounds it.
     fn ceiling(self) -> Option<Version> {
         match self {
-            Self::Owner => None,
+            Self::Owner | Self::Shard { uncommitted: None } => None,
+            Self::Shard { uncommitted: Some(global) } => Some(Version(global.0.saturating_sub(1))),
         }
     }
+}
+
+/// The shard a grant goes to, under its epoch (V9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Seat {
+    pub(super) shard: ShardId,
+    pub(super) epoch: u64,
+}
+
+/// How a grant's versions sit against the log positions of the frames that will hold them.
+#[derive(Clone, Copy)]
+enum Line {
+    /// One stream: every version is its record's log position plus `d`, which the grant checks.
+    Aligned,
+    /// Stage 1 with more than one shard: every shard's frames share home's log, so a version is not a function of the
+    /// position its frame lands at. Home appends in version order, which keeps every frame at or above `d`.
+    Multiplexed,
 }
 
 /// The home writer's sequencer. `last` is the highest version taken; Lsns stay with the writer's own counter.
@@ -129,6 +148,25 @@ impl Sequencer {
     pub(super) fn grant(&self, stream: StreamMap, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
     {
+        self.grant_on(Line::Aligned, Seat { shard: self.shard, epoch: self.epoch }, stream, after, gate, batch)
+    }
+
+    /// Grants `batch` in order to `seat` on home's multiplexed log (stage 1, SHARD-v1 V9), after `after`, without taking
+    /// anything: the first version is `max(last + 1, next Lsn + d)`, the rest follow contiguously, and no version is
+    /// tied to a log position. The caller takes the grant as soon as it hands it out ([`Self::took`]), since another
+    /// shard may take the next versions before this one appends.
+    pub(super) fn grant_to(&self, seat: Seat, stream: StreamMap, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
+        -> Result<Vec<Grant>>
+    {
+        self.grant_on(Line::Multiplexed, seat, stream, after, gate, batch)
+    }
+
+    /// Home's writer epoch, which every grant names.
+    pub(super) fn home_epoch(&self) -> Epoch { self.home_epoch }
+
+    fn grant_on(&self, line: Line, seat: Seat, stream: StreamMap, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
+        -> Result<Vec<Grant>>
+    {
         let Some(floor) = batch.iter().map(|request| request.floor).max() else { return Ok(Vec::new()) };
         let mut version = Version(self.last.0.checked_add(1).ok_or_else(exhausted)?).max(stream.version(after.next_lsn)?);
         let mut lsn = after.next_lsn;
@@ -136,7 +174,9 @@ impl Sequencer {
         let mut grants = Vec::with_capacity(batch.len());
         for (index, request) in batch.iter().enumerate() {
             // Aligned mode: every version is its record's log position plus `d`.
-            stream.check_aligned(lsn, version)?;
+            if let Line::Aligned = line {
+                stream.check_aligned(lsn, version)?;
+            }
             let terminal = match request.slots {
                 Slots::One => None,
                 Slots::Framed => Some(Version(version.0.checked_add(1).ok_or_else(exhausted)?)),
@@ -149,7 +189,7 @@ impl Sequencer {
             if let Ok(time) = time {
                 previous = Some(time);
             }
-            grants.push(Grant { version, terminal, time, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch });
+            grants.push(Grant { version, terminal, time, shard: seat.shard, epoch: seat.epoch, home_epoch: self.home_epoch });
             if index + 1 < batch.len() {
                 let taken = request.slots.count();
                 version = Version(version.0.checked_add(taken).ok_or_else(exhausted)?);
@@ -334,6 +374,33 @@ mod tests {
         let ahead = Sequencer::home(Epoch(1), Version(12));
         let error = ahead.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(1), false)]).unwrap_err();
         assert_eq!(error.code, "rtdb/stream-misaligned", "at N = 1 a version above the next log position is a hole");
+    }
+
+    #[test]
+    fn a_shard_grant_names_its_seat_and_is_not_tied_to_log_positions() {
+        let stream = StreamMap::NEVER_SPLIT;
+        let sequencer = Sequencer::home(Epoch(2), Version(20));
+        let after = Predecessor { next_lsn: Lsn(12), time: Some(Timestamp(5)) };
+        let seat = Seat { shard: ShardId(1), epoch: 4 };
+        let batch = [GrantRequest::observed(Timestamp(9), false), GrantRequest::observed(Timestamp(9), false)];
+        let grants = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: None }, &batch).unwrap();
+        assert_eq!(grants.iter().map(|grant| (grant.version, grant.time)).collect::<Vec<_>>(),
+            vec![(Version(21), Ok(Timestamp(9))), (Version(22), Ok(Timestamp(10)))]);
+        assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (ShardId(1), 4, Epoch(2)));
+        let aligned = sequencer.grant(stream, after, GlobalGate::Owner, &batch[..1]).unwrap_err();
+        assert_eq!(aligned.code, "rtdb/stream-misaligned", "home's own one-stream grant still checks alignment");
+    }
+
+    #[test]
+    fn a_shard_grant_never_passes_an_uncommitted_global_record_and_home_s_does() {
+        let stream = StreamMap::NEVER_SPLIT;
+        let sequencer = Sequencer::home(Epoch(1), Version(9));
+        let after = Predecessor { next_lsn: Lsn(10), time: None };
+        let seat = Seat { shard: ShardId(1), epoch: 1 };
+        let request = [GrantRequest::observed(Timestamp(1), false)];
+        let gated = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: Some(Version(9)) }, &request).unwrap_err();
+        assert_eq!(gated.code, "rtdb/transaction-order");
+        assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(10), "home speculates past it");
     }
 
     #[test]
