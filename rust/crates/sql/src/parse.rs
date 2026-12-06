@@ -311,7 +311,8 @@ pub(crate) enum Syntax {
     Erase(ast::Delete),
     Assert(ast::Expr, Option<String>),
     Records { patch: bool, table: ast::ObjectName, columns: Vec<ast::Ident>, records: Vec<ast::Expr> },
-    CreateTable { table: ast::ObjectName, columns: Vec<(Identifier, Option<ast::DataType>)> },
+    /// `placement` is `PLACE BY (column)`'s column and `IN GROUP name`'s group, when the statement places the table.
+    CreateTable { table: ast::ObjectName, columns: Vec<(Identifier, Option<ast::DataType>)>, placement: Option<(Identifier, Option<Identifier>)> },
     GrantRole { user: Identifier, role: Identifier, revoke: bool },
     CreateSearchIndex { name: Identifier, table: ast::ObjectName, columns: Vec<Identifier>, analyzer: rtdb_plan::Analyzer, history: bool, if_not_exists: bool },
     DropSearchIndex { name: Identifier },
@@ -551,8 +552,9 @@ pub(super) fn parse_statement_syntax<'input>(
                 parser.expect_token(&Token::Comma).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
             }
         }
+        let placement = create_table_placement(&mut parser, sql)?;
         if parser.peek_token().token != Token::EOF { return Err(sql_error("Unexpected input after CREATE TABLE", sql, parser.peek_token().span)); }
-        Syntax::CreateTable { table, columns }
+        Syntax::CreateTable { table, columns, placement }
     } else if word(tokens.first(), "CREATE") && word(tokens.get(1), "VECTOR") && word(tokens.get(2), "INDEX") {
         create_vector_index(&dialect, &tokens[3..], sql, slice[0].span)?
     } else if word(tokens.first(), "DROP") && word(tokens.get(1), "VECTOR") && word(tokens.get(2), "INDEX") {
@@ -744,6 +746,22 @@ pub(crate) fn expression(tokens: &[TokenWithSpan], source: &str, precedence: u8)
     let mut parser = Parser::new(&dialect).with_recursion_limit(STATEMENT_RECURSION_LIMIT).with_tokens_with_locations(tokens.to_vec());
     let expression = dialect.checked(parser.parse_subexpr(precedence)).map_err(|error| parser_error(error, source, parser.peek_token().span))?;
     Ok((expression, parser.index()))
+}
+
+/// `CREATE TABLE`'s optional placement clause after its columns: `PLACE BY (column) [IN GROUP name]` (SHARD-v1 §7).
+fn create_table_placement(parser: &mut Parser<'_>, sql: &str) -> Result<Option<(Identifier, Option<Identifier>)>> {
+    if !word(Some(&parser.peek_token()), "PLACE") { return Ok(None); }
+    parser.next_token();
+    let by = parser.next_token();
+    if !word(Some(&by), "BY") { return Err(sql_error("Expected BY after PLACE", sql, by.span)); }
+    parser.expect_token(&Token::LParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
+    let column = grammar_identifier_token(&parser.next_token(), sql)?;
+    parser.expect_token(&Token::RParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
+    if !word(Some(&parser.peek_token()), "IN") { return Ok(Some((column, None))); }
+    parser.next_token();
+    let group = parser.next_token();
+    if !word(Some(&group), "GROUP") { return Err(sql_error("Expected GROUP after IN", sql, group.span)); }
+    Ok(Some((column, Some(grammar_identifier_token(&parser.next_token(), sql)?))))
 }
 
 pub(crate) fn word(token: Option<&TokenWithSpan>, expected: &str) -> bool {

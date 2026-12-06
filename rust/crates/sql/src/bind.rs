@@ -247,7 +247,7 @@ impl<'input> StatementBinder<'_, 'input> {
         match statement {
             Syntax::Standard(statement) => self.standard(statement),
             Syntax::Erase(delete) => self.delete(delete, true),
-            Syntax::CreateTable { table, columns } => {
+            Syntax::CreateTable { table, columns, placement } => {
                 let mut seen = BTreeSet::new();
                 let columns = columns.iter().map(|(name, ty)| {
                     let name = name.normalized();
@@ -256,7 +256,14 @@ impl<'input> StatementBinder<'_, 'input> {
                     let ty = ty.as_ref().map(crate::types::data_type).transpose()?.map_or(LogicalType::Nothing, LogicalType::maybe);
                     Ok((name, ty))
                 }).collect::<Result<_>>()?;
-                Ok(Statement::Dml(Dml::CreateTable { table: self.target(table)?, columns }))
+                let placement = match placement {
+                    None => rtdb_value::id::PlacementClass::Home,
+                    Some((column, None)) => rtdb_value::id::PlacementClass::PlaceBy { column: column.normalized() },
+                    Some((column, Some(group))) =>
+                        rtdb_value::id::PlacementClass::Group { name: group.normalized(), column: column.normalized() },
+                };
+                placement.validate()?;
+                Ok(Statement::Dml(Dml::CreateTable { table: self.target(table)?, columns, placement }))
             }
             Syntax::GrantRole { user, role, revoke } => Ok(Statement::Dml(Dml::GrantRole { user: user.normalized(), role: role.normalized(), revoke: *revoke })),
             Syntax::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {

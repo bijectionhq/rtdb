@@ -14,7 +14,7 @@ pub enum Mutation {
     Delete { table: QualifiedTable, input: Arc<Relation> },
     Erase { table: QualifiedTable, input: Arc<Relation> },
     Assert { input: Arc<Relation>, message: Option<String> },
-    CreateTable { table: QualifiedTable, columns: Vec<(String, LogicalType)> },
+    CreateTable { table: QualifiedTable, columns: Vec<(String, LogicalType)>, placement: rtdb_value::id::PlacementClass },
     GrantRole { user: String, role: String, revoke: bool },
     CreateSearchIndex { name: String, table: QualifiedTable, columns: Vec<String>, analyzer: rtdb_plan::Analyzer, history: bool, if_not_exists: bool },
     DropSearchIndex { name: String },
@@ -159,7 +159,7 @@ fn lower(dml: Dml) -> Result<Mutation> {
                 .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
             Mutation::Patch { table, input: Arc::new(input.project(expressions)?) }
         }
-        Dml::CreateTable { table, columns } => Mutation::CreateTable { table, columns },
+        Dml::CreateTable { table, columns, placement } => Mutation::CreateTable { table, columns, placement },
         Dml::GrantRole { user, role, revoke } => Mutation::GrantRole { user, role, revoke },
         Dml::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists },
         Dml::DropSearchIndex { name } => Mutation::DropSearchIndex { name },

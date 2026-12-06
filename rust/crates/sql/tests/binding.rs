@@ -249,6 +249,34 @@ fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
     }
 }
 
+#[test]
+fn create_table_places_a_table_by_a_column_or_in_a_locality_group() {
+    use rtdb_value::id::PlacementClass;
+    let placement = |sql: &str| {
+        let Statement::Dml(rtdb_plan::Dml::CreateTable { placement, .. }) = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement
+        else { panic!("Expected a table declaration: {sql}") };
+        placement
+    };
+    assert_eq!(placement("CREATE TABLE orders (_id, customer TEXT)"), PlacementClass::Home, "a table without PLACE BY stays at home");
+    assert_eq!(placement("CREATE TABLE orders (_id, customer TEXT) PLACE BY (customer)"), PlacementClass::PlaceBy { column: "customer".into() });
+    assert_eq!(placement("CREATE TABLE orders PLACE BY (_id)"), PlacementClass::PlaceBy { column: "_id".into() });
+    assert_eq!(placement("create or alter table orders (_id, Customer) place by (Customer) in group Regions"),
+        PlacementClass::Group { name: "regions".into(), column: "customer".into() });
+    assert_eq!(placement(r#"CREATE TABLE orders PLACE BY ("Customer") IN GROUP "EU""#),
+        PlacementClass::Group { name: "EU".into(), column: "Customer".into() });
+    for sql in [
+        "CREATE TABLE orders PLACE (customer)",
+        "CREATE TABLE orders PLACE BY customer",
+        "CREATE TABLE orders PLACE BY (customer, region)",
+        "CREATE TABLE orders PLACE BY (customer) IN regions",
+        "CREATE TABLE orders PLACE BY (customer) IN GROUP",
+        "CREATE TABLE orders PLACE BY (_valid_from)",
+        "CREATE TABLE orders PLACE BY (customer) extra",
+    ] {
+        assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_err(), "{sql}");
+    }
+}
+
 impl Catalog for Fixture {
     fn default_database(&self) -> &str { "xtdb" }
     fn databases(&self) -> BTreeSet<String> { BTreeSet::from(["xtdb".into(), "archive".into()]) }

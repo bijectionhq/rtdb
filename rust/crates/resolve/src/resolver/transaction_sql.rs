@@ -114,9 +114,10 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 }
                 return Err(footprint_grant_state::assert_failed(message.unwrap_or_else(|| "Assert failed".into())));
             }
-            Mutation::CreateTable { table, columns } => {
+            Mutation::CreateTable { table, columns, placement } => {
                 let table = table.table;
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
+                if !placement.is_home() { self.writes.buffer.declare_placement(table.clone(), placement)?; }
                 return self.writes.buffer.record_sql_declaration(&table, &columns);
             },
             Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {

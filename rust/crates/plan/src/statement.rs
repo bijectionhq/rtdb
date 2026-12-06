@@ -15,7 +15,12 @@ pub enum Dml {
     Erase { table: QualifiedTable, input: Arc<Relation> },
     Patch { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter },
     Assert { input: Arc<Relation>, message: Option<String> },
-    CreateTable { table: QualifiedTable, columns: Vec<(String, LogicalType)> },
+    /// `placement` is Home unless the statement placed the table (SHARD-v1 §7).
+    CreateTable {
+        table: QualifiedTable, columns: Vec<(String, LogicalType)>,
+        #[serde(default)]
+        placement: rtdb_value::id::PlacementClass,
+    },
     GrantRole { user: String, role: String, revoke: bool },
     /// `history` is false when the index covers only the current side (fts.allium: SearchIndexDefinition).
     CreateSearchIndex {
