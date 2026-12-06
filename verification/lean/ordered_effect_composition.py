@@ -55,7 +55,7 @@ def lower(files):
     namespace = {RECEIPT_SCOPE: '_receipt.namespaceKey', FOREIGN_SCOPE: 'some [1]'}[row]
     copy = {CAPTURE: 'effects', PREFIX_CAPTURE: 'effects.take 1'}[re.search(r'Ok\(Applied \{ receipt: Some\(receipt\),[^\n]+', publish)[0]]
     require_in_order(files[PUBLICATION], 'fn receipt_position(', 'if timed { original.checked_add(1) } else { Some(original) }')
-    replay = section(files[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx_lsn }')
+    replay = section(files[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx }')
     require_in_order(replay, 'let record = TransactionRecord::decode(payload)?;',
                      'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(lsn)?',
                      'receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;')

@@ -590,20 +590,20 @@ impl MultiDatabase {
 
 fn terminal_outcome(record: &Record) -> Option<(u64, &'static str)> {
     match record {
-        Record::Settle { tx_lsn } => Some((*tx_lsn, "settled")),
-        Record::Refuse { tx_lsn } => Some((*tx_lsn, "refused")),
+        Record::Settle { tx } => Some((tx.0, "settled")),
+        Record::Refuse { tx } => Some((tx.0, "refused")),
         _ => None,
     }
 }
 
-fn envelope(record: TransactionRecord, stream: StreamMap) -> Result<Record> {
+fn envelope(record: TransactionRecord) -> Result<Record> {
     Ok(match record {
         TransactionRecord::Tx(_) => Record::Tx {
             payload: record.encode()?.to_vec(),
             objects: Vec::new(),
         },
-        TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
-        TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
+        TransactionRecord::Settle { tx } => Record::Settle { tx: Version(tx) },
+        TransactionRecord::Refuse { tx } => Record::Refuse { tx: Version(tx) },
     })
 }
 

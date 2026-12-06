@@ -776,19 +776,19 @@ impl Committed {
                     receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;
                 }
             }
-            Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => {
+            Record::Settle { tx } | Record::Refuse { tx } => {
                 if !self.rooted(lsn)? {
-                    let original = Lsn(*tx_lsn);
-                    let tx_lsn = self.stream.version(original)?.0;
+                    let original = self.stream.own_lsn(*tx)?;
+                    let tx = tx.0;
                     // A before-T write settles only on its own append's folded witness, the first whose `through` reaches
                     // it, with a `hi` before T; without one, or with a later `hi`, its effect is void however the record
                     // reads, as the writer that ordered it decided.
                     let witnessed_in_time = |before: Timestamp| self.witnesses.range(original..).next()
                         .is_some_and(|(_, witness)| witness.hi < before.0);
                     let record = match &entry.record {
-                        Record::Settle { .. } if self.transactions.pending_before(tx_lsn).is_none_or(witnessed_in_time) =>
-                            TransactionRecord::Settle { tx_lsn },
-                        _ => TransactionRecord::Refuse { tx_lsn },
+                        Record::Settle { .. } if self.transactions.pending_before(tx).is_none_or(witnessed_in_time) =>
+                            TransactionRecord::Settle { tx },
+                        _ => TransactionRecord::Refuse { tx },
                     };
                     receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;
                 }
@@ -812,14 +812,14 @@ impl Committed {
                     self.step_catalog(lsn, event)?;
                 }
             }
-            Record::FlushCut { tx_lsn, seal } => {
+            Record::FlushCut { through_tx, seal } => {
                 let position = self.stream.version(lsn)?.0;
                 // The opened flush root's own cut, whose root covers the tip this record follows.
                 let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position);
                 self.opened_before_publish &= own;
                 if !own && !self.rooted(lsn)? {
                     let hi = self.transactions.head().live().latest_completed_tx()
-                        .filter(|hi| u64::try_from(hi.tx_id.0).ok() == self.stream.version(Lsn(*tx_lsn)).ok().map(|version| version.0))
+                        .filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
                         .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
                     if self.cut.is_some() || self.transactions.recover_pending().is_some() {
                         return Err(invalid("A flush cut begins while another is unpublished or a write is undecided"));
@@ -971,7 +971,7 @@ mod format_floor_tests {
     #[test]
     fn an_unrooted_log_whose_first_write_precedes_any_format_floor_is_refused_below_the_floor() {
         let floor = Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() };
-        let write = Record::FlushCut { tx_lsn: 2, seal: [0; rtdb_format::log_record::BATCH_SEAL_BYTES] };
+        let write = Record::FlushCut { through_tx: Version(2), seal: [0; rtdb_format::log_record::BATCH_SEAL_BYTES] };
         assert_eq!(require_floor_before_writes([&Record::Commissioned, &write]).unwrap_err().code,
             rtdb_format::FORMAT_BELOW_FLOOR);
         require_floor_before_writes([&Record::Commissioned, &floor, &write]).unwrap();

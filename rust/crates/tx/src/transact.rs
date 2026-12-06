@@ -713,8 +713,10 @@ impl TimedStoreEvidence {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum TransactionRecord {
     Tx(ResolvedTransact),
-    Settle { tx_lsn: u64 },
-    Refuse { tx_lsn: u64 },
+    /// Settles the timed transaction at version `tx`.
+    Settle { #[serde(rename = "tx_lsn")] tx: u64 },
+    /// Refuses the timed transaction at version `tx`.
+    Refuse { #[serde(rename = "tx_lsn")] tx: u64 },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

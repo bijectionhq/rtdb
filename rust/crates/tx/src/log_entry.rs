@@ -6,7 +6,7 @@ use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
 use {rtdb_log::frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
-use crate::transact::{Effect, TransactionRecord};
+use crate::{replay::StreamMap, transact::{Effect, TransactionRecord}};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -77,7 +77,9 @@ fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
             }
             _ => Ok((FrameKind::Control, now)),
         },
-        Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => Ok((FrameKind::Terminal(*tx_lsn), now)),
+        // The header names the original by its log position, which a reader of the log alone follows. The frame carries
+        // no stream map until F2, so a terminal's original is found in a stream that never split.
+        Record::Settle { tx } | Record::Refuse { tx } => Ok((FrameKind::Terminal(StreamMap::NEVER_SPLIT.own_lsn(*tx)?.0), now)),
         _ => Ok((FrameKind::Control, now)),
     }
 }
@@ -211,6 +213,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
 mod tests {
     use rtdb_format::log_record::BATCH_SEAL_BYTES;
     use rtdb_log::QuorumHead;
+    use rtdb_value::position::Version;
 
     use super::*;
 
@@ -245,7 +248,7 @@ mod tests {
             assert!(!effect_masks(&Effect::Meta(change.clone())), "{change:?}");
         }
 
-        for record in [Record::FlushCut { tx_lsn: 1, seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx_lsn: 1 },
+        for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx: Version(1) },
             Record::EraseRecorded { at: 3, ledger_at: 3, masked_through: 3 },
             Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 },
             Record::FormatFloor { version: 2 }]
@@ -261,13 +264,13 @@ mod tests {
         let table = TableRef::new("public", "notes");
         let put = Effect::Put { table: table.clone(), valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::I64(1))]) };
         let erase = Effect::Erase { table, id: EntityId::Integer(1) };
-        let settle = Record::Settle { tx_lsn: 1 };
+        let settle = Record::Settle { tx: Version(1) };
 
         assert!(!masking(&settle, Some(&[put.clone(), put.clone()][..])).unwrap());
         assert!(masking(&settle, Some(&[put, erase][..])).unwrap());
         assert!(masking(&settle, Some(&[Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })][..])).unwrap());
         assert_eq!(masking(&settle, None).unwrap_err().code, "rtdb/log-settle-unclassified");
-        assert!(!masking(&Record::Refuse { tx_lsn: 1 }, None).unwrap());
+        assert!(!masking(&Record::Refuse { tx: Version(1) }, None).unwrap());
     }
 
     #[test]
@@ -288,7 +291,7 @@ mod tests {
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);
-        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { tx_lsn: 11, seal: [0; BATCH_SEAL_BYTES] }, root_publish()];
+        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }, root_publish()];
         let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 

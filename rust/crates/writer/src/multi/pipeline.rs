@@ -1706,7 +1706,7 @@ impl Writes<'_> {
             settled,
         } = writer.pipeline.terminal(stream.version(at)?.0, upper)?;
         let at = stream.own_lsn(Version(position))?;
-        let record = log_record(record, stream)?;
+        let record = log_record(record)?;
         if matches!(record, Record::Refuse { .. }) {
             // The pipeline dropped every decision after the slot; none was appended, so their positions are free again.
             writer.next = next(at)?;
@@ -1942,12 +1942,12 @@ impl Writes<'_> {
             let logical = stream.version(Lsn(position))?.0;
             let recovered = match record {
                 Record::Tx { payload, .. } => Some(writer.pipeline.recover(logical, payload)),
-                Record::Settle { tx_lsn } => {
-                    let bytes = TransactionRecord::Settle { tx_lsn: stream.version(Lsn(*tx_lsn))?.0 }.encode()?;
+                Record::Settle { tx } => {
+                    let bytes = TransactionRecord::Settle { tx: tx.0 }.encode()?;
                     Some(writer.pipeline.recover(logical, &bytes))
                 }
-                Record::Refuse { tx_lsn } => {
-                    let bytes = TransactionRecord::Refuse { tx_lsn: stream.version(Lsn(*tx_lsn))?.0 }.encode()?;
+                Record::Refuse { tx } => {
+                    let bytes = TransactionRecord::Refuse { tx: tx.0 }.encode()?;
                     Some(writer.pipeline.recover(logical, &bytes))
                 }
                 Record::RootPublish(root) => {
@@ -1980,9 +1980,9 @@ impl Writes<'_> {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
         }
         writer.recovering = false;
-        if let Some(TransactionRecord::Refuse { tx_lsn }) = state.transactions.recover_pending() {
+        if let Some(TransactionRecord::Refuse { tx }) = state.transactions.recover_pending() {
             let (terminal, _) = self
-                .decide_terminal(writer_epoch, stream.own_lsn(Version(tx_lsn))?, Timestamp::MAX)
+                .decide_terminal(writer_epoch, stream.own_lsn(Version(tx))?, Timestamp::MAX)
                 .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
             self.commit_one(writer_epoch, terminal).await?;
         }
@@ -2155,7 +2155,7 @@ impl Writes<'_> {
             if self.database.seat.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
                 return Err(no_writer());
             }
-            self.append_under(writer_epoch, envelope(terminal, self.database.state().stream)?).await?;
+            self.append_under(writer_epoch, envelope(terminal)?).await?;
         }
         Ok(())
     }
@@ -2399,7 +2399,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, stream: Stream
             settled: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
-                record: log_record(record, stream)?,
+                record: log_record(record)?,
                 fork_filter_digest: None,
                 witnessed: Vec::new(),
             },
@@ -2411,14 +2411,14 @@ fn reload_writer_fold(record: &Record) -> bool {
     matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. })
 }
 
-fn log_record(payload: Bytes, stream: StreamMap) -> Result<Record> {
+fn log_record(payload: Bytes) -> Result<Record> {
     Ok(match TransactionRecord::decode(&payload)? {
         TransactionRecord::Tx(_) => Record::Tx {
             payload: payload.to_vec(),
             objects: Vec::new(),
         },
-        TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
-        TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: stream.own_lsn(Version(tx_lsn))?.0 },
+        TransactionRecord::Settle { tx } => Record::Settle { tx: Version(tx) },
+        TransactionRecord::Refuse { tx } => Record::Refuse { tx: Version(tx) },
     })
 }
 

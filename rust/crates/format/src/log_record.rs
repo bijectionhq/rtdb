@@ -9,7 +9,7 @@ use prost::Message;
 use crate::log_record::restore::RestoreScopeChange;
 use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::lineage::ForkFilter;
-use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_budget::kernel};
+use {rtdb_value::{error::{Anomaly, Result}, position::{Version, WireBasis as Basis}}, rtdb_budget::kernel};
 use uuid::Uuid;
 
 use crate::PublishRecord;
@@ -65,11 +65,13 @@ pub enum Record {
     Unpin {
         id: Uuid,
     },
+    /// Settles the timed transaction at version `tx`, a record of this stream.
     Settle {
-        tx_lsn: u64,
+        tx: Version,
     },
+    /// Refuses the timed transaction at version `tx`, a record of this stream.
     Refuse {
-        tx_lsn: u64,
+        tx: Version,
     },
     /// Establishes the activation scope of a fresh immutable application history.
     Commissioned,
@@ -155,12 +157,12 @@ pub enum Record {
     HistoryWindow {
         micros: u64,
     },
-    /// A flush cut froze the live rows through the transaction at `tx_lsn` and the fold at the record before this one,
+    /// A flush cut froze the live rows through the transaction at version `through_tx` and the fold at the record before this one,
     /// the committed tip `T` the cut's root covers: later rows go to a new live segment, and the cut's `Publish` records
     /// and its `RootPublish` through `T` follow. `seal` is the cutting writer's committed seal over `T`, a batch end of
     /// its own segment, from which any later writer builds the root's checkpoint.
     FlushCut {
-        tx_lsn: u64,
+        through_tx: Version,
         seal: [u8; BATCH_SEAL_BYTES],
     },
     /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that

@@ -26,8 +26,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         },
         Record::Pin(pin.clone()),
         Record::Unpin { id: pin.id },
-        Record::Settle { tx_lsn: 1 },
-        Record::Refuse { tx_lsn: u64::MAX },
+        Record::Settle { tx: rtdb_value::position::Version(1) },
+        Record::Refuse { tx: rtdb_value::position::Version(u64::MAX) },
         Record::Commissioned,
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
@@ -51,7 +51,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::FormatFloor { version: 2 },
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
-        Record::FlushCut { tx_lsn: u64::MAX, seal: [12; BATCH_SEAL_BYTES] },
+        Record::FlushCut { through_tx: rtdb_value::position::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
         Record::Beacon,
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300, after: None, original_at: None },
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(7), original_at: None },
@@ -217,7 +217,7 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::Settle { tx_lsn: 10 }.encode().unwrap();
+    let mut bytes = Record::Settle { tx: rtdb_value::position::Version(10) }.encode().unwrap();
     for end in 0..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
@@ -373,10 +373,10 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::publish(&publication(), files()).unwrap(), Stream),
         (Record::RootPublish(root_publish()), Stream),
         (Record::Removed { names: vec![name(1)] }, Stream),
-        (Record::FlushCut { tx_lsn: 1, seal: [0; BATCH_SEAL_BYTES] }, Stream),
+        (Record::FlushCut { through_tx: rtdb_value::position::Version(1), seal: [0; BATCH_SEAL_BYTES] }, Stream),
         (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
-        (Record::Settle { tx_lsn: 1 }, Stream),
-        (Record::Refuse { tx_lsn: 1 }, Stream),
+        (Record::Settle { tx: rtdb_value::position::Version(1) }, Stream),
+        (Record::Refuse { tx: rtdb_value::position::Version(1) }, Stream),
         (Record::StorePurgeFloor { since, keep_from: 1 }, Stream),
         (Record::StorePurgeReclaim { since, keep_from: 1, clock: StorePurgeClock { census_micros: 0, lower_bound_micros: 0 } }, Stream),
         (Record::Beacon, Stream),

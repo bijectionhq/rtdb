@@ -43,13 +43,13 @@ impl PreparedAppend {
     pub fn after_original_ack(&self, clock_upper: Timestamp, terminal_position: u64) -> Option<TransactionRecord> {
         let TransactionRecord::Tx(tx) = &self.record else { return None; };
         let before = tx.before?;
-        let tx_lsn = self.position;
+        let original = self.position;
         if clock_upper < before && tx.receipt.system_time < before
             && terminal_position == tx.receipt.basis.position()
         {
-            Some(TransactionRecord::Settle { tx_lsn })
+            Some(TransactionRecord::Settle { tx: original })
         } else {
-            Some(TransactionRecord::Refuse { tx_lsn })
+            Some(TransactionRecord::Refuse { tx: original })
         }
     }
 }
@@ -297,14 +297,14 @@ impl TransactState {
         resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
-    /// The deadline the pending timed write must be witnessed before, when it is the one at `tx_lsn`.
-    pub fn pending_before(&self, tx_lsn: u64) -> Option<Timestamp> {
-        self.pending.as_ref().filter(|pending| pending.position == tx_lsn).and_then(|pending| pending.tx.before)
+    /// The deadline the pending timed write must be witnessed before, when it is the one at version `original`.
+    pub fn pending_before(&self, original: u64) -> Option<Timestamp> {
+        self.pending.as_ref().filter(|pending| pending.position == original).and_then(|pending| pending.tx.before)
     }
 
     /// A writer recovering the prefix orders refusal before admitting another write.
     pub fn recover_pending(&self) -> Option<TransactionRecord> {
-        self.pending.as_ref().map(|pending| TransactionRecord::Refuse { tx_lsn: pending.position })
+        self.pending.as_ref().map(|pending| TransactionRecord::Refuse { tx: pending.position })
     }
 
     pub fn apply(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
@@ -324,9 +324,9 @@ impl TransactState {
                 }
                 self.publish(tx.receipt.clone(), &tx, tx.effects.clone())
             }
-            TransactionRecord::Settle { tx_lsn } => {
+            TransactionRecord::Settle { tx: original } => {
                 let pending = self.pending.as_ref().ok_or_else(invalid_record)?;
-                if !publication::settles(pending.position, tx_lsn, position, pending.tx.receipt.basis.position(),
+                if !publication::settles(pending.position, original, position, pending.tx.receipt.basis.position(),
                     pending.tx.receipt.system_time.0, pending.tx.before.map(|cutoff| cutoff.0)) {
                     return Err(invalid_record());
                 }
@@ -335,8 +335,8 @@ impl TransactState {
                 self.pending = None;
                 Ok(applied)
             }
-            TransactionRecord::Refuse { tx_lsn } => {
-                let pending = self.pending.as_ref().filter(|pending| publication::refuses(pending.position, tx_lsn, position))
+            TransactionRecord::Refuse { tx: original } => {
+                let pending = self.pending.as_ref().filter(|pending| publication::refuses(pending.position, original, position))
                     .ok_or_else(invalid_record)?;
                 let tx = pending.tx.clone();
                 let receipt = refused_terminal(&tx.receipt, position);

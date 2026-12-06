@@ -677,11 +677,11 @@ impl TransactPipeline {
     pub fn recover_decoded(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
         if !self.in_flight.is_empty() { return Err(order_error("Withdraw before recovering committed records")); }
         let terminal_of = match &record {
-            TransactionRecord::Settle { tx_lsn } | TransactionRecord::Refuse { tx_lsn } => Some(*tx_lsn),
+            TransactionRecord::Settle { tx } | TransactionRecord::Refuse { tx } => Some(*tx),
             TransactionRecord::Tx(_) => None,
         };
         let receipt = self.durable.apply(position, record)?;
-        if let Some(tx_lsn) = terminal_of { self.timed.remove(&tx_lsn); }
+        if let Some(original) = terminal_of { self.timed.remove(&original); }
         self.meta = Arc::clone(&self.durable.head().meta);
         self.cut = self.durable.cut();
         Ok(receipt)

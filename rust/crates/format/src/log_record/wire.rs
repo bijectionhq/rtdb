@@ -1,6 +1,6 @@
 use prost::{Message, Oneof};
 use crate::log_record::restore::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, position::{Version, WireBasis as Basis}};
 use uuid::Uuid;
 
 use super::{ObjectKind, invalid, require_kind};
@@ -407,8 +407,8 @@ impl TryFrom<&super::Record> for Record {
             Unpin { id } => Kind::Unpin(self::Unpin {
                 id: id.as_bytes().to_vec(),
             }),
-            Settle { tx_lsn } => Kind::Settle(TimedDecision { tx_lsn: *tx_lsn }),
-            Refuse { tx_lsn } => Kind::Refuse(TimedDecision { tx_lsn: *tx_lsn }),
+            Settle { tx } => Kind::Settle(TimedDecision { tx_lsn: tx.0 }),
+            Refuse { tx } => Kind::Refuse(TimedDecision { tx_lsn: tx.0 }),
             Commissioned => Kind::Commissioned(self::Commissioned {}),
             StorePurgeFloor { since, keep_from } => Kind::StorePurgeFloor(self::StorePurgeFloor {
                 since: since.to_bytes().to_vec(),
@@ -442,7 +442,7 @@ impl TryFrom<&super::Record> for Record {
             }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
-            FlushCut { tx_lsn, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn, seal: seal.to_vec() }),
+            FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => Kind::Beacon(self::Beacon {}),
             EraseRecorded { at, ledger_at, masked_through } => Kind::EraseRecorded(self::EraseRecorded {
                 at: *at, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
@@ -488,10 +488,10 @@ impl TryFrom<Record> for super::Record {
                     id: uuid(&unpin.id)?,
                 },
                 Kind::Settle(decision) => Self::Settle {
-                    tx_lsn: decision.tx_lsn,
+                    tx: Version(decision.tx_lsn),
                 },
                 Kind::Refuse(decision) => Self::Refuse {
-                    tx_lsn: decision.tx_lsn,
+                    tx: Version(decision.tx_lsn),
                 },
                 Kind::Commissioned(_) => Self::Commissioned,
                 Kind::StorePurgeFloor(floor) => Self::StorePurgeFloor {
@@ -541,7 +541,7 @@ impl TryFrom<Record> for super::Record {
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::FlushCut(cut) => Self::FlushCut {
-                    tx_lsn: cut.tx_lsn,
+                    through_tx: Version(cut.tx_lsn),
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
                 },
                 Kind::Beacon(_) => Self::Beacon,

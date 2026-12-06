@@ -180,7 +180,7 @@ def lower(provider, crates, upstream_policy):
                'expected.effects != tx.effects': 'decide (_expectedEffects = _actualEffects)'}[
         re.search(r'let TransactionRecord::Tx\(expected\).*?\n        if ([^\n]+) \{', tx, re.S)[1]]
     require_in_order(provider[PIPELINE], 'let bytes = prepared.record.encode()?;', 'Decision::Append { position, record: bytes }')
-    replay = section(provider[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx_lsn }')
+    replay = section(provider[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx }')
     require_in_order(replay, 'let record = TransactionRecord::decode(payload)?;',
                      'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(lsn)?',
                      'receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;')

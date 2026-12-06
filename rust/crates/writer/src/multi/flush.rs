@@ -330,9 +330,8 @@ impl FlushWriter<'_> {
             }
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
-            let tx_lsn = state.stream.own_lsn(Pos(position))?;
             let seal = self.seal_tip(writer_epoch).await?;
-            self.database.writes().append_group(writer_epoch, vec![Record::FlushCut { tx_lsn: tx_lsn.0, seal }]).await?;
+            self.database.writes().append_group(writer_epoch, vec![Record::FlushCut { through_tx: Pos(position), seal }]).await?;
         }
         self.cut_upload().await.map(Some)
     }
