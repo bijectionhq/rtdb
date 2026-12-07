@@ -534,8 +534,16 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
                 (basis, capture, None)
             }
         };
-        let current_time = capture.as_ref().and_then(SessionCapture::clock_floor)
-            .map_or(current_time, |floor| current_time.max(floor));
+        let current_time = match explicit_clock {
+            Some(pinned) => rtdb_expr::StatementInstant::pinned(pinned).as_instant(),
+            None => {
+                let cut_floor = capture
+                    .as_ref()
+                    .and_then(SessionCapture::clock_floor)
+                    .and_then(|floor| floor.as_micros().ok());
+                rtdb_expr::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
+            }
+        };
         Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<C>> {

@@ -6,14 +6,10 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= cut,
-        out == if cut <= explicit.unwrap_or(observed) { explicit.unwrap_or(observed) } else { cut },
+        out == if cut <= observed { observed } else { cut },
 ))]
-pub(crate) fn query_clock(observed: i64, explicit: Option<i64>, cut: i64) -> i64 {
-    let candidate = match explicit {
-        Some(time) => time,
-        None => observed,
-    };
-    if cut <= candidate { candidate } else { cut }
+pub(crate) fn query_clock(observed: i64, cut: i64) -> i64 {
+    if cut <= observed { observed } else { cut }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

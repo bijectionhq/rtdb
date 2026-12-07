@@ -98,12 +98,8 @@ impl Selector {
     }
 }
 
-pub fn query_clock(observed: Timestamp, explicit: Option<Timestamp>, cut: Timestamp) -> Timestamp {
-    Timestamp(basis_step::query_clock(
-        observed.0,
-        explicit.map(|time| time.0),
-        cut.0,
-    ))
+pub fn query_clock(observed: Timestamp, cut: Timestamp) -> Timestamp {
+    Timestamp(basis_step::query_clock(observed.0, cut.0))
 }
 
 /// Resolves read selectors at a captured cut. Its system upper endpoint is the exclusive cap.

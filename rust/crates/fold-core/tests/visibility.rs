@@ -268,7 +268,7 @@ fn recency_at_cut_keeps_history_visible_to_a_read_with_a_later_clock() {
 
     let cut = old.system_from;
     let now = Timestamp(25);
-    let clock = query_clock(now, None, cut);
+    let clock = query_clock(now, cut);
     let bounds = window(cut, clock, Selector::At(now), Selector::Default).unwrap();
     assert_eq!(bounds.system_time, Interval::at(cut).unwrap());
     assert_eq!(bounds.valid_time, Interval::at(now).unwrap());
