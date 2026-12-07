@@ -1650,7 +1650,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §6: a lost or refused cross-shard ending
 
-- status: written PENDING (proved in `RTDB.Multi.LostEnding`, bound in `shells/lost-ending.json`; the read back's finality after the marker is a premise of the `readBack` event, from home being its log's one appender)
+- status: written eb1422cadd (proved in `RTDB.Multi.LostEnding`, bound in `shells/lost-ending.json`; the read back's finality after the marker is a premise of the `readBack` event, from home being its log's one appender)
 - files: `rust/crates/writer/src/multi/shard/slots.rs` (`SlotLedger::{refused, lost, not_landed, landed}`), `rust/crates/writer/src/multi/shard/home.rs` (`Home::{append_group, recover_lost}`).
 - obligation: (a) each participant still gets exactly one ending of each slot when home loses an ending's append answer, whether it landed or not; (b) a lost ending is re-owed only after a later append of home's committed and the participant's stream, read back above its head before the lost append, holds no ending of that slot; (c) the participant takes no version while its ending is lost; (d) a refused ending is re-owed at a fresh version under the participant's then-current epoch, retried at once at most `IMMEDIATE_RETRIES` times in a row.
 - maps-to: SHARD-v1 §6.3 step 6, §6.6, V1, V5, V9; extends the "home's slot ledger" task above.
