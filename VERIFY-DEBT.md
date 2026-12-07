@@ -2501,3 +2501,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(plan,sql,xtql,expr,query): delete RegexReplace/RegexForm/FormAllocation and host-form evaluator` (hx-exit, Pass H D17, D26, D26r). Built: no. From `rust/`, run `cargo test --locked -p rtdb-plan -p rtdb-xtql -p rtdb-sql -p rtdb-expr -p rtdb-query-scan -p rtdb-query-operators -p rtdb-query-aggregate -p rtdb-query`.
 
 - Per commit: `fix(writer): assign untimed physical erasure from keeper time` (ex-writer-2, E item 6 and X1). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor` in the final pass.
+- Per commit: `fix(value): fix OrderKey::sql_eq and local-borrow lifetimes in rtdb-value::order` (ix-language). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value order` and `cargo test --locked -p rtdb-value --all-features order`.

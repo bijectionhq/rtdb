@@ -374,7 +374,7 @@ impl<'a> OrderKey<'a> {
     /// SQL three-valued equality over two order keys.
     /// Returns `None` if an outer operand is `Null` (or a nested element is `Null` with all other
     /// elements equal). `NaN = NaN` yields `Some(false)`; `-0.0 = 0` yields `Some(true)`.
-    pub fn sql_eq(&self, other: &OrderKey<'_>) -> Option<bool> {
+    pub fn sql_eq(&self, other: &OrderKey<'a>) -> Option<bool> {
         if self.is_null() || other.is_null() {
             return None;
         }
@@ -573,7 +573,7 @@ impl Direction {
     }
 
     /// Compares two [`OrderKey`]s under this direction's sort order and null placement.
-    pub fn compare_key(self, left: &OrderKey<'_>, right: &OrderKey<'_>) -> Ordering {
+    pub fn compare_key<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Ordering {
         match (left.is_null(), right.is_null()) {
             (true, true) => Ordering::Equal,
             (true, false) => if self.nulls_first { Ordering::Less } else { Ordering::Greater },
@@ -586,11 +586,11 @@ impl Direction {
     }
 
     /// Compares two `(OrderKey, Iid)` pairs under this direction's total order.
-    pub fn compare_row(
+    pub fn compare_row<'a>(
         self,
-        left_key: &OrderKey<'_>,
+        left_key: &OrderKey<'a>,
         left_iid: Iid,
-        right_key: &OrderKey<'_>,
+        right_key: &OrderKey<'a>,
         right_iid: Iid,
     ) -> Ordering {
         self.compare_key(left_key, right_key).then_with(|| {
@@ -631,11 +631,11 @@ impl TotalOrder {
         Self { direction }
     }
 
-    pub fn compare_key(self, left: &OrderKey<'_>, right: &OrderKey<'_>) -> Ordering {
+    pub fn compare_key<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Ordering {
         self.direction.compare_key(left, right)
     }
 
-    pub fn compare_row(self, left: &RowOrderKey<'_>, right: &RowOrderKey<'_>) -> Ordering {
+    pub fn compare_row<'a>(self, left: &RowOrderKey<'a>, right: &RowOrderKey<'a>) -> Ordering {
         self.direction.compare_row(&left.key, left.iid, &right.key, right.iid)
     }
 }
@@ -1240,7 +1240,7 @@ mod arrow_support {
                         .ok_or_else(|| format_err("List value has no view"))?;
                     let mut items = Vec::with_capacity(view.len());
                     for item in view.iter() {
-                        items.push(Self::from_value(item.as_ref(), zone)?.into_owned());
+                        items.push(OrderKey::from_value(item.as_ref(), zone)?.into_owned());
                     }
                     Self::List(items)
                 }
@@ -1325,7 +1325,7 @@ mod arrow_support {
                     DataType::UInt64 => dictionary_value::<UInt64Type>(array, row)?,
                     _ => return Err(format_err("Unsupported dictionary key type")),
                 };
-                return Ok(Self::from_arrow(&value_field, key.0, key.1, zone)?.into_owned());
+                return Ok(OrderKey::from_arrow(&value_field, key.0, key.1, zone)?.into_owned());
             }
 
             if array.is_null(row) || array.data_type() == &DataType::Null {
@@ -1380,7 +1380,7 @@ mod arrow_support {
                         let mut items = Vec::with_capacity(values.len());
                         for idx in 0..values.len() {
                             items.push(
-                                Self::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
+                                OrderKey::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
                                     .into_owned(),
                             );
                         }
@@ -1523,7 +1523,7 @@ mod arrow_support {
                     let mut items = Vec::with_capacity(values.len());
                     for idx in 0..values.len() {
                         items.push(
-                            Self::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
+                            OrderKey::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
                                 .into_owned(),
                         );
                     }
@@ -1535,7 +1535,7 @@ mod arrow_support {
                     let mut items = Vec::with_capacity(values.len());
                     for idx in 0..values.len() {
                         items.push(
-                            Self::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
+                            OrderKey::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
                                 .into_owned(),
                         );
                     }
@@ -1567,14 +1567,14 @@ mod arrow_support {
                     }
                     let mut pairs = Vec::with_capacity(entries.len());
                     for idx in 0..entries.len() {
-                        let k = Self::from_arrow(
+                        let k = OrderKey::from_arrow(
                             entry_fields[0].as_ref(),
                             entries.column(0).as_ref(),
                             idx,
                             zone,
                         )?
                         .into_owned();
-                        let v = Self::from_arrow(
+                        let v = OrderKey::from_arrow(
                             entry_fields[1].as_ref(),
                             entries.column(1).as_ref(),
                             idx,
