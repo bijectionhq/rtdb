@@ -733,6 +733,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_lost_own_log_append_is_resolved_definitely(self):
+        shell = "lost-own"
+        for law, original, replacement in (
+            ("a failover resolves a lost append only after the takeover and the epoch fence",
+             "    let log = databases.take_over(database).await?;\n    let floor = home.lost_floor(shard);",
+             "    let log = databases.open(database).await?;\n    let floor = home.lost_floor(shard);"),
+            ("the port resolves a lost append only from a read after taking the database over",
+             "        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };\n        let log = self.databases.take_over(self.database).await?;",
+             "        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };\n        let log = self.databases.open(self.database).await?;"),
+            ("the read back starts below the lowest lost version", "lost.first()", "lost.last()"),
+            ("completeness checks the lost appends", " || state.own.lost_through(shard, through)", ""),
+            ("a landed frame is forwarded at most once",
+             "if !forwarded.iter().any(|held| held.version == frame.version) {", "if true {"),
+            ("an adopted copied tail is bounded by U before the receiver applies it",
+             "    let tail = copied_within(&frames, unpublished)?;\n    let applied = receiver.applied_through();",
+             "    let applied = receiver.applied_through();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn lookup_by_writer_key(\n    snapshot: Option<&PoolSnapshotRecord>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> MemberStatus {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return MemberStatus::Unknown;"
