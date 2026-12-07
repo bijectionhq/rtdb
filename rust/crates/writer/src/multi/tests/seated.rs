@@ -10,7 +10,7 @@ use logkeeper_contract::{
     PoolId, Predecessor, ReadResult, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
-use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld};
+use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdentities};
 use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE};
 use rtdb_log::log_address::db_ref;
 
@@ -27,6 +27,12 @@ const Q: Duration = Duration::from_millis(100);
 /// The one cell and pool every memory log here stands for.
 fn scope() -> Scope {
     Scope { cell: CellId::new("memory").unwrap(), pool: PoolId::new("memory").unwrap() }
+}
+
+/// Whether a read refused as a dropped segment does: `Punctured` once its key is gone, `NotFound` once its keepers
+/// dropped it.
+fn dropped<T>(read: std::result::Result<T, Refusal>) -> bool {
+    matches!(read, Err(Refusal::Punctured | Refusal::NotFound))
 }
 
 /// One memory log world: its registers, segments and keepers, and the hooks a test reaches them through.
@@ -216,7 +222,7 @@ async fn park_after_a_roll(after: bool) {
     let parked = second.seat_lifecycle().park_cold().await.unwrap();
     let sealed = second.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(!log.holds_key(s1.id), "the park dropped S1's K_S before sealing Cold");
-    assert_eq!(handle.segments.read(&s1, Lsn(1), 1).await, Err(Refusal::Punctured));
+    assert!(dropped(handle.segments.read(&s1, Lsn(1), 1).await));
     let kept = crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(first_cut)).await.unwrap();
     assert_eq!(kept, Some(evidence));
 
@@ -585,7 +591,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let [(position, frame)] = page.records.as_slice() else { panic!("one restore frame") };
     assert_eq!(*position, at);
     assert!(frame.masking);
-    assert_eq!(recorded.marker.frame_digest, rtdb_fold_core::digest::stored_frame_digest(&frame.bytes));
+    assert_eq!(recorded.marker.frame_digest, rtdb_tx::log_entry::frame_evidence(&frame.bytes).unwrap().0);
     let entry = restorer.db_log.decode(at, &frame.bytes).unwrap();
     let rtdb_format::log_record::Record::Restored { scope_change: Some(bound), position, .. } = entry.record else {
         panic!("a scoped restore record")
@@ -1052,7 +1058,7 @@ async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_th
     second.apply_transaction(&put(2, 2, "after the reseal")).await.unwrap();
     second.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert!(!log.holds_key(degraded.id), "the flush root's checkpoint, its root read from the store, let K_S go");
-    assert_eq!(handle.segments.read(&degraded, Lsn(1), 1).await, Err(Refusal::Punctured));
+    assert!(dropped(handle.segments.read(&degraded, Lsn(1), 1).await));
     assert!(second.db_log.seat().unwrap().stand().tail.is_empty(), "a dropped segment leaves the writer's tail");
     assert_eq!(super::visible_docs(&second).await, 2);
 }
@@ -1741,7 +1747,8 @@ async fn a_head_signed_by_identities_the_cell_ca_did_not_issue_is_refused() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
-    let other = Mem::new().log(&cell, KEY, DATABASE);
+    // A verifier trusting none of the keys the cell's CA issued: a second world's would derive the same ones.
+    let other = DatabaseLog::open(Arc::new(log.handle(&cell, KEY)), Arc::new(TestIdentities::new()), None, &scope(), DATABASE);
     assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, FENCE_CERTIFICATE);
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
 }
@@ -1901,7 +1908,7 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     third.apply_transaction(&put(3, 3, "on S3")).await.unwrap();
     third.flush_writer().flush().await.unwrap();
     assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
-    assert_eq!(handle.segments.read(&s1, Lsn(1), 1).await, Err(Refusal::Punctured));
+    assert!(dropped(handle.segments.read(&s1, Lsn(1), 1).await));
 }
 
 #[tokio::test]

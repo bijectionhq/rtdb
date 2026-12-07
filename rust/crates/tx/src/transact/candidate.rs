@@ -102,7 +102,8 @@ impl<'a> Candidate<'a> {
     /// `cut` is the decision's: the arm's definitions take effect there.
     pub(super) fn new(view: &'a View<'a>, cut: Cut, scope: Option<&'a LabelScope>) -> Result<Self> {
         Ok(Self {
-            view, meta: view.meta().advance(cut)?, cut, effects: Vec::new(), own: BTreeMap::new(),
+            view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
+            cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), sizes: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), provisional: None,
