@@ -14,7 +14,26 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     let refused = writer.apply_transaction(&put(4, 4, "after")).await.unwrap_err();
     assert_eq!(refused.code, SUSPENDED, "a native write");
     assert_eq!(refused.context.get("fence-position").and_then(|at| at.as_u64()), Some(fence));
-    assert_eq!(writer.writes().adapter_writer().await.unwrap_err().code, SUSPENDED, "an adapter submit binds no writer");
+    // The binding reads no submit, so it binds; each submit is admitted by its own operations (writer.rs transact_kind).
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mixed = rtdb_tx::adapter_request::Submit {
+        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        retry_key: vec![5; 16],
+        guards: vec![],
+        ops: vec![
+            rtdb_tx::adapter_request::Op::Erase(rtdb_tx::adapter_request::EraseUnits {
+                units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None,
+            }),
+            rtdb_tx::adapter_request::Op::Delete {
+                table: rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() },
+                place: b"tenant".to_vec(), id: b"a".to_vec(),
+            },
+        ],
+        alternative: None,
+        within: None,
+    };
+    let refused = writer.writes().adapter_submit(epoch, [4; 32], mixed).await.unwrap_err();
+    assert_eq!(refused.code, SUSPENDED, "an erase beside a delete is a write, refused whole");
     assert_eq!(writer.set_history_window(std::time::Duration::from_secs(3_600)).await.unwrap_err().code, SUSPENDED);
     assert_eq!(writer.seat_lifecycle().adapter_handoff(None).await.unwrap_err().code, SUSPENDED, "no epoch is handed on");
     assert_eq!(writer.head().cut().basis.position(), fence, "nothing a refusal reached moved the head");

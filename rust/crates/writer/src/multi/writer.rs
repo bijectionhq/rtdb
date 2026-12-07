@@ -2160,7 +2160,7 @@ impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
     pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
-        self.database.require_admitted(RequestKind::Write)?;
+        self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?)
     }
@@ -2631,6 +2631,86 @@ async fn project_scoped_receipt(
     let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;
     receipt.basis = rtdb_value::coord::Cut::new(receipt.basis.database_id(), position);
     Ok(receipt)
+}
+
+/// The request kind a transaction is admitted as, read from its decoded operations and never from a client flag
+/// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff it has an
+/// operation and every operation of either branch is an erase, and its condition adds nothing; a mixed submit, an erase
+/// beside anything else, and every other transaction are [`RequestKind::Write`].
+pub(super) fn transact_kind(request: &Transact) -> RequestKind {
+    let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
+    let erase_only = request.otherwise.is_empty()
+        && submit.all_adds().next().is_none()
+        && submit.all_ops().next().is_some()
+        && submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)));
+    if erase_only { RequestKind::Erasure } else { RequestKind::Write }
+}
+
+#[cfg(test)]
+mod transact_kind_tests {
+    use rtdb_tx::adapter_request::{self as adapter, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Overflow};
+    use rtdb_tx::typed::{filter::{Predicate, ValidSelect}, model::TableName};
+
+    use super::*;
+
+    fn table() -> TableName { TableName { schema: "public".into(), name: "notes".into() } }
+
+    fn erase() -> adapter::Op {
+        adapter::Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None })
+    }
+
+    fn delete() -> adapter::Op {
+        adapter::Op::Delete { table: table(), place: b"tenant".to_vec(), id: b"a".to_vec() }
+    }
+
+    fn add() -> BoundedAdd {
+        BoundedAdd {
+            table: table(), place: b"tenant".to_vec(), id: b"a".to_vec(), column: "n".into(),
+            delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,
+        }
+    }
+
+    fn submit(ops: Vec<adapter::Op>, alternative: Option<Alternative>) -> Transact {
+        Transact::adapter([4; 32], adapter::Submit {
+            database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative, within: None,
+        })
+    }
+
+    #[test]
+    fn a_typed_submit_is_the_erasure_kind_iff_every_operation_of_either_branch_erases() {
+        assert_eq!(transact_kind(&submit(vec![erase()], None)), RequestKind::Erasure, "an erase-only submit");
+        assert_eq!(transact_kind(&submit(vec![erase(), erase()], None)), RequestKind::Erasure, "several erases");
+        assert_eq!(transact_kind(&submit(vec![erase(), delete()], None)), RequestKind::Write, "an erase beside a delete is a write");
+        assert_eq!(transact_kind(&submit(vec![delete(), erase()], None)), RequestKind::Write, "whatever the order");
+        assert_eq!(transact_kind(&submit(vec![delete()], None)), RequestKind::Write, "a submit without an erase");
+        assert_eq!(transact_kind(&submit(Vec::new(), None)), RequestKind::Write, "a submit with no operation erases nothing");
+    }
+
+    #[test]
+    fn a_suspended_transaction_checks_both_operation_branches_and_the_condition() {
+        let guarded = |on_false| Some(Alternative {
+            condition: Condition::Guards(AssertionGroup::new(vec![adapter::Guard::Absent { predicate: Predicate {
+                table: table(), places: [b"tenant".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            } }]).unwrap()),
+            on_false,
+        });
+        assert_eq!(transact_kind(&submit(vec![erase()], guarded(vec![erase()]))), RequestKind::Erasure, "both branches erase");
+        assert_eq!(transact_kind(&submit(vec![erase()], guarded(vec![delete()]))), RequestKind::Write, "the alternative writes");
+        assert_eq!(transact_kind(&submit(vec![delete()], guarded(vec![erase()]))), RequestKind::Write, "the primary writes");
+        let adds = Some(Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add()]).unwrap()), on_false: vec![erase()] });
+        assert_eq!(transact_kind(&submit(vec![erase()], adds)), RequestKind::Write, "a condition that adds writes");
+    }
+
+    #[test]
+    fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
+        use rtdb_value::id::EntityId;
+        use super::super::tests::{put, request, table as native_table};
+        assert_eq!(transact_kind(&put(1, 1, "native")), RequestKind::Write);
+        let native_erase = request(2, rtdb_tx::transact::Op::Erase {
+            table: native_table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+        });
+        assert_eq!(transact_kind(&native_erase), RequestKind::Write, "a native erase goes through the erasure request");
+    }
 }
 
 #[cfg(test)]

@@ -4227,11 +4227,57 @@ class ShellTests(unittest.TestCase):
             (wake.replace("current.value, admission", "current.value, WriterAdmission::Serving { retired_through: 0 }"),
              after),
         )
-        admission = "self.database.require_admitted(RequestKind::Write)?;\n        self.require_available_for_admission()?;\n        self.reserve_unpublished(request.tables()"
+        admission = "self.database.require_admitted(transact_kind(request))?;\n        self.require_available_for_admission()?;\n        self.reserve_unpublished(request.tables()"
         self.check_rejected_replacements(
-            "suspension", "transaction admission is the write kind", admission,
-            (admission.replace("RequestKind::Write", "RequestKind::Erasure"),
-             admission.replace("self.database.require_admitted(RequestKind::Write)?;\n        ", "")),
+            "suspension", "transaction admission requires erase only operations", admission,
+            # A constant Write kind blocks erasure on a suspended database; no check at all admits writes.
+            (admission.replace("transact_kind(request)", "RequestKind::Write"),
+             admission.replace("self.database.require_admitted(transact_kind(request))?;\n        ", "")),
+        )
+        classify = ("let erase_only = request.otherwise.is_empty()\n"
+                    "        && submit.all_adds().next().is_none()\n"
+                    "        && submit.all_ops().next().is_some()\n"
+                    "        && submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)));\n"
+                    "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
+        self.check_rejected_replacements(
+            "suspension", "transaction admission requires erase only operations", classify,
+            # (a) any submit containing an erase classifies as erasure, which lets its writes through;
+            (classify.replace("submit.all_ops().all(|op|", "submit.all_ops().any(|op|"),
+             # (b) an erase-only submit classifies as a write, which blocks erasure;
+             classify.replace("if erase_only { RequestKind::Erasure }", "if erase_only { RequestKind::Write }"),
+             # an alternative's condition adds, an empty submit, or an otherwise branch would pass as erasure.
+             classify.replace("        && submit.all_adds().next().is_none()\n", ""),
+             classify.replace("        && submit.all_ops().next().is_some()\n", ""),
+             classify.replace("request.otherwise.is_empty()\n        && ", ""),
+             # only the primary branch is read.
+             classify.replace("submit.all_ops().all(|op|", "submit.ops.iter().all(|op|")),
+        )
+        default = "let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };"
+        self.check_rejected_replacements(
+            "suspension", "transaction admission is the write kind", default,
+            (default.replace("RequestKind::Write", "RequestKind::Erasure"),),
+        )
+        self.check_rejected_replacements(
+            "suspension", "transaction admission is the write kind",
+            "if erase_only { RequestKind::Erasure } else { RequestKind::Write }",
+            ("if erase_only { RequestKind::Erasure } else { RequestKind::Erasure }",),
+        )
+        branches = "self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))"
+        self.check_rejected_replacements(
+            "suspension", "a suspended transaction checks both operation branches", branches,
+            ("self.ops.iter()", "self.alternative.iter().flat_map(|alternative| &alternative.on_false)"),
+        )
+        self.check_rejected_replacements(
+            "suspension", "a suspended transaction checks both operation branches",
+            "Some(Condition::Adds(group)) => group.adds(),",
+            ("Some(Condition::Adds(_)) => &[],",),
+        )
+        binding = "self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        match self.database.role()"
+        self.check_rejected_replacements(
+            "suspension", "an adapter binding admits the erasure kind and reads no submit", binding,
+            # A Write binding refuses every submit on a suspended database, erasure included; no check skips quarantine.
+            (binding.replace("RequestKind::Erasure", "RequestKind::Write"),
+             binding.replace("self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        ", "")),
         )
         append = ("for write in &writes {\n"
                   "            self.database.write_view().require_append_admitted(&write.entry)?;\n        }")

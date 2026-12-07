@@ -1360,7 +1360,7 @@ mod erase {
     }
 
     #[tokio::test]
-    async fn while_suspended_a_typed_erase_naming_the_writer_epoch_is_refused_suspended_before_dispatch() {
+    async fn while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole() {
         use rtdb_session::Adapter;
         use rtdb_store::register::Db;
         use rtdb_writer::{ScopeRef, SeatGrant, WriterAdmission};
@@ -1414,6 +1414,32 @@ mod erase {
             other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),
         }
         assert_eq!(count(&mut client, None).await, 2, "the refused erase never reached the writer: both rows still read");
+
+        // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
+        let mut mixed = erase(10, &[b"erased"]);
+        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
+            table: Some(table()), id: b"b".to_vec().into(), place: PLACE.to_vec().into(),
+        })) });
+        match send(&mut client, mixed).await {
+            submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
+                assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
+            }
+            other => panic!("an erase beside a delete is a write, refused while suspended: {other:?}"),
+        }
+        assert_eq!(count(&mut client, None).await, 2, "the refused mixed submit never reached the writer: both rows still read");
+
+        // Erasure stays recordable on a suspended database: an erase-only submit naming no writer epoch is recorded.
+        let erased_at = match send(&mut client, erase(11, &[b"erased"])).await {
+            submit_reply::Outcome::Applied(applied) => {
+                assert_eq!(applied.erasures.len(), 1, "one erasure id per erase: {applied:?}");
+                applied.cut.unwrap().position
+            }
+            other => panic!("an erase-only submit is recorded while suspended: {other:?}"),
+        };
+        assert!(erased_at > fence, "the erase moves the head past the fence");
+        for at in [Some(fence), Some(erased_at), None] {
+            assert_eq!(count(&mut client, at).await, 1, "the row written before the suspension reads as erased at {at:?}");
+        }
         running.stop().await;
     }
 }

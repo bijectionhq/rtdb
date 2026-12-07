@@ -127,8 +127,25 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "transaction admission is the write kind": "pub\\(super\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&Transact\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(RequestKind::Write\\)\\?;",
+        "transaction admission requires erase only operations": "pub\\(super\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&Transact\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;[\\s\\S]*?pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&Transact\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};\\s+let\\s+erase_only\\s+=\\s+request\\.otherwise\\.is_empty\\(\\)\\s+&&\\s+submit\\.all_adds\\(\\)\\.next\\(\\)\\.is_none\\(\\)\\s+&&\\s+submit\\.all_ops\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\s+&&\\s+submit\\.all_ops\\(\\)\\.all\\(\\|op\\|\\s+matches!\\(op,\\s+rtdb_tx::adapter_request::Op::Erase\\(_\\)\\)\\);\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}",
+        "transaction admission is the write kind": "pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&Transact\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};[^}]*?\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}",
         "both commit paths enforce the append backstop": "pub\\(super\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+let\\s+authority[\\s\\S]*?pub\\(super\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+\\}\\s+let\\s+authority"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter_request.rs"
+      ],
+      "require": {
+        "a suspended transaction checks both operation branches": "pub\\s+fn\\s+all_ops\\(&self\\)\\s+->\\s+impl\\s+Iterator<Item\\s+=\\s+&Op>\\s+\\{\\s+self\\.ops\\.iter\\(\\)\\.chain\\(self\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\|\\s+&alternative\\.on_false\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+all_adds\\(&self\\)\\s+->\\s+impl\\s+Iterator<Item\\s+=\\s+&BoundedAdd>\\s+\\{\\s+let\\s+condition\\s+=\\s+match\\s+self\\.alternative\\.as_ref\\(\\)\\.map\\(\\|alternative\\|\\s+&alternative\\.condition\\)\\s+\\{\\s+Some\\(Condition::Adds\\(group\\)\\)\\s+=>\\s+group\\.adds\\(\\),\\s+_\\s+=>\\s+&\\[\\],\\s+\\};\\s+condition\\.iter\\(\\)\\.chain\\(self\\.all_ops\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/adapter_submit.rs"
+      ],
+      "require": {
+        "an adapter binding admits the erasure kind and reads no submit": "pub\\s+async\\s+fn\\s+adapter_writer\\(&mut\\s+self\\)\\s+->\\s+Result<AdapterWriter>\\s+\\{\\s+self\\.database\\.refresh\\(\\)\\.await\\?;\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Erasure\\)\\?;"
       }
     },
     {

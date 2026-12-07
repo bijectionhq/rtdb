@@ -60,11 +60,14 @@ impl SeatLifecycle<'_> {
 }
 
 impl Writes<'_> {
-    /// The writer this database appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower, and
-    /// `rtdb/suspended` while the database is suspended.
+    /// The writer this database appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower.
+    /// The binding precedes every submit it carries and reads none of them, so it admits the erasure kind, the least a
+    /// submit may be: a suspended database binds, and each submit is then admitted by the kind its own decoded
+    /// operations make it (`transact_kind` at `WriteView::admit`), so a write is refused `rtdb/suspended` and an
+    /// erase-only submit is recorded.
     pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
         self.database.refresh().await?;
-        self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
+        self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         match self.database.role() {
             Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_budget::kernel::log_database_id(self.database.database_id()), epoch: epoch.0 }),
             Role::Follower => Err(no_writer()),
