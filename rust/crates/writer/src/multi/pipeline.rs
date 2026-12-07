@@ -2356,6 +2356,43 @@ impl Writes<'_> {
         self.tx_status_in(key, None).await
     }
 
+    /// `TxStatus` for a receipt its request anchored at `anchor` (SHARD-v1 §7): a receipt lives at its anchor place,
+    /// so across shards it is read where the shard owning that place answers a fresh read on it (§4), and at home, or
+    /// at one shard, from home's state at the anchor's place. A receipt anchored at `Home` is read as
+    /// [`Writes::tx_status`] reads it. A timed write still pending at another shard reads as unknown until its terminal.
+    pub async fn tx_status_at(&mut self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
+        use rtdb_format::log_record::shard::ShardId;
+        if anchor.is_home() {
+            return self.tx_status(key).await;
+        }
+        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
+        let owner = self.database.shard_reads()
+            .map(|reads| (reads.placement.owner(anchor).shard, reads))
+            .filter(|(shard, _)| *shard != ShardId::HOME);
+        let receipt = match owner {
+            Some((shard, reads)) => {
+                let not_serving = || Anomaly::new(AnomalyCategory::Busy, super::shard::SHARD_INCOMPLETE,
+                    "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
+                let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
+                reader.fresh(None).await?;
+                let head = reader.head().ok_or_else(not_serving)?;
+                let memory = Arc::clone(&self.database.options.memory);
+                let mut admission = Admission::read(&memory)?;
+                let state = TransactState::new(head, memory);
+                read_until(state.head(), &self.database.buffers, &mut admission, first,
+                    |set| state.anchored_tx_status(set, key, None, anchor)).await?.0
+            }
+            None => {
+                self.database.refresh().await?;
+                self.database.write_view().durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor)).await?.0
+            }
+        };
+        if receipt.erasure == Some(Erasure::Pending) {
+            return Err(erasure_pending());
+        }
+        Ok(receipt)
+    }
+
     pub async fn tx_status_scoped(
         &mut self,
         key: &[u8],

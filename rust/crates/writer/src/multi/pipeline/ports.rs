@@ -20,6 +20,12 @@ impl WritePipeline {
         self.ordered(move |db| Box::pin(async move { db.writes().tx_status(&key).await })).await
     }
 
+    /// `TxStatus` for a receipt anchored at `anchor`, read at the shard owning that place (`Writes::tx_status_at`).
+    pub async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
+        let key = key.to_vec();
+        self.ordered(move |db| Box::pin(async move { db.writes().tx_status_at(&key, anchor).await })).await
+    }
+
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.to_vec(), labels.clone());
         self.ordered(move |db| Box::pin(async move {

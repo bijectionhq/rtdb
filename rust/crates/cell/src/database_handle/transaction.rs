@@ -191,6 +191,11 @@ impl ResolvedEffects {
         Self(self.0, anchor)
     }
 
+    /// The place their request is anchored at, where its receipt lives (SHARD-v1 §7).
+    pub fn anchor(&self) -> rtdb_value::id::Place {
+        self.1
+    }
+
     pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let mut request = Transact {
             key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops: self.0,

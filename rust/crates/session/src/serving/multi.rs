@@ -704,6 +704,17 @@ impl WritePort<'_> {
         }).await
     }
 
+    /// The receipt under `key` its request anchored at `anchor`, read at the shard owning that place (SHARD-v1 §7).
+    pub async fn tx_status_at(
+        &self, key: &[u8], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
+    ) -> Result<OrderedReceipt> {
+        self.0.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.0.handle.tx_status_at(key, anchor).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     pub fn features(&self) -> &'static [&'static str] { self.0.handle.write_features() }
 
     pub async fn order_store_writer(
@@ -722,6 +733,10 @@ impl Writer for WritePort<'_> {
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.tx_status(key, cancellation).await
+    }
+
+    async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+        self.tx_status_at(key, anchor, cancellation).await
     }
 }
 

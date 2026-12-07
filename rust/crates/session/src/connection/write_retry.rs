@@ -7,7 +7,7 @@ use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx::transaction_api::settlement::Outcome;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, position::{TransactionKey, TxId}, value::Value}, rtdb_keys::claims::Claim};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::Place, position::{TransactionKey, TxId}, value::Value}, rtdb_keys::claims::Claim};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -17,6 +17,15 @@ pub trait Writer: Send + Sync {
     async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt>;
+
+    /// The receipt under `key` its request anchored at `anchor`, which lives at that place (SHARD-v1 §7): across shards
+    /// the writer reads it at the shard owning the place. A writer of one shard reads a receipt anchored at `Home` only.
+    async fn tx_status_at(&self, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+        if !anchor.is_home() {
+            return Err(Anomaly::unsupported("rtdb.place/anchor-unsupported", "This writer reads receipts anchored at Home only"));
+        }
+        self.tx_status(key, cancellation).await
+    }
 }
 
 /// How many attempts a write its client did not read inside is decided in: each one after a decided conflict is
@@ -61,8 +70,8 @@ pub async fn complete_write(
 ) -> Result<TransactionResult> {
     let (key, decided) = decide(writer, retry, fingerprint, first, fresh, memory, cancellation).await?;
     match decided {
-        Decided::TakenKey => {
-            let original = writer.tx_status(&key, cancellation).await?;
+        Decided::TakenKey(anchor) => {
+            let original = writer.tx_status_at(&key, anchor, cancellation).await?;
             let error = Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-conflict",
                 "The idempotency key names a different transaction");
             Ok(TransactionResult::Aborted { tx_key: tx_key(&original)?, error: Some(RetainedAnomaly::new(error, memory)?) })
@@ -78,10 +87,11 @@ pub async fn complete_write(
     }
 }
 
-/// How a write's attempts ended: the writer's receipt for one, or the key of one it decided for other operations.
+/// How a write's attempts ended: the writer's receipt for one, or the key of one it decided for other operations,
+/// with the place the attempt was anchored at, where that decision's receipt lives.
 enum Decided {
     Receipt(OrderedReceipt),
-    TakenKey,
+    TakenKey(Place),
 }
 
 /// Has `writer` decide the write's attempts in order, from `first` or a fresh resolution, answering the first that
@@ -91,14 +101,22 @@ enum Decided {
 /// A write its client keyed walks its attempts' receipts first: an attempt the writer decided as a conflict is passed
 /// over, and the first one it decided otherwise, or not at all, is where submission resumes. A retry after an unknown
 /// outcome or a crash so takes the keys its first try took, and applies nothing twice.
+///
+/// A receipt lives at its attempt's anchor place (SHARD-v1 §7): an attempt's receipt is looked up at the place the
+/// latest resolution anchored the write at, `Home` before any. One a lookup misses there is still found when the
+/// attempt is sent again under its key, as the shard writer owning its place answers a decided key from its receipt.
 async fn decide(
     writer: &dyn Writer, retry: &RetryKey, fingerprint: [u8; 32], mut first: FirstAttempt, fresh: &mut dyn ResolveAttempt,
     memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<(Vec<u8>, Decided)> {
     let read = matches!(first, FirstAttempt::Read(_));
+    let mut anchor = match &first {
+        FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved.ops.anchor(),
+        FirstAttempt::None => Place::Home,
+    };
     for attempt in 0..ATTEMPTS {
         let key = retry.attempt(attempt);
-        let recorded = if retry.resumable { recorded(writer, &key, cancellation).await? } else { None };
+        let recorded = if retry.resumable { recorded(writer, &key, anchor, cancellation).await? } else { None };
         if recorded.as_ref().is_some_and(|receipt| matches!(receipt.outcome, Outcome::Otherwise { .. })) {
             if read { return Err(read_conflict()); }
             first = FirstAttempt::None;
@@ -112,9 +130,10 @@ async fn decide(
                 Err(error) => return recorded.map(|receipt| (key, Decided::Receipt(receipt))).ok_or(error),
             },
         };
+        anchor = resolved.ops.anchor();
         let request = resolved.ops.guarded(key.clone(), resolved.claim, fingerprint, memory)?;
         match send(writer, request, cancellation).await? {
-            None => return Ok((key, Decided::TakenKey)),
+            None => return Ok((key, Decided::TakenKey(anchor))),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
                 if read { return Err(read_conflict()); }
             }
@@ -124,9 +143,9 @@ async fn decide(
     Err(serialization_failure())
 }
 
-/// The receipt `writer` holds for `key`; none for a key it has not decided, or is still deciding.
-async fn recorded(writer: &dyn Writer, key: &[u8], cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
-    match writer.tx_status(key, cancellation).await {
+/// The receipt `writer` holds for `key` at `anchor`; none for a key it has not decided there, or is still deciding.
+async fn recorded(writer: &dyn Writer, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
+    match writer.tx_status_at(key, anchor, cancellation).await {
         Ok(receipt) => Ok(Some(receipt)),
         Err(error) if matches!(error.category, AnomalyCategory::NotFound | AnomalyCategory::Busy) => Ok(None),
         Err(error) => Err(error),
@@ -261,6 +280,8 @@ mod tests {
         /// Goes down once it applies a write, before answering it.
         down_after_applying: bool,
         down: bool,
+        /// The anchor of every receipt lookup, in order.
+        anchors: Vec<Place>,
     }
 
     #[derive(Default)]
@@ -307,6 +328,44 @@ mod tests {
             })
                 .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-transaction", "No outcome is recorded"))
         }
+
+        async fn tx_status_at(&self, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+            self.0.lock().unwrap().anchors.push(anchor);
+            self.tx_status(key, cancellation).await
+        }
+    }
+
+    /// Resolves every attempt to an empty write anchored at its place.
+    struct AnchoredAt(Place);
+
+    #[async_trait]
+    impl ResolveAttempt for AnchoredAt {
+        async fn resolve(&mut self) -> Result<ResolvedWrite> {
+            Ok(ResolvedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(self.0), claim: Claim::from_bytes(vec![1]) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_taken_key_s_original_is_read_at_the_place_its_attempt_was_anchored() {
+        const AT: Place = Place::At([0x50, 0, 0, 0]);
+        let writer = FakeWriter::default();
+        writer.0.lock().unwrap().decisions = [Outcome::Then].into();
+        let retry = RetryKey::new(Some("alice"), &Some("order-7".into()));
+        let memory = MemoryBudget::new(1 << 20);
+        let (_, first) = decide(&writer, &retry, [9; 32], FirstAttempt::None, &mut AnchoredAt(AT), &memory, &CancellationToken::new())
+            .await.unwrap();
+        assert!(matches!(first, Decided::Receipt(_)));
+        assert_eq!(writer.0.lock().unwrap().anchors, vec![Place::Home], "before any resolution the write's anchor is unknown");
+
+        let other = complete_write(&writer, &retry, [8; 32], FirstAttempt::None, &mut AnchoredAt(AT), &memory, &CancellationToken::new())
+            .await.unwrap();
+        assert!(matches!(other, TransactionResult::Aborted { .. }));
+        assert_eq!(writer.0.lock().unwrap().anchors.last(), Some(&AT), "the decided key's receipt lives at its attempt's anchor");
+
+        let before = writer.0.lock().unwrap().anchors.len();
+        let read = FirstAttempt::Unread(ResolvedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(AT), claim: Claim::from_bytes(vec![1]) });
+        complete_write(&writer, &retry, [9; 32], read, &mut AnchoredAt(AT), &memory, &CancellationToken::new()).await.unwrap();
+        assert_eq!(writer.0.lock().unwrap().anchors[before], AT, "a first resolution's anchor is where its receipt is looked up first");
     }
 
     /// Resolves every attempt to the same empty write, counting them.
@@ -390,6 +449,6 @@ mod tests {
         run(&writer, &mut Resolutions::default()).await.unwrap();
         let retry = RetryKey::new(Some("alice"), &Some("order-7".into()));
         let other = decide(&writer, &retry, [8; 32], FirstAttempt::None, &mut Resolutions::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
-        assert!(matches!(other, Ok((_, Decided::TakenKey))));
+        assert!(matches!(other, Ok((_, Decided::TakenKey(Place::Home)))));
     }
 }

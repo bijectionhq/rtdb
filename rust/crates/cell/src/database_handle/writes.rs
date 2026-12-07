@@ -48,6 +48,12 @@ impl DatabaseHandle {
         self.writes.tx_status(key).await.map(Into::into)
     }
 
+    /// `TxStatus` for a receipt its request anchored at `anchor`: across shards it is read at the shard owning that
+    /// place (SHARD-v1 §7); at `Home` it is [`Self::tx_status`].
+    pub async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<OrderedReceipt> {
+        self.writes.tx_status_at(key, anchor).await.map(Into::into)
+    }
+
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {
         self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Into::into)
     }

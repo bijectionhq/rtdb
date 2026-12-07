@@ -2309,6 +2309,10 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     assert!(placed.basis.position() > 0 && homed.basis.position() > 0);
     let one = writer.sharded().unwrap().writer(ShardId(1)).unwrap().applied_through();
     assert_eq!(one.0, placed.basis.position(), "the write anchored in shard 1's range ran on shard 1");
+    let found = writer.writes().tx_status_at(&placed.key, Place::At([0x50, 0, 0, 0])).await.unwrap();
+    assert_eq!(found.basis, placed.basis, "the receipt anchored in shard 1's range is read at shard 1");
+    assert!(writer.writes().tx_status(&placed.key).await.is_err(), "home holds no receipt anchored at shard 1's place");
+    assert_eq!(writer.writes().tx_status_at(&homed.key, Place::Home).await.unwrap().basis, homed.basis);
 
     let published = writer.shard_flush().await.unwrap().unwrap();
     assert_eq!(writer.db_log.head().await.unwrap(), published, "home's RootPublish is the log's last record");
