@@ -1839,7 +1839,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 stage 2: an aligned replay turns multiplexed at the first multiplexed frame
 
-- status: todo
+- status: written 27967bad40 (the Lean model covers the stream index; the fold-digest equality of a published root rests on the shell-bound fold paths, as for V6 global stamping)
 - files: `rust/crates/tx/src/replay.rs` (`Committed::read_multiplexed_if_sharded`, `Committed::begin_multiplexed`, `multiplexes`, `Committed::apply`, `Committed::from_cold`, `Committed::open`), `rust/crates/writer/src/multi/shard/home.rs` (`ships_to_shards`, `TimedGlobals::step`), `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::apply_global`), `rust/crates/writer/src/multi/shard/topology.rs` (`global_records`).
 - obligation: a home-scope replay that opened aligned (a root of one stream, or a follower's or writer's prefix from before the database ran shards) and meets another stream's frame, a cross-shard record or a `Prepare`, `Stream` or `VersionLease` records every applied frame on home's stream at the version the aligned offset gave it, then folds exactly as a replay opened multiplexed on the same log would; a root of roots, or a placement naming an own stream, opens multiplexed. Every shard writer, home's included, folds `Prepare`, `Stream` and `VersionLease` at their versions, so the fold digest of a root it publishes equals the one a replay of the log rebuilds. At N = 1 no frame triggers the switch.
 - maps-to: SHARD-v1 §8 (root of roots), §9 (stage 2 records), §13 A5, V1, V7; `verification/rtdb/shells/inherited-restore.json` mounts `replay.rs`.
