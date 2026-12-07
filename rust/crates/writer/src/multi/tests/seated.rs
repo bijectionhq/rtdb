@@ -280,12 +280,12 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     let log = DatabaseLog::open(Arc::clone(&faults), world.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &log, cold).await;
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
-    cell.at(1_000_000);
+    world.set_time(1_000_000);
     let first = writer.apply_transaction(&put(1, 1, "pinned")).await.unwrap();
     writer.forks().pin_time("nightly", first.system_time, super::longest(first.system_time)).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let (mut writer, _) = resealed(&cell, &world, &log, writer).await;
-    cell.at(2_000_000);
+    world.set_time(2_000_000);
     let latest = writer.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
 
@@ -317,14 +317,14 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
     let world = Mem::new();
     let (log, cold) = born(&cell, &world).await;
     let mut writer = wake(&cell, &log, cold).await;
-    cell.at(1_000_000);
+    world.set_time(1_000_000);
     let old = writer.apply_transaction(&put(1, 1, "before the floor")).await.unwrap().basis.position();
     writer.flush_writer().flush().await.unwrap();
     let (mut writer, _) = resealed(&cell, &world, &log, writer).await;
-    cell.at(2_000_000);
+    world.set_time(2_000_000);
     let kept = writer.apply_transaction(&put(2, 2, "floor")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    cell.at(3_000_000);
+    world.set_time(3_000_000);
     writer.apply_transaction(&put(3, 3, "rewound")).await.unwrap();
     let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
     let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
@@ -356,13 +356,13 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     let world = Mem::new();
     let (log, cold) = born(&cell, &world).await;
     let mut writer = wake(&cell, &log, cold).await;
-    cell.at(1_000_000);
+    world.set_time(1_000_000);
     let old = writer.apply_transaction(&put(1, 1, "retired")).await.unwrap().basis.position();
     writer.flush_writer().flush().await.unwrap();
     let (mut writer, _) = resealed(&cell, &world, &log, writer).await;
-    cell.at(2_000_000);
+    world.set_time(2_000_000);
     let kept = writer.apply_transaction(&put(2, 2, "floor")).await.unwrap();
-    cell.at(3_000_000);
+    world.set_time(3_000_000);
     writer.apply_transaction(&put(3, 3, "rewound")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
@@ -1378,7 +1378,7 @@ async fn a_fork_below_the_parents_history_floor_is_refused_history_window() {
     writer.apply_transaction(&put(1, 1, "below the floor")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let cut = writer.head().cut().system_time;
-    cell.at(1_000_000);
+    log.set_time(1_000_000);
     writer.apply_transaction(&put(2, 2, "above it")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     assert!(writer.fork_history().restorable_range().await.unwrap().from > cut, "the narrowed window put the floor above the cut");
@@ -1395,7 +1395,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     let first = writer.apply_transaction(&put(1, 1, "retired")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    cell.at(1_000_000);
+    log.set_time(1_000_000);
     writer.apply_transaction(&put(2, 2, "current")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let park = writer.seat_lifecycle().park_cold().await.unwrap();
