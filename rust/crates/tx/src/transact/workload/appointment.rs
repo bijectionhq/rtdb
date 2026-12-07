@@ -65,7 +65,7 @@ impl ManagedAppointment {
         for op in tx.ops.iter().chain(&tx.otherwise) {
             let within_receipt_scope = match op {
                 Op::Put { table, rows, .. } if *table == receipt.table => rows.iter().all(|row| row.id == receipt.id),
-                Op::Delete { table, .. } if *table == receipt.table => false,
+                Op::Delete { table, .. } | Op::DeletePlaced { table, .. } if *table == receipt.table => false,
                 _ => true,
             };
             if !within_receipt_scope { return Err(denied()); }

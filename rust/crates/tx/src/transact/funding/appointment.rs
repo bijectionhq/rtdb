@@ -109,6 +109,8 @@ impl<'a> ReceiptPoint<'a> {
                 }
                 Op::Delete { table, ids, .. } if table == self.table && ids.contains(self.id) =>
                     return Err(appointment_invalid()),
+                Op::DeletePlaced { table, rows, .. } if table == self.table && rows.iter().any(|row| &row.id == self.id) =>
+                    return Err(appointment_invalid()),
                 _ => {}
             }
         }

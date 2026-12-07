@@ -243,7 +243,7 @@ impl Transact {
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.ops.iter().filter_map(|op| match op {
             Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::EraseIids { table, .. }
-            | Op::ErasePlaced { table, .. } | Op::Declare { table, .. } | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
+            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. } | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
             _ => None,
         }).chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.keys().map(|key| key.table.clone())))
             .collect()
@@ -514,6 +514,14 @@ pub enum Op {
         table: TableRef,
         rows: Vec<PlacedEntity>,
         permit_digest: Option<[u8; 32]>,
+    },
+    /// Deletes rows of a table placed by a column other than `_id` over `valid`, each named by its `_id` and the
+    /// locality value that places it (SHARD-v1 §7), as [`Op::Delete`] deletes a home table's rows by `_id`. A row
+    /// assigned a new locality value moves: its transaction deletes it here at its old place and puts it at its new one.
+    DeletePlaced {
+        table: TableRef,
+        rows: Vec<PlacedEntity>,
+        valid: Option<ValidTime>,
     },
 }
 
@@ -854,7 +862,7 @@ impl ResolvedTransact {
                     owns(row_place(keys, table, &class(table), &id, Some(cells))?)
                 }
                 Effect::Delete { table, id, .. } | Effect::Erase { table, id } => owns(row_place(keys, table, &class(table), id, None)?),
-                Effect::EraseIid { table, iid } => owns(if class(table).is_home() {
+                Effect::EraseIid { table, iid } | Effect::DeletePlaced { table, iid, .. } => owns(if class(table).is_home() {
                     Place::Home
                 } else {
                     let mut place = [0; 4];
@@ -885,7 +893,7 @@ impl ResolvedTransact {
                 .ok_or_else(|| Anomaly::incorrect("rtdb/transaction-row", "A put has no _id"))
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
-            Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
+            Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_) | Effect::StoreReading(_)
             | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. } => None,
         }).collect()
@@ -905,7 +913,7 @@ impl ResolvedTransact {
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::StoreSize { .. } | Effect::CountGroup { .. }
             | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
             Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,
-            Effect::Place { .. } => true,
+            Effect::Place { .. } | Effect::DeletePlaced { .. } => true,
         })
     }
 

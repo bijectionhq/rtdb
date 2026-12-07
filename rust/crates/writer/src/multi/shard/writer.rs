@@ -920,7 +920,7 @@ pub(super) fn stream_record(version: Version, record: &Record, head: &HeadState,
 
 /// The first place a row of a placed table that `request` writes lies at and `shard` does not own by `head`'s
 /// placement map (SHARD-v1 §3, §7): a put at its locality value's place, a delete or an erase by `_id` of a table
-/// placed by `_id` at its id's place, a placed erase at its locality value's place, and an erase by iid at its iid's
+/// placed by `_id` at its id's place, a placed delete or erase at its locality value's place, and an erase by iid at its iid's
 /// prefix. A row whose place the request does not name is left to the decision: a locality cell the decision fills in,
 /// and a delete or an erase by `_id` alone of a table placed by another column, which the decision keys only where a
 /// put of the same request named its place, and otherwise refuses. A row of a home table is not checked: in stage 1 a
@@ -971,6 +971,12 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
                     places.extend(rows.iter().map(|row| iids.place(&row.locality)));
                 }
             }
+            Op::DeletePlaced { table, rows, .. } => {
+                let iids = rows_of(table);
+                if !iids.class().is_home() {
+                    places.extend(rows.iter().filter_map(|row| iids.of(&row.id, Some(&row.locality))).map(|iid| prefix_of(&iid)));
+                }
+            }
             Op::EraseIids { table, iids } => {
                 if !head.snapshot.placement(table).is_home() {
                     places.extend(iids.iter().map(prefix_of));
@@ -986,12 +992,12 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
 /// branch. Home owns all of it.
 pub(super) fn home_only(request: &Transact) -> bool {
     request.ops.iter().chain(&request.otherwise).any(|op| {
-        !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Erase { .. } | Op::ErasePlaced { .. } | Op::EraseIids { .. })
+        !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. } | Op::ErasePlaced { .. } | Op::EraseIids { .. })
     })
 }
 
 /// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,
 /// since an erase masks.
 fn may_gate(request: &Transact) -> bool {
-    request.ops.iter().chain(&request.otherwise).any(|op| !matches!(op, Op::Put { .. } | Op::Delete { .. }))
+    request.ops.iter().chain(&request.otherwise).any(|op| !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. }))
 }

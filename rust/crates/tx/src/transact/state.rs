@@ -742,7 +742,7 @@ pub(super) fn read_keys(
                 keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
                 constrained(meta, table, &mut keys);
             }
-            Op::ErasePlaced { table, rows: erased, .. } => {
+            Op::ErasePlaced { table, rows: erased, .. } | Op::DeletePlaced { table, rows: erased, .. } => {
                 keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
                 constrained(meta, table, &mut keys);
             }

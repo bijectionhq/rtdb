@@ -502,6 +502,9 @@ impl Assignment<'_> {
                 Op::Delete { table, ids, .. }
                     if *table != self.0.table
                     && ids.iter().all(|id| !protected(table, id)) => {}
+                Op::DeletePlaced { table, rows, .. }
+                    if *table != self.0.table
+                    && rows.iter().all(|row| !protected(table, &row.id)) => {}
                 Op::CreateCustodyGroup { group } if custody && *group != [0; 16] => {}
                 Op::ReserveCustodyPlacement { group, reservation }
                     if custody

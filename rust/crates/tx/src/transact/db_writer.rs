@@ -284,13 +284,16 @@ pub enum Effect {
     EraseScope { table: TableRef },
     /// Fixes `table`'s placement class, which the record's later puts key their rows by (SHARD-v1 §7).
     Place { table: TableRef, placement: rtdb_value::id::PlacementClass },
+    /// Deletes `id`'s row of a table placed by a column other than `_id` over `valid`, at `iid`: the iid its locality
+    /// value keys it at, which `id` alone does not give (SHARD-v1 §7).
+    DeletePlaced { table: TableRef, id: EntityId, iid: Iid, valid: Interval },
 }
 
 impl Effect {
     pub(crate) fn row_key(&self) -> Option<(&TableRef, EntityId)> {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
-            Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
+            Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_)
             | Self::StoreSize { .. } | Self::CountGroup { .. } | Self::Place { .. } => None,
         }
@@ -314,7 +317,8 @@ impl Effect {
     /// The table a row or definition this effect writes lives in.
     fn written_table(&self) -> Option<&TableRef> {
         match self {
-            Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. } => Some(table),
+            Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
+            | Self::DeletePlaced { table, .. } => Some(table),
             Self::Meta(FoldMetaEffect::Define { table, .. }) | Self::Place { table, .. } => Some(table),
             Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
             | Self::CountGroup { .. } => None,
@@ -390,6 +394,7 @@ fn stage_over(
                 }
             }
             Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?,
+            Effect::DeletePlaced { table, iid, valid, .. } => buffer.delete_iid(table, *iid, *valid)?,
             Effect::Erase { table, id } => {
                 buffer.erase(table.clone(), id)?;
                 meta = meta.record_erase()?;

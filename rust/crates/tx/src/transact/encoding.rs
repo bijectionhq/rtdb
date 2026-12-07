@@ -63,4 +63,25 @@ mod tests {
             assert_eq!(format!("{decoded:?}"), format!("{effects:?}"), "erasable: {erasable}");
         }
     }
+
+    /// A placed delete takes a new tag after every earlier effect's and operation's, so a record or request written
+    /// before it decodes as it did, and one that deletes no placed row encodes as it did (SHARD-v1 §7, N = 1).
+    #[test]
+    fn a_placed_delete_takes_the_next_tags_and_round_trips() {
+        use rtdb_value::{id::{EntityId, Iid}, time::Interval};
+        use super::super::{Op, PlacedEntity};
+
+        let table = TableRef::new("public", "orders");
+        let effect = Effect::DeletePlaced { table: table.clone(), id: EntityId::Integer(1), iid: Iid([7; 16]), valid: Interval::ALL };
+        let encoded = encode(&effect).unwrap();
+        assert_eq!(encoded[0], 11, "the effect's tag follows Place's");
+        assert_eq!(decode::<Effect>(&encoded).unwrap(), effect);
+        assert_eq!(encode(&Effect::Delete { table: table.clone(), id: EntityId::Integer(1), valid: Interval::ALL }).unwrap()[0], 1,
+            "a delete keeps its tag");
+
+        let op = Op::DeletePlaced { table, rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::Integer(9) }], valid: None };
+        let encoded = encode(&op).unwrap();
+        assert_eq!(encoded[0], 28, "the operation's tag follows ErasePlaced's");
+        assert_eq!(format!("{:?}", decode::<Op>(&encoded).unwrap()), format!("{op:?}"));
+    }
 }

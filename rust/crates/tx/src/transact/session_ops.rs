@@ -35,8 +35,10 @@ pub fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTree
 /// [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
 /// A put to an `xt` index catalog stands for that index's declaration, and a delete from one for dropping the index from
 /// the table `index_table` names.
-/// An erase of an entity `localities` holds a locality value for, a row of a table placed by another column (SHARD-v1
-/// §7), names it by `_id` and that value in an [`Op::ErasePlaced`], so the writer erases it at its place.
+/// A delete or an erase of an entity `localities` holds a locality value for, a row of a table placed by another column
+/// (SHARD-v1 §7), names it by `_id` and that value in an [`Op::DeletePlaced`] or an [`Op::ErasePlaced`], so the writer
+/// deletes or erases it at its place. A delete of a row the same write puts is named by `_id` alone: the writer keys it
+/// where the put keyed it.
 pub fn session_ops(
     staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
     index_table: impl Fn(&str) -> Option<TableRef>,
@@ -83,9 +85,18 @@ pub fn session_ops(
                 StoredOperation::Delete => {
                     let id = id_of(&event.iid)?;
                     let valid = valid_time(event.valid_time, resolved_at)?;
-                    match ops.last_mut() {
-                        Some(Op::Delete { table: last, ids, valid: Some(last_valid) }) if last == table && *last_valid == valid => ids.push(id),
-                        _ => ops.push(Op::Delete { table: table.clone(), ids: vec![id], valid: Some(valid) }),
+                    match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
+                        Some(locality) => {
+                            let row = PlacedEntity { id, locality };
+                            match ops.last_mut() {
+                                Some(Op::DeletePlaced { table: last, rows, valid: Some(last_valid) }) if last == table && *last_valid == valid => rows.push(row),
+                                _ => ops.push(Op::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),
+                            }
+                        }
+                        None => match ops.last_mut() {
+                            Some(Op::Delete { table: last, ids, valid: Some(last_valid) }) if last == table && *last_valid == valid => ids.push(id),
+                            _ => ops.push(Op::Delete { table: table.clone(), ids: vec![id], valid: Some(valid) }),
+                        },
                     }
                 }
                 StoredOperation::Erase => {
@@ -275,6 +286,32 @@ mod tests {
             if *table == orders && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
         assert!(ops.iter().any(|op| matches!(op, Op::Erase { table, ids, permit_digest: None } if *table == docs() && ids == &[EntityId::Integer(2)])),
             "a home table's erase names its id: {ops:?}");
+    }
+
+    #[test]
+    fn a_delete_of_a_placed_row_names_its_locality_value_and_a_home_delete_its_id() {
+        let now = Timestamp(1_000);
+        let orders = TableRef::new("public", "orders");
+        let keys = rtdb_testkit::keys::lineage_keys();
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+        let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
+        let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
+        let mut buffer = buffer(now);
+        buffer.delete_iid(&orders, placed, valid).unwrap();
+        buffer.delete(docs(), &EntityId::Integer(2), valid).unwrap();
+        let staged = buffer.stage().unwrap();
+        let home = keys.table(&docs()).of(&EntityId::Integer(2));
+        assert_eq!(unnamed_entities(&staged).unwrap(), BTreeMap::from([(orders.clone(), BTreeSet::from([placed])), (docs(), BTreeSet::from([home]))]));
+        let ids = BTreeMap::from([
+            (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
+        ]);
+        let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
+        let ops = session_ops(&staged, &ids, &localities, |_| None).unwrap();
+        let literal = ValidTime::Literal(valid);
+        assert!(ops.iter().any(|op| matches!(op, Op::DeletePlaced { table, rows, valid: Some(deleted) }
+            if *table == orders && *deleted == literal && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
+        assert!(ops.iter().any(|op| matches!(op, Op::Delete { table, ids, valid: Some(deleted) } if *table == docs() && *deleted == literal && ids == &[EntityId::Integer(2)])),
+            "a home table's delete names its id: {ops:?}");
     }
 
     #[test]

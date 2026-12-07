@@ -277,6 +277,11 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let iid = self.row_iid(&table, id, None)?;
         self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
     }
+    /// Deletes the row keyed at `iid` over `valid_time`: how a row of a table placed by a column other than `_id`, keyed
+    /// by its locality value as well as its `_id` (SHARD-v1 §7), is deleted at its place.
+    pub fn delete_iid(&mut self, table: &TableRef, iid: Iid, valid_time: Interval) -> Result<()> {
+        self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None }).map(drop)
+    }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
         self.erase_iid(&table, iid)

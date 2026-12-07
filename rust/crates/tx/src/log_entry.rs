@@ -264,7 +264,7 @@ fn effect_masks(effect: &Effect) -> bool {
         Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } => true,
         Effect::Meta(change) => fold_meta_masks(change),
         Effect::Put { .. } | Effect::Delete { .. } | Effect::StoreReading(_) | Effect::StoreKey(_)
-        | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. } => false,
+        | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. } => false,
     }
 }
 
@@ -383,6 +383,8 @@ mod tests {
 
         assert!(effect_masks(&Effect::Erase { table: table.clone(), id: id.clone() }));
         assert!(effect_masks(&Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })));
+        assert!(!effect_masks(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL }),
+            "a placed delete is a row write, as a delete is");
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
         for change in [FoldMetaEffect::SetHistoryWindow { micros: 5 }, FoldMetaEffect::ReclaimStoreHistory { keep_from: 5 }]

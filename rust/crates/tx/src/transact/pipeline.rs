@@ -472,8 +472,11 @@ impl TransactPipeline {
         let TransactionRecord::Tx(written) = prepared.record() else { return Err(timed_store_refused()); };
         let effect_reads = state::read_keys(&durable.meta, &durable.snapshot, effect, None);
         let written_point = |written: &Effect, table: &TableRef, id: &EntityId| {
-            let cells = match written { Effect::Put { cells, .. } => Some(cells), _ => None };
-            let iid = durable.snapshot.row_iid(table, id, cells).unwrap_or_else(|_| durable.snapshot.iids(table).of(id));
+            let iid = match written {
+                Effect::DeletePlaced { iid, .. } => *iid,
+                Effect::Put { cells, .. } => durable.snapshot.row_iid(table, id, Some(cells)).unwrap_or_else(|_| durable.snapshot.iids(table).of(id)),
+                _ => durable.snapshot.row_iid(table, id, None).unwrap_or_else(|_| durable.snapshot.iids(table).of(id)),
+            };
             rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid }
         };
         if written.effects.iter().filter_map(|written| Some((written, written.row_key()?)))
@@ -1195,6 +1198,61 @@ mod reclaim_tests {
         assert_eq!(puts(at(1, "acme")), 0, "the erase removed the placed row at its place");
         assert_eq!(puts(at(2, "zeta")), 1, "a row at another place stays");
         assert_eq!(puts(at(3, "acme")), 0, "an erase by _id after a put of the same request erases the row the put placed");
+    }
+
+    /// The events the head holds at each of `iids` of `orders`, newest first.
+    async fn placed_events(
+        pipeline: &TransactPipeline, store: &Arc<dyn ObjectStore>, probe: &Transact, iids: &[rtdb_value::id::Iid],
+    ) -> Vec<Vec<rtdb_format::data::StoredOperation>> {
+        let head = pipeline.read_head(probe).unwrap();
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(store), 1 << 20, &rtdb_testkit::TestHostClock));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let keys_read = iids.iter().map(|iid| ReadKey::Point { table: orders(), iid: *iid }).collect::<BTreeSet<_>>();
+        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys_read, head.cut(), &mut admission).await.unwrap();
+        iids.iter().map(|iid| rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &orders(), *iid).unwrap().iter()
+            .map(|event| event.operation.clone()).collect()).collect()
+    }
+
+    /// SHARD-v1 §7: a delete of a row of a table placed by a column names its locality value, and the writer deletes the
+    /// row at the place that value keys it at, as `Effect::DeletePlaced`; a delete by `_id` alone deletes it only where
+    /// a put of the same request keyed it.
+    #[tokio::test]
+    async fn a_delete_of_a_placed_row_names_its_locality_value_and_deletes_the_row_at_its_place() {
+        use rtdb_format::data::StoredOperation;
+        use rtdb_value::id::{PLACEMENT_LOCALITY, PlacementClass};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
+        committed(&mut pipeline, &store, Frame::at(2), &transact(&[2; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(1, Some("acme")), order(2, Some("zeta"))], if_absent: false },
+        ])).await;
+        let placed = |id: i64, customer: &str| PlacedEntity { id: EntityId::Integer(id), locality: EntityId::String(customer.into()) };
+        let delete = transact(&[3; 16], vec![Op::DeletePlaced { table: orders(), rows: vec![placed(1, "acme")], valid: None }]);
+        let Decision::Append { position, record } = decide_at(&mut pipeline, &store, Frame::at(3), &delete).await.unwrap() else { panic!("no append") };
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("a resolved transaction") };
+        let keys = pipeline.read_head(&delete).unwrap().snapshot.lineage_keys().clone();
+        let at = |id: i64, customer: &str| keys.table(&orders()).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(id));
+        assert!(tx.effects().iter().any(|effect| matches!(effect, Effect::DeletePlaced { iid, id: EntityId::Integer(1), .. } if *iid == at(1, "acme"))),
+            "{:?}", tx.effects());
+        assert!(tx.writes_beyond_erasure() && !tx.erases(), "a placed delete is a row write, not an erase");
+        assert!(matches!(pipeline.acknowledge(position).unwrap().as_slice(), [Receipt { outcome: Outcome::Then, .. }]));
+
+        let put_then_delete = transact(&[4; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(3, Some("acme"))], if_absent: false },
+            Op::Delete { table: orders(), ids: vec![EntityId::Integer(3)], valid: None },
+        ]);
+        committed(&mut pipeline, &store, Frame::at(4), &put_then_delete).await;
+        let unkeyed = transact(&[5; 16], vec![Op::Delete { table: orders(), ids: vec![EntityId::Integer(2)], valid: None }]);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(5), &unkeyed).await, PLACEMENT_LOCALITY, "an _id alone names no place");
+
+        let events = placed_events(&pipeline, &store, &unkeyed, &[at(1, "acme"), at(2, "zeta"), at(3, "acme")]).await;
+        let deletes = |events: &[StoredOperation]| events.iter().filter(|operation| matches!(operation, StoredOperation::Delete)).count();
+        assert_eq!((deletes(&events[0]), events[0].len()), (1, 2), "the placed delete lands at the row's place: {:?}", events[0]);
+        assert_eq!((deletes(&events[1]), events[1].len()), (0, 1), "a row at another place stays: {:?}", events[1]);
+        assert_eq!((deletes(&events[2]), events[2].len()), (1, 2),
+            "a delete by _id after a put of the same request deletes the row the put placed: {:?}", events[2]);
     }
 
     #[test]

@@ -122,6 +122,26 @@ impl<'a> Candidate<'a> {
         self.view.reads.note_placed(table, id, iid)
     }
 
+    /// Keys the delete of `id`'s row of `table` (SHARD-v1 §7), and returns the iid its effect deletes a row of a table
+    /// placed by another column at: the place of `locality`, the locality value its [`Op::DeletePlaced`] names; without
+    /// one, the iid an earlier write of this decision keyed the row at, and otherwise refused
+    /// [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home table's row, and one of a table placed by id, are keyed as
+    /// [`Self::key_placed`] keys them, and deleted by `_id`.
+    fn key_placed_delete(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_value::id::Iid>> {
+        let class = self.placement(table);
+        if class.column().is_none_or(|column| column == "_id") {
+            return self.key_placed(table, id, None).map(|()| None);
+        }
+        let keys = self.view.head.snapshot.lineage_keys();
+        let iid = match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
+            Some(iid) => iid,
+            None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+                format!("A delete or erase of {table} by _id alone names no locality value")))?,
+        };
+        self.view.reads.note_placed(table, id, iid)?;
+        Ok(Some(iid))
+    }
+
     /// Keys the erase of `id`'s row of `table` (SHARD-v1 §7). A row of a table placed by another column is keyed at the
     /// place of `locality`, the locality value its [`Op::ErasePlaced`] names; without one it is keyed only where an
     /// earlier write of this decision keyed it, and otherwise refused [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home
@@ -222,9 +242,28 @@ impl<'a> Candidate<'a> {
                     }
                     let valid = effective_valid(*valid, cut.system_time)?;
                     for id in ids {
-                        self.key_placed(table, id, None)?;
+                        let placed = self.key_placed_delete(table, id, None)?;
                         self.authorize_write(table, id, valid, &definition, None)?;
+                        if let Some(iid) = placed {
+                            self.delete_at(table, id.clone(), iid, valid)?;
+                            continue;
+                        }
                         self.write(table, id.clone(), valid, None)?;
+                    }
+                }
+                Op::DeletePlaced { table, rows, valid } => {
+                    let definition = self.write_definition(table)?;
+                    if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
+                        return Err(labelled_time_error());
+                    }
+                    let valid = effective_valid(*valid, cut.system_time)?;
+                    for row in rows {
+                        let placed = self.key_placed_delete(table, &row.id, Some(&row.locality))?;
+                        self.authorize_write(table, &row.id, valid, &definition, None)?;
+                        match placed {
+                            Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,
+                            None => self.write(table, row.id.clone(), valid, None)?,
+                        }
                     }
                 }
                 Op::Erase { table, ids, .. } => {
@@ -436,6 +475,17 @@ impl<'a> Candidate<'a> {
                 None => Effect::Delete { table: table.clone(), id: id.clone(), valid },
             });
         }
+        self.touched.insert(table.clone());
+        Ok(())
+    }
+
+    /// Deletes `id`'s row of a table placed by another column over `valid` at `iid`, where this decision keyed it:
+    /// [`Self::write`]'s delete, named by the iid staging cannot take from `_id` alone.
+    fn delete_at(&mut self, table: &TableRef, id: EntityId, iid: rtdb_value::id::Iid, valid: Interval) -> Result<()> {
+        self.remember(table, &id)?;
+        let system_from = self.cut.system_time;
+        self.own(table, &id).versions.insert(0, Version { system_from, valid, cells: None });
+        self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid });
         self.touched.insert(table.clone());
         Ok(())
     }

@@ -283,3 +283,93 @@ async fn session_dml_spanning_two_shards_commits_as_one_cross_shard_transaction(
 async fn session_dml_spanning_four_shards_commits_as_one_cross_shard_transaction() {
     session_dml_spanning_shards(4).await;
 }
+
+type Session = rtdb_session::connection::NativeSession<rtdb_session::connection::NativeSessionService<rtdb_session::node_runtime::Node>>;
+
+/// Declares `orders` placed by `customer` and splits its database into `shards` shards (none at one shard), and returns a
+/// session opened after the split and a customer placed on each shard, home's first.
+async fn placed_orders(placed: &Placed, shards: u32) -> (Session, Vec<i64>) {
+    let node = &placed.node;
+    let orders = TableRef::new("public", "orders");
+    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let declare = sql("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)");
+    let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
+    assert!(declared.committed(), "{:?}", declared.error());
+    let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+    let customers: Vec<i64> = (0..shards)
+        .map(|shard| (1..10_000).find(|customer| owner(keyed.place(&EntityId::Integer(*customer)), shards) == shard)
+            .expect("a customer placed on every shard"))
+        .collect();
+    if shards == 1 {
+        return (session, customers);
+    }
+    drop(session);
+    placed.split_into("xtdb", splits(shards)).await;
+    (node.session("xtdb", Arc::new(Authority)).unwrap(), customers)
+}
+
+/// The one value of a query's one row.
+fn single(rows: Vec<Vec<Value>>) -> Value {
+    match rows.as_slice() {
+        [row] => row[0].clone(),
+        _ => panic!("one row: {rows:?}"),
+    }
+}
+
+/// At `shards` shards a SQL delete of rows of a table placed by a column (SHARD-v1 §7) deletes each row at the place its
+/// locality value keys it at, on the shard owning that place: a delete by `_id` alone, one bounded by the locality
+/// column, an insert and a delete of one row in one write, and a delete of every row spanning every shard. Before, the
+/// writer refused it `rtdb.place/locality` at one shard too.
+async fn sql_delete_of_placed_rows(shards: u32) {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let placed = Placed::start(local()).await;
+        let (mut session, customers) = placed_orders(&placed, shards).await;
+        let options = AutonomousTxOptions::default;
+        let values: Vec<String> = customers.iter().enumerate()
+            .flat_map(|(index, customer)| [format!("({}, {customer}, 'one')", index + 1), format!("({}, {customer}, 'two')", index + 101)])
+            .collect();
+        let inserted = session.state_mut().execute_tx(vec![sql(&format!("INSERT INTO orders (_id, customer, note) VALUES {}", values.join(", ")))], options()).await.unwrap();
+        assert!(inserted.committed(), "{:?}", inserted.error());
+
+        let last = i64::try_from(customers.len()).unwrap();
+        let by_id = session.state_mut().execute_tx(vec![sql(&format!("DELETE FROM orders WHERE _id = {last}"))], options()).await.unwrap();
+        assert!(by_id.committed(), "{:?}", by_id.error());
+        let bounded = session.state_mut().execute_tx(vec![sql(&format!("DELETE FROM orders WHERE customer = {} AND _id = 101", customers[0]))], options()).await.unwrap();
+        assert!(bounded.committed(), "{:?}", bounded.error());
+        let gone = single(rows(session.query_sql(&format!("SELECT COUNT(*) FROM orders WHERE _id IN ({last}, 101)"), vec![]).await.unwrap()).await);
+        assert_eq!(gone, Value::I64(0), "each deleted row is gone from its place");
+        let counted = single(rows(session.query_sql("SELECT COUNT(*) FROM orders", vec![]).await.unwrap()).await);
+        assert_eq!(counted, Value::I64(2 * last - 2), "every other row stays");
+
+        let customer = customers[customers.len() - 1];
+        let inserted_and_deleted = session.state_mut().execute_tx(vec![
+            sql(&format!("INSERT INTO orders (_id, customer, note) VALUES (500, {customer}, 'brief')")),
+            sql("DELETE FROM orders WHERE _id = 500"),
+        ], options()).await.unwrap();
+        assert!(inserted_and_deleted.committed(), "{:?}", inserted_and_deleted.error());
+        let brief = single(rows(session.query_sql("SELECT COUNT(*) FROM orders WHERE _id = 500", vec![]).await.unwrap()).await);
+        assert_eq!(brief, Value::I64(0), "a row put and deleted in one write is not live");
+
+        let every = session.state_mut().execute_tx(vec![sql("DELETE FROM orders")], options()).await.unwrap();
+        assert!(every.committed(), "{:?}", every.error());
+        let none = single(rows(session.query_sql("SELECT COUNT(*) FROM orders", vec![]).await.unwrap()).await);
+        assert_eq!(none, Value::I64(0), "a delete of every row deletes it on every shard");
+        drop(session);
+        placed.stop().await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sql_delete_of_a_placed_row_at_one_shard_deletes_it_at_its_place() {
+    sql_delete_of_placed_rows(1).await;
+}
+
+#[tokio::test]
+async fn a_sql_delete_of_placed_rows_at_two_shards_deletes_each_on_its_shard() {
+    sql_delete_of_placed_rows(2).await;
+}
+
+#[tokio::test]
+async fn a_sql_delete_of_placed_rows_at_four_shards_deletes_each_on_its_shard() {
+    sql_delete_of_placed_rows(4).await;
+}
