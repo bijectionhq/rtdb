@@ -16,6 +16,9 @@ Production correspondence (`shells/membership.json`):
   foreign record displaces.
 - `rust/crates/cell/src/membership/pool.rs`: `PoolMembership::{install, invalidate, fresh_snapshot, by_writer_key,
   by_node}` (`install`, `fresh`, `lookup`).
+Since 6745f4187b the pure steps live in `membership/renew_step.rs` (`plan_renew`, `renew_step`) and
+`membership/snapshot_step.rs` (`should_install_snapshot`, `is_snapshot_fresh`, `lookup_by_writer_key`, `lookup_by_node`),
+called from `agent.rs` and `pool.rs`.
 
 Register tags are opaque; times are wall-clock milliseconds read as integers.
 -/
