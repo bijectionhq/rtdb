@@ -365,10 +365,14 @@ impl<'a> Candidate<'a> {
             }
             None => writes.push((valid, None)),
         }
+        let by_column = self.placement(table).column().is_some_and(|column| column != "_id");
         for (valid, cells) in writes {
             self.own(table, &id).versions.insert(0, Version { system_from, valid, cells: cells.clone() });
             self.effects.push(match cells {
                 Some(cells) => Effect::Put { table: table.clone(), valid, cells },
+                // A row of a table placed by another column is deleted at the iid the decision keyed it at (the TTL's
+                // trailing delete follows its put), as `delete_at` deletes it: staging cannot take its place from `_id`.
+                None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid },
                 None => Effect::Delete { table: table.clone(), id: id.clone(), valid },
             });
         }

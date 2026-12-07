@@ -3232,6 +3232,37 @@ fn ttl(key: u8, micros: u64) -> Transact {
     request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Ttl(Some(micros)) })
 }
 
+/// A table `docs` placed by `column` (or unplaced, for `None`) with a TTL of one second, and a put of row 1 into it at
+/// system time 1000 microseconds, which the TTL expires a second later.
+async fn ttl_put_to_placed_table(column: Option<&str>) -> (crate::test_support::Cell, MultiDatabase) {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(500);
+    if let Some(column) = column {
+        let place = Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Place(
+            rtdb_value::id::PlacementClass::PlaceBy { column: column.into() }) };
+        writer.apply_transaction(&request(1, place)).await.unwrap();
+    }
+    writer.apply_transaction(&ttl(2, 1_000_000)).await.unwrap();
+    cell.at(1_000);
+    let put = writer.apply_transaction(&put(3, 1, "customer")).await.unwrap();
+    assert!(matches!(put.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "the put commits: {put:?}");
+    (cell, writer)
+}
+
+#[tokio::test]
+async fn a_ttl_put_to_a_table_placed_by_a_column_commits_and_its_delete_removes_the_row_at_its_place() {
+    for column in [Some("text"), Some("_id"), None] {
+        let (cell, mut writer) = ttl_put_to_placed_table(column).await;
+        assert_eq!(visible_docs(&writer).await, 1, "the row is live before its TTL fires ({column:?})");
+        cell.at(2_000_000);
+        writer.apply_transaction(&put(4, 2, "customer")).await.unwrap();
+        // Row 2 is unexpired; row 1's TTL delete, at the iid its put keyed, has removed it.
+        assert_eq!(visible_docs(&writer).await, 1, "the TTL removed the row at its place ({column:?})");
+    }
+}
+
 #[tokio::test]
 async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_whatever_the_clock() {
     let limits = rtdb_fold_persisted::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
