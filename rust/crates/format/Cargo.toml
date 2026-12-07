@@ -15,7 +15,6 @@ arrow-buffer.workspace = true
 arrow-data.workspace = true
 arrow-schema.workspace = true
 arrow-ipc.workspace = true
-arrow-select.workspace = true
 flatbuffers = "=25.12.19"
 bytes.workspace = true
 base64.workspace = true

@@ -497,8 +497,11 @@ mod tests {
         let left = batch.slice(1, 1);
         let right = batch.slice(2, 2);
         let pages = [&empty, &left, &right];
-        let combined = arrow_select::concat::concat_batches(batch.schema_ref(), pages).unwrap();
         let memory = MemoryBudget::new(1 << 20);
+        let combined = rtdb_columnar::kernel::concat_from_batches(batch.schema_ref(), &pages, &memory)
+            .unwrap()
+            .as_record_batch()
+            .clone();
         for alignment in [8, 64] {
             let spans = RecordSpans::concat(&pages, alignment, &memory).unwrap().unwrap();
             let options = IpcWriteOptions::try_new(alignment, false, arrow_ipc::MetadataVersion::V5).unwrap();

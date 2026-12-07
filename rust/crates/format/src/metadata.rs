@@ -8,12 +8,8 @@ use arrow_array::{
     TimestampMicrosecondArray, UnionArray, builder::BooleanBuilder,
 };
 use arrow_buffer::{NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
-use arrow_data::{
-    ArrayData,
-    transform::{Capacities, MutableArrayData},
-};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
-use rtdb_columnar::ArrowCell;
+use rtdb_columnar::{ArrowCell, copy_nullable_cells, copy_selected_cells};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, StatsSeed}, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
 
@@ -1051,7 +1047,14 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
         Ok(array)
     }).collect::<Result<Vec<_>>>()?;
     let arrays = arrays.iter().map(AsRef::as_ref).collect::<Vec<_>>();
-    let values = arrow_select::concat::concat(&arrays).map_err(invalid)?;
+    let picks = arrays.iter().enumerate()
+        .flat_map(|(source, array)| (0..array.len()).map(move |row| (source, row)))
+        .collect::<Vec<_>>();
+    let values = if picks.is_empty() {
+        arrow_array::new_empty_array(item.data_type())
+    } else {
+        copy_selected_cells(&arrays, &picks).map_err(invalid)?
+    };
     build_list(field, ends, values)
 }
 
@@ -1144,39 +1147,35 @@ fn assemble_statistics(field: &Field, spans: &[StatisticsSpan<'_>], len: usize) 
         StatisticsSpan::Absent(_) => None,
     }).map(|array| {
         if array.data_type() != field.data_type() { return Err(invalid("Column statistics layouts differ")); }
-        Ok(array.to_data())
+        Ok(array)
     }).collect::<Result<Vec<_>>>()?;
     if sources.is_empty() {
         return Ok(arrow_array::new_null_array(field.data_type(), len));
     }
-    let capacity = statistics_capacity(field.data_type(), &sources, len)?;
-    let has_absences = spans.iter().any(|span| matches!(span, StatisticsSpan::Absent(len) if *len != 0));
-    let mut output = MutableArrayData::with_capacities(sources.iter().collect(), has_absences, capacity);
-    let mut index = 0;
-    for span in spans {
-        match *span {
-            StatisticsSpan::Present(array) => {
-                output.extend(index, 0, array.len());
-                index += 1;
-            }
-            StatisticsSpan::Absent(0) => {}
-            StatisticsSpan::Absent(len) => output.extend_nulls(len),
-        }
+    if len == 0 {
+        return Ok(arrow_array::new_empty_array(field.data_type()));
     }
-    Ok(arrow_array::make_array(output.freeze()))
-}
-
-fn statistics_capacity(data_type: &DataType, sources: &[ArrayData], len: usize) -> Result<Capacities> {
-    let extent = || sources.iter().try_fold(0i32, |total, source| {
-        let offsets = source.buffer::<i32>(0);
-        total.checked_add(offsets[source.len()] - offsets[0])
-            .ok_or_else(|| invalid("Metadata statistics child offset overflow"))
-    }).map(|size| size as usize);
-    Ok(match data_type {
-        DataType::Utf8 | DataType::Binary => Capacities::Binary(len, Some(extent()?)),
-        DataType::List(_) => Capacities::List(len, Some(Box::new(Capacities::Array(extent()?)))),
-        _ => Capacities::Array(len),
-    })
+    let has_absences = spans.iter().any(|span| matches!(span, StatisticsSpan::Absent(len) if *len != 0));
+    if has_absences {
+        let mut picks = Vec::with_capacity(len);
+        let mut index = 0;
+        for span in spans {
+            match *span {
+                StatisticsSpan::Present(array) => {
+                    picks.extend((0..array.len()).map(|row| Some((index, row))));
+                    index += 1;
+                }
+                StatisticsSpan::Absent(0) => {}
+                StatisticsSpan::Absent(absent) => picks.extend(std::iter::repeat_n(None, absent)),
+            }
+        }
+        return copy_nullable_cells(&sources, &picks).map_err(invalid);
+    }
+    let mut picks = Vec::with_capacity(len);
+    for (index, array) in sources.iter().enumerate() {
+        picks.extend((0..array.len()).map(|row| (index, row)));
+    }
+    copy_selected_cells(&sources, &picks).map_err(invalid)
 }
 
 fn align_statistics(target: &Field, array: &dyn Array) -> Result<ArrayRef> {
@@ -1511,7 +1510,8 @@ mod metadata_wave_tests {
         };
 
         let actual = assemble_statistics(&field, &spans, 5).unwrap();
-        let expected = arrow_select::concat::concat(&aligned).unwrap();
+        let budget = MemoryBudget::new(1 << 20);
+        let expected = Arc::clone(rtdb_columnar::kernel::concat_from_arrays(&aligned, &budget).unwrap().array());
         assert_eq!(encode(actual), encode(expected));
     }
 

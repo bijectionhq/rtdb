@@ -1237,7 +1237,15 @@ fn put_batch(
     let shared_bytes = if shared { documents.get_buffer_memory_size() } else { 0 };
     let layout_bytes = if shared { document_layout_bytes } else { 0 };
     let document_bytes = documents.get_array_memory_size().checked_sub(shared_bytes).ok_or_else(event_size)?;
-    let bound = headers.len().checked_mul(128).and_then(|bytes| bytes.checked_add(document_bytes))
+    // Per-row fixed event columns: 16-byte IID, 3 timestamps, op union tag+offset, optional commit/event positions, alignment slack.
+    const EVENT_HEADER_COLUMNS_BYTES: usize = 16
+        + 3 * std::mem::size_of::<i64>()
+        + std::mem::size_of::<i8>()
+        + std::mem::size_of::<i32>()
+        + std::mem::size_of::<u32>()
+        + std::mem::size_of::<i64>()
+        + 16;
+    let bound = headers.len().checked_mul(EVENT_HEADER_COLUMNS_BYTES).and_then(|bytes| bytes.checked_add(document_bytes))
         .and_then(|bytes| bytes.checked_add(keys.as_ref().map_or(0, Array::get_array_memory_size)))
         .and_then(|bytes| bytes.checked_add(layout_bytes))
         .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)?;

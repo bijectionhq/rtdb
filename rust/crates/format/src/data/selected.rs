@@ -1,12 +1,12 @@
 use std::{borrow::Cow, collections::HashMap, ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, Int32Array, MapArray, NullArray, TimestampMicrosecondArray, UnionArray,
+use arrow_array::{Array, ArrayRef, MapArray, NullArray, TimestampMicrosecondArray, UnionArray,
     builder::{BinaryBuilder, BooleanBuilder, FixedSizeBinaryBuilder, PrimitiveBuilder, StringBuilder},
     cast::AsArray, make_array, types::{ArrowPrimitiveType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type}};
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
-use arrow_data::{ArrayData, transform::MutableArrayData};
+use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, ColumnPresence, EXTENSION_NAME_KEY, copy_event_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
+use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, ColumnPresence, EXTENSION_NAME_KEY, copy_event_cells, copy_nullable_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use super::{EncodedEvent, PutColumn, event_size};
@@ -85,7 +85,7 @@ pub(super) fn column<E: EncodedEvent>(
         None => Plan::Funded(None),
         Some(builder) => builder.try_reserve_scratch(bytes).map_or(Plan::Unfunded, |charge| Plan::Funded(Some(charge))),
     };
-    let plan_size = events.len().checked_mul(128).ok_or_else(event_size)?;
+    let plan_size = events.len().checked_mul(std::mem::size_of::<Cell<'_>>()).ok_or_else(event_size)?;
     let Plan::Funded(_plan) = reserve_plan(plan_size) else { return Ok(None); };
     let mut cells = Vec::with_capacity(events.len());
     let mut aliases = Vec::new();
@@ -328,7 +328,7 @@ fn has_packed_null_payload(item: &Field, values: &dyn Array, start: usize, end: 
     }
 }
 
-fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>, length: usize) -> Option<ArrayRef> {
+fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>, length: usize) -> Result<Option<ArrayRef>> {
     let mut sources = Vec::new();
     let mut slots = HashMap::new();
     let mut spans: Vec<(Option<usize>, Range<usize>)> = Vec::new();
@@ -336,9 +336,9 @@ fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>,
     for &cell in cells {
         if let Cell::Stored(source, array, row) = cell {
             let (source, values, start, end) = list_span(source, array, row);
-            if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return None; }
+            if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
             if start == end { continue; }
-            if source.data_type() != item.data_type() || source.metadata() != item.metadata() { return None; }
+            if source.data_type() != item.data_type() || source.metadata() != item.metadata() { return Ok(None); }
             let slot = Some(*slots.entry(std::ptr::from_ref(values)).or_insert_with(|| {
                 let slot = sources.len();
                 sources.push(values);
@@ -356,20 +356,25 @@ fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>,
     }
     if let [(Some(slot), range)] = spans.as_slice() {
         let slice = sources[*slot].slice(range.start, range.len());
-        if reusable_packed_child(slice.as_ref()) { return Some(slice); }
+        if reusable_packed_child(slice.as_ref()) { return Ok(Some(slice)); }
     }
-    if sources.is_empty() { return Some(arrow_array::new_null_array(item.data_type(), length)); }
-    let sources = sources.iter().map(|source| source.to_data()).collect::<Vec<_>>();
-    // MutableArrayData reserves the given capacity for every union leg.
-    let capacity = if matches!(item.data_type(), DataType::Union(..)) { 0 } else { length };
-    let mut child = MutableArrayData::new(sources.iter().collect(), masked, capacity);
-    for (source, range) in spans {
-        match source {
-            Some(slot) => child.extend(slot, range.start, range.end),
-            None => child.extend_nulls(range.len()),
+    if sources.is_empty() { return Ok(Some(arrow_array::new_null_array(item.data_type(), length))); }
+    if masked {
+        let mut picks = Vec::with_capacity(length);
+        for (source, range) in spans {
+            match source {
+                Some(slot) => picks.extend(range.map(|row| Some((slot, row)))),
+                None => picks.extend(std::iter::repeat_n(None, range.len())),
+            }
         }
+        return copy_nullable_cells(&sources, &picks).map(Some);
     }
-    Some(make_array(child.freeze()))
+    let mut picks = Vec::with_capacity(length);
+    for (source, range) in spans {
+        let slot = source.expect("unmasked spans reference a source array");
+        picks.extend(range.map(|row| (slot, row)));
+    }
+    copy_selected_cells(&sources, &picks).map(Some)
 }
 
 fn reusable_packed_child(array: &dyn Array) -> bool {
@@ -410,14 +415,9 @@ fn relayout_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usiz
                 let (source, values, start, end) = list_span(source, array, row);
                 if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
                 let values = values.slice(start, end - start);
-                let length = i32::try_from(values.len()).map_err(|_| event_size())?;
-                let selected = if matches!(source.data_type(), DataType::Float32 | DataType::Float64) && values.null_count() != 0 {
-                    let picks = (0..values.len()).map(|row| Some((0, row))).collect::<Vec<_>>();
-                    copy_event_cells(&[values.as_ref()], &picks)?
-                } else {
-                    let indices = Int32Array::from_iter_values(0..length);
-                    arrow_select::take::take(values.as_ref(), &indices, None).map_err(rtdb_columnar::arrow_error)?
-                };
+                let _length = i32::try_from(values.len()).map_err(|_| event_size())?;
+                let picks = (0..values.len()).map(|row| Some((0, row))).collect::<Vec<_>>();
+                let selected = copy_event_cells(&[values.as_ref()], &picks)?;
                 if selected.is_empty() {
                     chunks.push(arrow_array::new_empty_array(item.data_type()));
                     continue;
@@ -435,7 +435,13 @@ fn relayout_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usiz
         [child] => Ok(Some(Arc::clone(child))),
         _ => {
             let arrays = chunks.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
-            arrow_select::concat::concat(&arrays).map(Some).map_err(rtdb_columnar::arrow_error)
+            let picks = arrays.iter().enumerate()
+                .flat_map(|(source, array)| (0..array.len()).map(move |row| (source, row)))
+                .collect::<Vec<_>>();
+            if picks.is_empty() {
+                return Ok(Some(arrow_array::new_empty_array(item.data_type())));
+            }
+            copy_selected_cells(&arrays, &picks).map(Some)
         }
     }
 }
@@ -713,7 +719,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                 if width.is_none() { offsets.push(length); }
             }
             let child = if packed {
-                match exact_packed_children(item, cells, width, length as usize) {
+                match exact_packed_children(item, cells, width, length as usize)? {
                     Some(child) => child,
                     None => {
                         let Some(child) = relayout_packed_children(item, cells, width)? else { return Ok(None); };
@@ -1174,7 +1180,7 @@ mod tests {
         let (mut builder, _) = super::super::event_builder(events.len(), Some(&fields), &memory).unwrap();
         let refs = events.iter().collect::<Vec<_>>();
         assert!(super::super::columns::gather_column(&refs, &target, &ty, Some(&mut builder)).unwrap().is_none());
-        assert!(builder.try_reserve_scratch(events.len() * 128).is_none());
+        assert!(builder.try_reserve_scratch(64 << 10).is_none());
         drop(builder);
 
         for compact in [false, true] {
@@ -1226,7 +1232,7 @@ mod tests {
             let (mut builder, _) = super::super::event_builder(events.len(), Some(&fields), &memory).unwrap();
             let refs = events.iter().collect::<Vec<_>>();
             assert!(super::super::columns::gather_column(&refs, &field, &ty, Some(&mut builder)).unwrap().is_none());
-            assert!(builder.try_reserve_scratch(events.len() * 128).is_none());
+            assert!(builder.try_reserve_scratch(64 << 10).is_none());
             drop(builder);
 
             let actual = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap();

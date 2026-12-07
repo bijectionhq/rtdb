@@ -3,11 +3,11 @@
 //! leg 0 holding a null in a slot its non-nullable field never otherwise holds.
 
 use std::sync::Arc;
-use arrow_array::{ArrayRef, BooleanArray, RecordBatch, RecordBatchOptions, make_array, new_null_array};
+use arrow_array::{ArrayRef, BooleanArray, RecordBatch, RecordBatchOptions, make_array};
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{copy_event_cells, estimate_event_copy_cell_bytes};
+use rtdb_columnar::{copy_event_cells, copy_nullable_cells, estimate_event_copy_cell_bytes};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 use super::{allocation_add, allocation_mul, invalid};
@@ -48,7 +48,11 @@ fn native(data: &ArrayData) -> Result<ArrayData> {
     let (first, _) = fields.iter().next().ok_or_else(|| invalid("A dense union with undefined cells has no legs"))?;
     let first_child = children.first().ok_or_else(|| invalid("A dense union with undefined cells has no children"))?;
     let slot = i32::try_from(first_child.len()).map_err(invalid)?;
-    let appended = arrow_select::concat::concat(&[make_array(first_child.clone()).as_ref(), new_null_array(first_child.data_type(), 1).as_ref()]).map_err(invalid)?;
+    let first_array = make_array(first_child.clone());
+    let mut picks = Vec::with_capacity(first_child.len() + 1);
+    picks.extend((0..first_child.len()).map(|row| Some((0, row))));
+    picks.push(None);
+    let appended = copy_nullable_cells(&[first_array.as_ref()], &picks).map_err(invalid)?;
     children[0] = appended.to_data();
     let (ids, offsets): (Vec<i8>, Vec<i32>) = ids.iter().zip(offsets.iter()).map(|(id, offset)| if *id == -1 { (first, slot) } else { (*id, *offset) }).unzip();
     validated(rebuilt(data, Some(vec![Buffer::from_vec(ids), Buffer::from_vec(offsets)]), children))
@@ -116,6 +120,11 @@ fn defined_cells(source: &ArrayData, field: &Field, copies: &mut Option<EventCop
         let picks = (0..source.len()).filter(|&row| source.is_valid(row)).map(|row| Some((0, row))).collect::<Vec<_>>();
         return Ok(copy_event_cells(&[array.as_ref()], &picks)?.to_data());
     }
-    let keep = BooleanArray::from((0..source.len()).map(|slot| !source.is_null(slot)).collect::<Vec<_>>());
-    Ok(arrow_select::filter::filter(array.as_ref(), &keep).map_err(invalid)?.to_data())
+    if let Some(copies) = copies {
+        let keep = BooleanArray::from((0..source.len()).map(|slot| !source.is_null(slot)).collect::<Vec<_>>());
+        let filtered = rtdb_columnar::kernel::filter_from_array(array.as_ref(), &keep, copies.memory)?;
+        return Ok(filtered.array().to_data());
+    }
+    let picks = (0..source.len()).filter(|&row| source.is_valid(row)).map(|row| Some((0, row))).collect::<Vec<_>>();
+    Ok(copy_event_cells(&[array.as_ref()], &picks)?.to_data())
 }

@@ -12,7 +12,6 @@ use arrow_array::{
 use arrow_buffer::{ArrowNativeType, OffsetBuffer};
 use arrow_data::layout;
 use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields, UnionMode};
-use arrow_select::take::take;
 use rtdb_columnar::{copy_nullable_cells, copy_selected_cells};
 use rtdb_value::error::Result;
 
@@ -388,7 +387,7 @@ fn take_with_padding(values: &ArrayRef, keys: &dyn Array, inactive: bool, null_t
         let (null_tag, _) = match nullable_leg {
             Some(leg) => leg,
             None if inactive => legs.iter().next().ok_or_else(|| invalid("An inactive Arrow union row needs a declared child"))?,
-            None => return take(values.as_ref(), keys, None).map_err(invalid),
+            None => return Err(invalid("Arrow dictionary union has no nullable child or free type ID for an absent key")),
         };
         return arrow_array::downcast_integer_array!(keys => match mode {
             UnionMode::Dense if nullable_leg.is_none() => {
@@ -418,7 +417,34 @@ fn take_with_padding(values: &ArrayRef, keys: &dyn Array, inactive: bool, null_t
             }
         }, other => Err(invalid(format!("Unsupported dictionary key type {other}"))));
     }
-    take(values.as_ref(), keys, None).map_err(invalid)
+    take_cells(values, keys)
+}
+
+fn take_cells(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
+    if keys.null_count() == 0 {
+        let cells = arrow_array::downcast_integer_array!(
+            keys => keys.iter().map(|key| {
+                let row = key.ok_or_else(|| invalid("Take index is null"))?;
+                let row = usize::try_from(row).map_err(|_| invalid("Negative take index"))?;
+                if row >= values.len() { return Err(invalid("Take index exceeds array length")); }
+                Ok((0, row))
+            }).collect::<Result<Vec<_>>>()?,
+            other => return Err(invalid(format!("Unsupported dictionary key type {other}"))),
+        );
+        return copy_selected_cells(&[values.as_ref()], &cells);
+    }
+    let cells = arrow_array::downcast_integer_array!(
+        keys => keys.iter().map(|key| match key {
+            Some(row) => {
+                let row = usize::try_from(row).map_err(|_| invalid("Negative take index"))?;
+                if row >= values.len() { return Err(invalid("Take index exceeds array length")); }
+                Ok(Some((0, row)))
+            }
+            None => Ok(None),
+        }).collect::<Result<Vec<_>>>()?,
+        other => return Err(invalid(format!("Unsupported dictionary key type {other}"))),
+    );
+    copy_nullable_cells(&[values.as_ref()], &cells)
 }
 
 fn take_run_values(array: &ArrayRef, rows: impl Iterator<Item = Option<usize>>,
@@ -464,8 +490,11 @@ fn list_from_view<O: OffsetSizeTrait>(array: &GenericListViewArray<O>, child: &F
     let selected = if matches!(values.data_type(), DataType::RunEndEncoded(..)) {
         take_run_values(values, rows.map(Some), take_expanding_values)?
     } else if !contains_run_ends(values.data_type()) {
-        let indices = UInt64Array::from_iter_values(rows.map(|row| row as u64));
-        take(values.as_ref(), &indices, None).map_err(invalid)?
+        let cells = rows.map(|row| {
+            if row >= values.len() { return Err(invalid("List view element index exceeds child length")); }
+            Ok((0, row))
+        }).collect::<Result<Vec<_>>>()?;
+        copy_selected_cells(&[values.as_ref()], &cells)?
     } else {
         take_reached_values(values, rows.map(|row| Some(row as u64)), &[])?
     };

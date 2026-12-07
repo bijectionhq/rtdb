@@ -274,7 +274,10 @@ fn native_streams_match_the_rewritten_arrow_rs_stream_byte_for_byte() {
             let sliced = if gather_slices {
                 // Arrow-rs 58.4.1 writes the full backing union buffers for a list's sliced child.
                 let indices = arrow_array::UInt32Array::from_iter_values((start..start + len).map(|row| row as u32));
-                arrow_select::take::take_record_batch(&page, &indices).unwrap()
+                let budget = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+                let res = budget.reserve(page.get_array_memory_size().max(1)).unwrap();
+                let funded = rtdb_columnar::FundedBatch::admit_transport(page.clone(), res, None).unwrap();
+                rtdb_columnar::kernel::take_batch(&funded, &indices, &budget).unwrap().as_record_batch().clone()
             } else {
                 page.slice(start, len)
             };
