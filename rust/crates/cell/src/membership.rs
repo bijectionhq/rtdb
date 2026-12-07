@@ -18,7 +18,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, order, placement_order};
 
+pub mod agent;
 pub(crate) mod gossip;
+pub mod pool;
 pub use gossip::MembershipClient;
 
 pub(crate) const POLL_EVERY: Duration = Duration::from_secs(2);

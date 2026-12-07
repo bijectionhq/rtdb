@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): add MembershipAgent Active Object, PoolMembership Monitor, RoutingPort, and per-protocol peer framing` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell membership::agent`, `cargo test --locked -p rtdb-cell routing`, and `cargo test --locked -p rtdb-cell peer_protocol`.
+
 - `refactor(writer): suspension and quarantine share an admission state` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib suspension` and `cargo test --locked -p rtdb-writer --lib equivocation`.
 - `refactor(adapter,tx,writer): split rtdb.data.v1/rtdb.cell.v1 via rtdb-adapter-api and add passive SubmitJudge` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-adapter-api`, `cargo test --locked -p rtdb-tx adapter`, `cargo test --locked -p rtdb-adapter-server`, `cargo test --locked -p rtdb-writer adapter`, `cargo test --locked -p rtdb-format format_228_predates_submit_frame_v5_and_split_adapter_protos`, and `cargo check --locked -p rtdb-session -p rtdb-cell -p rtdb-flight-sql -p rtdb-multi -p rtdb-testkit --all-targets`.
 
