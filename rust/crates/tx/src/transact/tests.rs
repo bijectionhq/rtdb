@@ -163,7 +163,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let mut head = HeadState::empty(
         rtdb_budget::kernel::DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
-        rtdb_fold_persisted::pages::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_testkit::keys::lineage_keys(),
     );
     let database_id = head.cut().basis.database_id();
@@ -181,7 +181,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let keys: BTreeSet<ReadKey> = [7].into_iter().chain(future).map(|pos| ReadKey::BatchTime { pos })
         .chain([5, 7, 10].map(|pos| ReadKey::CutTime { pos })).collect();
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic()));
-    let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+    let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
     let mut prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
     {
         // N = 1: one shard's reads. The lookup answers every future position with the head's time; no claim takes it.

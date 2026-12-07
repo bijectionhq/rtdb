@@ -4,7 +4,7 @@ use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
 use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::batch::EventBatch;
-use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Scan;
 use crate::IidScope;

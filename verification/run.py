@@ -1316,7 +1316,7 @@ def main():
         "rust/crates/eval/src/run.rs",
         "rust/crates/query/src/accelerate.rs",
         "rust/crates/columnar/src/object_keys.rs",
-        "rust/crates/fold-persisted/src/inventory/trie_catalog.rs",
+        "rust/crates/fold-persisted/src/catalog/trie_catalog.rs",
         "rust/crates/fold-persisted/tests/catalogs.rs",
         "rust/crates/observe/src/reclaim.rs",
         "rust/crates/fold-persisted/src/partition.rs",

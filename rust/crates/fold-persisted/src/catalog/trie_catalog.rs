@@ -78,7 +78,7 @@ impl PublishedObject {
         let key = object_key(published_object_key(name)?)?;
         match object.sealed.as_ref().and_then(|sealed| sealed.overlay.as_ref()) {
             Some(overlay) => {
-                let view = crate::inventory::page_view::page_view(key, overlay)
+                let view = crate::catalog::page_view::page_view(key, overlay)
                     .map_err(|error| invalid(format!("A published file's {what} overlay is malformed: {error}")))?;
                 let view_key = view.key()
                     .map_err(|error| invalid(format!("A published file's {what} overlay is malformed: {error}")))?;
@@ -96,24 +96,6 @@ impl CatalogTrie {
             published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
     }
 
-    pub fn from_proto(value: &log_pb::TrieDetails) -> Result<Self> {
-        let key = value.trie_key.as_deref().unwrap_or_default().parse()?;
-        let state = match value.trie_state.unwrap_or(0) {
-            0 => TrieState::Nascent,
-            1 => TrieState::Live,
-            2 => TrieState::Garbage { as_of: () },
-            state => return Err(invalid(format!("Unknown trie state {state}"))),
-        };
-        let data_file_size = value.data_file_size.unwrap_or_default();
-        if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
-        let metadata_file_size = value.metadata_file_size.filter(|size| *size > 0);
-        let run_index = value.run_index.as_ref().map(RunIndexRef::from);
-        if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
-        Ok(Self { key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
-            published_files: value.published_files.clone(),
-            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
-    }
-
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
     /// read under the descriptor's object names, and its derived files are its artefacts.
     pub fn published(descriptor: &log_pb::publication::File) -> Result<Self> {
@@ -123,7 +105,10 @@ impl CatalogTrie {
         let data_file_size = i64::try_from(data_file_size).map_err(|_| invalid("A published file's data length exceeds the trie size range"))?;
         let metadata_file_size = length(&descriptor.metadata).filter(|size| *size > 0);
         let run_index = descriptor.run_index.as_ref().map(RunIndexRef::from);
-        if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
+        if let Some(index) = &run_index {
+            let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
+            index.validate_length(size)?;
+        }
         let derived = descriptor.artefacts.iter().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
             Ok((record, PublishedObject::of(&file.object, "derived")?))
@@ -398,7 +383,7 @@ impl TableTries {
                     let usable = matches!(member.state, TrieState::Nascent | TrieState::Live);
                     Some((member.key.through().0 as i64, usable))
                 });
-                if crate::inventory::tiered_publication::can_publish(members, block.0 as i64) {
+                if crate::catalog::tiered_publication::can_publish(members, block.0 as i64) {
                     for sibling in siblings {
                         if let Some(value) = self.shards.get_mut(&sibling) { value.promote(block); }
                     }
@@ -736,5 +721,67 @@ mod restoring_tests {
         assert_eq!(view.restoring_indexes().remaining(), 1);
         let view = view.with_live_tries(other, tries(&[false]), Timestamp(11)).unwrap();
         assert!(view.restoring_indexes().is_empty() && !view.fork_capped());
+    }
+}
+
+impl TryFrom<&log_pb::TrieDetails> for CatalogTrie {
+    type Error = Anomaly;
+
+    fn try_from(value: &log_pb::TrieDetails) -> Result<Self> {
+        let key = value.trie_key.as_deref().ok_or_else(|| invalid("Trie details have no trie key"))?.parse()?;
+        let state = match value.trie_state.ok_or_else(|| invalid("Trie details have no trie state"))? {
+            0 => TrieState::Nascent,
+            1 => TrieState::Live,
+            2 => TrieState::Garbage { as_of: () },
+            state => return Err(invalid(format!("Unknown trie state {state}"))),
+        };
+        let data_file_size = value.data_file_size.ok_or_else(|| invalid("Trie details have no data file size"))?;
+        if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
+        let metadata_file_size = value.metadata_file_size.filter(|size| *size > 0);
+        let run_index = value.run_index.as_ref().map(RunIndexRef::from);
+        if let Some(index) = &run_index {
+            let size = metadata_file_size.ok_or_else(|| invalid("Trie details with a run index have no metadata length"))?;
+            index.validate_length(size)?;
+        }
+        Ok(Self {
+            key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
+            published_files: value.published_files.clone(),
+            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod decode_tests {
+    use super::*;
+
+    fn valid_details() -> log_pb::TrieDetails {
+        log_pb::TrieDetails {
+            trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
+            trie_state: Some(1),
+            data_file_size: Some(64),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn trie_details_decode_refuses_absent_required_fields() {
+        assert!(CatalogTrie::try_from(&valid_details()).is_ok());
+
+        let mut missing_key = valid_details();
+        missing_key.trie_key = None;
+        assert!(CatalogTrie::try_from(&missing_key).is_err());
+
+        let mut missing_state = valid_details();
+        missing_state.trie_state = None;
+        assert!(CatalogTrie::try_from(&missing_state).is_err());
+
+        let mut missing_size = valid_details();
+        missing_size.data_file_size = None;
+        assert!(CatalogTrie::try_from(&missing_size).is_err());
+
+        let mut missing_metadata_size = valid_details();
+        missing_metadata_size.run_index = Some(log_pb::RunIndex { prefix_length: Some(32) });
+        assert!(CatalogTrie::try_from(&missing_metadata_size).is_err());
     }
 }

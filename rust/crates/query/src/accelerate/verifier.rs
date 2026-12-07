@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use rtdb_fold_persisted::{inventory::TrieState, snapshot::Snapshot};
+use rtdb_fold_persisted::{catalog::TrieState, snapshot::Snapshot};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, Schema};

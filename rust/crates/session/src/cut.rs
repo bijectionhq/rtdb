@@ -174,7 +174,7 @@ impl Catalog for Lookups<'_> {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_fold_persisted::pages::PageCache;
+    use rtdb_fold_persisted::catalog::PageCache;
     use rtdb_fold_persisted::head::HeadState;
     use rtdb_fold_persisted::meta::FoldMeta;
     use rtdb_testkit::memory_store::MemoryStore;

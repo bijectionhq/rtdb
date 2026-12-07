@@ -8,7 +8,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::TimeUnit, p
 use tokio_util::sync::CancellationToken;
 
 use crate::snapshot::{ReadBasis, Snapshot};
-use crate::table_catalog::{Limits, UnpublishedBudget};
+use crate::catalog::{Limits, UnpublishedBudget};
 
 use super::{ReadKey, page_reader::trie_predecessor, prefetch};
 

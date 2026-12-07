@@ -10,10 +10,10 @@ use rtdb_fold_persisted::{
         ArtefactDefinition, ArtefactJob, BuiltDerived, DerivedBuilder, DerivedPublisher, DerivedStager,
         KindDescriptor, OwnerEvents, OwnerPolicy, SnapshotSource,
     },
-    inventory::{CatalogTrie, TrieCatalog, TrieState},
+    catalog::{CatalogTrie, TrieCatalog, TrieState},
     meta::FoldMeta,
-    pages::{BoundedCatalog, PageCache},
-    table_catalog::{Decision, TableCatalog},
+    catalog::{BoundedCatalog, PageCache},
+    catalog::{Decision, TableCatalog},
 };
 use rtdb_format::{
     PublishRecord,

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
-use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache, Taint};
-use rtdb_fold_persisted::table_catalog::TableCatalog;
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint};
+use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};

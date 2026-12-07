@@ -6,7 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{batch::EventBatch, log::proto::ArtefactRecord};
 use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::PartitionValue;
-use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_persisted::derived::DerivedPublisher;
 use rtdb_fold_persisted::derived::StagedDerived;
 use rtdb_unit_store::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};

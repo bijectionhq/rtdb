@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use futures::StreamExt;
 use logkeeper_contract::{Head, Lsn, RootBasis};
-use rtdb_fold_persisted::{pages, placed_roots::{self, ColdImage, ColdRoot}};
+use rtdb_fold_persisted::{catalog, placed_roots::{self, ColdImage, ColdRoot}};
 use rtdb_blob::{error::Error as StoreError};
 use rtdb_store::{ObjectRead, ObjectStore};
 
@@ -44,7 +44,7 @@ impl FootprintInventory {
         let cold = image.decode()?;
         let (root_position, catalog) = match &cold {
             ColdRoot::Root(root) => {
-                let catalog = pages::root_ref(database, root.root_publish.through.0, root.root_publish.root);
+                let catalog = catalog::root_ref(database, root.root_publish.through.0, root.root_publish.root);
                 (image.through, Some(catalog))
             }
             ColdRoot::Fork(fork) => (Lsn(0), Some(fork.catalog_root())),
@@ -57,7 +57,7 @@ impl FootprintInventory {
         if let Some(catalog) = catalog {
             let Ok(names) = self.0.object_names(database).await else { return Ok(bytes.map(FootprintBound::Lower)); };
             let cache = self.0.page_cache();
-            let keys = pages::reachable_index_pages(catalog, store.clone(), names.clone(), cache.clone());
+            let keys = catalog::reachable_index_pages(catalog, store.clone(), names.clone(), cache.clone());
             let mut keys = std::pin::pin!(keys);
             let mut seen = BTreeSet::new();
             while let Some(key) = keys.next().await {
@@ -69,7 +69,7 @@ impl FootprintInventory {
                 }
                 if seen.len() == MAX_INVENTORY_OBJECTS { return Ok(bytes.map(FootprintBound::Lower)); }
             }
-            if let Ok(files) = pages::BoundedCatalog::reachable_files(catalog, store.clone(), names, cache).await {
+            if let Ok(files) = catalog::BoundedCatalog::reachable_files(catalog, store.clone(), names, cache).await {
                 for name in files.iter().flat_map(|file| file.object_names()) {
                     let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name)?)?;
                     if !seen.insert(key.clone()) { continue; }

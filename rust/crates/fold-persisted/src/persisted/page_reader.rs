@@ -24,7 +24,7 @@ pub const fn view_page(page: usize) -> ViewKey {
 }
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
-use crate::inventory::CatalogTrie;
+use crate::catalog::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
 use crate::live::IndexBatch;
 

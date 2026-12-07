@@ -20,7 +20,7 @@ use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_columnar::object_keys::TrieKey;
-use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
+use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -1322,10 +1322,10 @@ mod tests {
     async fn xt_indexes_projects_captured_declarations_and_renders_options_through_spec_codec() {
         use rtdb_fold_persisted::{
             derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
-            inventory::TrieCatalog,
+            catalog::TrieCatalog,
             live::LiveIndex,
             read::Read,
-            table_catalog::TableCatalog,
+            catalog::TableCatalog,
         };
         use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId};
         use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider};

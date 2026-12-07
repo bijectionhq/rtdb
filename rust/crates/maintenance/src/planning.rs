@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
-use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_fold_persisted::catalog::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey};
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::id::TableRef;

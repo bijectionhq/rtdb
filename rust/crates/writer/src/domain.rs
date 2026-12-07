@@ -26,7 +26,7 @@ use crate::{MultiOptions, WriterHandle};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_unit_store::crypt::lineage::{self, LossLinks};
 use rtdb_unit_store::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
-use rtdb_fold_persisted::pages::Successors;
+use rtdb_fold_persisted::catalog::Successors;
 
 mod dispatch;
 use rtdb_fold_persisted::ledger::erase_ledger;
@@ -40,7 +40,7 @@ pub use rtdb_unit_store::crypt::StorageDomain as DomainId;
 /// What every database of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
 pub struct DomainOptions {
-    pub limits: rtdb_fold_persisted::table_catalog::Limits,
+    pub limits: rtdb_fold_persisted::catalog::Limits,
     pub fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
     pub flush_max_age: Duration,
     /// The catalog page cache shared by the domain's opens and job reads on this node.
@@ -96,7 +96,7 @@ impl DomainOptions {
         Self {
             monotonic: inputs.monotonic,
             wall: inputs.wall,
-            limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
+            limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 64 << 20,
@@ -129,7 +129,7 @@ pub struct DomainStorage {
     families: KeyHomeLineageSecrets,
     units: UnitStore,
     buffers: Arc<BufferPool>,
-    page_cache: Arc<rtdb_fold_persisted::pages::PageCache>,
+    page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
@@ -351,7 +351,7 @@ impl DomainStorage {
         &self.units
     }
 
-    pub fn page_cache(&self) -> &Arc<rtdb_fold_persisted::pages::PageCache> { &self.page_cache }
+    pub fn page_cache(&self) -> &Arc<rtdb_fold_persisted::catalog::PageCache> { &self.page_cache }
 
     pub fn options(&self) -> &DomainOptions {
         &self.options
@@ -390,7 +390,7 @@ impl DomainStorage {
             due_reporter: self.due_reporter.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::pages::database_id(db_id)),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::catalog::database_id(db_id)),
             predicate_keys: self.families.predicate_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,

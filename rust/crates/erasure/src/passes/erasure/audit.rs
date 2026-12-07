@@ -3,8 +3,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_columnar::object_keys::TableSlug;
-use rtdb_fold_persisted::inventory::CatalogTrie;
-use rtdb_fold_persisted::pages::NoSuccessors;
+use rtdb_fold_persisted::catalog::CatalogTrie;
+use rtdb_fold_persisted::catalog::NoSuccessors;
 use rtdb_format::derived::OwnerView;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;

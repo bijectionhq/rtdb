@@ -22,7 +22,7 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
 
 #[tokio::test]
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
-    use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
     let (cell, _parent, mut child) = erased_in_a_family().await;
     cell.past_lease();

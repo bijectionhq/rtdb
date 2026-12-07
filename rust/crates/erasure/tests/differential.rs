@@ -68,7 +68,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let options = DomainOptions {
         monotonic: rtdb_testkit::monotonic(),
         wall: rtdb_testkit::wall(),
-        limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+        limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,

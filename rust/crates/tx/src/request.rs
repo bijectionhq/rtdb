@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::meta::Reinstated;
-pub use rtdb_fold_persisted::table_catalog::{
+pub use rtdb_fold_persisted::catalog::{
     Decision as PublicationDecision, PublicationRequest, PublicationView,
 };
 pub use rtdb_reclaim::erase::decide::{

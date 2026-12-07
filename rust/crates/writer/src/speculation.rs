@@ -350,7 +350,7 @@ impl SpeculativeHead {
     ) -> Result<Decision> {
         let position = frame.position.0;
         if write.retained_batch_bytes() > self.staging_room {
-            return Err(rtdb_fold_persisted::table_catalog::pressure::WritePressure::UnpublishedBytes.into_anomaly());
+            return Err(rtdb_fold_persisted::catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
         let bytes = prepared.record().encode()?;
         let cut = prepared.cut();
@@ -433,7 +433,7 @@ fn pending_error() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
-    use rtdb_fold_persisted::pages::PageCache;
+    use rtdb_fold_persisted::catalog::PageCache;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_tx::{
         decide::WriteContext,
@@ -496,7 +496,7 @@ mod tests {
             rtdb_testkit::monotonic(),
         ));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let kernel = Request::Write(Box::new(request.clone()));
         let (head, keys) = head_state.read_keys_for(&kernel, None)?;
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
@@ -554,7 +554,7 @@ mod tests {
         let keys = BTreeSet::from([TransactState::receipt_read_key(&key, None)]);
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic()));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let prefetched = rtdb_fold_persisted::persisted::prefetch(durable_head, &storage, &keys, durable_head.cut(), &mut admission).await?;
 
         let Lookup::Found(found) = head.tx_status(&prefetched, &key, None)? else {
@@ -577,7 +577,7 @@ mod tests {
             rtdb_testkit::monotonic(),
         ));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let kernel = Request::Write(Box::new(timed));
         let (head, keys) = head_state.read_keys_for(&kernel, None).unwrap();
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
@@ -632,7 +632,7 @@ mod tests {
             binding,
             cursor: None,
         });
-        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let (head, keys) = head_state.read_keys_for(&source_req, None).unwrap();
         let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let source_ctx = DecisionContext::for_kernel(Frame::at(Version(1)), Timestamp(1_000), Timestamp::MIN, &NoClaims);
@@ -653,7 +653,7 @@ mod tests {
         head_state.acknowledge(2).unwrap();
 
         let erase_req = Request::Erasure(ErasureRequest::scope(vec![3; 16], TableRef::new("public", "docs"), None, true));
-        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let (head, keys) = head_state.read_keys_for(&erase_req, None).unwrap();
         let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let erase_ctx = DecisionContext::for_kernel(Frame::at(Version(3)), Timestamp(2_000), Timestamp::MIN, &NoClaims);

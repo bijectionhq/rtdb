@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
         StagedDerived,
     },
     io::read_page,
-    table_catalog::Decision,
+    catalog::Decision,
 };
 use rtdb_format::{
     derived::{BuildId, ReadPattern},

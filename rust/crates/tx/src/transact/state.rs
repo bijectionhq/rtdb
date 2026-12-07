@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
+use rtdb_fold_persisted::catalog::{CatalogEvent, OwedNotice, Revocation, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_value::coord::TimedCut as Cut;
 

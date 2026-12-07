@@ -32,7 +32,7 @@ use std::{
 use bytes::Bytes;
 use logkeeper_contract::{Head, Versioned};
 use futures::StreamExt;
-use rtdb_fold_persisted::pages::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_blob::error::Error as StorageError;
@@ -51,7 +51,7 @@ use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 mod retirement_seals;
 mod root_objects;
 
-use rtdb_fold_persisted::pages::root_ref;
+use rtdb_fold_persisted::catalog::root_ref;
 
 
 const PAGES: &str = "catalog";
@@ -673,7 +673,7 @@ impl Reclamation<'_> {
             .flat_map(|(_, record)| record.retired.iter().map(|object| object.key().as_str())).collect();
         let names = self.storage.object_names(db).await?;
         for (_, record) in records {
-            let top = rtdb_fold_persisted::pages::root_key(&root_ref(db, record.at, record.root), &names)?;
+            let top = rtdb_fold_persisted::catalog::root_key(&root_ref(db, record.at, record.root), &names)?;
             if superseded.contains(top.as_str()) {
                 landed.insert((record.at, record.root));
             }
@@ -1149,7 +1149,7 @@ impl Reclamation<'_> {
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let database_id: String = rtdb_fold_persisted::pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = rtdb_fold_persisted::catalog::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             rtdb_unit_store::receipt_seals::prefix(self.storage.domain_name(), db_id),
@@ -1308,7 +1308,7 @@ impl Reclamation<'_> {
         if !unreadable.is_empty() {
             return Ok((Vec::new(), unreadable));
         }
-        let database_id: String = rtdb_fold_persisted::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = rtdb_fold_persisted::catalog::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
         prefixes.insert(format!("{PAGES}/{database_id}"));
         let mut candidates = BTreeSet::new();
         for prefix in prefixes {

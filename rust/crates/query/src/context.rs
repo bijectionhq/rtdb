@@ -1367,9 +1367,9 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 #[tokio::test]
 async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_release() -> Result<()> {
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_fold_persisted::inventory::TrieCatalog;
+    use rtdb_fold_persisted::catalog::TrieCatalog;
     use rtdb_fold_persisted::live::LiveIndex;
-    use rtdb_fold_persisted::table_catalog::TableCatalog;
+    use rtdb_fold_persisted::catalog::TableCatalog;
     use rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}, value::Value};
 
     let memory = MemoryBudget::new(4 << 20);
@@ -1432,7 +1432,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
 #[cfg(test)]
 mod accelerator_tests {
     use rtdb_columnar::object_keys::TrieKey;
-    use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
+    use rtdb_fold_persisted::catalog::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_value::coord::Version;
 

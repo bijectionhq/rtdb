@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
-use rtdb_fold_persisted::table_catalog::Admission;
+use rtdb_fold_persisted::catalog::Admission;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_keys::claims::{ClaimBinding, ClaimEvidence};
 use rtdb_value::{

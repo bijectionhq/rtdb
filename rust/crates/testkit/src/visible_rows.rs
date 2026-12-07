@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey, prefetch};
-use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};

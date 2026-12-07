@@ -10,7 +10,7 @@ use rtdb_erasure::{ByReachability, Collector};
 
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::derived::ArtefactKind;
-use rtdb_fold_persisted::table_catalog::Limits;
+use rtdb_fold_persisted::catalog::Limits;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::keyrings::L_KEY;
 use crate::memory_store::MemoryStore;

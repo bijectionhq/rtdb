@@ -94,7 +94,7 @@ impl Forks<'_> {
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
     pub async fn filtered_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
-        use rtdb_fold_persisted::pages::CatalogEvent;
+        use rtdb_fold_persisted::catalog::CatalogEvent;
         use rtdb_value::coord::Version;
 
         filter.check()?;

@@ -11,10 +11,10 @@ use {
     rtdb_keys::lineage::{LineageKeys, TableIids},
 };
 
-use crate::inventory::{CatalogTrie, TrieCatalog};
+use crate::catalog::{CatalogTrie, TrieCatalog};
 use crate::live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_format::catalog::entry::TableEntry;
-use crate::table_catalog::TableCatalog;
+use crate::catalog::TableCatalog;
 use rtdb_format::relation_types::absent_type;
 
 #[derive(Debug)]

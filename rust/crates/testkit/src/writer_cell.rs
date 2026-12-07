@@ -7,7 +7,7 @@ macro_rules! writer_cell_fixture {
 
         use logkeeper_contract::Lsn;
         use rtdb_unit_store::crypt::StorageDomain;
-        use rtdb_fold_persisted::table_catalog::Limits;
+        use rtdb_fold_persisted::catalog::Limits;
         use rtdb_unit_store::keyrings::UnitKeyrings;
         use $crate::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
         use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};

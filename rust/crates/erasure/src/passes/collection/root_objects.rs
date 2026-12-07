@@ -16,7 +16,7 @@
 //!   newest, which is never retired.
 
 use rtdb_fold_persisted::meta::FoldMetaView;
-use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
 
 use super::*;

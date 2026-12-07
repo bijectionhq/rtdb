@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_format::log_record::Record;
-use crate::pages::{BoundedCatalog, CatalogEvent, root_name};
+use crate::catalog::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use crate::live::LiveIndex;
 use rtdb_value::coord::TimedCut as Cut;
@@ -16,7 +16,7 @@ use {
 };
 use uuid::Uuid;
 
-use crate::pages::{PageCache, Successors, database_id};
+use crate::catalog::{PageCache, Successors, database_id};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_name::UnitName;
@@ -305,7 +305,7 @@ pub async fn write_root(
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;
-    use crate::pages::PageCache;
+    use crate::catalog::PageCache;
     use rtdb_value::coord::TimedCut as Cut;
     use crate::meta::{BranchTable, FoldMetaEffect, FoldMetaLimits};
     use rtdb_testkit::memory_store::MemoryStore;
@@ -349,7 +349,7 @@ mod tests {
     struct NoneFollowed;
 
     impl FollowedSuccessors for NoneFollowed {
-        fn of(&self, _: &FoldMeta) -> Arc<dyn crate::pages::Successors> { Arc::new(crate::pages::NoSuccessors) }
+        fn of(&self, _: &FoldMeta) -> Arc<dyn crate::catalog::Successors> { Arc::new(crate::catalog::NoSuccessors) }
     }
 
     fn table() -> TableRef { TableRef::new("public", "docs") }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_fold_persisted::inventory::TrieState;
+use rtdb_fold_persisted::catalog::TrieState;
 use rtdb_fold_persisted::meta::{RankedIndexDeclaration, RankedIndexKind};
 use rtdb_query::QueryContext;
 use rtdb_unit_store::cache::CacheLease;

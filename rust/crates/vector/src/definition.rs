@@ -227,7 +227,7 @@ fn malformed(column: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold_persisted::{inventory::TrieCatalog, live::LiveIndex, read::Read, snapshot::Snapshot, table_catalog::TableCatalog};
+    use rtdb_fold_persisted::{catalog::TrieCatalog, live::LiveIndex, read::Read, snapshot::Snapshot, catalog::TableCatalog};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::timestamp::Timestamp;

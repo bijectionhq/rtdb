@@ -423,7 +423,7 @@ pub fn basis_for_window(basis: TemporalBasis, exclusive_cap: Timestamp) -> Resul
 mod tests {
     use super::*;
     use crate::meta::FoldMeta;
-    use crate::pages::PageCache;
+    use crate::catalog::PageCache;
     use rtdb_budget::kernel::DatabaseId;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::ObjectStore;

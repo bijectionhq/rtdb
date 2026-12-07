@@ -17,8 +17,8 @@ use rtdb_fold_persisted::HeadState;
 
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::derived::ArtefactKind;
-use rtdb_fold_persisted::inventory::TrieCatalog;
-use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::catalog::TrieCatalog;
+use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_host::node_assembly::default_artefact_kinds;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};

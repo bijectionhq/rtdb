@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
     meta::HeldPin,
     persisted::history::{ForkFrom, RestorableRange},
     placed_roots::{ColdImage, recovery::{Withdrawn, Won}},
-    table_catalog::Decision,
+    catalog::Decision,
 };
 use rtdb_format::log_record::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};

@@ -9,7 +9,7 @@ use super::{
     BoundedCatalog, CatalogRefusal, Decision, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
     PageStore, TableRetirement, TableTries, WireRef, corrupt, encode,
 };
-use crate::table_catalog::TableCatalog;
+use crate::catalog::TableCatalog;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {

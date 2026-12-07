@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::crypt::{ErasePredicateKeys, PredicateVault};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}}, rtdb_fold_core::erasure::ErasePredicate};
 use uuid::Uuid;

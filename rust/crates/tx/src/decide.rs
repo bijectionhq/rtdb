@@ -230,9 +230,9 @@ mod tests {
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_fold_persisted::{
         meta::FoldMeta,
-        pages::PageCache,
+        catalog::PageCache,
         persisted::prefetch,
-        table_catalog::Admission,
+        catalog::Admission,
     };
     use rtdb_format::{
         PublishRecord,

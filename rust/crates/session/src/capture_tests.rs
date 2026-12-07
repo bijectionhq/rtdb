@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, log::proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
-use rtdb_fold_persisted::pages::{CatalogEvent, PageCache};
+use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
@@ -25,7 +25,7 @@ use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
-fn registry() -> rtdb_fold_persisted::table_catalog::TableCatalog {
+fn registry() -> rtdb_fold_persisted::catalog::TableCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
         rtdb_testkit::keys::lineage_keys()).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()

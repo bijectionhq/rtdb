@@ -1,5 +1,5 @@
 use rtdb_erasure::{Collected, Reclamation};
-use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors};
+use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, catalog::Successors};
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_testkit::{FixtureDisposal, WriterCollectionStorage};
 
@@ -10,7 +10,7 @@ use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
 use rtdb_unit_store::crypt::StorageDomain;
-use rtdb_fold_persisted::table_catalog::Limits;
+use rtdb_fold_persisted::catalog::Limits;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_testkit::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};

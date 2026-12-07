@@ -1,5 +1,5 @@
 use rtdb_format::{PublishRecord, log::proto::ArtefactRecord};
-use crate::table_catalog::Decision;
+use crate::catalog::Decision;
 use {rtdb_value::{error::Result, id::TableRef}, rtdb_budget::kernel::ObjectName, rtdb_columnar::object_keys::TrieKey};
 
 /// The file an artefact is built over.

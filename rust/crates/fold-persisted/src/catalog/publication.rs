@@ -2,7 +2,7 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_format::PublishRecord;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use crate::pages::BoundedCatalog;
+use crate::catalog::BoundedCatalog;
 
 use {rtdb_value::{id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
 

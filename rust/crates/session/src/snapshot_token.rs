@@ -211,7 +211,7 @@ mod tests {
     use rtdb_budget::kernel::DatabaseId;
     use rtdb_fold_persisted::HeadState;
     use rtdb_fold_persisted::meta::FoldMeta;
-    use rtdb_fold_persisted::pages::PageCache;
+    use rtdb_fold_persisted::catalog::PageCache;
     use rtdb_fold_persisted::read::DatabaseCapture;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::{ObjectStore, cache::BufferPool};

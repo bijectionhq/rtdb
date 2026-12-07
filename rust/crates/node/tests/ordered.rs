@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 const ORDERED_KIND: &str = "ordered-index";
-use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_cell::PlacementAt;

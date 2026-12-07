@@ -263,9 +263,9 @@ async fn returned_join_page_survives_cursor_drop_and_cancelled_next_pull() {
 #[test]
 fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts() {
     use rtdb_fold_persisted::snapshot::Snapshot;
-    use rtdb_fold_persisted::inventory::TrieCatalog;
+    use rtdb_fold_persisted::catalog::TrieCatalog;
     use rtdb_fold_persisted::live::LiveIndex;
-    use rtdb_fold_persisted::table_catalog::{TableCatalog, TableMeta};
+    use rtdb_fold_persisted::catalog::{TableCatalog, TableMeta};
     use rtdb_plan::{QualifiedTable,Scan,TableBinding,TemporalFilter};
     use rtdb_value::id::TableRef;
     let table_name = TableRef::new("public","docs");

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::TrieKey;
-use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::live::TransactionBuffer;

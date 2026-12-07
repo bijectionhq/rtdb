@@ -24,9 +24,9 @@ use rtdb_fold_persisted::{
         ArtefactPublisher, DerivedBuilder, DerivedStager, OwnerEvents, SnapshotSource, StagedDerived, StagedObject,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
-    inventory::{CatalogTrie, TrieState},
+    catalog::{CatalogTrie, TrieState},
     io::{DerivedOutput, TriePublication, publish_derived_file, read_page, retire_derived},
-    table_catalog::Decision,
+    catalog::Decision,
 };
 use rtdb_format::{
     Retirement,
@@ -637,8 +637,8 @@ mod tests {
     use async_trait::async_trait;
     use rtdb_fold_persisted::{
         derived::{BuiltDerived, KindDescriptor, OwnerPolicy},
-        inventory::TrieCatalog,
-        table_catalog::TableCatalog,
+        catalog::TrieCatalog,
+        catalog::TableCatalog,
     };
     use rtdb_format::{derived::FormatGeneration, trie::TrieConfig};
     use rtdb_value::timestamp::Timestamp;

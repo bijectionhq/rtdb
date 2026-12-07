@@ -13,11 +13,11 @@ use {
 use rtdb_budget::position::CatalogCut;
 use crate::head::HeadState;
 use crate::snapshot::{Snapshot, CatalogPublication};
-use crate::pages::BoundedCatalog;
-use crate::inventory::{CatalogTrie, TrieCatalog, TrieState};
+use crate::catalog::BoundedCatalog;
+use crate::catalog::{CatalogTrie, TrieCatalog, TrieState};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::meta::FoldMeta;
-use crate::table_catalog::TableCatalog;
+use crate::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 
 mod read_selection;
@@ -376,11 +376,11 @@ mod tests {
         assert!(state.read(state.snapshot()).is_err(), "a partition with no installed root has no floor to read under");
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let mut fold = crate::pages::FoldImage::default();
+        let mut fold = crate::catalog::FoldImage::default();
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
             rtdb_budget::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
-            rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::pages::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
             .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
@@ -460,7 +460,7 @@ mod tests {
         let row = |name: &str, version: i64| StructFields::from([
             ("_id".into(), Value::Utf8(name.into())), ("version".into(), Value::I64(version)),
         ]);
-        let key = |name: &str, version: i64| crate::table_catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
+        let key = |name: &str, version: i64| crate::catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
         let mut staged: Vec<Arc<crate::live::StagedWrite>> = Vec::new();
         for (id, change) in [(0, Some("body")), (1, Some("title")), (2, None), (3, Some("body"))] {
             let base = state.resolving_snapshot(&staged).unwrap();
@@ -521,8 +521,8 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn column_types_are_joined_again_under_another_table_catalog() {
-    use crate::table_catalog::TableCatalog;
-    use crate::inventory::TrieCatalog;
+    use crate::catalog::TableCatalog;
+    use crate::catalog::TrieCatalog;
     use rtdb_value::ordered::StructFields;
 
     let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();

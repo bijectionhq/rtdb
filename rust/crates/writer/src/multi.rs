@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_unit_store::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
@@ -342,7 +342,7 @@ impl MultiDatabase {
         &self, writer_epoch: AppendAuthority, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
     ) -> Result<rtdb_budget::kernel::Digest> {
         let publication = self.flush_read().publications_under(writer_epoch).publication();
-        let (digest, keys) = rtdb_fold_persisted::pages::write_census_snapshot(
+        let (digest, keys) = rtdb_fold_persisted::catalog::write_census_snapshot(
             self.options.database, census, self.catalogs.lineage_keys.object_names(), &publication.store,
         ).await?;
         publication.keys.publish().await?;
@@ -369,7 +369,7 @@ impl MultiDatabase {
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
-    /// [`rtdb_fold_persisted::pages::FoldImage::read_floor`], the same on the writer and on every follower that has applied
+    /// [`rtdb_fold_persisted::catalog::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
     pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog.fold().read_floor() }
 

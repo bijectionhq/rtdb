@@ -36,7 +36,7 @@ use rtdb_format::metadata::MetadataNode;
 use rtdb_columnar::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
-use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
+use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 #[cfg(test)]
 use rtdb_fold_persisted::live::IndexBatch;

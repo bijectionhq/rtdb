@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors, table_catalog::Limits};
+use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, catalog::Successors, catalog::Limits};
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_log::{DatabaseLog, KeeperTime};

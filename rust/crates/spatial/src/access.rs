@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_geometry::{GeometryWork, predicates::prepared::{Preparation, PreparedGeometry}};
-use rtdb_fold_persisted::inventory::TrieState;
+use rtdb_fold_persisted::catalog::TrieState;
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
 use rtdb_value::{error::{AnomalyCategory, AnomalyKind, Result}, value::Value};
 

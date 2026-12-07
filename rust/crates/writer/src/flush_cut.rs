@@ -9,7 +9,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PublishRecord, ipc::ArrowFileWriter, log::proto::{TemporalMetadata, publication}, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_columnar::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_fold_persisted::pages::BoundedCatalog;
+use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
@@ -440,9 +440,9 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
-        use rtdb_fold_persisted::pages::{CatalogEvent, PageCache};
+        use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
-        use rtdb_fold_persisted::table_catalog::TableCatalog;
+        use rtdb_fold_persisted::catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
         use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
@@ -550,7 +550,7 @@ mod tests {
     async fn recovery_flush_orders_batch_times_before_user_files() {
         use rtdb_fold_persisted::HeadState;
         use rtdb_fold_persisted::live::TransactionBuffer;
-        use rtdb_fold_persisted::pages::PageCache;
+        use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::meta::FoldMeta;
         use rtdb_testkit::memory_store::MemoryStore;
         use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
@@ -614,7 +614,7 @@ mod tests {
     async fn a_shard_names_its_placed_tables_level_0_files_by_its_places_and_one_shard_names_none() {
         use rtdb_fold_persisted::HeadState;
         use rtdb_fold_persisted::live::TransactionBuffer;
-        use rtdb_fold_persisted::pages::PageCache;
+        use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::meta::FoldMeta;
         use rtdb_format::log_record::shard::PlaceRange;
         use rtdb_testkit::memory_store::MemoryStore;

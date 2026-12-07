@@ -20,7 +20,7 @@ use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_C
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
-use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
+use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_source_state::{HaltedReason, SourceBinding};

@@ -11,9 +11,9 @@ use rtdb_columnar::page_layout::ObjectForm;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
 use crate::derived::{DerivedCatalog, DerivedInput, StagedDerived};
 
-use crate::table_catalog::Decision;
+use crate::catalog::Decision;
 use crate::derived::DerivedPublisher;
-use crate::inventory::{TrieCatalog, TrieObjects};
+use crate::catalog::{TrieCatalog, TrieObjects};
 
 pub struct TriePublication<'a>(pub &'a TrieCatalog);
 
@@ -121,7 +121,7 @@ mod tests {
     use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};
 
     use super::*;
-    use crate::inventory::{CatalogTrie, TrieCatalog};
+    use crate::catalog::{CatalogTrie, TrieCatalog};
 
     #[derive(Default)]
     struct Recording(Mutex<Vec<PublishRecord>>);

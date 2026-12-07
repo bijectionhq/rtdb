@@ -151,7 +151,7 @@ mod tests {
     use crate::meta::fold_meta::FoldMetaEffect;
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_format::SystemColumn;
-    use crate::table_catalog::TableCatalog;
+    use crate::catalog::TableCatalog;
 
     #[test]
     fn a_hold_view_finds_its_publication_by_the_keyed_iid_it_folded() -> Result<()> {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
-use crate::table_catalog::Decision;
+use crate::catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 

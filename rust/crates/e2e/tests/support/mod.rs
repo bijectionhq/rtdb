@@ -428,7 +428,7 @@ impl Cell {
         let options = DomainOptions {
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
-            limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             // Every acknowledged batch is due a flush at once, so roots follow writes closely.
             flush_max_age: Duration::ZERO,

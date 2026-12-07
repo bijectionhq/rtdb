@@ -43,7 +43,7 @@ macro_rules! writer_case_helpers {
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
         pub(super) async fn present_at(writer: &MultiDatabase, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
-            use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+            use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
             use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
             let head = writer.head();
             let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };

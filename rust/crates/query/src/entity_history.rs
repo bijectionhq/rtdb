@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use futures::{FutureExt, TryStreamExt};
 use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
-use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
+use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};

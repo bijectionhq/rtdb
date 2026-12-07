@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 use futures::StreamExt;
 
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
-use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, FoldImage};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, Restore};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
@@ -607,7 +607,7 @@ impl Committed {
             Some(root) => home.shard_root_head(root).await.map_err(|error| ReplayError::failed(error, None))?,
             None => {
                 let empty = rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs);
-                let catalog = empty.catalog.with_catalog_id(rtdb_fold_persisted::pages::shard_catalog_id(home.catalog.database_id(), shard));
+                let catalog = empty.catalog.with_catalog_id(rtdb_fold_persisted::catalog::shard_catalog_id(home.catalog.database_id(), shard));
                 HeadState { catalog: Arc::new(catalog), ..empty }
             }
         };
@@ -937,7 +937,7 @@ impl Committed {
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
             _ => matches!(catalog.step(version, event),
-                Err(rtdb_fold_persisted::pages::CatalogRefusal(rtdb_fold_persisted::table_catalog::Decision::AlreadyApplied))),
+                Err(rtdb_fold_persisted::catalog::CatalogRefusal(rtdb_fold_persisted::catalog::Decision::AlreadyApplied))),
         })
     }
 
@@ -1023,7 +1023,7 @@ impl Committed {
         {
             let head = self.transactions.head().clone();
             let published = ObjectRef {
-                name: rtdb_fold_persisted::pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root,
+                name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root,
             };
             let listed = head.catalog.install_listed(published).await?;
             if listed.shard_roots() != head.catalog.shard_roots() {
@@ -1050,7 +1050,7 @@ impl Committed {
         }
         if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_fold_persisted::pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
+            let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -1177,7 +1177,7 @@ impl Committed {
             let catalog = fork.catalog();
             let expected = ForkEdge {
                 predecessor: Cut {
-                    database_id: rtdb_fold_persisted::pages::database_id(parent),
+                    database_id: rtdb_fold_persisted::catalog::database_id(parent),
                     through: Version(catalog.through.0),
                 },
                 evidence: catalog.root,
@@ -1427,7 +1427,7 @@ impl Committed {
                     let newest = RootPublished {
                         at: lsn,
                         root_publish: root_publish.clone(),
-                        root: ObjectRef { name: rtdb_fold_persisted::pages::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
+                        root: ObjectRef { name: rtdb_fold_persisted::catalog::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
                     };
                     // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
                     // with the root's own publication folded into it.

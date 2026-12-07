@@ -707,7 +707,7 @@ async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_
     let docs = TableRef::new("public", "docs");
     let catalog = placed.trie_catalog("xtdb").await;
     let tries = catalog.current_tries(&docs);
-    let recorded = |trie: &&rtdb_fold_persisted::inventory::CatalogTrie| trie.artefacts.iter().any(|record| record.kind() == "search");
+    let recorded = |trie: &&rtdb_fold_persisted::catalog::CatalogTrie| trie.artefacts.iter().any(|record| record.kind() == "search");
     assert!(tries.iter().any(|trie| trie.key.recency().is_some()), "compaction wrote history to test against");
     assert!(tries.iter().filter(|trie| trie.key.recency().is_some()).all(|trie| !recorded(trie)), "no historical trie has a search file");
     assert!(tries.iter().any(|trie| trie.key.recency().is_none() && recorded(trie)), "the current side has search files");

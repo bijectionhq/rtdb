@@ -52,11 +52,11 @@ use {
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use crate::table_catalog::Decision;
+use crate::catalog::Decision;
 
 use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
 use rtdb_fold_core::publish_step::{accepts_erase_position, covers_cut};
-use crate::table_catalog::{SketchDrop, SketchGeneration, TableCatalog};
+use crate::catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;
 mod root;
@@ -880,7 +880,7 @@ struct SchemaPage {
     next_oid: u32,
     /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
     /// it names the definitions by their rows' `_id`s.
-    definitions: Vec<(crate::table_catalog::DefinitionKey, crate::table_catalog::HeldDefinition)>,
+    definitions: Vec<(crate::catalog::DefinitionKey, crate::catalog::HeldDefinition)>,
     /// Generic side-index declarations held in this database's captured table catalog (Pass K §2, §3 Q1).
     index_declarations: Vec<rtdb_format::derived::IndexDeclaration>,
     /// The placement class of each placed table by its oid (SHARD-v1 §7); every table it leaves out is at `Home`.
@@ -1099,7 +1099,7 @@ mod tests {
     use super::*;
     use super::sketch_images::SketchImage;
     use crate::meta::FoldMeta;
-    use crate::table_catalog::TableMeta;
+    use crate::catalog::TableMeta;
     use rtdb_unit_store::{ObjectStore, ReservedReads};
 
     fn database_id() -> DatabaseId { DatabaseId([3; 32]) }
@@ -1167,7 +1167,7 @@ mod tests {
         let (base, inputs, outputs, tail, witness, prune) = match at {
             4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
             5..=7 => (4, vec![first], vec![compacted], None, None, None),
-            8 => return crate::pages::Taint::erased(Version(at), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0),
+            8 => return crate::catalog::Taint::erased(Version(at), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0),
             9 => (4, vec![second], vec![merged], None, None, None),
             10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
             11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
@@ -1242,7 +1242,7 @@ mod tests {
         let catalog = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(0)))
             .step(Version(2), &flush(0, 1, 100)).unwrap();
         let erase = |at| {
-            crate::pages::Taint::erased(at, rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0)
+            crate::catalog::Taint::erased(at, rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0)
         };
         let erased = catalog.step(Version(5), &erase(Version(5))).unwrap();
         let digest = erased.top_digest().unwrap();
@@ -1266,7 +1266,7 @@ mod tests {
         let cached = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
         assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
 
-        let event = crate::pages::Taint::erased(Version(3), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
+        let event = crate::catalog::Taint::erased(Version(3), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
         for before in [resident, cached] {
             let erased = before.step(Version(3), &event).unwrap();
             assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
@@ -2431,7 +2431,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_and_follower() {
-        use crate::table_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
+        use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let key = |version| DefinitionKey { scope: "xt".into(), id: "body".into(), version };

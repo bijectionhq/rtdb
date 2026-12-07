@@ -12,11 +12,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::{PublishRecord, log_record::Record};
 use rtdb_columnar::object_keys::published_object_key;
 use {rtdb_budget::kernel::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
-use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, root_key};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::table_catalog::Limits;
+use rtdb_fold_persisted::catalog::Limits;
 use rtdb_fold_persisted::live::FrozenLive;
-use rtdb_fold_persisted::table_catalog::{Decision, PublicationRequest};
+use rtdb_fold_persisted::catalog::{Decision, PublicationRequest};
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
@@ -946,7 +946,7 @@ impl FlushRead<'_> {
         match state.root_publishes.as_ref() {
             Some((_, newest)) => next(Lsn(newest.root_publish.through.0)).ok().map(|from| (newest.root_publish.chain, from)),
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                Some((chain_seed(rtdb_fold_persisted::pages::database_id(self.database.options.database)), state.log_floor))
+                Some((chain_seed(rtdb_fold_persisted::catalog::database_id(self.database.options.database)), state.log_floor))
             }
             None => None,
         }
@@ -966,7 +966,7 @@ impl FlushRead<'_> {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(rtdb_fold_persisted::pages::database_id(self.database.options.database)), state.log_floor)
+                (chain_seed(rtdb_fold_persisted::catalog::database_id(self.database.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };

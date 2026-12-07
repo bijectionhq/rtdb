@@ -136,7 +136,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/table_catalog/publication.rs"
+        "rust/crates/fold-persisted/src/catalog/publication.rs"
       ],
       "require": {
         "a publication stamps the record with the held planning mark before releasing both to the writer": "Ok\\(\\(self\\.record\\.planned_under\\(&self\\.planned\\.0\\)\\?, self\\.planned\\)\\)"

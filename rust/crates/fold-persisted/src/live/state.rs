@@ -18,7 +18,7 @@ use {
 
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
-use crate::table_catalog::TableMeta;
+use crate::catalog::TableMeta;
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 #[derive(Clone, Debug)]
@@ -398,7 +398,7 @@ impl LiveTable {
         } else {
             (BTreeMap::new(), None)
         };
-        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls, sketches_dropped: None, sketched: crate::table_catalog::SketchGeneration::default() };
+        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls, sketches_dropped: None, sketched: crate::catalog::SketchGeneration::default() };
         Ok((metadata, reservation))
     }
 }
@@ -660,8 +660,8 @@ pub fn holds_definitions(table: &TableRef) -> bool {
 /// The events `tables` apply to definition rows, in the order they hold them: the order applying the write gives the
 /// versions they put their ordinals in, and ends the versions their rows held before.
 /// A put that sets `ordinal` itself is refused: the column is the server's, and no row stores it.
-fn definition_events(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<crate::table_catalog::DefinitionEvent>> {
-    use crate::table_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
+fn definition_events(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<crate::catalog::DefinitionEvent>> {
+    use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
     let mut events = Vec::new();
     for (table, write) in tables.iter().filter(|(table, _)| holds_definitions(table)) {
         let Some(batch) = write.batch() else { continue };
@@ -729,7 +729,7 @@ pub struct StagedWrite {
     labels: Vec<Vec<u8>>,
     renewed: std::collections::BTreeSet<TableRef>,
     /// The definition versions this batch puts, in order, which applying it gives ordinals from the oid allocator.
-    definitions: Vec<crate::table_catalog::DefinitionEvent>,
+    definitions: Vec<crate::catalog::DefinitionEvent>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -771,7 +771,7 @@ impl StagedWrite {
     /// fresh oid for each table it redeclares after its drop, then one for each table it writes first, in that order
     /// wherever it is applied. Writes are applied in commit order, so two resolved against one base never share one.
     /// Its definition rows' events end the versions their rows held before, in the same pass.
-    pub fn register_tables(&self, catalog: &crate::table_catalog::TableCatalog) -> Result<crate::table_catalog::TableCatalog> {
+    pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
         let mut next = catalog.with_definition_events(&self.definitions)?
             .with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())?;
         for (table, write) in &self.tables {
@@ -781,7 +781,7 @@ impl StagedWrite {
     }
 
     /// Whether applying this batch may change `catalog`'s oids, definitions or placements.
-    pub fn registers_tables(&self, catalog: &crate::table_catalog::TableCatalog) -> bool {
+    pub fn registers_tables(&self, catalog: &crate::catalog::TableCatalog) -> bool {
         !self.renewed.is_empty() || !self.definitions.is_empty()
             || self.tables.iter().any(|(table, write)| catalog.entry(table).is_none()
                 || (!write.placement().is_home() && catalog.placement(table) != write.placement()))

@@ -116,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/table_catalog/publication.rs"
+        "rust/crates/fold-persisted/src/catalog/publication.rs"
       ],
       "require": {
         "the publication decision checks its prospective horizon against the writer’s current bound": "check_bounds\\(record, self\\.compaction_horizon, self\\.last_restore\\)\\?;\\s*Ok\\(self\\.catalog\\.decide\\(at, record\\)\\)[\\s\\S]*?publication\\.horizon\\.is_some_and\\(\\|horizon\\| horizon > compaction_horizon\\)"

@@ -7,7 +7,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use rtdb_value::names::NodeId;
-use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, request_job};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};

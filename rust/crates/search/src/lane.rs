@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
         ArtefactBuilder, ArtefactDefinition, ArtefactJob, DerivedPublisher, StagedDerived,
     },
     io::read_page,
-    table_catalog::Decision,
+    catalog::Decision,
 };
 use rtdb_format::{
     derived::{BuildId, ReadPattern},

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/pages/pages/tables.rs"
+        "rust/crates/fold-persisted/src/catalog/pages/tables.rs"
       ],
       "require": {
         "image_complete compares versions against the root's frontier": "pub\\s+fn\\s+image_complete\\(\\&self,\\s*frontier:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.0\\.values\\(\\)\\.all\\(\\|slot\\|\\s*slot\\.scalars\\.last_write\\s*<=\\s*slot\\.scalars\\.flushed\\s*\\&\\&\\s*slot\\.scalars\\.flushed\\s*<=\\s*frontier\\)\\s*\\}"
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/pages/pages.rs"
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
         "the frontier defaults to the log position only where the two agree": "pub\\s+fn\\s+frontier\\(\\&self,\\s*through:\\s*Lsn\\)\\s*\\->\\s*Version\\s*\\{\\s*self\\.frontier\\.unwrap_or\\(Version\\(through\\.0\\)\\)\\s*\\}"

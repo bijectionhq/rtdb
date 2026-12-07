@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/pages/publish.rs"
+        "rust/crates/fold-persisted/src/catalog/publish.rs"
       ],
       "require": {
         "admitted_in reads the admission only for this catalog's own file and 0 for an inherited one": "pub\\s+fn\\s+admitted_in\\(\\&self,\\s+own:\\s+DatabaseId\\)\\s+\\->\\s+Version\\s+\\{\\s+if\\s+self\\.producer\\s+==\\s+own\\s+\\{\\s+self\\.admitted\\s+\\}\\s+else\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+\\}",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/pages/pages.rs"
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
         "the bounded catalog re-admits under its own and the giver root's database ids": "\\.readmit\\(at,\\s+self\\.root\\.database_id,\\s+\\&given,\\s+giver\\.root\\.database_id\\)\\?;"
@@ -34,7 +34,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a replayed merge skips a table already re-admitted": "catalog\\.readmit\\(at,\\s+table,\\s+\\&given\\.catalog\\)\\s+\\{\\s*Ok\\(next\\)\\s+=>\\s+next,\\s*Err\\(CatalogRefusal\\(crate::table_catalog::Decision::Empty\\s+\\|\\s+crate::table_catalog::Decision::AlreadyApplied\\)\\)\\s+=>\\s+continue,"
+        "a replayed merge skips a table already re-admitted": "catalog\\.readmit\\(at,\\s+table,\\s+\\&given\\.catalog\\)\\s+\\{\\s*Ok\\(next\\)\\s+=>\\s+next,\\s*Err\\(CatalogRefusal\\(crate::catalog::Decision::Empty\\s+\\|\\s+crate::catalog::Decision::AlreadyApplied\\)\\)\\s+=>\\s+continue,"
       }
     },
     {

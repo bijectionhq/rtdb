@@ -9,7 +9,7 @@ use futures::StreamExt;
 use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::EncodedEvent, batch::EventBatch, ipc::{ArrowFile, inspect_file_reserved}};
-use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
+use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::meta::RankedIndexDeclaration;
 use rtdb_query::{QueryContext};

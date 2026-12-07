@@ -8,11 +8,11 @@ use {
     rtdb_budget::kernel::{DatabaseId, ObjectRef},
 };
 
-use crate::inventory::{CatalogTrie, TrieCatalog};
+use crate::catalog::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
-use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
+use crate::catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use crate::live::LiveIndex;
-use crate::table_catalog::TableCatalog;
+use crate::catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{FoldMeta, FoldMetaLimits, RestoreRecord};
 
@@ -69,7 +69,7 @@ impl HeadState {
     /// §8): its catalog installed through this head's store, page cache and lineage keys, the fold metadata its top
     /// page records, and an empty live index whose flushed position is the root's version frontier. The shard's stream
     /// suffix above the root continues it.
-    pub async fn shard_root_head(&self, root: &crate::pages::ShardRoot) -> Result<Self> {
+    pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot) -> Result<Self> {
         let catalog = self.catalog.install_listed(root.root).await?;
         let meta = catalog.fold_meta::<FoldMeta>()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "A shard's root records no fold metadata"))?;
@@ -117,7 +117,7 @@ impl HeadState {
     }
 
     /// This head reading its files through `successors` for the reading database.
-    pub fn following(&self, successors: Arc<dyn crate::pages::Successors>) -> Self {
+    pub fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Self {
         Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }
     }
 
@@ -422,7 +422,7 @@ impl HeadState {
         for table in &tables {
             catalog = match catalog.readmit(at, table, &given.catalog) {
                 Ok(next) => next,
-                Err(CatalogRefusal(crate::table_catalog::Decision::Empty | crate::table_catalog::Decision::AlreadyApplied)) => continue,
+                Err(CatalogRefusal(crate::catalog::Decision::Empty | crate::catalog::Decision::AlreadyApplied)) => continue,
                 Err(CatalogRefusal(decision)) => return Err(Anomaly::fault("rtdb.shard/readmit",
                     format!("The catalog refused to re-admit a merged shard's files: {decision:?}"))),
             };
@@ -485,7 +485,7 @@ impl HeadState {
         let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
         let seed = self.snapshot.lineage_keys().stats_seed();
-        let mut delta = crate::table_catalog::TableMeta::default();
+        let mut delta = crate::catalog::TableMeta::default();
         let mut erased = false;
         for live in &tail {
             let (metadata, _reservation) = live.block_metadata(seed)?;
@@ -750,7 +750,7 @@ mod tests {
     struct Followed;
 
     #[async_trait::async_trait]
-    impl crate::pages::Successors for Followed {
+    impl crate::catalog::Successors for Followed {
         async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
             let mut followed = file.as_ref().clone();
             followed.metadata.as_mut().expect("a metadata object").name = followed.data.as_ref().and_then(|data| data.name.clone());
@@ -761,8 +761,8 @@ mod tests {
     /// Whether `head`'s view names a file of `docs` as published, past its successor.
     fn reads_unfollowed(head: &HeadState) -> bool {
         head.snapshot.trie_entries(&docs()).iter().any(|trie| match &trie.objects {
-            crate::inventory::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
-            crate::inventory::TrieObjects::Keyed => true,
+            crate::catalog::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
+            crate::catalog::TrieObjects::Keyed => true,
         })
     }
 
@@ -786,7 +786,7 @@ mod tests {
 
     #[tokio::test]
     async fn ordered_catalog_apply_returns_the_replay_noop() {
-        use crate::table_catalog::Decision;
+        use crate::catalog::Decision;
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
@@ -849,7 +849,7 @@ mod tests {
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
         let flushed = head.step(Version(4), &flush(docs(), 3, 10)).unwrap();
-        let (taints, _notice) = crate::pages::Taint::erased(Version(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
+        let (taints, _notice) = crate::catalog::Taint::erased(Version(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
         let erased = flushed.step(Version(5), &taints[0]).unwrap();
         (flushed, erased)
     }
@@ -963,7 +963,7 @@ mod tests {
         let drop = CatalogEvent::DropSketches(vec![rtdb_format::catalog::entry::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Version(1_000), &drop).unwrap();
         let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
-        assert_eq!(meta.sketches_dropped, Some(crate::table_catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
+        assert_eq!(meta.sketches_dropped, Some(crate::catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot.column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
     }
@@ -983,7 +983,7 @@ mod tests {
         let staged_oid = receiver.snapshot.table_catalog().entry(&docs()).unwrap().oid;
         assert!(receiver.catalog.table_catalog().entry(&docs()).is_none());
 
-        let (taints, _) = crate::pages::Taint::erased(Version(2), Timestamp(2), vec![(docs(), event(&docs(), 1).iid, 0)]);
+        let (taints, _) = crate::catalog::Taint::erased(Version(2), Timestamp(2), vec![(docs(), event(&docs(), 1).iid, 0)]);
         let giver_tainted = receiver.step(Version(2), &taints[0]).unwrap();
         let mut expected_census = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
         expected_census.advance(Timestamp(35_000)).unwrap();

@@ -234,7 +234,7 @@ mod tests {
     use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_budget::kernel::DatabaseId};
 
     use super::*;
-    use crate::pages::PageCache;
+    use crate::catalog::PageCache;
     use rtdb_fold_core::erasure::ErasedSubjects;
 
     fn head() -> HeadState {

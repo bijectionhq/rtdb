@@ -18,11 +18,11 @@ mod tests {
     /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
     async fn head_without_the_later_docs_file() -> (HeadState, DatabaseFiles) {
         use rtdb_columnar::object_keys::published_object_key;
-        use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache};
+        use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
         use rtdb_fold_persisted::live::IndexBatch;
         use rtdb_fold_persisted::meta::FoldMeta;
-        use rtdb_fold_persisted::table_catalog::TableCatalog;
+        use rtdb_fold_persisted::catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_blob::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;

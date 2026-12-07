@@ -21,9 +21,9 @@ use super::{
     shards::{ShardRoot, TopTail, WirePlace, WireShardRoot}, tables::{TableBody, TopTables},
 };
 use rtdb_format::log_record::shard::PlaceRange;
-use crate::pages::NoSuccessors;
+use crate::catalog::NoSuccessors;
 use crate::root_metadata::RootMetadata;
-use crate::table_catalog::{TableCatalog, TableMeta};
+use crate::catalog::{TableCatalog, TableMeta};
 
 /// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
 #[derive(Clone, Debug, Default)]

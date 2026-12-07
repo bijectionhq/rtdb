@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex};
 use rtdb_format::PublishRecord;
 use rtdb_unit_store::layout::CURRENT_STORAGE_VERSION;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
-use rtdb_fold_persisted::pages::{BoundedCatalog, root_name};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, root_name};
 use rtdb_fold_persisted::live::LiveIndex;
-use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
@@ -87,7 +87,7 @@ impl DomainStorage {
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await? { return Ok(None); }
-        let name = root_name(rtdb_fold_persisted::pages::database_id(db_id), rtdb_value::coord::Lsn(root.through));
+        let name = root_name(rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(root.through));
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, Arc::clone(self.page_cache())).await {
             Ok(catalog) => {

@@ -4,14 +4,14 @@ use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
 use rtdb_unit_store::collection::{CollectionRecords, EraseUploads, RegisteredRoot, UploadTag};
-use rtdb_fold_persisted::pages::root_ref;
+use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::crypt::lineage::{self, lineage};
 use rtdb_format::log::proto::publication;
 use rtdb_columnar::object_keys::published_object_key;
-use rtdb_fold_persisted::inventory::CatalogTrie;
-use rtdb_fold_persisted::pages::{BoundedCatalog, NoSuccessors};
+use rtdb_fold_persisted::catalog::CatalogTrie;
+use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erasure::{ErasedSubjects, predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_blob::key::ObjectKey;
@@ -61,7 +61,7 @@ impl Erased<'_> {
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in self.subjects.tables.keys() {
-            let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::pages::database_id(self.issuer), position: Version(self.position) };
+            let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::catalog::database_id(self.issuer), position: Version(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
