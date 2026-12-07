@@ -601,7 +601,7 @@ class ShellTests(unittest.TestCase):
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed)?;\n        let (head, reads) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
-        took = "            self.next = next(stream.own_lsn(grant.version)?)?;\n        }\n        Ok(())"
+        took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              "(witnessed_lo < start)", "(witnessed_lo <= start)"),
@@ -1166,26 +1166,37 @@ class ShellTests(unittest.TestCase):
     def test_the_home_grant_is_todays_reservation(self):
         shell = "funded-clock-range"
         for law, original, replacement in (
+            ("an aligned grant starts at the larger of the version above the last taken and the next log position's version",
+             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?).max(stream.version(after.next_lsn)?);",
+             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?);"),
+            ("a framed request takes the next version for its terminal and a single one takes none",
+             "Slots::One => None,", "Slots::One => Some(Version(version.0.checked_add(1).ok_or_else(exhausted)?)),"),
+            ("a grant's floor is the maximum floor of its batch",
+             ".map(|request| request.floor).max()", ".map(|request| request.floor).next()"),
+            ("the sequencer grants time after the database-wide predecessor at its batch's maximum floor",
+             "observed_at(request.time, floor.0)", "request.time"),
             ("a grant's frame carries its versions and its time",
-             "rtdb_tx::transact::frame::Frame::at(self.version).granted(self.time)",
-             "rtdb_tx::transact::frame::Frame::at(self.version)"),
+             "Frame::at(self.version).granted(self.time)",
+             "Frame::at(self.version)"),
             ("resuming sets the last version",
-             "self.last_version = last;",
+             "self.last = last;",
              "let _ = last;"),
+            ("taking a grant raises the last version to the grant's last",
+             "self.last = self.last.max(last);", "self.last = last;"),
             ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
-             "if version <= self.last_version {",
-             "if version < self.last_version {"),
+             "if version <= self.sequencer.last() {",
+             "if version < self.sequencer.last() {"),
             ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
              "time: self.pipeline.assign_witnessed_time(witnessed),",
              "time: Ok(witnessed.upper()),"),
             ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
              "if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }",
              "self.durable.head().cut()"),
-            ("an appended decision takes its grant at the next log position and moves past its version",
-             "self.last_version = self.last_version.max(grant.version);",
-             "self.last_version = grant.version;"),
-            ("an appended decision takes its grant at the next log position and moves past its version",
-             "self.next = next(stream.own_lsn(grant.version)?)?;",
+            ("an appended decision takes its grant at the next log position and moves past its last",
+             "self.sequencer.took(grant.last());",
+             "self.sequencer.took(grant.version);"),
+            ("an appended decision takes its grant at the next log position and moves past its last",
+             "self.next = next(stream.own_lsn(grant.last())?)?;",
              "self.next = next(self.next)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

@@ -15,14 +15,36 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/sequencer.rs"
+      ],
+      "require": {
+        "the sequencer grants time after the database-wide predecessor at its batch's maximum floor": "let\\s+time\\s+=\\s+system_time::assign\\(request\\.lead,\\s+previous\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+observed_at\\(request\\.time,\\s+floor\\.0\\)\\)\\.map\\(Timestamp\\);\\s+if\\s+let\\s+Ok\\(time\\)\\s+=\\s+time\\s+\\{\\s+previous\\s+=\\s+Some\\(time\\);\\s+\\}",
+        "a grant's floor is the maximum floor of its batch": "let\\s+Some\\(floor\\)\\s+=\\s+batch\\.iter\\(\\)\\.map\\(\\|request\\|\\s+request\\.floor\\)\\.max\\(\\)",
+        "an aligned grant starts at the larger of the version above the last taken and the next log position's version": "let\\s+mut\\s+version\\s+=\\s+Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);\\s+let\\s+mut\\s+lsn\\s+=\\s+after\\.next_lsn;\\s+let\\s+mut\\s+previous\\s+=\\s+after\\.time;",
+        "an aligned grant checks every version against its record's log position": "if\\s+let\\s+Line::Aligned\\s+=\\s+line\\s+\\{\\s+stream\\.check_aligned\\(lsn,\\s+version\\)\\?;\\s+\\}",
+        "a framed request takes the next version for its terminal and a single one takes none": "let\\s+terminal\\s+=\\s+match\\s+request\\.slots\\s+\\{\\s+Slots::One\\s+=>\\s+None,\\s+Slots::Framed\\s+=>\\s+Some\\(Version\\(version\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\),\\s+\\};\\s+let\\s+last\\s+=\\s+terminal\\.unwrap_or\\(version\\);",
+        "a batch's versions and log positions advance together by each request's slots": "if\\s+index\\s+\\+\\s+1\\s+<\\s+batch\\.len\\(\\)\\s+\\{\\s+let\\s+taken\\s+=\\s+request\\.slots\\.count\\(\\);\\s+version\\s+=\\s+Version\\(version\\.0\\.checked_add\\(taken\\)\\.ok_or_else\\(exhausted\\)\\?\\);\\s+lsn\\s+=\\s+Lsn\\(lsn\\.0\\.checked_add\\(taken\\)\\.ok_or_else\\(exhausted\\)\\?\\);\\s+\\}",
+        "a request takes one version, or two with its terminal": "fn\\s+count\\(self\\)\\s+->\\s+u64\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::One\\s+=>\\s+1,\\s+Self::Framed\\s+=>\\s+2,\\s+\\}\\s+\\}",
+        "every production ask takes the observed time at its floor with no lead": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+lead:\\s+None,\\s+slots:\\s+Slots::of\\(terminal\\)\\s+\\}",
+        "a transaction with a terminal takes the framed slots": "if\\s+terminal\\s+\\{\\s+Self::Framed\\s+\\}\\s+else\\s+\\{\\s+Self::One\\s+\\}",
+        "a grant's observation is replaced by its batch's floor": "TimeReq::Observed\\(_\\)\\s+=>\\s+TimeReq::Observed\\(floor\\),\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+observed:\\s+floor\\s+\\},\\s+TimeReq::Explicit\\s+\\{\\s+requested,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Explicit\\s+\\{\\s+requested,\\s+observed:\\s+floor\\s+\\},",
+        "the owner of every global record has no ceiling": "Self::Owner\\s+\\|\\s+Self::Shard\\s+\\{\\s+uncommitted:\\s+None\\s+\\}\\s+=>\\s+None,",
+        "a grant's last version is its terminal's, else its own": "pub\\(super\\)\\s+fn\\s+last\\(self\\)\\s+->\\s+Version\\s+\\{\\s+self\\.terminal\\.unwrap_or\\(self\\.version\\)\\s+\\}",
+        "a grant's frame carries its versions and its time": "Frame::at\\(self\\.version\\)\\.granted\\(self\\.time\\)",
+        "taking a grant raises the last version to the grant's last": "pub\\(super\\)\\s+fn\\s+took\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+self\\.last\\.max\\(last\\);\\s+\\}",
+        "resuming sets the last version": "pub\\(super\\)\\s+fn\\s+resume\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+last;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "a grant's frame carries its versions and its time": "impl\\s+WriteGrant\\s+\\{\\s+pub\\(super\\)\\s+fn\\s+frame\\(self\\)\\s+->\\s+rtdb_tx::transact::frame::Frame\\s+\\{\\s+rtdb_tx::transact::frame::Frame::at\\(self\\.version\\)\\.granted\\(self\\.time\\)\\s+\\}\\s+\\}",
+        "the home writer's grant follows its pipeline's applied predecessor": "let\\s+predecessor\\s+=\\s+self\\.pipeline\\.predecessor\\(\\);\\s+let\\s+after\\s+=\\s+Predecessor\\s+\\{\\s+next_lsn:\\s+self\\.next,\\s+time:\\s+\\(predecessor\\.basis\\.position\\(\\)\\s+>\\s+0\\)\\.then_some\\(predecessor\\.system_time\\),\\s+\\};",
+        "the home writer grants one request at the owner's gate": "self\\.sequencer\\.grant\\(stream,\\s+after,\\s+GlobalGate::Owner,\\s+&\\[request\\]\\)\\?\\.pop\\(\\)",
         "a record that is not a decision takes the next log position": "fn\\s+reserve\\(&mut\\s+self\\)\\s+->\\s+Result<Lsn>\\s+\\{\\s+let\\s+at\\s+=\\s+self\\.next;\\s+self\\.next\\s+=\\s+next\\(at\\)\\?;\\s+Ok\\(at\\)\\s+\\}",
-        "resuming sets the last version": "fn\\s+resume\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last_version\\s+=\\s+last;\\s+\\}",
-        "a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor": "fn\\s+grant_witnessed\\(&self,\\s+stream:\\s+FrameCoordinates,\\s+witnessed:\\s+&rtdb_log::Witnessed\\)\\s+->\\s+Result<WriteGrant>\\s+\\{\\s+let\\s+version\\s+=\\s+stream\\.version\\(self\\.next\\)\\?;\\s+if\\s+version\\s+<=\\s+self\\.last_version\\s+\\{[\\s\\S]*?Ok\\(WriteGrant\\s+\\{\\s+version,\\s+time:\\s+self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s+\\}\\)",
-        "an appended decision takes its grant at the next log position and moves past its version": "if\\s+\\*position\\s+!=\\s+grant\\.version\\.0\\s+\\{[\\s\\S]*?stream\\.check_aligned\\(self\\.next,\\s+grant\\.version\\)\\?;\\s+self\\.last_version\\s+=\\s+self\\.last_version\\.max\\(grant\\.version\\);\\s+self\\.next\\s+=\\s+next\\(stream\\.own_lsn\\(grant\\.version\\)\\?\\)\\?;"
+        "a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor": "fn\\s+grant_witnessed\\(&self,\\s+stream:\\s+FrameCoordinates,\\s+witnessed:\\s+&rtdb_log::Witnessed\\)\\s+->\\s+Result<Grant>\\s+\\{\\s+let\\s+version\\s+=\\s+stream\\.version\\(self\\.next\\)\\?;\\s+if\\s+version\\s+<=\\s+self\\.sequencer\\.last\\(\\)\\s+\\{[\\s\\S]*?Ok\\(Grant\\s+\\{\\s+version,\\s+terminal:\\s+None,\\s+time:\\s+self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s+shard:",
+        "an appended decision takes its grant at the next log position and moves past its last": "if\\s+\\*position\\s+!=\\s+grant\\.version\\.0\\s+\\{[\\s\\S]*?stream\\.check_aligned\\(self\\.next,\\s+grant\\.version\\)\\?;\\s+self\\.sequencer\\.took\\(grant\\.last\\(\\)\\);\\s+self\\.next\\s+=\\s+next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\?;"
       }
     },
     {
@@ -81,10 +103,10 @@
       ],
       "require": {
         "a decision is decided at its grant's frame and then takes the grant": "\\|pipeline,\\s+reads\\|\\s+decide\\(pipeline,\\s+grant\\.frame\\(\\),\\s+reads\\)\\)\\.await\\?;\\s+writer\\.took\\(stream,\\s+grant,\\s+&decision\\)\\?;",
-        "a reload resumes the writer at the head's version": "writer\\.next\\s+=\\s+next\\(head\\)\\?;\\s+writer\\.resume\\(stream\\.version\\(head\\)\\?\\);",
-        "a replay resumes the writer above the decided versions and the next log position above both": "let\\s+decided\\s+=\\s+Version\\(writer\\.pipeline\\.decided_through\\(\\)\\)\\.max\\(stream\\.version\\(head\\)\\?\\);\\s+writer\\.resume\\(decided\\);\\s+writer\\.next\\s+=\\s+next\\(head\\)\\?\\.max\\(next\\(stream\\.own_lsn\\(decided\\)\\?\\)\\?\\);",
-        "a write recovery resumes the writer above the decided versions and the next log position above both": "let\\s+decided\\s+=\\s+Version\\(writer\\.pipeline\\.decided_through\\(\\)\\)\\.max\\(stream\\.version\\(acknowledged\\)\\.ok\\(\\)\\?\\);\\s+let\\s+next_lsn\\s+=\\s+next\\(acknowledged\\)\\.ok\\(\\)\\?\\.max\\(next\\(stream\\.own_lsn\\(decided\\)\\.ok\\(\\)\\?\\)\\.ok\\(\\)\\?\\);\\s+writer\\.resume\\(decided\\);\\s+writer\\.next\\s+=\\s+next_lsn;",
-        "an installed writer starts at the head's version": "let\\s+last_version\\s+=\\s+state\\.stream\\.version\\(state\\.head\\)\\?;\\s+let\\s+next\\s+=\\s+next\\(state\\.head\\)\\?;"
+        "a reload resumes the sequencer at the head's version": "writer\\.next\\s+=\\s+next\\(head\\)\\?;\\s+writer\\.sequencer\\.resume\\(stream\\.version\\(head\\)\\?\\);",
+        "a replay resumes the sequencer above the decided versions and the next log position above both": "let\\s+decided\\s+=\\s+Version\\(writer\\.pipeline\\.decided_through\\(\\)\\)\\.max\\(stream\\.version\\(head\\)\\?\\);\\s+writer\\.sequencer\\.resume\\(decided\\);\\s+writer\\.next\\s+=\\s+next\\(head\\)\\?\\.max\\(next\\(stream\\.own_lsn\\(decided\\)\\?\\)\\?\\);",
+        "a write recovery resumes the sequencer above the decided versions and the next log position above both": "let\\s+decided\\s+=\\s+Version\\(writer\\.pipeline\\.decided_through\\(\\)\\)\\.max\\(stream\\.version\\(acknowledged\\)\\.ok\\(\\)\\?\\);\\s+let\\s+next_lsn\\s+=\\s+next\\(acknowledged\\)\\.ok\\(\\)\\?\\.max\\(next\\(stream\\.own_lsn\\(decided\\)\\.ok\\(\\)\\?\\)\\.ok\\(\\)\\?\\);\\s+writer\\.sequencer\\.resume\\(decided\\);\\s+writer\\.next\\s+=\\s+next_lsn;",
+        "an installed writer's sequencer starts at the head's version": "let\\s+sequencer\\s+=\\s+Sequencer::home\\(writer_epoch\\.epoch,\\s+state\\.stream\\.version\\(state\\.head\\)\\?\\);\\s+let\\s+next\\s+=\\s+next\\(state\\.head\\)\\?;"
       }
     },
     {

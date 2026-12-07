@@ -2009,3 +2009,27 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: Replace the retired Store judge areas (`store_append_judge`, `store_append_application`, `retained_store_watch`, `replayed_store_row`, `hosted_store_read_clock`, `hosted_transaction_evidence`, deleted in `f8392ecb2a`, `cfe4648e61`, and `3006f24173`) with a Verus proof over the passive `SubmitJudge` covering: witnessed-clock time assignment via `rtdb_tx::time::assign`; `within: Option<HistoryWindow>` refusal (`Outside(Early | Late)`) before guard evaluation with no alternative selection; `Guard::{Unchanged, Absent}` evaluation against one predecessor and retired-evidence refusal when `Unchanged.since` is below the retention floor; and one receipt rule (`Applied | Refused(kind)`) under `(principal, retry_key)`.
 - maps-to: Pass A `RECONCILED.md` §5, §7 (`I13-54`), §8 (P); `dev/doc/ordered-bytes-store.adoc`.
 - mutation-controls: let `Outside` fall through to an alternative arm; skip the `since < floor` retired-evidence check; allow an inverted `HistoryWindow::Between`; assign time from a caller field instead of `rtdb_tx::time::assign`.
+
+## SHARD-v1 restore: update `RTDB/Writer/Sequencer.lean` header comment (`ec352c5cfc` restored)
+
+- status: todo
+- files: `verification/rtdb/RTDB/Writer/Sequencer.lean`
+- obligation: Revert the doc-comment edit from `ec352c5cfc` now that `rust/crates/writer/src/multi/sequencer.rs`, `Speculation::grant`, and `Speculation.sequencer` are restored (owner ruling 2026-12-07 21:12, "(a) Keep SHARD-v1"). Exact find/replace in `verification/rtdb/RTDB/Writer/Sequencer.lean`:
+  - Find:
+    ```text
+    - `writer/src/multi.rs`: `Speculation::{reserve, grant_witnessed, took, resume}` and `WriteGrant::frame` (the SHARD-v1
+      multi-shard sequencer was retired in Pass E item 6/8); `resolve_at_next` (`writer/src/multi/writer.rs`)
+      decides at `WriteGrant::frame` and then takes the grant.
+    - `writer/src/multi/writer.rs`: the `Speculation::resume` of `decide_terminal`'s `Refuse`, of `recover_writer`'s reload
+      and replay resume, of `begin_write_recovery`, and `install_writer`'s `last_version` initialisation.
+    ```
+  - Replace:
+    ```text
+    - `writer/src/multi/sequencer.rs`: `Sequencer::{grant, grant_on, took, resume}`, `Grant::{frame, last}`,
+      `GrantRequest::observed`, `Slots::{of, count}`, `observed_at` and `GlobalGate::ceiling`.
+    - `writer/src/multi.rs`: `Speculation::{reserve, grant, grant_witnessed, took}`; `resolve_at_next` (`writer/src/multi/writer.rs`)
+      decides at `Grant::frame` and then takes the grant.
+    - `writer/src/multi/writer.rs`: the `Sequencer::resume` of `recover_writer`'s reload and replay resume,
+      of `begin_write_recovery`, and `install_writer`'s `Sequencer::home`.
+    ```
+- maps-to: `verification/rtdb/shells/funded-clock-range.json`, `verification/rtdb/SHELL-LAWS.md`.

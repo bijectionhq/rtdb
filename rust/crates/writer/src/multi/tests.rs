@@ -4221,7 +4221,7 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     let spec = db.write_state.writer.as_mut().expect("installed writer");
     let witnessed = spec.keeper_time.bounded().await.unwrap();
     let before_next = spec.next;
-    let before_last = spec.last_version;
+    let before_last = spec.sequencer.last();
 
     let grant = spec.grant_witnessed(stream, &witnessed).unwrap();
     assert_eq!(grant.version, stream.version(before_next).unwrap());
@@ -4229,17 +4229,17 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
 
     spec.took(stream, grant, &rtdb_tx::transact::frame::Decision::NotYet { retry_after: Duration::from_millis(10) }).unwrap();
     assert_eq!(spec.next, before_next);
-    assert_eq!(spec.last_version, before_last);
+    assert_eq!(spec.sequencer.last(), before_last);
 
     spec.took(
         stream,
         grant,
         &rtdb_tx::transact::frame::Decision::Append { position: grant.version.0, record: bytes::Bytes::new() },
     ).unwrap();
-    assert_eq!(spec.last_version, grant.version);
+    assert_eq!(spec.sequencer.last(), grant.version);
     assert_eq!(spec.next, Lsn(before_next.0 + 1));
 
-    spec.resume(grant.version);
+    spec.sequencer.resume(grant.version);
     spec.next = before_next;
     let err = spec.grant_witnessed(stream, &witnessed).unwrap_err();
     assert_eq!(err.code, "rtdb/transaction-order");
