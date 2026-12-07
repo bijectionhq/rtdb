@@ -527,6 +527,44 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_standing_ends_only_by_end_and_keeps_a_suspension_under_its_cas(self):
+        shell = "standing"
+        ended = ("let Self::Live { service, quarantine } = self else {\n"
+                 "            let Self::Ended(decision) = self else { unreachable!() };\n"
+                 "            return Err(StandingRefusal::Ended(decision.clone()));\n        };")
+        erase_cas = "\n                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {"
+        moved = "cut: SuspensionCut { head_version: next_head_version, ..*cut },\n                            verified_through"
+        release = ("        let tenancy = self.residency.tenancy(db);\n        tenancy.swap_state(TenancyState::Released);\n"
+                   "        self.residency.prune_if_released(db);\n\n        match outcome")
+        for law, original, replacement in (
+            ("an ended standing refuses every event with its decision before any event is read", ended,
+             "let (service, quarantine) = match self {\n            Self::Live { service, quarantine } => (service, quarantine),\n"
+             "            Self::Ended(_) => (&Service::Serving { retired_through: 0 }, &None),\n        };"),
+            ("a quarantine blocks a terminal seal",
+             "if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. })",
+             "if false && matches!(decision, TerminalDecision::Sealed { .. })"),
+            ("an erase while suspended is admitted only at the expected head and version, else returns the current head, version and identity",
+             erase_cas, "\n                    if expected_head.position != cut.head_position {"),
+            ("a floor raise or pool move keeps the suspension identity and the parked position and advances the version",
+             moved, moved.replace("head_version: next_head_version", "head_position: next_head_version")),
+            ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
+             "if quarantine.is_some() {", "if false {"),
+            ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
+             ".max(retire_through).max(identity.writer_epoch)", ".max(retire_through)"),
+            ("a resume completes only with a writer epoch above the retired ones",
+             "if successor_epoch <= *retired_through {", "if successor_epoch < *retired_through {"),
+            ("a quarantine is kept by every event but its clearance",
+             "quarantine: Some(quarantine.unwrap_or(mark)),", "quarantine: None,"),
+            ("only a suspended service holds no idle seat",
+             "matches!(self, Self::Suspended { .. })", "false"),
+            ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
+             release, release.replace("        tenancy.swap_state(TenancyState::Released);\n", "")),
+            ("a resume steps with the caller's expected head",
+             ".step(StandingEvent::BeginResume { expected_head, retire_through: version })",
+             ".step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: lsn, version }, retire_through: version })"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"

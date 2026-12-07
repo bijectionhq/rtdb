@@ -1,0 +1,432 @@
+import Std
+
+set_option linter.unusedSimpArgs false
+set_option linter.unusedVariables false
+
+/-!
+Pass C1: `Standing::step`, the per-database seal-gating state in the head annex (Pass C §3.1, §5; DEVIATIONS.md
+Amendment 8).
+
+Production correspondence (`shells/standing.json`):
+- `rust/crates/cell/src/standing.rs`: `Standing`, `Service`, `StandingEvent`, `StandingRefusal`, `Standing::step`
+  (`step`, `liveStep`) and `Service::requires_idle_parked`.
+- `rust/crates/cell/src/lifecycle/acts.rs`: `LifecycleActs::suspend` (`BeginSuspend` then `CompleteSuspend`, sealed
+  by a park, then the tenancy released) and `LifecycleActs::resume` (`BeginResume` with the caller's `expected_head`).
+
+`StandingRefusal::Ended` is reachable only from an ended standing, so a live step's refusals are modelled by their own
+type, `LiveRefusal`, and `step` lifts them. `StandingEvent::End` is `Event.finish`. Digests and identities are
+naturals; a `SuspensionCut`'s time and frame digest are not read by `step` and are left out.
+-/
+
+namespace RTDB.Cell.Standing
+
+structure SuspensionId where
+  database : Nat
+  writerEpoch : Nat
+  retryKey : Nat
+  deriving DecidableEq
+
+/-- `SuspensionCut`, as `step` reads it. -/
+structure Cut where
+  position : Nat
+  version : Nat
+  deriving DecidableEq
+
+/-- `ExpectedHead`. -/
+structure Expected where
+  position : Nat
+  version : Nat
+  deriving DecidableEq
+
+inductive Service where
+  | serving (retiredThrough : Nat)
+  | suspending (identity : SuspensionId) (cut : Cut) (retiredThrough : Nat)
+  | suspended (identity : SuspensionId) (cut : Cut) (verifiedThrough : Nat) (nonEraseAt : Option Nat)
+      (retiredThrough : Nat)
+  | resuming (identity : SuspensionId) (retiredThrough : Nat)
+  deriving DecidableEq
+
+structure Quarantine where
+  evidence : Nat
+  verifiedThrough : Option Nat
+  deriving DecidableEq
+
+inductive Decision where
+  | dropped (endPosition : Nat)
+  | sealed (endPosition : Nat)
+  | moved (endPosition : Nat)
+  | lost (endPosition : Nat)
+  deriving DecidableEq
+
+def Decision.isSealed : Decision → Bool
+  | .sealed _ => true
+  | _ => false
+
+inductive Standing where
+  | live (service : Service) (quarantine : Option Quarantine)
+  | ended (decision : Decision)
+  deriving DecidableEq
+
+inductive Event where
+  | beginSuspend (identity : SuspensionId) (cut : Cut)
+  | completeSuspend (identity : SuspensionId) (cut : Cut)
+  | eraseWhileSuspended (expected : Expected) (nextCut : Cut) (nonEraseAt : Option Nat)
+  | raiseFloor (nextVersion : Nat)
+  | poolMove (nextVersion : Nat)
+  | beginResume (expected : Expected) (retireThrough : Nat)
+  | completeResume (successorEpoch : Nat)
+  | recordQuarantine (mark : Quarantine)
+  | verifyQuarantine (verifiedThrough : Nat)
+  | clearQuarantine
+  | finish (decision : Decision)
+
+/-- The events that move a parked head while suspended (Amendment 8). -/
+def Event.movesParkedHead : Event → Bool
+  | .eraseWhileSuspended _ _ _ => true
+  | .raiseFloor _ => true
+  | .poolMove _ => true
+  | _ => false
+
+/-- `StandingRefusal` without `Ended`. -/
+inductive LiveRefusal where
+  | quarantined
+  | invalidState
+  | headMismatch (currentHead currentVersion : Nat) (identity : SuspensionId)
+  | nonEraseObserved (position : Nat)
+  | epochRetired (retiredThrough attempted : Nat)
+  deriving DecidableEq
+
+inductive Refusal where
+  | ended (decision : Decision)
+  | live (refusal : LiveRefusal)
+  deriving DecidableEq
+
+inductive LiveOutcome where
+  | ok (next : Standing)
+  | refused (refusal : LiveRefusal)
+  deriving DecidableEq
+
+inductive Outcome where
+  | ok (next : Standing)
+  | refused (refusal : Refusal)
+  deriving DecidableEq
+
+def LiveOutcome.lift : LiveOutcome → Outcome
+  | .ok next => .ok next
+  | .refused refusal => .refused (.live refusal)
+
+def LiveOutcome.accepted : LiveOutcome → Bool
+  | .ok _ => true
+  | .refused _ => false
+
+def Service.identity : Service → Option SuspensionId
+  | .serving _ => none
+  | .suspending identity _ _ => some identity
+  | .suspended identity _ _ _ _ => some identity
+  | .resuming identity _ => some identity
+
+/-- `Service::requires_idle_parked`: no idle seat or writer may be held. -/
+def Service.requiresIdleParked : Service → Bool
+  | .suspended _ _ _ _ _ => true
+  | _ => false
+
+/-- A floor raise or pool move: the head version advances, the identity and the cut's position stay. -/
+def moveVersion : Service → Nat → Service
+  | .serving retired, _ => .serving retired
+  | .suspending identity cut retired, v => .suspending identity { cut with version := v } retired
+  | .suspended identity cut verified nonErase retired, v =>
+    .suspended identity { cut with version := v } verified nonErase retired
+  | .resuming identity retired, _ => .resuming identity retired
+
+def mergeNonErase : Option Nat → Option Nat → Option Nat
+  | some a, some b => some (min a b)
+  | some a, none => some a
+  | none, b => b
+
+/-- The `expected_head` CAS fails. -/
+def mismatched (expected : Expected) (cut : Cut) : Prop :=
+  expected.position ≠ cut.position ∨ expected.version ≠ cut.version
+
+instance (expected : Expected) (cut : Cut) : Decidable (mismatched expected cut) := by
+  unfold mismatched
+  exact inferInstance
+
+/-- `Standing::step` on `Standing::Live { service, quarantine }`. -/
+def liveStep (service : Service) (quarantine : Option Quarantine) : Event → LiveOutcome
+  | .beginSuspend identity cut =>
+    match service with
+    | .serving retired => .ok (.live (.suspending identity cut retired) quarantine)
+    | .suspending existing c retired =>
+      if existing = identity then .ok (.live (.suspending existing c retired) quarantine) else .refused .invalidState
+    | _ => .refused .invalidState
+  | .completeSuspend identity cut =>
+    match service with
+    | .suspending existing _ retired =>
+      if existing = identity then .ok (.live (.suspended identity cut cut.position none retired) quarantine)
+      else .refused .invalidState
+    | .suspended existing c verified nonErase retired =>
+      if existing = identity then .ok (.live (.suspended existing c verified nonErase retired) quarantine)
+      else .refused .invalidState
+    | _ => .refused .invalidState
+  | .eraseWhileSuspended expected nextCut nonEraseAt =>
+    match service with
+    | .suspended identity cut verified nonErase retired =>
+      if mismatched expected cut then .refused (.headMismatch cut.position cut.version identity)
+      else .ok (.live (.suspended identity nextCut (max verified nextCut.position)
+        (mergeNonErase nonErase nonEraseAt) retired) quarantine)
+    | _ => .refused .invalidState
+  | .raiseFloor v => .ok (.live (moveVersion service v) quarantine)
+  | .poolMove v => .ok (.live (moveVersion service v) quarantine)
+  | .beginResume expected retireThrough =>
+    match quarantine with
+    | some _ => .refused .quarantined
+    | none =>
+      match service with
+      | .suspended identity cut _ nonErase retired =>
+        match nonErase with
+        | some p => .refused (.nonEraseObserved p)
+        | none =>
+          if mismatched expected cut then .refused (.headMismatch cut.position cut.version identity)
+          else .ok (.live (.resuming identity (max (max retired retireThrough) identity.writerEpoch)) none)
+      | .resuming identity retired => .ok (.live (.resuming identity retired) none)
+      | _ => .refused .invalidState
+  | .completeResume successor =>
+    match service with
+    | .resuming _ retired =>
+      if successor ≤ retired then .refused (.epochRetired retired successor)
+      else .ok (.live (.serving retired) quarantine)
+    | .serving retired => if retired < successor then .ok (.live (.serving retired) quarantine) else .refused .invalidState
+    | _ => .refused .invalidState
+  | .recordQuarantine mark => .ok (.live service (some (quarantine.getD mark)))
+  | .verifyQuarantine verifiedThrough =>
+    match quarantine with
+    | some existing =>
+      .ok (.live service (some { evidence := existing.evidence,
+        verifiedThrough := some (match existing.verifiedThrough with
+          | none => verifiedThrough
+          | some v => max v verifiedThrough) }))
+    | none => .refused .invalidState
+  | .clearQuarantine => .ok (.live service none)
+  | .finish decision =>
+    if quarantine.isSome && decision.isSealed then .refused .quarantined else .ok (.ended decision)
+
+/-- `Standing::step`. -/
+def step : Standing → Event → Outcome
+  | .ended decision, _ => .refused (.ended decision)
+  | .live service quarantine, event => (liveStep service quarantine event).lift
+
+/-! ## Laws -/
+
+/-- `Ended` is terminal: every event is refused with the ended decision. -/
+theorem an_ended_standing_refuses_every_event (decision : Decision) (event : Event) :
+    step (.ended decision) event = .refused (.ended decision) := rfl
+
+/-- `step` is total over `Live`: every event is answered by a live outcome, never by the ended refusal. -/
+theorem a_live_standing_answers_every_event_by_its_live_step (service : Service) (quarantine : Option Quarantine)
+    (event : Event) (decision : Decision) :
+    step (.live service quarantine) event = (liveStep service quarantine event).lift ∧
+      step (.live service quarantine) event ≠ .refused (.ended decision) := by
+  refine ⟨rfl, ?_⟩
+  cases h : liveStep service quarantine event <;> simp [step, h, LiveOutcome.lift]
+
+/-- Only an `End` seal ends a live standing, and with its own decision. -/
+theorem only_an_end_seal_ends (service : Service) (quarantine : Option Quarantine) (event : Event)
+    (decision : Decision) (h : liveStep service quarantine event = .ok (.ended decision)) :
+    event = .finish decision := by
+  cases event <;> cases service <;> simp only [liveStep, moveVersion] at h <;> (repeat' split at h) <;>
+    (try cases h) <;> rfl
+
+/-- A quarantine blocks a terminal seal. -/
+theorem a_quarantine_blocks_a_terminal_seal (service : Service) (mark : Quarantine) (decision : Decision)
+    (sealing : decision.isSealed = true) :
+    liveStep service (some mark) (.finish decision) = .refused .quarantined := by
+  simp [liveStep, sealing]
+
+/-- A quarantine blocks a resume. -/
+theorem a_quarantine_blocks_a_resume (service : Service) (mark : Quarantine) (expected : Expected)
+    (retireThrough : Nat) : liveStep service (some mark) (.beginResume expected retireThrough) = .refused .quarantined := by
+  simp [liveStep]
+
+/-- Only an operator clearance lifts a quarantine. -/
+theorem only_a_clearance_lifts_a_quarantine (service service' : Service) (mark : Quarantine) (event : Event)
+    (h : liveStep service (some mark) event = .ok (.live service' none)) : event = .clearQuarantine := by
+  cases event <;> cases service <;> simp only [liveStep, moveVersion] at h <;> (repeat' split at h) <;>
+    (try cases h) <;> rfl
+
+/-- Suspending then completing the suspension of a serving database parks it, holding no idle seat. -/
+theorem a_suspension_parks_a_serving_database (retired : Nat) (quarantine : Option Quarantine)
+    (identity : SuspensionId) (cut : Cut) :
+    liveStep (.serving retired) quarantine (.beginSuspend identity cut) =
+        .ok (.live (.suspending identity cut retired) quarantine) ∧
+      liveStep (.suspending identity cut retired) quarantine (.completeSuspend identity cut) =
+        .ok (.live (.suspended identity cut cut.position none retired) quarantine) ∧
+      (Service.suspended identity cut cut.position none retired).requiresIdleParked = true := by
+  simp [liveStep, Service.requiresIdleParked]
+
+/-- Only a suspended service requires the database to hold no idle seat or writer. -/
+theorem only_a_suspended_service_is_idle_parked (service : Service) (h : service.requiresIdleParked = true) :
+    ∃ identity cut verified nonErase retired, service = .suspended identity cut verified nonErase retired := by
+  cases service with
+  | suspended identity cut verified nonErase retired => exact ⟨identity, cut, verified, nonErase, retired, rfl⟩
+  | serving _ => simp [Service.requiresIdleParked] at h
+  | suspending _ _ _ => simp [Service.requiresIdleParked] at h
+  | resuming _ _ => simp [Service.requiresIdleParked] at h
+
+/-- A suspension keeps its identity through every admitted event while suspended. -/
+theorem a_suspension_keeps_its_identity (identity : SuspensionId) (cut : Cut) (verified : Nat)
+    (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (event : Event) (service' : Service)
+    (quarantine' : Option Quarantine)
+    (h : liveStep (.suspended identity cut verified nonErase retired) quarantine event =
+      .ok (.live service' quarantine')) :
+    service'.identity = some identity := by
+  cases event <;> simp only [liveStep, moveVersion] at h <;> (repeat' split at h) <;> (try cases h) <;>
+    simp [Service.identity]
+
+/-- While suspended, the parked head moves only by an ordered erase, a restorable-floor raise or a pool move. -/
+theorem a_parked_head_moves_only_by_erase_floor_raise_or_pool_move (identity : SuspensionId) (cut : Cut)
+    (verified : Nat) (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (event : Event)
+    (identity' : SuspensionId) (cut' : Cut) (verified' : Nat) (nonErase' : Option Nat) (retired' : Nat)
+    (quarantine' : Option Quarantine)
+    (h : liveStep (.suspended identity cut verified nonErase retired) quarantine event =
+      .ok (.live (.suspended identity' cut' verified' nonErase' retired') quarantine')) :
+    cut' = cut ∨ event.movesParkedHead = true := by
+  cases event <;> simp only [liveStep, moveVersion] at h <;> (repeat' split at h) <;> (try cases h) <;>
+    simp [Event.movesParkedHead]
+
+/-- A floor raise and a pool move are admitted while suspended; they keep the identity and the cut's position and
+advance the head version. -/
+theorem a_floor_raise_or_pool_move_keeps_the_suspension (identity : SuspensionId) (cut : Cut) (verified : Nat)
+    (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (v : Nat) :
+    liveStep (.suspended identity cut verified nonErase retired) quarantine (.raiseFloor v) =
+        .ok (.live (.suspended identity { cut with version := v } verified nonErase retired) quarantine) ∧
+      liveStep (.suspended identity cut verified nonErase retired) quarantine (.poolMove v) =
+        .ok (.live (.suspended identity { cut with version := v } verified nonErase retired) quarantine) := by
+  constructor <;> rfl
+
+/-- An erase while suspended with a stale `expected_head` returns the current head, its version and the suspension
+identity. -/
+theorem a_stale_erase_returns_the_current_head_and_identity (identity : SuspensionId) (cut : Cut) (verified : Nat)
+    (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (expected : Expected) (nextCut : Cut)
+    (nonEraseAt : Option Nat) (stale : mismatched expected cut) :
+    liveStep (.suspended identity cut verified nonErase retired) quarantine
+        (.eraseWhileSuspended expected nextCut nonEraseAt) =
+      .refused (.headMismatch cut.position cut.version identity) := by
+  simp only [liveStep]
+  rw [if_pos stale]
+
+/-- An erase while suspended is admitted only at the current head and version. -/
+theorem an_admitted_erase_names_the_current_head (identity : SuspensionId) (cut : Cut) (verified : Nat)
+    (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (expected : Expected) (nextCut : Cut)
+    (nonEraseAt : Option Nat) (next : Standing)
+    (h : liveStep (.suspended identity cut verified nonErase retired) quarantine
+      (.eraseWhileSuspended expected nextCut nonEraseAt) = .ok next) :
+    expected.position = cut.position ∧ expected.version = cut.version := by
+  simp only [liveStep] at h
+  split at h
+  · cases h
+  · rename_i fresh
+    unfold mismatched at fresh
+    exact ⟨by omega, by omega⟩
+
+/-- A resume with a stale `expected_head` returns the current head, its version and the suspension identity. -/
+theorem a_stale_resume_returns_the_current_head_and_identity (identity : SuspensionId) (cut : Cut) (verified : Nat)
+    (retired : Nat) (expected : Expected) (retireThrough : Nat) (stale : mismatched expected cut) :
+    liveStep (.suspended identity cut verified none retired) none (.beginResume expected retireThrough) =
+      .refused (.headMismatch cut.position cut.version identity) := by
+  simp only [liveStep]
+  rw [if_pos stale]
+
+/-- A resume is admitted only at the current head and version. -/
+theorem an_admitted_resume_names_the_current_head (identity : SuspensionId) (cut : Cut) (verified : Nat)
+    (retired : Nat) (expected : Expected) (retireThrough : Nat) (next : Standing)
+    (h : liveStep (.suspended identity cut verified none retired) none (.beginResume expected retireThrough) =
+      .ok next) :
+    expected.position = cut.position ∧ expected.version = cut.version := by
+  simp only [liveStep] at h
+  split at h
+  · cases h
+  · rename_i fresh
+    unfold mismatched at fresh
+    exact ⟨by omega, by omega⟩
+
+/-- A non-erase record past the suspension fence refuses the resume. -/
+theorem a_non_erase_record_refuses_the_resume (identity : SuspensionId) (cut : Cut) (verified : Nat) (p : Nat)
+    (retired : Nat) (expected : Expected) (retireThrough : Nat) :
+    liveStep (.suspended identity cut verified (some p) retired) none (.beginResume expected retireThrough) =
+      .refused (.nonEraseObserved p) := by
+  simp [liveStep]
+
+/-- A resume completes only with a writer epoch above every retired one. -/
+theorem a_resume_completes_only_above_the_retired_epochs (identity : SuspensionId) (retired : Nat)
+    (quarantine : Option Quarantine) (successor : Nat) (next : Standing)
+    (h : liveStep (.resuming identity retired) quarantine (.completeResume successor) = .ok next) :
+    retired < successor := by
+  simp only [liveStep] at h
+  split at h
+  · cases h
+  · omega
+
+/-! ## Controls
+
+Each control is `step` with one guard ablated; the theorem exhibits the law it breaks. -/
+
+namespace Controls
+
+def identity : SuspensionId := { database := 1, writerEpoch := 5, retryKey := 9 }
+def cut : Cut := { position := 10, version := 7 }
+def parked : Service := .suspended identity cut 10 none 0
+def mark : Quarantine := { evidence := 3, verifiedThrough := none }
+
+/-- Mutation: an event is admitted after `Standing::Ended` (the ended arm answers as a serving database). -/
+def stepAfterEnded : Standing → Event → Outcome
+  | .ended _, event => (liveStep (.serving 0) none event).lift
+  | .live service quarantine, event => (liveStep service quarantine event).lift
+
+theorem an_ended_standing_that_admits_an_event_is_not_terminal :
+    stepAfterEnded (.ended (.dropped 4)) (.raiseFloor 8) = .ok (.live (.serving 0) none) ∧
+      step (.ended (.dropped 4)) (.raiseFloor 8) = .refused (.ended (.dropped 4)) := by
+  constructor <;> rfl
+
+/-- Mutation: the terminal seal ignores the quarantine. -/
+def finishIgnoringQuarantine (service : Service) (quarantine : Option Quarantine) (decision : Decision) :
+    LiveOutcome :=
+  .ok (.ended decision)
+
+theorem a_seal_that_ignores_quarantine_ends_a_quarantined_database :
+    finishIgnoringQuarantine parked (some mark) (.sealed 12) = .ok (.ended (.sealed 12)) ∧
+      liveStep parked (some mark) (.finish (.sealed 12)) = .refused .quarantined := by
+  constructor
+  · rfl
+  · simp [liveStep, Decision.isSealed]
+
+/-- Mutation: the erase CAS compares the head position only. -/
+def eraseOnPosition (service : Service) (quarantine : Option Quarantine) (expected : Expected) (nextCut : Cut) :
+    LiveOutcome :=
+  match service with
+  | .suspended identity cut verified nonErase retired =>
+    if expected.position ≠ cut.position then .refused (.headMismatch cut.position cut.version identity)
+    else .ok (.live (.suspended identity nextCut (max verified nextCut.position) nonErase retired) quarantine)
+  | _ => .refused .invalidState
+
+theorem an_erase_cas_on_position_only_admits_a_stale_version :
+    (eraseOnPosition parked none { position := 10, version := 6 } { position := 11, version := 8 }).accepted = true ∧
+      liveStep parked none (.eraseWhileSuspended { position := 10, version := 6 } { position := 11, version := 8 } none)
+        = .refused (.headMismatch 10 7 identity) := by
+  constructor
+  · simp [eraseOnPosition, parked, cut, LiveOutcome.accepted]
+  · simp [liveStep, parked, cut, mismatched]
+
+/-- Mutation: a floor raise resets the service to serving, dropping the suspension. -/
+def raiseResetting (service : Service) (quarantine : Option Quarantine) (v : Nat) : LiveOutcome :=
+  .ok (.live (.serving 0) quarantine)
+
+theorem a_floor_raise_that_resets_the_service_loses_the_suspension_identity :
+    raiseResetting parked none 8 = .ok (.live (.serving 0) none) ∧
+      (Service.serving 0).identity ≠ some identity ∧
+      liveStep parked none (.raiseFloor 8) = .ok (.live (.suspended identity { cut with version := 8 } 10 none 0) none) := by
+  refine ⟨rfl, ?_, rfl⟩
+  simp [Service.identity]
+
+end Controls
+
+end RTDB.Cell.Standing
