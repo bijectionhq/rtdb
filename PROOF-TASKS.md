@@ -1666,7 +1666,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §8/V5/V7 stage 2: the wake from own logs and the own-log trim
 
-- status: todo
+- status: claimed RT-B 2026-12-07T20:40
 - files: `rust/crates/writer/src/multi/shard/sharded.rs` (`MultiDatabase::{start_shards, wake_own_shards}`, `Sharded::trim_own`), `rust/crates/writer/src/multi/shard/writer/adoption.rs` (`ShardWriter::{replay_stream, fold_copied}`), `rust/crates/writer/src/multi/shard/home/own.rs` (`Home::resumed_own`), `rust/crates/writer/src/multi/shard/own_db.rs` (`LogShardDatabases::trim`), `rust/crates/writer/src/multi/shard/flush.rs` (`TrimGate::trim`).
 - obligation: (a) a woken own-log shard's state equals its listed root folded with its stream's frames above the root's frontier, read by version across home's log through `Stream` and its own log above, with home's global records interleaved by version (V1, V6; V8 for a copied `Adopted`); (b) the wake takes each shard database over before reading it, so no append of the old seat lands after the read; (c) the new home grants no own-log shard a version or time at or below the old lease, and takes it as complete through a version at or below the old lease only once its stream holds a frame at or above that version (the replayed head or the beacon) (V5, V7); (d) an own log is trimmed only through a root that a published root of roots lists, that covers a frame of that log (frontier above `Stream`), and below whose `through` the shard's own trim gate keeps no replay start.
 - maps-to: SHARD-v1 §8 "Wake" and "Trim, stage 2", §9 stage 2, V1, V5, V6, V7, V9; `ShardedOrder.tla` leases.
