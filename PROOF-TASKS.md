@@ -1116,6 +1116,7 @@ No prover runs until the final pass: a written task names its checker command in
 - status (proof rebindings and mutation runs, drop arm): written 0cabf49b36
 - status (loss-path disposal order): blocked: source
 - ruling: (coordinator 2026-12-07) re-scoped to the pass D pure kernel (d2aee7a227): CheckedEnding (a loss without a successor constructs none) and disposal_verdict. It binds once dx-erasure binds the kernel; status blocked: source.
+- status (pass-D-kernel-loss): todo (unblocked: kernel bound in d32114ef7d and 16e14987a5)
 - context (moot after 300d2f8016): Pass D N9 deleted `placed_reclaim`, `authorize_disposal` and `certify_loss_disposal`; `release_lost` now resolves and releases with no placed disposal record, and the lost-roots rule is GONE BY DESIGN
 - ruling: (coordinator 2026-12-07, on RT-A's question) the obligation is universal, not only for drops.
   A source fix is routed so the loss path records an uncertified, Unknown-coverage placed disposal before predicate resolution, final retirement and the tombstone.
@@ -2159,3 +2160,22 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: once P1–P5 have landed and verified green in CI (`lake build` in `proof/` and `proof/providers/`, `cargo verus`), delete the superseded verification trees and move any remaining open proof work to tracker issues, updating `dev/lint-vocabulary.sh` to drop `check_verus_bindings.py` only when `verification/verus/` is removed.
 - maps-to: Pass P §4, §6, DEVIATIONS item 12.
 - mutation-controls: CI proof jobs (`lake build` in `proof/` and `proof/providers/`, `cargo verus`) and `dev/lint-vocabulary.sh` (`shell_gate.py` + `--selftest`, schema and proto lints, crate-graph checks) stay green.
+
+## Pass D reclaim decision kernel (coordinator; d32114ef7d, 16e14987a5)
+
+- status: todo
+- files: `rust/crates/reclaim/src/{evidence,reach,removal,disposal,due,physical,history}.rs` (pure kernel, d2aee7a227).
+- obligation (Verus on the pure functions; Lean only where a sequence matters):
+  1. `decide_object_removal` returns Delete only when no kept root reaches the object, with complete evidence; missing evidence aborts.
+  2. Own-root keep reasons are withheld only when FinalRetirement AND CheckedEnding both hold.
+  3. `disposal_verdict` returns Gone only with complete evidence, after holds lapse on keeper-witnessed lower bounds; `CondemnedSeries` is constructible only from Gone.
+  4. Unknown is Keep: `CertifiedGenerations::project` maps any gap, `after < certified_prefix` or `after > through` to Unknown, and Unknown coverage yields Keep(UnknownCoverage). (This was a data-deletion defect fixed in 16e14987a5.)
+  5. Predicates are resolved for every EndKind; only Unborn and UnsealedFork (end == inherited cut) skip coverage.
+  6. The RH hold is Dropped-only, judged on keeper-witnessed time, never defers erasure, releases early on whole-database destroy, and is pinned by cert-compact.
+  7. Forks protect only by reachability.
+  8. A loss without a successor constructs no CheckedEnding. This absorbs the old loss-path disposal order.
+- maps-to: shells disposal-tombstone and reverse-birth (rules from d32114ef7d and 16e14987a5).
+- mutation-controls: one per obligation. Use the mutants landed with those commits, plus Verus area controls for the following:
+  - Unknown projected to Known;
+  - the conjunction in 2 weakened to a disjunction;
+  - Gone with a lapsed hold judged on local time.
