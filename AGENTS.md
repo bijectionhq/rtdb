@@ -61,7 +61,7 @@ Put rationale comparing against rejected alternatives in commit messages, not sp
 | `dev/doc/gc.allium` | Trie garbage collection and deletion publication. |
 | `dev/doc/ordered-index.allium` | Ordered secondary indexes, checkpoint chains, and tail replay. |
 | `dev/doc/fts.allium` | Full-text search derived artefacts and bitemporal candidate narrowing. |
-| `dev/doc/pgsrc.allium` | External PostgreSQL source ingestion contract. |
+| `dev/doc/source.allium` | External source ingestion contract (generic core and PostgreSQL specialization). |
 
 ## Style
 

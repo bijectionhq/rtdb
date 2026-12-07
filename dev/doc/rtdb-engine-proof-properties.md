@@ -251,7 +251,7 @@ Sources include the [storage publication contracts](../../rust/crates/keys/READM
 
 ## 14. External sources and CDC
 
-Sources include the [PostgreSQL source specification](pgsrc.allium), [external database processing](db.allium), [source core](../../rust/crates/source/Cargo.toml), [PostgreSQL adapter](../../rust/crates/source-postgres/Cargo.toml), [Kafka adapter](../../rust/crates/source-kafka/Cargo.toml), and [Schema Registry reference handling](rust-kafka-reference-resolution.adoc).
+Sources include the [external source specification](source.allium), [external database processing](db.allium), [source core](../../rust/crates/source/Cargo.toml), [PostgreSQL adapter](../../rust/crates/source-postgres/Cargo.toml), [Kafka adapter](../../rust/crates/source-kafka/Cargo.toml), and [Schema Registry reference handling](rust-kafka-reference-resolution.adoc).
 
 - **CDC01 · Source authority.** Data mutation on an externally sourced database is restricted to its configured source under the documented authorization and placement rules.
 - **CDC02 · Transaction boundaries.** A supported upstream transaction becomes one ordered downstream logical import with its specified start, commit, abort, and metadata semantics.

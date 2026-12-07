@@ -1775,7 +1775,7 @@ contract ExternalSourceConfirmation {
     @invariant ConfirmedPositionIsRecoverable
         -- Everything the upstream has been told it may discard is recoverable without it, so recovery is the last block plus the upstream resumed from the token that block carries — one artefact, not two.
         -- - Ordinarily this bounds the confirmed position by the last durable block's token.
-        --   A source MAY confirm beyond it over a range that holds nothing of ours; that is the source's rule to state and to justify, per pgsrc.allium.
+        --   A source MAY confirm beyond it over a range that holds nothing of ours; that is the source's rule to state and to justify, per source.allium.
 
     @invariant ConfirmationNeverNamesAnUnappliedTransaction
         -- No confirmed position covers a transaction that has not been applied.

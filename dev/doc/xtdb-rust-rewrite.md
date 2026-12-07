@@ -125,7 +125,7 @@ This keeps library selection off the critical path for the format reader and his
 Implement admission and catalog transitions as synchronous state machines driven by explicit inputs.
 Have the asynchronous shell execute appends, reads, uploads and timers and feed their outcomes back in recorded order.
 Inject faults between enqueue, durable append, read-back, snapshot publication, boundary upload and adoption.
-After cancellation, complete outstanding callers according to the reference protocol and reconcile any unknown result by its recorded identity before retrying. [Database processing model](db.allium) · Leader implementation (upstream XTDB) · [Election and fencing](../../allium/log-processor-lifecycle.allium) · [CDC confirmations](pgsrc.allium)
+After cancellation, complete outstanding callers according to the reference protocol and reconcile any unknown result by its recorded identity before retrying. [Database processing model](db.allium) · Leader implementation (upstream XTDB) · [Election and fencing](../../allium/log-processor-lifecycle.allium) · [External source ingestion](source.allium)
 
 Run compaction through the same temporal primitives as query execution.
 Compare both the visible history before and after compaction and the output metadata used to skip pages.

@@ -133,7 +133,7 @@ The hosted logkeeper path still requires a scope-specific recovery grant for ear
 The storage model must exercise a lost copy reply and trim during restore.
 Native CDC qualification must reconnect from an acknowledged token across a crash before block flush and show that neither the token's data nor a preceding transaction is lost.
 
-See [R5](R5-recovery-roots.md), [Postgres source contract](../../dev/doc/pgsrc.allium), and [database processing](../../dev/doc/db.allium).
+See [R5](R5-recovery-roots.md), [External source contract](../../dev/doc/source.allium), and [database processing](../../dev/doc/db.allium).
 
 ## Evidence boundaries
 
