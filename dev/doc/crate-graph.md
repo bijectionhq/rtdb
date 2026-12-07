@@ -511,7 +511,9 @@ It reads the leading segment of object-key literals in key builders and matchers
 Test code, test-only features (`dst`, `testing`) and the three test crates are skipped.
 At `FORMAT_VERSION` 62 the snapshot holds 4,481 names: 1,450 error codes, 965 serde variant tags, 1,209 proto fields, 329 proto messages, 164 prost tags, 73 metrics and 52 key prefixes among them.
 
-Per-family schema identity (`Schema`, `SchemaId`, `SchemaAdmitted`, checked by `dev/lint-schema-families.py` and `dev/lint-proto-schemas.py`) replaced the global `FORMAT_VERSION` and `persisted.py` snapshot.
+A name is keyed by itself, with its owning type for serde and prost, never by file, so a move does not change the snapshot.
+`persisted.py --check` fails when a snapshot name disappears or changes unless (a) its owning `Schema` family's `SchemaId` changed and the previous `SchemaId` is retained in `ANCESTORS`, (b) for protobuf fields/values both the old number and old name are added to `reserved`, or (c) for metric names, error codes, or intentional retirements the change is recorded in the snapshot with `persisted.py --write --reason "<why>"` and explained in the commit.
+New names pass and are printed; `persisted.py --write` records them.
 The extraction is heuristic: a key prefix is a path-shaped literal in a `format!`, `starts_with`, `strip_prefix`, `ObjectKey::new` or `&str` constant, and a metric is a dotted literal in a metrics file.
 
 ### 9.2 Module graph, cycles and split simulation

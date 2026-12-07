@@ -165,6 +165,7 @@ fi
 # Stale references in verification/, bindings/, allium/, dev/doc/ and docs/ stay at or below their baseline, and the
 # §7 dissolution of rtdb-writer into new band crates closes no crate cycle.
 python3 -I -B tools/crate-graph/check.py || failed=1
+python3 -I -B tools/crate-graph/tools/test_persisted.py || failed=1
 python3 -I -B tools/crate-graph/purity.py --selftest || failed=1
 python3 -I -B tools/crate-graph/sealed.py --selftest || failed=1
 python3 -I -B tools/crate-graph/root_entrypoints.py || failed=1

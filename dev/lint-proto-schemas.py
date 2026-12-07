@@ -120,7 +120,7 @@ def check_proto(path, check_deprecated=True):
 
 def check_repo(root):
     errors = []
-    client_protos = sorted((root / "rust/proto").glob("*.proto")) if (root / "rust/proto").is_dir() else []
+    client_protos = sorted((root / "rust/proto").rglob("*.proto")) if (root / "rust/proto").is_dir() else []
     for path in client_protos:
         errors.extend(check_proto(path, check_deprecated=True))
 
@@ -189,7 +189,22 @@ def selftest():
         (root / "rust/crates/demo/proto/demo.proto").write_text(good, encoding="utf-8")
         (root / "rust/crates/demo/proto/orphan.proto").write_text(good, encoding="utf-8")
         assert any("not referenced in" in e for e in check_repo(root)), "missed uncompiled owner proto"
-    print("proto-schemas: selftest passed (6 mutants killed)")
+        (root / "rust/crates/demo/proto/orphan.proto").unlink()
+
+        # Mutant 7: file/message option deprecated = true in client proto (replaces lint-proto-schema.py),
+        # while comments, strings, and deprecated = false remain clean.
+        (root / "rust/proto/client.proto").write_text(
+            'syntax = "proto3";\n// deprecated = true\n/* deprecated = true */\n'
+            'message Rec {\n  option deprecated = false;\n  reserved "deprecated";\n  string a = 1;\n}\n',
+            encoding="utf-8",
+        )
+        assert check_repo(root) == [], f"clean deprecated control failed: {check_repo(root)}"
+        (root / "rust/proto/client.proto").write_text(
+            'syntax = "proto3";\nmessage Rec {\n  option deprecated /* reason */ = true;\n  string a = 1;\n}\n',
+            encoding="utf-8",
+        )
+        assert any("deprecated = true" in e for e in check_repo(root)), "missed client option deprecated = true"
+    print("proto-schemas: selftest passed (7 mutants killed)")
 
 
 def main():

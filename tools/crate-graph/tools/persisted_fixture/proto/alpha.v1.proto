@@ -1,0 +1,25 @@
+syntax = "proto3";
+package alpha.v1;
+import "google/protobuf/empty.proto";
+
+// A comment naming message Fake { }
+message Envelope {
+  uint64 seq = 1;
+  map<string, bytes> attrs = 2 [deprecated = true];
+  message Inner { string note = 1; }
+  oneof body {
+    Inner inner = 5;
+    bytes raw = 6;
+  }
+  reserved 3, 4;
+}
+
+enum Mode {
+  option allow_alias = true;
+  MODE_UNSPECIFIED = 0;
+  MODE_FAST = 1;
+}
+
+service Alpha {
+  rpc Send(Envelope) returns (google.protobuf.Empty);
+}
