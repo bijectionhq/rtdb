@@ -175,7 +175,7 @@ mod tests {
     use rtdb_value::ordered::StructFields;
     use super::*;
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, VecDeque}};
-    use rtdb_plan::{AggregateExpr, AggregateFunction, AggregateName, ApplyKind, BinaryOp, CastOption, CastTarget, CastTimezone, ColumnId, ColumnQualifier, DeferredCast, Expr, Field, JoinKind, NamedExpr, PreparedStatement, PercentileFraction, PercentileKind, QualifiedTable, Scan, SetOperator, SortExpr, Statement, TemporalFilter, TemporalKind, WindowExpr, WindowFunction};
+    use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastOption, CastTarget, CastTimezone, ColumnId, ColumnQualifier, DeferredCast, Expr, Field, JoinKind, NamedExpr, PreparedStatement, PercentileFraction, PercentileKind, QualifiedTable, Scan, SetOperator, SortExpr, Statement, TemporalFilter, TemporalKind, WindowExpr, WindowFunction};
     use rtdb_query::PreparedQuery;
     use {
         rtdb_value::{error::AnomalyCategory, id::TableRef, logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V},

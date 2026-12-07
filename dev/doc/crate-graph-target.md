@@ -145,6 +145,7 @@ The executor, query operators, scans, resolver and side-index plug-ins may also 
 Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-plan -> rtdb-keys` derives the places and row keys a bound plan can read.
+- `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
 - `rtdb-sql -> rtdb-plan`, `rtdb-sql -> rtdb-expr` and `rtdb-sql -> rtdb-xtql` supply plan binding, scalar semantics and embedded XTQL binding respectively.
 - `rtdb-xtql`, `rtdb-expr` and `rtdb-query-columnar` may use `rtdb-plan` for shared expression, schema and plan contracts.
 - `rtdb-query-functions` may use `rtdb-expr`, `rtdb-plan` and `rtdb-query-columnar` to bind and run batch kernels.

@@ -19,10 +19,14 @@ fn sql_parser_begin_with_preserves_defaults_parameters_and_access_specific_optio
 }
 
 #[test]
-fn bijection_at_is_a_session_control() {
-    let ControlStatement::SetParameter { name, .. } = parse("SET bijection.at = TIMESTAMP '2027-01-15T00:00:00Z'") else { panic!() };
-    assert_eq!(name, "bijection.at");
-    assert_eq!(parse("SET bijection.at = NULL"), ControlStatement::SetParameter { name, value: Expr::Literal(Value::Null) });
+fn set_clock_time_is_its_own_control_statement() {
+    assert!(matches!(
+        parse("SET CLOCK_TIME = TIMESTAMP '2027-01-15T00:00:00Z'"),
+        ControlStatement::SetClockTime(ControlValue::TimestampLiteral(_))
+    ));
+    assert_eq!(parse("SET CLOCK_TIME = DEFAULT"), ControlStatement::SetClockTime(ControlValue::Default));
+    assert_eq!(parse("RESET CLOCK_TIME"), ControlStatement::SetClockTime(ControlValue::Default));
+    assert!(parse_control("SET bijection.at = TIMESTAMP '2027-01-15T00:00:00Z'", &Default::default()).is_err());
 }
 
 #[test]

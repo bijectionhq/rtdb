@@ -77,6 +77,7 @@ pub enum ControlKind<'a> {
     Commit,
     Rollback,
     SetTimeZone,
+    SetClockTime,
     SetAwaitToken,
     SetRole,
     DiscardAll,
@@ -97,6 +98,7 @@ impl<'a> SessionControl<'a> {
             ControlStatement::Commit(_) => ControlKind::Commit,
             ControlStatement::Rollback => ControlKind::Rollback,
             ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
+            ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
             ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
             ControlStatement::SetRole => ControlKind::SetRole,
             ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
@@ -320,6 +322,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         let needs_catalog = match statement {
             ControlStatement::Begin(options) | ControlStatement::SetTransaction(options) => options.expressions().iter().any(|expr| control_requires_catalog(expr, arguments)),
             ControlStatement::SetTimeZone(expr) | ControlStatement::SetAwaitToken(expr) | ControlStatement::SetParameter { value: expr, .. } => control_requires_catalog(expr, arguments),
+            ControlStatement::SetClockTime(ControlValue::Expression(expr)) => control_requires_catalog(expr, arguments),
             _ => false,
         };
         let catalog_context = if needs_catalog {
@@ -354,6 +357,16 @@ impl<B: NativeSessionBackend> NativeSession<B> {
                 let timezone = control_string(expression, &eval, "TIME ZONE").await?.ok_or_else(|| invalid("TIME ZONE requires a string"))?;
                 self.set_control_timezone(&timezone, options.frontend, "SET TIME ZONE", allocation)
             }
+            ControlStatement::SetClockTime(value) => {
+                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
+                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
+                let instant = match clock_update(Some(value), &eval).await? {
+                    OptionUpdate::Set(instant) => Some(instant),
+                    OptionUpdate::Clear | OptionUpdate::Unchanged => None,
+                };
+                self.state.set_clock_time(instant)?;
+                Ok(command("SET CLOCK_TIME", allocation))
+            }
             ControlStatement::SetAwaitToken(expression) => {
                 let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
                 let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
@@ -363,14 +376,6 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             ControlStatement::SetParameter { name, value } => {
                 let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
                 let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
-                if name == "bijection.at" {
-                    let value = evaluate_async(value, &Schema::default(), &[], &eval).await?;
-                    let time = if matches!(value, Value::Null | Value::Undefined) { None } else {
-                        Some(rtdb_expr::timestamp_micros(&value, eval.timezone_str())?.0.to_string())
-                    };
-                    self.state.set_parameter(name.clone(), time)?;
-                    return Ok(command("SET", allocation));
-                }
                 let value = session_parameter_text(value, &eval, &allocation).await?;
                 if name == "timezone" && matches!(options.frontend, ControlFrontend::PostgreSql | ControlFrontend::Native) {
                     let timezone = value.ok_or_else(|| invalid("TIME ZONE requires a string"))?;

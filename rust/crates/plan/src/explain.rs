@@ -620,7 +620,7 @@ fn field_symbol<'work>(field: &Field, work: &'work ExplainWork) -> Result<WorkTe
 fn aggregate_form<'work>(aggregate: &crate::AggregateExpr, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
     let name = aggregate.function.name();
     let argument = aggregate.argument.as_ref().map(|arg| form(arg, columns, work)).transpose()?;
-    let name = work.pieces(&[RenderPiece::Text(name), RenderPiece::Text(if aggregate.distinct && aggregate.function.quantifier() != Some(true) { "_distinct" } else { "" })])?;
+    let name = work.pieces(&[RenderPiece::Text(name), RenderPiece::Text(if aggregate.distinct { "_distinct" } else { "" })])?;
     let mut parts = ScratchVec::new(work);
     parts.push(name)?;
     match (&aggregate.function, argument) {

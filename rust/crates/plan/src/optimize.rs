@@ -633,7 +633,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
             for aggregate in aggregates {
                 columns.extend(aggregate.argument.iter().chain(&aggregate.filter).flat_map(Expr::referenced_columns));
                 columns.extend(aggregate.order_by.iter().flat_map(|order| order.expr.referenced_columns()));
-                if aggregate.function.canonical() == AggregateFunction::Count && !aggregate.distinct
+                if aggregate.function == AggregateFunction::Count && !aggregate.distinct
                     && let Some(Expr::Column { id, .. }) = &aggregate.argument
                 {
                     required_nullness.insert(*id);

@@ -543,7 +543,7 @@ impl Compiler<'_, '_> {
         }
         if !groups.is_empty() {
             for aggregate in &mut aggregates {
-                if aggregate.function.canonical() == AggregateFunction::ArrayAgg {
+                if aggregate.function == AggregateFunction::ArrayAgg {
                     let input_type = aggregate.argument.as_ref().map(PExpr::data_type).unwrap_or(LogicalType::Null);
                     aggregate.field.data_type = aggregate_type(&aggregate.function, input_type, true)?;
                 }
@@ -561,7 +561,7 @@ impl Compiler<'_, '_> {
             Expr::Call { function, arguments } if aggregate_function(function).is_some() => {
                 let (function, distinct) = aggregate_function(function).ok_or_else(|| error("xtql/invalid-expression", "Unknown aggregate"))?;
                 if arguments.iter().any(contains_aggregate) { return Err(error("xtql/invalid-expression", "Aggregate functions cannot be nested")); }
-                let argument = if function.canonical() == AggregateFunction::CountStar {
+                let argument = if function == AggregateFunction::CountStar {
                     if !arguments.is_empty() { return Err(error("xtql/invalid-expression", "row-count takes no arguments")); }
                     None
                 } else {
@@ -681,15 +681,35 @@ fn required_clause(clause: &Clause, parameters: &Parameters) -> BTreeSet<String>
     result
 }
 fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
-    let name = rtdb_plan::AggregateName::new(name).ok()?;
-    let distinct = name.distinct();
-    Some((AggregateFunction::Named(name), distinct))
+    let normalized = rtdb_plan::Identifier::unquoted(name).normalized();
+    Some(match normalized.as_str() {
+        "row_count" => (AggregateFunction::CountStar, false),
+        "count" | "count_all" => (AggregateFunction::Count, false),
+        "count_distinct" => (AggregateFunction::Count, true),
+        "sum" | "sum_all" => (AggregateFunction::Sum, false),
+        "sum_distinct" => (AggregateFunction::Sum, true),
+        "avg" | "avg_all" => (AggregateFunction::Average, false),
+        "avg_distinct" => (AggregateFunction::Average, true),
+        "min" | "min_all" => (AggregateFunction::Min, false),
+        "min_distinct" => (AggregateFunction::Min, true),
+        "max" | "max_all" => (AggregateFunction::Max, false),
+        "max_distinct" => (AggregateFunction::Max, true),
+        "array_agg" => (AggregateFunction::ArrayAgg, false),
+        "array_agg_distinct" => (AggregateFunction::ArrayAgg, true),
+        "vec_agg" => (AggregateFunction::VecAgg, false),
+        "every" | "bool_and" => (AggregateFunction::Every, false),
+        "bool_or" => (AggregateFunction::Any, false),
+        "var_pop" => (AggregateFunction::VariancePopulation, false),
+        "var_samp" => (AggregateFunction::VarianceSample, false),
+        "stddev_pop" => (AggregateFunction::StddevPopulation, false),
+        "stddev_samp" => (AggregateFunction::StddevSample, false),
+        _ => return None,
+    })
 }
 
 fn aggregate_type(function: &AggregateFunction, input: LogicalType, grouped: bool) -> Result<LogicalType> {
     let promoted = || LogicalType::least_upper_bound(std::slice::from_ref(&input));
-    Ok(match function.canonical() {
-        AggregateFunction::Alias(_) | AggregateFunction::Named(_) => unreachable!(),
+    Ok(match function {
         AggregateFunction::Count | AggregateFunction::CountStar => LogicalType::Scalar(ScalarType::I64),
         AggregateFunction::Average => match promoted() {
             Some(data_type @ LogicalType::Scalar(ScalarType::Duration(_))) => data_type.maybe(),

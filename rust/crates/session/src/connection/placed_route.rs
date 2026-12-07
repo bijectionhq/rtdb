@@ -204,8 +204,6 @@ fn statement_places(
                 relation_places(input, parameters, rows),
         },
         Statement::Control(_) | Statement::Ddl(_) => Ok(Some(BTreeSet::from([Place::Home]))),
-        Statement::Begin { .. } | Statement::Commit | Statement::Rollback | Statement::Set { .. } | Statement::Show { .. } =>
-            Ok(Some(BTreeSet::new())),
     }
 }
 

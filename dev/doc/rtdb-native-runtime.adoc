@@ -28,9 +28,9 @@ A buffered transaction evaluates `ASSERT CURRENT_TIMESTAMP < TIMESTAMP '2027-01-
 The transaction aborts when the assertion fails.
 In the same transaction, an expression such as `CURRENT_TIMESTAMP + INTERVAL '1' SECOND` can supply a value, part of an encoded key, or a validity endpoint.
 
-`SET bijection.at = TIMESTAMP '2027-01-15T00:00:00Z'` selects a fixed valid instant and query clock for subsequent reads in the current database.
+`SET CLOCK_TIME = TIMESTAMP '2027-01-15T00:00:00Z'` selects a pinned valid instant and query clock for subsequent reads in the current database.
 Set it while the session is idle.
-The session is read-only until `SET bijection.at = NULL` restores the live clock.
+The session is read-only until `SET CLOCK_TIME = DEFAULT` (or `RESET CLOCK_TIME`) restores the live clock.
 
 The embedded library exposes a versioned C ABI with Arrow C Data and C Stream ownership.
 The Java foreign-memory adapter implements ADBC and the existing Clojure connection protocols over that library.

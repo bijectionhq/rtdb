@@ -63,6 +63,7 @@ pub enum ControlStatement<E = Expr> {
     Rollback,
     SetSessionCharacteristics(Option<AccessMode>),
     SetTimeZone(E),
+    SetClockTime(ControlValue<E>),
     SetAwaitToken(E),
     SetParameter { name: String, value: E },
     SetRole,
@@ -88,6 +89,9 @@ impl<E> ControlStatement<E> {
             Self::Rollback => ControlStatement::Rollback,
             Self::SetSessionCharacteristics(access) => ControlStatement::SetSessionCharacteristics(access),
             Self::SetTimeZone(value) => ControlStatement::SetTimeZone(map(value)?),
+            Self::SetClockTime(value) => ControlStatement::SetClockTime(
+                map_control_value(Some(value), map_clock)?.expect("clock value is present"),
+            ),
             Self::SetAwaitToken(value) => ControlStatement::SetAwaitToken(map(value)?),
             Self::SetParameter { name, value } => ControlStatement::SetParameter { name, value: map(value)? },
             Self::SetRole => ControlStatement::SetRole,
@@ -149,6 +153,8 @@ impl ControlStatement {
         match self {
             Self::Begin(options) | Self::SetTransaction(options) => options.expressions(),
             Self::SetTimeZone(expr) | Self::SetAwaitToken(expr) | Self::SetParameter { value: expr, .. } => vec![expr],
+            Self::SetClockTime(ControlValue::Expression(expr)) => vec![expr],
+            Self::SetClockTime(ControlValue::Default | ControlValue::TimestampLiteral(_)) => Vec::new(),
             Self::Execute { arguments, .. } => arguments.iter().collect(),
             _ => Vec::new(),
         }

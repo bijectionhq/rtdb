@@ -408,7 +408,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     let bytes = input.take(usize::try_from(length).map_err(|_| protocol("Negative argument length"))?)?;
                     let oid = *prepared.oids.get(index).ok_or_else(|| {
                         if matches!(prepared.control().map(SessionControl::kind), Some(
-                            ControlKind::Begin | ControlKind::SetTransaction | ControlKind::SetTimeZone | ControlKind::SetAwaitToken
+                            ControlKind::Begin | ControlKind::SetTransaction | ControlKind::SetTimeZone | ControlKind::SetClockTime | ControlKind::SetAwaitToken
                         )) {
                             Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "xtdb.error/unknown", None)
                         } else {

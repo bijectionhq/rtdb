@@ -1,4 +1,4 @@
-use crate::{ColumnId, Expr, Identifier, QualifiedTable, Relation, TemporalFilter};
+use crate::{ColumnId, Expr, QualifiedTable, Relation, TemporalFilter};
 use rtdb_value::{logical::LogicalType, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,11 +45,6 @@ pub enum Ddl {
 pub enum Statement {
     Query(Arc<Relation>),
     Dml(Dml),
-    Begin { access_mode: Option<AccessMode> },
-    Commit,
-    Rollback,
-    Set { name: Vec<Identifier>, value: Expr, local: bool },
-    Show { name: Vec<Identifier> },
     Explain { relation: Arc<Relation>, mode: crate::ExplainMode },
     Control(Box<crate::ControlStatement>),
     Ddl(Ddl),

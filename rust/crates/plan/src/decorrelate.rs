@@ -1149,7 +1149,7 @@ fn reflexive_key(data_type: &LogicalType) -> bool {
 /// The reference's rule 9 excludes the collecting aggregates for the same reason.
 fn empty_group_safe(aggregate: &AggregateExpr) -> bool {
     use AggregateFunction as A;
-    aggregate.order_by.is_empty() && matches!(aggregate.function.canonical(), A::Count | A::CountStar | A::Sum | A::Average | A::Min | A::Max | A::Every | A::Any
+    aggregate.order_by.is_empty() && matches!(aggregate.function, A::Count | A::CountStar | A::Sum | A::Average | A::Min | A::Max | A::Every | A::Any
         | A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample)
 }
 
@@ -1385,7 +1385,7 @@ fn quantified(dependent: &Relation) -> Option<(ColumnId, &Arc<Relation>)> {
     let counted = |count: &Expr, test: UnaryOp| -> Option<ColumnId> {
         let Expr::Column { id, .. } = count else { return None };
         let aggregate = aggregates.iter().find(|aggregate| aggregate.field.id == *id)?;
-        if aggregate.function.canonical() != AggregateFunction::CountStar || aggregate.distinct || !aggregate.order_by.is_empty() { return None; }
+        if aggregate.function != AggregateFunction::CountStar || aggregate.distinct || !aggregate.order_by.is_empty() { return None; }
         match aggregate.filter.as_ref()? {
             Expr::Unary { op, expr } if *op == test => match expr.as_ref() { Expr::Column { id, .. } => Some(*id), _ => None },
             _ => None,

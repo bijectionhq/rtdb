@@ -94,7 +94,7 @@ fn reference_visitor_rejections_stay_unsupported() {
 fn standard_isolation_levels_are_accepted_and_ignored() {
     for sql in ["START TRANSACTION ISOLATION LEVEL SERIALIZABLE", "START TRANSACTION READ ONLY, ISOLATION LEVEL REPEATABLE READ"] {
         let prepared = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap();
-        assert!(matches!(prepared.statement, Statement::Begin { .. }), "{sql}");
+        assert!(matches!(prepared.statement, Statement::Control(ref control) if matches!(control.as_ref(), ControlStatement::Begin(_))), "{sql}");
     }
 }
 

@@ -75,7 +75,6 @@ impl<W: AggregateWork> AggregateCursor<W> {
     fn with_input(input: AggregateInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
         if runtime.aggregates()?.len() != aggregates.len() { return Err(invalid("runtime-plan", "Aggregate factories disagree with their expressions")); }
         for aggregate in &mut aggregates {
-            aggregate.function = aggregate.function.canonical();
             if let AggregateFunction::Percentile { fraction, .. } = &mut aggregate.function {
                 if let PercentileFraction::Integer(value) = *fraction { *fraction = PercentileFraction::Literal(value as f64); }
                 if let PercentileFraction::Parameter { index } = *fraction {
@@ -105,7 +104,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             Some(())
         };
         for aggregate in aggregates {
-            if aggregate.function.canonical() == AggregateFunction::ArrayAgg {
+            if aggregate.function == AggregateFunction::ArrayAgg {
                 for order in &aggregate.order_by {
                     add_argument(&order.expr)?;
                 }

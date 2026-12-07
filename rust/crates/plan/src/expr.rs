@@ -54,6 +54,27 @@ impl Expr {
         Ok(Self::Call { name, args, return_type })
     }
 
+    /// Reports the worst [`rtdb_lang::Volatility`] across this expression tree (Pass I §3.4).
+    pub fn volatility(&self) -> rtdb_lang::Volatility {
+        let mut level = rtdb_lang::Volatility::Immutable;
+        self.visit(&mut |expr| match expr {
+            Self::Call { name, .. } => {
+                if matches!(name.builtin(), Some(crate::BuiltinFunction::Random | crate::BuiltinFunction::GenRandomUuid | crate::BuiltinFunction::Sleep)) {
+                    level = level.combine(rtdb_lang::Volatility::Volatile);
+                } else if crate::temporal_functions::clock(name) {
+                    level = level.combine(rtdb_lang::Volatility::Stable);
+                }
+            }
+            Self::Cast { expr, target } => {
+                if target.requires_current_time(&expr.data_type()) {
+                    level = level.combine(rtdb_lang::Volatility::Stable);
+                }
+            }
+            _ => (),
+        });
+        level
+    }
+
     /// Reports whether an evaluated branch can suspend; unused branches still determine this capability.
     pub fn requires_suspension(&self) -> bool {
         let mut required = false;

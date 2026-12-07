@@ -210,19 +210,14 @@ struct GatewaySettings {
     parameters: BTreeMap<String, Option<String>>,
     timezone: String,
     access_mode: Option<AccessMode>,
+    #[serde(default)]
+    clock_time: Option<Instant>,
 }
 
 fn portable_parameter(name: &str) -> bool {
     !["user", "database", "options", "rtdb.read", "rtdb.capability", "rtdb.delegable",
         "rtdb.gateway_await_token", "rtdb.gateway_settings", IDEMPOTENCY_KEY_PARAMETER]
         .iter().any(|reserved| name.eq_ignore_ascii_case(reserved))
-}
-
-fn world_clock(value: &str) -> Result<Instant> {
-    let micros = value.parse::<i64>().map(Timestamp)
-        .map_err(|_| Anomaly::incorrect("rtdb/invalid-world-clock", "Invalid bijection.at microsecond timestamp"))?;
-    micros.next()?;
-    Ok(micros.into())
 }
 
 pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
@@ -233,6 +228,7 @@ pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
     default_access_mode: Option<AccessMode>,
     timezone: RetainedText,
     initial_timezone: RetainedText,
+    clock_time: Option<Instant>,
     await_token: Option<RetainedText>,
     await_token_revision: u64,
     settings_revision: u64,
@@ -250,7 +246,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let database = RetainedText::new(database.into(), service.memory())?;
         let timezone = RetainedText::new(timezone, service.memory())?;
         Ok(Self { service, database, lifecycle: Lifecycle::Open(None), auto_commit: true, default_access_mode: None,
-            initial_timezone: timezone.clone(), timezone, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), idempotency_sequence: None, cancellation: parent.child_token() })
+            initial_timezone: timezone.clone(), timezone, clock_time: None, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), idempotency_sequence: None, cancellation: parent.child_token() })
     }
     fn ensure_open(&self) -> Result<()> {
         if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("xtdb/connection-closed", "Connection is closed")); }
@@ -324,15 +320,28 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         }
         Ok(())
     }
+    pub fn set_clock_time(&mut self, instant: Option<Instant>) -> Result<()> {
+        self.ensure_open()?;
+        if self.transaction().is_some() {
+            return Err(Anomaly::incorrect(
+                "rtdb/clock-time-in-transaction",
+                "SET CLOCK_TIME requires an idle session",
+            ));
+        }
+        if self.clock_time != instant {
+            self.clock_time = instant;
+            self.settings_revision = self.settings_revision.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    pub fn clock_time(&self) -> Option<Instant> {
+        self.clock_time
+    }
+
     pub fn set_parameter(&mut self, name: impl Into<String>, value: Option<String>) -> Result<()> {
         self.ensure_open()?;
         let name = name.into();
-        if name == "bijection.at" {
-            if self.transaction().is_some() {
-                return Err(Anomaly::incorrect("rtdb/world-setting-in-transaction", "SET bijection.at requires an idle session"));
-            }
-            if let Some(value) = value.as_deref() { world_clock(value)?; }
-        }
         let value = value.map(|value| RetainedText::new(value, self.service.memory())).transpose()?;
         let entry = self.service.memory().reserve(name.capacity().checked_add(256).ok_or_else(allocation_overflow)?)?;
         if portable_parameter(&name) {
@@ -357,6 +366,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             parameters: entries.map(|(name, value)| (name.to_owned(), value.map(str::to_owned))).collect(),
             timezone: self.timezone.to_string(),
             access_mode: self.default_access_mode,
+            clock_time: self.clock_time,
         };
         let encoded = serde_json::to_vec(&settings).map_err(|error| Anomaly::fault("rtdb.node/gateway-settings", error.to_string()))?;
         Ok((encoded, reservation))
@@ -377,7 +387,6 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             if !portable_parameter(&name) {
                 return Err(Anomaly::incorrect("rtdb.node/gateway-settings", "Gateway settings contain a reserved parameter"));
             }
-            if name == "bijection.at" && let Some(value) = value.as_deref() { world_clock(value)?; }
             let value = value.map(|value| RetainedText::new(value, memory)).transpose()?;
             let entry = memory.reserve(name.capacity().checked_add(256).ok_or_else(allocation_overflow)?)?;
             restored.insert(name, Parameter { value, _entry: entry });
@@ -387,6 +396,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         parameters.append(&mut restored);
         self.timezone = timezone;
         self.default_access_mode = settings.access_mode;
+        self.clock_time = settings.clock_time;
         self.settings_revision = self.settings_revision.wrapping_add(1);
         Ok(())
     }
@@ -400,7 +410,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub fn begin(&mut self) -> Result<()> {
         self.check_begin()?;
-        let phase = match (self.parameter("bijection.at").is_some(), self.default_access_mode) {
+        let phase = match (self.clock_time.is_some(), self.default_access_mode) {
             (true, _) | (_, Some(AccessMode::ReadOnly)) => Phase::Pending(Some(ReadOptions::default())),
             (_, Some(AccessMode::ReadWrite)) => Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None },
             (_, None) => Phase::Pending(None),
@@ -484,6 +494,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/discard-in-tx", "DISCARD ALL cannot run inside a transaction block")); }
         Arc::make_mut(&mut self.parameters).retain(|name, _| name == "application_name");
         self.timezone = self.initial_timezone.clone();
+        self.clock_time = None;
         self.replace_await_token(None);
         self.last_submitted = None;
         self.default_access_mode = None;
@@ -499,13 +510,13 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     async fn pin(&self, options: &ReadOptions) -> Result<(QueryBasis<C>, Option<String>)> {
         let token = options.await_token.as_deref().or(self.await_token.as_deref());
-        let world_time = self.parameter("bijection.at").map(world_clock).transpose()?;
+        let session_clock = self.clock_time;
         let has_await_floor = token.is_some();
-        if options.snapshot_token.is_some() && world_time.is_some() {
+        if options.snapshot_token.is_some() && session_clock.is_some() {
             return Err(snapshot_unretained());
         }
         let applied = self.service.await_client_token(token, Duration::from_secs(60), &self.cancellation).await?;
-        let explicit_clock = world_time.or(options.clock_time);
+        let explicit_clock = session_clock.or(options.clock_time);
         let current_time = match explicit_clock {
             Some(time) => time,
             None => self.cancellation.run_until_cancelled(self.service.fresh_query_instant()).await
@@ -587,13 +598,13 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             basis.timezone = self.effective_timezone().to_owned();
             return Ok(basis);
         }
-        let current_time = self.parameter("bijection.at").map(world_clock).transpose()?
+        let current_time = self.clock_time
             .unwrap_or_else(|| self.service.query_instant());
         Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned() })
     }
     pub fn require_open_world(&self) -> Result<()> {
-        if self.parameter("bijection.at").is_some() {
-            return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write with a fixed bijection.at"));
+        if self.clock_time.is_some() {
+            return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write with a pinned CLOCK_TIME"));
         }
         Ok(())
     }

@@ -76,7 +76,7 @@ USES = {
     'erasure': 'maintenance reclaim tx writer',
     'sql': 'expr plan xtql',
     'xtql': 'plan',
-    'plan': 'keys',
+    'plan': 'keys lang',
     'expr': 'plan',
     'query-columnar': 'plan',
     'query-functions': 'expr plan query-columnar',

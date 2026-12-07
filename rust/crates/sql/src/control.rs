@@ -95,8 +95,7 @@ impl<'input> ParsedControl<'input> {
     pub fn starts_implicit_transaction(&self) -> bool {
         !self.syntax.is_show()
             && !matches!(self.syntax, ControlStatement::Begin(_) | ControlStatement::Discard(_)
-                | ControlStatement::SetTransaction(_) | ControlStatement::CopyIn { .. })
-            && !matches!(&self.syntax, ControlStatement::SetParameter { name, .. } if name == "bijection.at")
+                | ControlStatement::SetTransaction(_) | ControlStatement::SetClockTime(_) | ControlStatement::CopyIn { .. })
     }
 
     /// Compiles the control expressions using their original source and budget.
@@ -138,6 +137,7 @@ pub(super) fn visit_control_expressions<V: ast::VisitorMut>(
             }
         }
         ControlStatement::SetTimeZone(value) | ControlStatement::SetAwaitToken(value) | ControlStatement::SetParameter { value, .. } => value.visit(visitor)?,
+        ControlStatement::SetClockTime(ControlValue::Expression(value)) => value.visit(visitor)?,
         ControlStatement::Execute { arguments, .. } => arguments.visit(visitor)?,
         _ => (),
     }
@@ -176,7 +176,7 @@ fn probe_control(source: &str, tokens: &mut Vec<TokenWithSpan>) -> Result<bool> 
 }
 
 fn is_control_head(first: &TokenWithSpan) -> bool {
-    ["BEGIN", "START", "SET", "COMMIT", "ROLLBACK", "DISCARD", "SHOW", "PREPARE", "EXECUTE", "COPY"]
+    ["BEGIN", "START", "SET", "RESET", "COMMIT", "ROLLBACK", "DISCARD", "SHOW", "PREPARE", "EXECUTE", "COPY"]
         .into_iter().any(|head| word(Some(first), head))
 }
 
@@ -424,14 +424,23 @@ impl ControlParser<'_> {
                 self.set_separator()?;
                 return Ok(ControlStatement::SetAwaitToken(self.expression()?));
             }
-            let mut name = self.grammar_identifier()?.text.to_lowercase();
-            if name == "bijection" && self.token(Token::Period) {
-                self.expect("AT")?;
-                name = "bijection.at".into();
+            if !session && self.eat("CLOCK_TIME") {
+                self.set_separator()?;
+                let value = if self.eat("DEFAULT") {
+                    ControlValue::Default
+                } else {
+                    ControlValue::Expression(self.expression()?)
+                };
+                return Ok(ControlStatement::SetClockTime(value));
             }
+            let name = self.grammar_identifier()?.text.to_lowercase();
             self.set_separator()?;
             let value = self.literal("Session parameter requires a literal")?;
             return Ok(ControlStatement::SetParameter { name, value });
+        }
+        if self.eat("RESET") {
+            self.expect("CLOCK_TIME")?;
+            return Ok(ControlStatement::SetClockTime(ControlValue::Default));
         }
         if self.eat("DISCARD") {
             return Ok(ControlStatement::Discard(if self.eat("ALL") { DiscardTarget::All }

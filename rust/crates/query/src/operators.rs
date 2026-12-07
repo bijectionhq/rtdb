@@ -283,7 +283,7 @@ async fn build_batches_at(
             let schema = child.schema().clone();
             let count_join_rows = groups.is_empty() && !aggregates.is_empty()
                 && matches!(child.physical().operator(), Op::Join { kind: rtdb_plan::JoinKind::Inner, .. })
-                && aggregates.iter().all(|aggregate| aggregate.function.canonical() == rtdb_plan::AggregateFunction::CountStar
+                && aggregates.iter().all(|aggregate| aggregate.function == rtdb_plan::AggregateFunction::CountStar
                     && aggregate.argument.is_none() && aggregate.filter.is_none() && !aggregate.distinct && aggregate.order_by.is_empty());
             let Some((input, projected)) = build_batch_input_with_state(
                 child, execution.child(0), pushdowns, output, false, count_join_rows, None,

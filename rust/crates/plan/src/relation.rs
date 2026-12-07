@@ -284,137 +284,19 @@ pub enum AggregateFunction {
     /// Sorts the nonnull column in `AggregateExpr.argument`; DISTINCT and `AggregateExpr.order_by` must be absent.
     /// Continuous output is nullable F64; discrete output retains the nullable input type.
     Percentile { kind: PercentileKind, fraction: PercentileFraction, descending: bool },
-    Alias(AggregateAlias),
-    Named(AggregateName),
 }
-
-/// Supported factory spellings with the same evaluation as a canonical aggregate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AggregateAlias {
-    BoolAnd, RowCountUnderscore, ArrayAggUnderscore,
-    CountAll, SumAll, AverageAll, MinAll, MaxAll,
-    BoolAndHyphen, BoolOrHyphen, VecAggHyphen, VariancePopulationHyphen, VarianceSampleHyphen,
-    StddevPopulationHyphen, StddevSampleHyphen, CountAllHyphen, SumAllHyphen, AverageAllHyphen, MinAllHyphen, MaxAllHyphen,
-    CountDistinctHyphen, SumDistinctHyphen, AverageDistinctHyphen, MinDistinctHyphen, MaxDistinctHyphen, ArrayAggDistinctHyphen, ArrayAggUnderscoreDistinctHyphen,
-}
-impl AggregateAlias {
-    /// Returns the factory symbol retained in the plan.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::BoolAnd => "bool_and", Self::RowCountUnderscore => "row_count", Self::ArrayAggUnderscore => "array_agg",
-            Self::CountAll => "count_all", Self::SumAll => "sum_all", Self::AverageAll => "avg_all", Self::MinAll => "min_all", Self::MaxAll => "max_all",
-            Self::BoolAndHyphen => "bool-and", Self::BoolOrHyphen => "bool-or", Self::VecAggHyphen => "vec-agg",
-            Self::VariancePopulationHyphen => "var-pop", Self::VarianceSampleHyphen => "var-samp", Self::StddevPopulationHyphen => "stddev-pop", Self::StddevSampleHyphen => "stddev-samp",
-            Self::CountAllHyphen => "count-all", Self::SumAllHyphen => "sum-all", Self::AverageAllHyphen => "avg-all", Self::MinAllHyphen => "min-all", Self::MaxAllHyphen => "max-all",
-            Self::CountDistinctHyphen => "count-distinct", Self::SumDistinctHyphen => "sum-distinct", Self::AverageDistinctHyphen => "avg-distinct", Self::MinDistinctHyphen => "min-distinct", Self::MaxDistinctHyphen => "max-distinct", Self::ArrayAggDistinctHyphen => "array-agg-distinct", Self::ArrayAggUnderscoreDistinctHyphen => "array_agg-distinct",
-        }
-    }
-    /// Resolves the spelling to its evaluator variant.
-    pub fn canonical(self) -> AggregateFunction {
-        match self {
-            Self::BoolAnd | Self::BoolAndHyphen => AggregateFunction::Every,
-            Self::BoolOrHyphen => AggregateFunction::Any,
-            Self::RowCountUnderscore => AggregateFunction::CountStar,
-            Self::ArrayAggUnderscore | Self::ArrayAggDistinctHyphen | Self::ArrayAggUnderscoreDistinctHyphen => AggregateFunction::ArrayAgg,
-            Self::VecAggHyphen => AggregateFunction::VecAgg,
-            Self::CountAll | Self::CountAllHyphen | Self::CountDistinctHyphen => AggregateFunction::Count,
-            Self::SumAll | Self::SumAllHyphen | Self::SumDistinctHyphen => AggregateFunction::Sum,
-            Self::AverageAll | Self::AverageAllHyphen | Self::AverageDistinctHyphen => AggregateFunction::Average,
-            Self::MinAll | Self::MinAllHyphen | Self::MinDistinctHyphen => AggregateFunction::Min,
-            Self::MaxAll | Self::MaxAllHyphen | Self::MaxDistinctHyphen => AggregateFunction::Max,
-            Self::VariancePopulationHyphen => AggregateFunction::VariancePopulation,
-            Self::VarianceSampleHyphen => AggregateFunction::VarianceSample,
-            Self::StddevPopulationHyphen => AggregateFunction::StddevPopulation,
-            Self::StddevSampleHyphen => AggregateFunction::StddevSample,
-        }
-    }
-    /// Returns the quantifier fixed by this spelling, or None when it remains a separate argument.
-    pub fn distinct(self) -> Option<bool> {
-        match self {
-            Self::CountAll | Self::SumAll | Self::AverageAll | Self::MinAll | Self::MaxAll | Self::CountAllHyphen | Self::SumAllHyphen | Self::AverageAllHyphen | Self::MinAllHyphen | Self::MaxAllHyphen => Some(false),
-            Self::CountDistinctHyphen | Self::SumDistinctHyphen | Self::AverageDistinctHyphen | Self::MinDistinctHyphen | Self::MaxDistinctHyphen | Self::ArrayAggDistinctHyphen | Self::ArrayAggUnderscoreDistinctHyphen => Some(true),
-            _ => None,
-        }
-    }
-}
-
-/// A validated ordinary aggregate factory symbol with its original spelling.
-/// Factory lookup follows XTQL name normalization; the spelling is retained for plan descriptions.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct AggregateName { spelling: String, canonical: CanonicalAggregate, distinct: bool }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CanonicalAggregate {
-    Count, CountStar, Sum, Average, Min, Max, ArrayAgg, VecAgg, Every, Any,
-    VariancePopulation, VarianceSample, StddevPopulation, StddevSample,
-}
-
-impl CanonicalAggregate {
-    fn into_function(self) -> AggregateFunction {
-        match self {
-            Self::Count => AggregateFunction::Count, Self::CountStar => AggregateFunction::CountStar,
-            Self::Sum => AggregateFunction::Sum, Self::Average => AggregateFunction::Average,
-            Self::Min => AggregateFunction::Min, Self::Max => AggregateFunction::Max,
-            Self::ArrayAgg => AggregateFunction::ArrayAgg, Self::VecAgg => AggregateFunction::VecAgg,
-            Self::Every => AggregateFunction::Every, Self::Any => AggregateFunction::Any,
-            Self::VariancePopulation => AggregateFunction::VariancePopulation,
-            Self::VarianceSample => AggregateFunction::VarianceSample,
-            Self::StddevPopulation => AggregateFunction::StddevPopulation,
-            Self::StddevSample => AggregateFunction::StddevSample,
-        }
-    }
-}
-
-impl AggregateName {
-    /// Rejects names without an ordinary aggregate factory, including unsupported ALL/DISTINCT combinations.
-    pub fn new(spelling: impl Into<String>) -> Result<Self> {
-        use CanonicalAggregate as C;
-        let spelling = spelling.into();
-        let normalized = crate::Identifier::unquoted(&spelling).normalized();
-        let (canonical, distinct) = match normalized.as_str() {
-            "row_count" => (C::CountStar, false),
-            "count" | "count_all" => (C::Count, false), "count_distinct" => (C::Count, true),
-            "sum" | "sum_all" => (C::Sum, false), "sum_distinct" => (C::Sum, true),
-            "avg" | "avg_all" => (C::Average, false), "avg_distinct" => (C::Average, true),
-            "min" | "min_all" => (C::Min, false), "min_distinct" => (C::Min, true),
-            "max" | "max_all" => (C::Max, false), "max_distinct" => (C::Max, true),
-            "array_agg" => (C::ArrayAgg, false), "array_agg_distinct" => (C::ArrayAgg, true),
-            "vec_agg" => (C::VecAgg, false), "every" | "bool_and" => (C::Every, false), "bool_or" => (C::Any, false),
-            "var_pop" => (C::VariancePopulation, false), "var_samp" => (C::VarianceSample, false),
-            "stddev_pop" => (C::StddevPopulation, false), "stddev_samp" => (C::StddevSample, false),
-            _ => return Err(Anomaly::incorrect("rtdb.plan/aggregate-name", format!("Unknown aggregate factory: {spelling}"))),
-        };
-        Ok(Self { spelling, canonical, distinct })
-    }
-    /// Returns the original, unnormalized factory symbol.
-    pub fn spelling(&self) -> &str { &self.spelling }
-    /// Whether this factory symbol requests duplicate elimination.
-    pub fn distinct(&self) -> bool { self.distinct }
-}
-impl TryFrom<String> for AggregateName {
-    type Error = Anomaly;
-    fn try_from(spelling: String) -> Result<Self> { Self::new(spelling) }
-}
-impl From<AggregateName> for String { fn from(name: AggregateName) -> Self { name.spelling } }
 
 impl AggregateFunction {
-    /// Resolves alias spellings to evaluator variants.
-    pub fn canonical(&self) -> Self { match self { Self::Alias(alias) => alias.canonical(), Self::Named(name) => name.canonical.into_function(), function => function.clone() } }
-    /// Returns the quantifier fixed by a factory spelling, when present.
-    pub fn quantifier(&self) -> Option<bool> { match self { Self::Alias(alias) => alias.distinct(), Self::Named(name) => Some(name.distinct()), _ => None } }
-    /// Includes the descriptor and any retained original-name capacity.
     pub fn retained_bytes(&self) -> Result<usize> {
-        std::mem::size_of::<Self>().checked_add(match self { Self::Named(name) => name.spelling.capacity(), _ => 0 })
-            .ok_or_else(|| Anomaly::incorrect("rtdb.plan/aggregate-size", "Aggregate descriptor exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))
+        Ok(std::mem::size_of::<Self>())
     }
-    /// Returns the factory symbol used by plan descriptions.
+    /// Returns the canonical factory symbol used by plan descriptions.
     pub fn name(&self) -> &str {
         match self {
             Self::Count => "count", Self::CountStar => "row-count", Self::Sum => "sum", Self::Average => "avg", Self::Min => "min", Self::Max => "max",
             Self::ArrayAgg => "array-agg", Self::VecAgg => "vec_agg", Self::Every => "every", Self::Any => "bool_or",
             Self::VariancePopulation => "var_pop", Self::VarianceSample => "var_samp", Self::StddevPopulation => "stddev_pop", Self::StddevSample => "stddev_samp",
-            Self::Percentile { kind: PercentileKind::Continuous, .. } => "percentile_cont", Self::Percentile { .. } => "percentile_disc", Self::Alias(alias) => alias.name(), Self::Named(name) => name.spelling(),
+            Self::Percentile { kind: PercentileKind::Continuous, .. } => "percentile_cont", Self::Percentile { .. } => "percentile_disc",
         }
     }
 }
@@ -767,14 +649,13 @@ impl Relation {
                     return invalid("Aggregate schema does not describe its output");
                 }
                 for aggregate in aggregates {
-                    if aggregate.function.quantifier().is_some_and(|distinct| distinct != aggregate.distinct) { return invalid("Aggregate quantifier differs from its factory spelling"); }
-                    if (aggregate.function.canonical() == AggregateFunction::CountStar) != aggregate.argument.is_none() {
+                    if (aggregate.function == AggregateFunction::CountStar) != aggregate.argument.is_none() {
                         return invalid("Only COUNT(*) omits its input expression");
                     }
                     if aggregate.argument.as_ref().is_some_and(|argument| !matches!(argument, Expr::Column { .. })) || aggregate.order_by.iter().any(|order| !matches!(order.expr, Expr::Column { .. })) {
                         return invalid("Aggregate inputs and ordering expressions must be projected to columns before filtering");
                     }
-                    if aggregate.distinct && !matches!(aggregate.function.canonical(), AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg) {
+                    if aggregate.distinct && !matches!(aggregate.function, AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg) {
                         return invalid("The aggregate factory does not support DISTINCT");
                     }
                     if matches!(aggregate.function, AggregateFunction::Percentile { .. }) && (aggregate.distinct || !aggregate.order_by.is_empty()) {

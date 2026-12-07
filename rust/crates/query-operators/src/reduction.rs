@@ -32,7 +32,7 @@ impl AggregateTypes {
         };
         let promoted = || T::least_upper_bound(std::slice::from_ref(&declared_input))
             .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("xtdb.group-by/incomparable-aggregate-types", format!("Cannot compute {:?} over {declared_input:?}", expression.function)));
-        let output = match expression.function.canonical() {
+        let output = match expression.function {
             A::Count | A::CountStar => T::Scalar(S::I64),
             A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => T::Scalar(S::F64).maybe(),
             A::Every | A::Any => T::Scalar(S::Bool).maybe(),
@@ -40,7 +40,7 @@ impl AggregateTypes {
             A::Percentile { kind: PercentileKind::Discrete, .. } => declared_input.clone().maybe(),
             A::ArrayAgg | A::VecAgg => {
                 let list = T::list(declared_input.join(&input));
-                if (global && expression.function.canonical() == A::ArrayAgg) || (matches!(mode, EmissionMode::Execution) && expression.filter.is_some()) {
+                if (global && expression.function == A::ArrayAgg) || (matches!(mode, EmissionMode::Execution) && expression.filter.is_some()) {
                     list.maybe()
                 } else { list }
             }
@@ -50,7 +50,6 @@ impl AggregateTypes {
                 T::Nothing | T::Null | T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64 | S::Decimal { .. }) => T::Scalar(S::F64).maybe(),
                 _ => return Err(invalid("invalid-aggregate-type", "AVG requires numeric or duration input")),
             },
-            A::Alias(_) | A::Named(_) => unreachable!(),
             A::Min | A::Max => match T::least_upper_bound(std::slice::from_ref(&declared_input)) {
                 None => {
                     let form = declared_input.type_form()?;

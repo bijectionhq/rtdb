@@ -405,7 +405,7 @@ impl ExpressionBinder<'_, '_> {
             if matches!(kind, AggregateFunction::ArrayAgg | AggregateFunction::CountStar) && arguments.duplicate_treatment.is_some() { return Err(grammar_rejected("An aggregate set quantifier")); }
             arguments.duplicate_treatment == Some(ast::DuplicateTreatment::Distinct)
         } else { false };
-        if distinct && !matches!(kind.canonical(), AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg) {
+        if distinct && !matches!(kind, AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg) {
             return Err(unsupported("The aggregate factory does not support DISTINCT"));
         }
         for (order_index, order) in order_by.iter_mut().enumerate() {
@@ -477,8 +477,7 @@ fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Resul
     use ScalarType as S;
     let promoted = || T::least_upper_bound(std::slice::from_ref(argument))
         .ok_or_else(|| error(format!("Incomparable types in {function:?} aggregate: {argument:?}")));
-    Ok(match function.canonical() {
-        A::Alias(_) | A::Named(_) => unreachable!(),
+    Ok(match function {
         A::Count | A::CountStar => T::Scalar(S::I64),
         A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => T::Scalar(S::F64).maybe(),
         A::Every | A::Any => T::Scalar(S::Bool).maybe(),
@@ -754,7 +753,7 @@ fn aggregate_function(name: &str) -> Option<AggregateFunction> {
     Some(match name.to_lowercase().as_str() {
         "count" => AggregateFunction::Count, "sum" => AggregateFunction::Sum, "avg" => AggregateFunction::Average,
         "min" => AggregateFunction::Min, "max" => AggregateFunction::Max, "array_agg" => AggregateFunction::ArrayAgg,
-        "every" => AggregateFunction::Every, "bool_and" => AggregateFunction::Alias(rtdb_plan::AggregateAlias::BoolAnd), "bool_or" => AggregateFunction::Any,
+        "every" | "bool_and" => AggregateFunction::Every, "bool_or" => AggregateFunction::Any,
         "var_pop" => AggregateFunction::VariancePopulation, "var_samp" => AggregateFunction::VarianceSample,
         "stddev_pop" => AggregateFunction::StddevPopulation, "stddev_samp" => AggregateFunction::StddevSample,
         _ => return None,

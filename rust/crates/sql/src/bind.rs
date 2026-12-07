@@ -306,26 +306,7 @@ impl<'input> StatementBinder<'_, 'input> {
                 }
             });
         }
-        Ok(match control {
-            ControlStatement::Begin(ref options) if options.timezone.is_none() => {
-                let access_mode = match &options.access {
-                    None => None,
-                    Some(ControlAccessOptions::ReadOnly(options)) if *options == ReadOnlyOptions::default() => Some(AccessMode::ReadOnly),
-                    Some(ControlAccessOptions::ReadWrite(options)) if *options == ReadWriteOptions::default() => Some(AccessMode::ReadWrite),
-                    _ => return Ok(Statement::Control(Box::new(control))),
-                };
-                Statement::Begin { access_mode }
-            }
-            ControlStatement::Commit(None) => Statement::Commit,
-            ControlStatement::Rollback => Statement::Rollback,
-            ControlStatement::SetParameter { name, value } => Statement::Set {
-                name: vec![Identifier { quoted: name.contains('-'), text: name }], value, local: false,
-            },
-            ControlStatement::Show { name } => Statement::Show {
-                name: vec![Identifier { quoted: name.contains('-'), text: name }],
-            },
-            _ => Statement::Control(Box::new(control)),
-        })
+        Ok(Statement::Control(Box::new(control)))
     }
 
     fn record_rows(&mut self, patch: bool, table: &ast::ObjectName, columns: &[ast::Ident], records: &[ast::Expr]) -> Result<crate::StaticMutation> {
