@@ -9,11 +9,15 @@ use prost::Message;
 use crate::{protocol::seal_evidence::decode, row_due::RowDueStatement};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_watch::{ChangeKind, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
-use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
+use rtdb_trust::{
+    capability::{AccessTarget, LabelCoverage},
+    rights::Right,
+    trust_roots::{AdmittedCapability, TrustRootFreshness},
+};
 use rtdb_auth::VerifiedWorkloadGrant;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
-use {rtdb_trust::capability::Target, rtdb_log::feed_key::FeedInterval};
+use {rtdb_log::feed_key::FeedInterval, rtdb_value::key_range::KeyRange};
 
 use rtdb_log::writer_seal::{VerifiedSeal, WriterSeal};
 
@@ -119,7 +123,8 @@ impl PoolWatch {
     ) -> Reply<proto::PoolWatchPosition> {
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-        let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
+        let target_ranges = key_ranges(&ranges)?;
+        let capability = self.admit(node, grant, &request.pool, &ranges, AccessTarget::Feed(&target_ranges)).await?;
         let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let heads = log.head_tails(&ranges).await.map_err(head_feed_refusal)?;
@@ -156,14 +161,14 @@ impl PoolWatch {
     }
 
     async fn admit(
-        &self, node: &NodeHeads, grant: &VerifiedWorkloadGrant, pool: &str, ranges: &[FeedInterval], target: Target<'_>,
-    ) -> Reply<CapabilityAdmission> {
+        &self, node: &NodeHeads, grant: &VerifiedWorkloadGrant, pool: &str, ranges: &[FeedInterval], target: AccessTarget<'_>,
+    ) -> Reply<AdmittedCapability> {
         if pool != self.pool.as_str() {
             return Err(Reason::InvalidRequest(Empty {}));
         }
         grant.admit_feed(node.access.cell(), self.pool.as_str(), ranges, rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))
             .map_err(|_| Reason::Forbidden(Empty {}))?;
-        grant.admit_capability(node, self.pool.as_str(), target, self.wall.as_ref()).await.map_err(|error| refusal(&error))
+        grant.admit_capability(node, self.pool.as_str(), target, Right::Read, self.wall.as_ref()).await.map_err(|error| refusal(&error))
     }
 
 
@@ -180,7 +185,12 @@ impl PoolWatch {
         Box::pin(async move {
             let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
             let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-            let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
+            let target_ranges = key_ranges(&ranges)?;
+            let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::Database {
+                id: *db.as_bytes(),
+                birth_key: &ranges[0].start,
+                labels: &LabelCoverage::All,
+            });
             let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
             let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
                 .ok_or(Reason::Unavailable(Empty {}))?;
@@ -329,7 +339,7 @@ impl PoolWatch {
     }
 
     async fn apply(
-        &self, node: &NodeHeads, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, capability: &CapabilityAdmission,
+        &self, node: &NodeHeads, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, capability: &AdmittedCapability,
         ranges: &[FeedInterval], entry: &Entry,
         cursors: &DatabaseCursors, changes: &mut PageChanges,
     ) -> Reply<Applied> {
@@ -632,6 +642,13 @@ fn verify_suspension_seal(evidence: Option<&proto::SealEvidence>, cut: Option<&p
 
 fn interval(range: &proto::FeedKeyInterval) -> FeedInterval {
     FeedInterval { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) }
+}
+
+fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
+    ranges
+        .iter()
+        .map(|range| KeyRange::new(range.start.clone(), range.end.clone()).map_err(|_| Reason::InvalidRequest(Empty {})))
+        .collect()
 }
 
 async fn collect_owner_pages(

@@ -20,7 +20,8 @@ impl PoolWatch {
         let range = interval(selection);
         let ranges = std::slice::from_ref(&range);
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
-        let capability = self.admit(node, grant, &request.pool, ranges, Target::Feed(ranges)).await?;
+        let target_ranges = key_ranges(ranges)?;
+        let capability = self.admit(node, grant, &request.pool, ranges, AccessTarget::Feed(&target_ranges)).await?;
         let through = request.through.as_ref().ok_or_else(invalid_continuation)?;
         let cell = node.access.cell();
         if through.cell != cell || request.after.as_ref().is_some_and(|after| after.cell != cell) {

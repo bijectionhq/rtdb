@@ -34,8 +34,8 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
         if self.cached.signer().is_some() {
             return Ok(());
         }
-        let Some(root) = self.cached.due_root()? else { return Ok(()); };
-        let signer = self.custody.open(root.version).await?;
+        let Some(slot) = self.cached.pool_signer_slot()? else { return Ok(()); };
+        let signer = self.custody.open(slot.version()).await?;
         self.cached.install_signer(signer)
     }
 
@@ -121,11 +121,12 @@ mod tests {
     use std::sync::Mutex;
 
     use rtdb_effects::{WallTime, deterministic::{DeterministicEffects, FaultPlan, Seed}};
+    use rtdb_value::{names::{CellName, PoolName}, timestamp::Timestamp};
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::capability::{DUE_ROOT_ID, PoolSigner, RootSet, Target};
-    use rtdb_value::timestamp::Timestamp;
+    use crate::capability::{AccessTarget, LabelCoverage, PoolSigner, RootSet, RootTransition, SignerActivation};
+    use crate::rights::Right;
 
     struct Register(RootSet);
 
@@ -162,9 +163,13 @@ mod tests {
         det.block_on(async move {
             let signer = PoolSigner::new(1, &[1; 32]);
             let allow_open = Arc::new(Semaphore::new(0));
-            let current = RootSet { version: 1, roots: [(DUE_ROOT_ID.into(), signer.root())].into() };
-            let (database, certificate, now) = ([2; 16], [3; 32], WallTime::from_micros(1));
-            let chain = signer.issue("cell", "pool", database, certificate, Timestamp(now.as_micros())).unwrap();
+            let current = RootSet::genesis()
+                .apply(RootTransition::ActivateSigner(SignerActivation::new(signer.slot())))
+                .unwrap();
+            let cell = CellName::try_from("cell".to_owned()).unwrap();
+            let pool = PoolName::try_from("pool".to_owned()).unwrap();
+            let (database, birth_key, subject_key, now) = ([2; 16], vec![0], [3; 32], WallTime::from_micros(1));
+            let chain = signer.issue(&cell, &pool, database, birth_key.clone(), subject_key, Timestamp(now.as_micros())).unwrap();
             let custody = Custody { allow_open: Arc::clone(&allow_open), signer: Mutex::new(Some(signer)) };
             let follower = TrustRootFollower::new(Arc::clone(&monotonic), Register(current), custody);
             let monitor = follower.freshness();
@@ -172,8 +177,10 @@ mod tests {
             let task = tokio::spawn(follower.follow(Rotations, cancellation.clone()));
 
             monitor.for_version(1).await.unwrap();
-            assert!(monitor.admit(&chain, Target::Database(database, &[0]), certificate, now).is_ok());
-            assert!(monitor.issue_due("cell", "pool", database, certificate, now).is_err());
+            let admitted = monitor.admit(&chain, subject_key, now).unwrap();
+            let target = AccessTarget::Database { id: database, birth_key: &birth_key, labels: &LabelCoverage::All };
+            assert!(admitted.rights_on(target, now).unwrap().contains(Right::Read));
+            assert!(monitor.issue_database_chain(&cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
             allow_open.add_permits(1);
             let deadline = monotonic.now().saturating_add(READ_TIMEOUT);
             tokio::select! {
@@ -185,7 +192,7 @@ mod tests {
                 } => {}
                 _ = monotonic.sleep_until(deadline) => panic!("timed out waiting for signer"),
             }
-            assert_eq!(monitor.issue_due("cell", "pool", database, certificate, now).unwrap(), chain);
+            assert_eq!(monitor.issue_database_chain(&cell, &pool, database, birth_key, subject_key, now).unwrap(), chain);
 
             cancellation.cancel();
             task.await.unwrap();

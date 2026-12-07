@@ -135,9 +135,9 @@ impl ControlPlane {
 
     fn registers(&self) -> &Registers { &self.control.registers }
 
-    pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_trust::capability::RootEdit) -> Result<()> {
+    pub async fn edit_grant_root(&self, pool: &str, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         let pool = peer::data_pool(pool)?;
-        self.grant_roots.edit(&self.control.cell, &pool, version, edit).await?;
+        self.grant_roots.apply(&pool, version, transition).await?;
         self.push_grant_roots(&pool, version).await;
         Ok(())
     }
@@ -147,8 +147,9 @@ impl ControlPlane {
         match request {
             Request::RotateGrantRoot { pool, rotation } => {
                 peer::data_pool(pool.as_str())?;
-                self.grant_roots.rotate(&self.control.cell, &pool, &rotation).await?;
-                self.push_grant_roots(&pool, rotation.version).await;
+                let version = rotation.version;
+                self.grant_roots.rotate(&self.control.cell, &pool, rotation).await?;
+                self.push_grant_roots(&pool, version).await;
                 Ok(Reply::Done)
             }
             Request::Create { name, pool, window_secs } => {
@@ -478,10 +479,10 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
-            peer::Request::ReadFootprintRoot { pool, root_id } => {
+            peer::Request::ReadFootprintRoot { pool } => {
                 let roots = crate::grant_roots::GrantRootRegisters::new(self.plane.registers().shared().objects());
                 match roots.current(&pool).await {
-                    Ok(held) => Answer::FootprintRoot(held.and_then(|held| held.value.roots.get(&root_id).cloned())),
+                    Ok(held) => Answer::FootprintRoot(held.map(|held| held.value)),
                     Err(error) => Answer::refused(&error),
                 }
             }

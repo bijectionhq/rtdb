@@ -19,8 +19,8 @@ struct RootAdmin(Arc<ControlPlane>);
 
 #[async_trait::async_trait]
 impl GrantRootAdmin for RootAdmin {
-    async fn edit(&self, pool: &str, version: u64, edit: rtdb_trust::capability::RootEdit) -> Result<()> {
-        self.0.edit_grant_root(pool, version, edit).await
+    async fn edit(&self, pool: &str, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
+        self.0.edit_grant_root(pool, version, transition).await
     }
 }
 

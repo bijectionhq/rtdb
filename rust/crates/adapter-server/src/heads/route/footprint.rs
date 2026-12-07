@@ -1,9 +1,9 @@
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
+use rtdb_trust::trust_roots::{AdmittedCapability, TrustRootFreshness};
 use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
 }, head_evidence::NameGone};
-use rtdb_trust::capability::{RootSet, Target};
+use rtdb_trust::capability::{AccessTarget, LabelCoverage};
 
 use super::*;
 use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
@@ -27,7 +27,7 @@ struct FootprintGrant<'a> {
 
 struct FootprintAccess {
     binding: Binding,
-    capability: Option<(CapabilityAdmission, Arc<dyn WallClock>)>,
+    capability: Option<(AdmittedCapability, Arc<dyn WallClock>)>,
 }
 
 impl FootprintAccess {
@@ -55,17 +55,17 @@ impl BoundHeads {
     async fn footprint_grant(&self) -> Reply<Option<FootprintGrant<'_>>> {
         let Some(grant) = self.principal.workload_grant() else { return Ok(None); };
         let node = &self.heads;
-        let (pool, root_id, version) = grant.footprint_root(node.access.cell()).ok_or(Reason::Unauthorized(Empty {}))?;
+        let (pool, version) = grant.footprint_root(node.access.cell()).ok_or(Reason::Unauthorized(Empty {}))?;
         let watch = node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         let roots = if watch.serving_pool() == pool {
             watch.roots.for_version(version).await.map_err(|error| refusal(&error))?
         } else {
             let source = node.remote_footprint_roots.get().ok_or(Reason::Unavailable(Empty {}))?;
             let started = watch.monotonic.now();
-            let root = source.read(pool, root_id).await.map_err(|error| refusal(&error))?
+            let root_set = source.read(pool).await.map_err(|error| refusal(&error))?
                 .ok_or(Reason::Unauthorized(Empty {}))?;
             let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&watch.monotonic)));
-            roots.install(RootSet { version: root.version, roots: [(root_id.to_owned(), root)].into() }, started);
+            roots.install(root_set, started);
             roots
         };
         Ok(Some(FootprintGrant { grant, pool, roots, wall: Arc::clone(&watch.wall) }))
@@ -78,7 +78,11 @@ impl BoundHeads {
         let unauthorized = || Reason::Unauthorized(Empty {});
         let (binding, capability) = if let Some(grant) = grant {
             let admit = |key: &[u8]| grant.grant.admit_footprint(
-                &grant.roots, node.access.cell(), grant.pool, Target::Footprint(*database.as_bytes(), key), grant.wall.now(),
+                &grant.roots,
+                node.access.cell(),
+                grant.pool,
+                AccessTarget::Database { id: *database.as_bytes(), birth_key: key, labels: &LabelCoverage::All },
+                grant.wall.now(),
             );
             match node.access.footprint_binding(database).await.map_err(|error| refusal(&error))? {
                 Ok(binding) if binding.pool == grant.pool => {

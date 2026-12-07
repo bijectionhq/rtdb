@@ -93,17 +93,21 @@ mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_native_api::admin::v1 as proto;
-    use rtdb_trust::capability::{PoolSigner, RootEdit, RootSet, RootTransition, Scope};
+    use rtdb_trust::{
+        capability::{Coverage, LabelCoverage, PoolSigner, RootCeiling, RootSet, RootTransition},
+        rights::{Right, RightSet},
+    };
 
     #[derive(Default)]
     struct Grants(std::sync::Mutex<RootSet>);
 
     #[tonic::async_trait]
     impl GrantRootAdmin for Grants {
-        async fn edit(&self, pool: &str, version: u64, edit: RootEdit) -> rtdb_value::error::Result<()> {
+        async fn edit(&self, pool: &str, version: u64, transition: RootTransition) -> rtdb_value::error::Result<()> {
             assert_eq!(pool, "pool");
             let mut roots = self.0.lock().unwrap();
-            *roots = roots.apply(RootTransition::Edit { version, edit, database: None }).unwrap();
+            assert_eq!(roots.version() + 1, version);
+            *roots = roots.apply(transition)?;
             Ok(())
         }
     }
@@ -125,16 +129,24 @@ mod tests {
         });
         let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
         let mut flight = FlightServiceClient::new(channel);
-        let signed = PoolSigner::new(1, &[3; 32]).root().definition.rule;
+        let signed = PoolSigner::new(1, &[3; 32]).slot().rule();
         let (pool, root_id) = ("pool".to_owned(), "custodian".to_owned());
+        let narrow = RootCeiling {
+            coverage: Coverage::Database { id: [1; 16], birth_key: vec![1], labels: LabelCoverage::All },
+            rights: RightSet::only(Right::Read),
+        };
+        let wide = RootCeiling {
+            coverage: Coverage::Pool,
+            rights: RightSet::only(Right::Read).with(Right::Write),
+        };
         let register = proto::RegisterGrantRootRequest {
             pool: pool.clone(), root_id: root_id.clone(), version: 1,
             rule: serde_json::to_vec(&signed).unwrap(),
-            maximum_scope: serde_json::to_vec(&Scope::DatabaseId { database_id: [1; 16] }).unwrap(),
+            maximum_scope: serde_json::to_vec(&narrow).unwrap(),
         };
         let widen = proto::WidenGrantRootRequest {
             pool: pool.clone(), root_id: root_id.clone(), version: 2,
-            maximum_scope: serde_json::to_vec(&Scope::Pool).unwrap(),
+            maximum_scope: serde_json::to_vec(&wide).unwrap(),
         };
         let remove = proto::RemoveGrantRootRequest { pool: pool.clone(), root_id, version: 3 };
         let actions = [
@@ -149,7 +161,7 @@ mod tests {
             assert_eq!(proto::GrantRootsEdited::decode(result.body).unwrap(), proto::GrantRootsEdited { pool: pool.clone(), version });
             assert!(reply.next().await.is_none());
         }
-        assert!(backend.0.lock().unwrap().roots.is_empty());
+        assert!(backend.0.lock().unwrap().roots().is_empty());
         drop(flight);
         cancellation.cancel();
         drop(admitted);

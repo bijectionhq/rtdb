@@ -41,6 +41,10 @@ impl<T: Signable> Signed<T> {
         Ok(Self { bytes: bytes.to_vec(), payload: PhantomData })
     }
 
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
@@ -76,6 +80,14 @@ impl<T: Signable> Signed<T> {
         Ok(value)
     }
 }
+
+impl<T: Signable> PartialEq for Signed<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes
+    }
+}
+
+impl<T: Signable> Eq for Signed<T> {}
 
 fn protected(algorithm: SignatureAlgorithm, domain: &str) -> Vec<u8> {
     let alg = match algorithm { SignatureAlgorithm::EcdsaP256Sha256 => -7, SignatureAlgorithm::Ed25519 => -8 };

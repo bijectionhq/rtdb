@@ -114,7 +114,7 @@ mod grant_rotation_tests {
     use rtdb_store::directory::Pool;
     use rtdb_cell::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{PoolSigner, Target}};
+    use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{AccessTarget, LabelCoverage, PoolSigner}};
 
     fn pool_tls_key() -> rcgen::KeyPair {
         let key = rcgen::KeyPair::generate().unwrap();
@@ -153,26 +153,29 @@ mod grant_rotation_tests {
             }).await.unwrap();
             monitor
         };
-        let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
+        let (db, subject_key, now) = ([1; 16], [2; 32], Timestamp(1));
         let now_wall = rtdb_effects::WallTime::from_micros(now.0);
-        let target = Target::Database(db, &[0]);
+        let birth_key = vec![0];
+        let target = AccessTarget::Database { id: db, birth_key: &birth_key, labels: &LabelCoverage::All };
         let old_tls = pool_tls_key().serialize_der();
         let before = node().await;
-        let ticket = before.issue_due("cell", "pool", db, cert, now_wall).unwrap();
+        let ticket = before.issue_database_chain(&cell, &pool_name, db, birth_key.clone(), subject_key, now_wall).unwrap();
 
         let new_tls = pool_tls_key().serialize_der();
         assert_ne!(old_tls, new_tls);
         let after = node().await;
-        let current = after.due_root().unwrap().unwrap();
-        assert!(ticket.admit(&current, target, cert, now).is_some());
-        assert_eq!(after.issue_due("cell", "pool", db, cert, now_wall).unwrap(), ticket);
+        let current = after.pool_signer_slot().unwrap().unwrap();
+        let admitted = after.admit(&ticket, subject_key, now_wall).unwrap();
+        assert!(admitted.rights_on(target, now_wall).unwrap().contains(rtdb_trust::rights::Right::Read));
+        assert_eq!(after.issue_database_chain(&cell, &pool_name, db, birth_key.clone(), subject_key, now_wall).unwrap(), ticket);
 
         let prk = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"rtdb/due-ticket-key/v1").extract(&old_tls);
         let mut seed = zeroize::Zeroizing::new([0; 32]);
         prk.expand(&[b"cell/pool"], ring::hkdf::HKDF_SHA256).unwrap().fill(seed.as_mut()).unwrap();
-        for version in [0, current.version] {
-            let forged = PoolSigner::new(version, &seed).issue("cell", "pool", db, cert, now).unwrap();
-            assert!(forged.admit(&current, target, cert, now).is_none());
+        for version in [0, current.version()] {
+            if let Ok(forged) = PoolSigner::new(version, &seed).issue(&cell, &pool_name, db, birth_key.clone(), subject_key, now) {
+                assert!(after.admit(&forged, subject_key, now_wall).is_err());
+            }
         }
     }
 }

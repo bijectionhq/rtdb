@@ -1,11 +1,21 @@
 use std::{sync::Arc, time::Duration};
 
+use rtdb_crypto::{KeyDigest, signed::Signed};
 use rtdb_effects::{Monotonic, Tick, WallTime};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
-use rtdb_crypto::signed::Signed;
+use rtdb_value::{
+    error::{Anomaly, AnomalyCategory, Result},
+    names::{CellName, PoolName},
+    timestamp::Timestamp,
+};
 use tokio::sync::{Notify, watch};
 
-use crate::capability::{Attestable, Attestation, Chain, PoolSigner, DUE_ROOT_ID, Root, RootSet, Target};
+use crate::{
+    capability::{
+        AccessTarget, Attestable, Attestation, Chain, Coverage, Leaf, PoolSigner, PoolSignerSlot,
+        RootRef, RootSet,
+    },
+    rights::{Right, RightSet},
+};
 
 pub mod follower;
 
@@ -28,7 +38,7 @@ impl Observation {
     }
 
     fn version(&self) -> u64 {
-        self.last().map_or(0, |set| set.version)
+        self.last().map_or(0, |set| set.version())
     }
 
     fn required(&self) -> u64 {
@@ -85,16 +95,15 @@ impl TrustRootFreshness {
     pub fn install(&self, roots: RootSet, read_started: Tick) {
         let until = read_started.saturating_add(ROOT_SET_REFRESH);
         self.observation.send_if_modified(|observation| {
-            if roots.version < observation.required() {
+            if roots.version() < observation.required() {
                 return false;
             }
-            if observation.last().is_some_and(|last| roots.version == last.version && roots != **last) {
-                *observation = Observation::Stale { last: observation.last().cloned(), required: roots.version };
+            if observation.last().is_some_and(|last| roots.version() == last.version() && roots != **last) {
+                *observation = Observation::Stale { last: observation.last().cloned(), required: roots.version() };
                 return true;
             }
             let signer = match observation {
-                Observation::Fresh { set, signer, .. }
-                    if set.roots.get(DUE_ROOT_ID) == roots.roots.get(DUE_ROOT_ID) => signer.clone(),
+                Observation::Fresh { set, signer, .. } if set.pool_signer() == roots.pool_signer() => signer.clone(),
                 _ => None,
             };
             *observation = Observation::Fresh { set: Arc::new(roots), until, signer };
@@ -103,7 +112,7 @@ impl TrustRootFreshness {
     }
 
     pub async fn for_version(self: &Arc<Self>, version: u64) -> Result<Arc<Self>> {
-        if self.snapshot().is_ok_and(|set| set.version >= version) {
+        if self.snapshot().is_ok_and(|(set, _)| set.version() >= version) {
             return Ok(Arc::clone(self));
         }
         self.refresh_requested.notify_one();
@@ -117,17 +126,24 @@ impl TrustRootFreshness {
     }
 
     pub async fn wait_for_version(&self, version: u64) -> Result<()> {
-        self.observation.subscribe().wait_for(|observation| {
-            matches!(observation, Observation::Fresh { set, until, .. }
-                if set.version >= version && self.monotonic.now() < *until)
-        }).await.map(drop).map_err(|_| invalid_grant())
+        self.observation
+            .subscribe()
+            .wait_for(|observation| {
+                matches!(observation, Observation::Fresh { set, until, .. }
+                    if set.version() >= version && self.monotonic.now() < *until)
+            })
+            .await
+            .map(drop)
+            .map_err(|_| invalid_grant())
     }
 
     pub fn install_signer(&self, opened: PoolSigner) -> Result<()> {
-        let root = opened.root();
+        let slot = opened.slot();
         let installed = self.observation.send_if_modified(|observation| {
-            let Observation::Fresh { set, until, signer } = observation else { return false; };
-            if self.monotonic.now() >= *until || set.roots.get(DUE_ROOT_ID) != Some(&root) {
+            let Observation::Fresh { set, until, signer } = observation else {
+                return false;
+            };
+            if self.monotonic.now() >= *until || set.pool_signer() != Some(&slot) {
                 return false;
             }
             *signer = Some(Arc::new(opened));
@@ -150,32 +166,41 @@ impl TrustRootFreshness {
         }
     }
 
-    pub fn issue_due(
-        &self, cell: &str, pool: &str, database: [u8; 16], certificate: [u8; 32], now: WallTime,
+    pub fn issue_database_chain(
+        &self,
+        cell: &CellName,
+        pool: &PoolName,
+        database: [u8; 16],
+        birth_key: Vec<u8>,
+        subject_key: KeyDigest,
+        now: WallTime,
     ) -> Result<Chain> {
-        self.signer().and_then(|signer| signer.issue(cell, pool, database, certificate, Timestamp(now.as_micros())))
-            .ok_or_else(unavailable)
+        let signer = self.signer().ok_or_else(unavailable)?;
+        signer.issue(cell, pool, database, birth_key, subject_key, Timestamp(now.as_micros()))
     }
 
     pub fn attest<S: Attestable>(&self, statement: S, now: WallTime) -> Result<Signed<Attestation<S>>> {
-        self.signer().and_then(|signer| signer.attest(statement, Timestamp(now.as_micros()))).ok_or_else(unavailable)
+        self.signer()
+            .and_then(|signer| signer.attest(statement, Timestamp(now.as_micros())))
+            .ok_or_else(unavailable)
     }
 
-    pub fn due_root(&self) -> Result<Option<Root>> {
-        Ok(self.snapshot()?.0.roots.get(DUE_ROOT_ID).cloned())
+    pub fn pool_signer_slot(&self) -> Result<Option<PoolSignerSlot>> {
+        Ok(self.snapshot()?.0.pool_signer().cloned())
     }
 
     pub fn admit(
-        self: &Arc<Self>, chain: &Chain, target: Target<'_>, certificate: [u8; 32], now: WallTime,
-    ) -> Result<CapabilityAdmission> {
+        self: &Arc<Self>,
+        chain: &Chain,
+        proved_key: KeyDigest,
+        now: WallTime,
+    ) -> Result<AdmittedCapability> {
         let (roots, fresh_until) = self.snapshot()?;
-        let root = roots.roots.get(&chain.root_id).ok_or_else(invalid_grant)?;
-        let expires_at = chain.admit(root, target, certificate, Timestamp(now.as_micros())).ok_or_else(invalid_grant)?;
-        let admitted = CapabilityAdmission {
-            roots: self.clone(),
-            id: chain.root_id.clone(),
-            version: chain.root_version,
-            expires_at: WallTime::from_micros(expires_at.0),
+        let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
+        let admitted = AdmittedCapability {
+            roots: Arc::clone(self),
+            leaf,
+            chain_digest: chain.digest(),
             fresh_until,
         };
         admitted.check(now)?;
@@ -184,17 +209,52 @@ impl TrustRootFreshness {
 }
 
 #[derive(Clone)]
-pub struct CapabilityAdmission {
+pub struct AdmittedCapability {
     roots: Arc<TrustRootFreshness>,
-    id: String,
-    version: u64,
-    expires_at: WallTime,
+    leaf: Leaf,
+    chain_digest: [u8; 32],
     fresh_until: Tick,
 }
 
-impl CapabilityAdmission {
+impl AdmittedCapability {
+    pub fn leaf(&self) -> &Leaf {
+        &self.leaf
+    }
+
+    pub fn cell(&self) -> &CellName {
+        &self.leaf.cell
+    }
+
+    pub fn pool(&self) -> &PoolName {
+        &self.leaf.pool
+    }
+
+    pub fn root(&self) -> &RootRef {
+        &self.leaf.root
+    }
+
+    pub fn root_version(&self) -> u64 {
+        self.leaf.root_version
+    }
+
+    pub fn subject_key(&self) -> KeyDigest {
+        self.leaf.subject_key
+    }
+
+    pub fn coverage(&self) -> &Coverage {
+        &self.leaf.coverage
+    }
+
+    pub fn rights(&self) -> RightSet {
+        self.leaf.rights
+    }
+
+    pub fn chain_digest(&self) -> [u8; 32] {
+        self.chain_digest
+    }
+
     pub fn expires_at(&self) -> WallTime {
-        self.expires_at
+        WallTime::from_micros(self.leaf.expires_at.0)
     }
 
     pub fn fresh_until(&self) -> Tick {
@@ -206,20 +266,39 @@ impl CapabilityAdmission {
     }
 
     pub fn observed_roots(&self, now: WallTime) -> Result<Arc<RootSet>> {
-        if now >= self.expires_at { return Err(invalid_grant()); }
+        if now >= self.expires_at() {
+            return Err(invalid_grant());
+        }
         let (observed, _) = self.roots.snapshot()?;
-        if observed.roots.get(&self.id).is_none_or(|root| root.version != self.version) {
+        let matches = match &self.leaf.root {
+            RootRef::PoolSigner => observed.pool_signer().is_some_and(|slot| slot.version() == self.leaf.root_version),
+            RootRef::Operator(id) => observed.root(id).is_some_and(|root| root.version() == self.leaf.root_version),
+        };
+        if !matches {
             return Err(invalid_grant());
         }
         Ok(observed)
     }
+
+    pub fn rights_on(&self, target: AccessTarget<'_>, now: WallTime) -> Result<RightSet> {
+        self.check(now)?;
+        if matches!(target, AccessTarget::PublicRoots) {
+            return Ok(RightSet::only(Right::ReadPublicRoots));
+        }
+        if self.leaf.coverage.admits(target) {
+            Ok(self.leaf.rights)
+        } else {
+            Ok(RightSet::NONE)
+        }
+    }
 }
 
-impl std::fmt::Debug for CapabilityAdmission {
+impl std::fmt::Debug for AdmittedCapability {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CapabilityAdmission")
-            .field("version", &self.version)
-            .field("expires_at", &self.expires_at)
+        f.debug_struct("AdmittedCapability")
+            .field("root", &self.leaf.root)
+            .field("root_version", &self.leaf.root_version)
+            .field("expires_at", &self.expires_at())
             .field("fresh_until", &self.fresh_until)
             .finish()
     }
@@ -230,30 +309,74 @@ pub fn unavailable() -> Anomaly {
 }
 
 fn invalid_grant() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant", "The capability cannot be admitted under the observed roots")
+    Anomaly::new(
+        AnomalyCategory::Forbidden,
+        "rtdb.auth/workload-grant",
+        "The capability cannot be admitted under the observed roots",
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
+    use crate::capability::{LabelCoverage, RootCeiling, RootRule, RootTransition, SignerActivation};
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    use rtdb_value::names::RootId;
 
-    fn set(due: &PoolSigner, version: u64) -> RootSet {
-        RootSet { version, roots: BTreeMap::from([("root".into(), due.root())]) }
+    fn cell() -> CellName {
+        CellName::try_from("cell".to_owned()).unwrap()
     }
 
-    fn cached(monotonic: Arc<dyn Monotonic>) -> (Arc<TrustRootFreshness>, CapabilityAdmission) {
+    fn pool() -> PoolName {
+        PoolName::try_from("pool".to_owned()).unwrap()
+    }
+
+    fn root_id() -> RootId {
+        RootId::try_from("root".to_owned()).unwrap()
+    }
+
+    fn set_with_operator(signer: &PoolSigner, version: u64) -> RootSet {
+        let mut set = RootSet::genesis();
+        for step in 1..=version {
+            let s = PoolSigner::new(step, &[step as u8; 32]);
+            let key = if step == version { signer.slot().key().clone() } else { s.slot().key().clone() };
+            let ceiling = RootCeiling { coverage: Coverage::Pool, rights: RightSet::ALL };
+            if step == 1 {
+                set = set
+                    .apply(RootTransition::Register {
+                        id: root_id(),
+                        ceiling,
+                        rule: RootRule::Single { key },
+                    })
+                    .unwrap();
+            } else {
+                set = set.apply(RootTransition::Remove { id: root_id() }).unwrap();
+                let next_key = signer.slot().key().clone();
+                set = set
+                    .apply(RootTransition::Register {
+                        id: root_id(),
+                        ceiling,
+                        rule: RootRule::Single { key: next_key },
+                    })
+                    .unwrap();
+                return set;
+            }
+        }
+        set
+    }
+
+    fn cached(monotonic: Arc<dyn Monotonic>) -> (Arc<TrustRootFreshness>, AdmittedCapability) {
         let now = monotonic.now();
+        let signer = PoolSigner::new(1, &[1; 32]);
+        let set = RootSet::genesis()
+            .apply(RootTransition::ActivateSigner(SignerActivation::new(signer.slot())))
+            .unwrap();
         let cached = Arc::new(TrustRootFreshness::new(monotonic));
-        cached.install(set(&PoolSigner::new(1, &[1; 32]), 1), now);
-        let live = CapabilityAdmission {
-            roots: cached.clone(),
-            id: "root".into(),
-            version: 1,
-            expires_at: WallTime::from_micros(60_000_000),
-            fresh_until: now.saturating_add(ROOT_SET_REFRESH),
-        };
+        cached.install(set, now);
+        let chain = signer
+            .issue(&cell(), &pool(), [1; 16], vec![0], [2; 32], Timestamp(1))
+            .unwrap();
+        let live = cached.admit(&chain, [2; 32], WallTime::from_micros(1)).unwrap();
         (cached, live)
     }
 
@@ -265,10 +388,14 @@ mod tests {
         assert!(live.check(WallTime::from_micros(1)).is_ok());
         cached.observe_rotation(2);
         assert!(live.check(WallTime::from_micros(1)).is_err());
-        cached.install(set(&PoolSigner::new(2, &[2; 32]), 2), monotonic.now());
+        let next = set_with_operator(&PoolSigner::new(2, &[2; 32]), 2);
+        cached.install(next, monotonic.now());
         assert!(live.check(WallTime::from_micros(1)).is_err());
-        cached.install(set(&PoolSigner::new(1, &[1; 32]), 1), monotonic.now());
-        assert_eq!(cached.version(), 2);
+        let old = RootSet::genesis()
+            .apply(RootTransition::ActivateSigner(SignerActivation::new(PoolSigner::new(1, &[1; 32]).slot())))
+            .unwrap();
+        cached.install(old, monotonic.now());
+        assert_eq!(cached.version(), 3);
     }
 
     #[test]
@@ -281,31 +408,41 @@ mod tests {
             assert!(live.check(WallTime::from_micros(29_000_000)).is_ok());
             monotonic.sleep(Duration::from_secs(1)).await;
             assert!(live.check(WallTime::from_micros(30_000_000)).is_err());
-            cached.install(set(&PoolSigner::new(2, &[2; 32]), 2), monotonic.now());
+            let next = set_with_operator(&PoolSigner::new(2, &[2; 32]), 2);
+            cached.install(next, monotonic.now());
             assert!(live.check(WallTime::from_micros(30_000_000)).is_err());
         });
     }
 
     #[test]
-    fn observing_a_due_root_rotation_invalidates_previously_admitted_tickets() {
+    fn observing_a_pool_signer_rotation_invalidates_previously_admitted_chains() {
         let det = DeterministicEffects::new(Seed(3), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         let first = PoolSigner::new(1, &[1; 32]);
         let second = PoolSigner::new(2, &[2; 32]);
-        let installed = RootSet::default().activate_signer(first.root()).unwrap();
+        let installed = RootSet::genesis()
+            .apply(RootTransition::ActivateSigner(SignerActivation::new(first.slot())))
+            .unwrap();
         roots.install(installed.clone(), monotonic.now());
-        let (db, cert, now) = ([1; 16], [2; 32], WallTime::from_micros(1));
-        let target = Target::Database(db, &[0]);
-        let ticket = first.issue("cell", "pool", db, cert, Timestamp(now.as_micros())).unwrap();
-        let admitted = roots.admit(&ticket, target, cert, now).unwrap();
+        let (db, subject_key, now) = ([1; 16], [2; 32], WallTime::from_micros(1));
+        let birth_key = vec![0];
+        let target = AccessTarget::Database { id: db, birth_key: &birth_key, labels: &LabelCoverage::All };
+        let chain = first.issue(&cell(), &pool(), db, birth_key.clone(), subject_key, Timestamp(now.as_micros())).unwrap();
+        let admitted = roots.admit(&chain, subject_key, now).unwrap();
+        assert!(admitted.rights_on(target, now).unwrap().contains(Right::Read));
+        assert!(admitted.rights_on(AccessTarget::PublicRoots, now).unwrap().contains(Right::ReadPublicRoots));
         roots.observe_rotation(2);
         assert!(admitted.check(now).is_err());
-        assert!(roots.admit(&ticket, target, cert, now).is_err());
-        roots.install(installed.activate_signer(second.root()).unwrap(), monotonic.now());
+        assert!(roots.admit(&chain, subject_key, now).is_err());
+        let rotated = installed
+            .apply(RootTransition::ActivateSigner(SignerActivation::new(second.slot())))
+            .unwrap();
+        roots.install(rotated, monotonic.now());
         assert!(admitted.check(now).is_err());
-        assert!(roots.admit(&ticket, target, cert, now).is_err());
-        assert!(roots.admit(&second.issue("cell", "pool", db, cert, Timestamp(now.as_micros())).unwrap(), target, cert, now).is_ok());
+        assert!(roots.admit(&chain, subject_key, now).is_err());
+        let renewed = second.issue(&cell(), &pool(), db, birth_key, subject_key, Timestamp(now.as_micros())).unwrap();
+        assert!(roots.admit(&renewed, subject_key, now).is_ok());
     }
 
     #[test]
@@ -316,22 +453,30 @@ mod tests {
             let monitor = TrustRootFreshness::new(Arc::clone(&monotonic));
             let first = PoolSigner::new(1, &[1; 32]);
             let second = PoolSigner::new(2, &[2; 32]);
-            let initial = RootSet::default().activate_signer(first.root()).unwrap();
-            let next = initial.activate_signer(second.root()).unwrap();
+            let initial = RootSet::genesis()
+                .apply(RootTransition::ActivateSigner(SignerActivation::new(first.slot())))
+                .unwrap();
+            let next = initial
+                .apply(RootTransition::ActivateSigner(SignerActivation::new(second.slot())))
+                .unwrap();
             monitor.install(initial.clone(), monotonic.now());
             assert!(monitor.install_signer(PoolSigner::new(1, &[9; 32])).is_err());
-            assert_eq!(monitor.due_root().unwrap(), Some(first.root()));
+            assert_eq!(monitor.pool_signer_slot().unwrap(), Some(first.slot()));
             monitor.install_signer(first).unwrap();
             assert_eq!(monitor.signer().unwrap().version(), 1);
             monitor.observe_rotation(2);
             assert!(monitor.signer().is_none());
             monitor.install(initial, monotonic.now());
-            assert!(monitor.due_root().is_err());
+            assert!(monitor.pool_signer_slot().is_err());
 
             tokio::try_join!(
                 monitor.wait_for_version(2),
-                async { monitor.install(next, monotonic.now()); Ok(()) },
-            ).unwrap();
+                async {
+                    monitor.install(next, monotonic.now());
+                    Ok(())
+                },
+            )
+            .unwrap();
             assert!(monitor.install_signer(PoolSigner::new(1, &[1; 32])).is_err());
             monitor.install_signer(second).unwrap();
             assert_eq!(monitor.signer().unwrap().version(), 2);

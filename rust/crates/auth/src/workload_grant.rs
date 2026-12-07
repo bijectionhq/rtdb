@@ -2,10 +2,14 @@ use std::sync::Arc;
 
 use subtle::ConstantTimeEq;
 
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use rtdb_crypto::KeyDigest;
 use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
-use rtdb_trust::capability::{Chain, Confirmation, RootSet, Target};
-
-use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
+use rtdb_trust::{
+    capability::{AccessTarget, Chain, LabelCoverage, RootSet},
+    rights::Right,
+    trust_roots::{AdmittedCapability, TrustRootFreshness},
+};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_log::feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
 use rtdb_tx::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::Deserialize;
@@ -127,6 +131,19 @@ struct OriginalCustodyControl {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Confirmation {
+    #[serde(rename = "x5t#S256")]
+    thumbprint: String,
+}
+
+impl Confirmation {
+    fn certificate(&self) -> Option<[u8; 32]> {
+        URL_SAFE_NO_PAD.decode(self.thumbprint.as_bytes()).ok()?.try_into().ok()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Claim<'a> {
     version: u32,
     audience: &'a str,
@@ -142,7 +159,7 @@ struct Claim<'a> {
     placement_fence: Option<PlacementFence>,
     scope: Option<GrantScope>,
     cnf: Option<Confirmation>,
-    capability_chain: Option<Chain>,
+    capability_chain: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -240,7 +257,7 @@ pub struct ServingAdmission {
     database_id: [u8; 16],
     writer_epoch: u64,
     expires_at: Timestamp,
-    capability: CapabilityAdmission,
+    capability: AdmittedCapability,
 }
 
 impl ServingAdmission {
@@ -309,32 +326,20 @@ pub struct FundedAppointment<'a> {
 impl VerifiedWorkloadGrant {
     pub(super) fn from_capability_chain(raw: &[u8], presented: Option<[u8; 32]>, now: Timestamp) -> Result<Self> {
         if raw.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES { return Err(invalid_grant()); }
-        let chain: Chain = serde_json::from_slice(raw).map_err(|_| invalid_grant())?;
-        if !chain.valid() { return Err(invalid_grant()); }
-        let leaf = chain.links.last().filter(|leaf| leaf.delegate.is_none()).ok_or_else(invalid_grant)?;
-        let expires_at = Timestamp(leaf.expires_at_micros);
-        if !expires_at.0.checked_sub(now.0).is_some_and(|remaining| (1..=MAX_LIFETIME_MICROS).contains(&remaining)) {
-            return Err(invalid_grant());
-        }
-        let certificate = leaf.cnf.as_ref().and_then(Confirmation::certificate).ok_or_else(invalid_grant)?;
-        let mut hash = Sha256::new();
-        hash.update(b"rtdb.v1/direct-capability\0");
-        hash.update(chain.signing_bytes(chain.links.len() - 1).ok_or_else(invalid_grant)?);
-        let grant = Self {
+        let chain = Chain::decode_cbor(raw)
+            .or_else(|_| Chain::decode_base64url(raw))
+            .map_err(|_| invalid_grant())?;
+        let certificate = presented.ok_or_else(invalid_grant)?;
+        let expires_at = Timestamp(now.0.saturating_add(MAX_LIFETIME_MICROS));
+        Ok(Self {
             database: String::new(),
             database_id: [0; 16],
-            permission: if matches!(leaf.scope, rtdb_trust::capability::Scope::Footprint { .. }) {
-                Permission::Footprint
-            } else {
-                Permission::Direct
-            },
-            receipt_namespace: hash.finalize().into(),
+            permission: Permission::Direct,
+            receipt_namespace: chain.digest(),
             expires_at,
             client_certificate: Some(certificate),
             capability_chain: Some(chain),
-        };
-        grant.check_client_certificate(presented)?;
-        Ok(grant)
+        })
     }
 
     pub(super) fn from_userinfo(
@@ -358,11 +363,13 @@ impl VerifiedWorkloadGrant {
         {
             return Err(invalid_grant());
         }
-        let client_certificate = match (claim.version, claim.cnf, &claim.capability_chain) {
-            (8, Some(confirmation), Some(chain)) if chain.valid() =>
-                Some(confirmation.certificate().ok_or_else(invalid_grant)?),
+        let (client_certificate, capability_chain) = match (claim.version, claim.cnf, claim.capability_chain) {
+            (8, Some(confirmation), Some(raw_chain)) => {
+                let chain = Chain::decode_base64url(raw_chain.as_bytes()).map_err(|_| invalid_grant())?;
+                (Some(confirmation.certificate().ok_or_else(invalid_grant)?), Some(chain))
+            }
             (8, _, _) => return Err(invalid_grant()),
-            (_, None, None) if claim_field_absent(raw, "capability_chain") => None,
+            (_, None, None) if claim_field_absent(raw, "capability_chain") => (None, None),
             _ => return Err(invalid_grant()),
         };
         let store_grant_fields = ["operations", "authority", "original_custody"];
@@ -452,7 +459,7 @@ impl VerifiedWorkloadGrant {
             receipt_namespace: hash.finalize().into(),
             expires_at: Timestamp(claim.expires_at_micros).min(token_expiry),
             client_certificate,
-            capability_chain: claim.capability_chain,
+            capability_chain,
         })
     }
 
@@ -468,41 +475,55 @@ impl VerifiedWorkloadGrant {
     pub fn client_certificate(&self) -> Option<[u8; 32]> { self.client_certificate }
 
     pub async fn admit_capability(
-        &self, lookup: &dyn WorkloadScopeLookup, pool: &str, target: Target<'_>, wall: &dyn WallClock,
-    ) -> Result<CapabilityAdmission> {
-        let chain = self.capability_chain.as_ref().filter(|chain| chain.pool == pool).ok_or_else(invalid_grant)?;
+        &self, lookup: &dyn WorkloadScopeLookup, pool: &str, target: AccessTarget<'_>, right: Right, wall: &dyn WallClock,
+    ) -> Result<AdmittedCapability> {
+        let chain = self.capability_chain.as_ref().filter(|chain| chain.pool().as_str() == pool).ok_or_else(invalid_grant)?;
         let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
-        let roots = lookup.capability_roots(&chain.cell, pool, chain.root_version).await?;
+        let roots = lookup.capability_roots(chain.cell().as_str(), pool, chain.root_version()).await?;
         let now = wall.now();
         self.revalidate(Timestamp(now.as_micros()))?;
-        roots.admit(chain, target, certificate, now)
+        let admitted = roots.admit(chain, KeyDigest::from(certificate), now)?;
+        if !admitted.rights_on(target, now)?.contains(right) {
+            return Err(invalid_grant());
+        }
+        Ok(admitted)
     }
 
-    pub fn footprint_root(&self, cell: &str) -> Option<(&str, &str, u64)> {
-        let chain = self.capability_chain.as_ref().filter(|chain| chain.cell == cell)?;
-        matches!(self.permission, Permission::Footprint)
-            .then_some((chain.pool.as_str(), chain.root_id.as_str(), chain.root_version))
+    pub fn footprint_root(&self, cell: &str) -> Option<(&str, u64)> {
+        let chain = self.capability_chain.as_ref().filter(|chain| chain.cell().as_str() == cell)?;
+        matches!(self.permission, Permission::Direct | Permission::Footprint)
+            .then_some((chain.pool().as_str(), chain.root_version()))
     }
 
     pub fn admit_footprint(
-        &self, roots: &Arc<TrustRootFreshness>, cell: &str, pool: &str, target: Target<'_>, now: WallTime,
-    ) -> Result<CapabilityAdmission> {
-        if !matches!(target, Target::Footprint(..)) || self.footprint_root(cell).is_none_or(|(own, _, _)| own != pool) {
+        &self, roots: &Arc<TrustRootFreshness>, cell: &str, pool: &str, target: AccessTarget<'_>, now: WallTime,
+    ) -> Result<AdmittedCapability> {
+        if !matches!(target, AccessTarget::Database { .. }) || self.footprint_root(cell).is_none_or(|(own, _)| own != pool) {
             return Err(invalid_grant());
         }
         let chain = self.capability_chain.as_ref().ok_or_else(invalid_grant)?;
         let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
         self.revalidate(Timestamp(now.as_micros()))?;
-        roots.admit(chain, target, certificate, now)
+        let admitted = roots.admit(chain, KeyDigest::from(certificate), now)?;
+        if !admitted.rights_on(target, now)?.contains(Right::ReadFootprint) {
+            return Err(invalid_grant());
+        }
+        Ok(admitted)
     }
 
     pub fn read_grant_roots(
         &self, cache: &Arc<TrustRootFreshness>, cell: &str, pool: &str, now: WallTime,
     ) -> Result<Arc<RootSet>> {
-        let chain = self.capability_chain.as_ref().filter(|chain| chain.cell == cell && chain.pool == pool).ok_or_else(invalid_grant)?;
+        let chain = self.capability_chain.as_ref()
+            .filter(|chain| chain.cell().as_str() == cell && chain.pool().as_str() == pool)
+            .ok_or_else(invalid_grant)?;
         let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
         self.revalidate(Timestamp(now.as_micros()))?;
-        cache.admit(chain, Target::GrantRoots, certificate, now)?.observed_roots(now)
+        let admitted = cache.admit(chain, KeyDigest::from(certificate), now)?;
+        if !admitted.rights_on(AccessTarget::PublicRoots, now)?.contains(Right::ReadPublicRoots) {
+            return Err(invalid_grant());
+        }
+        admitted.observed_roots(now)
     }
 
     pub fn database(&self) -> &str {
@@ -582,7 +603,16 @@ impl VerifiedWorkloadGrant {
         if writer_epoch == 0 || current.writer_epoch != writer_epoch {
             return Err(invalid_grant());
         }
-        let capability = grant.admit_capability(lookup, &current.pool, Target::Database(current.database_id, &current.feed_key), wall).await?;
+        let right = match route {
+            ServingGrantRoute::AdapterRead | ServingGrantRoute::AdapterChanges => Right::Read,
+            ServingGrantRoute::AdapterSubmit => Right::Write,
+        };
+        let target = AccessTarget::Database {
+            id: current.database_id,
+            birth_key: &current.feed_key,
+            labels: &LabelCoverage::All,
+        };
+        let capability = grant.admit_capability(lookup, &current.pool, target, right, wall).await?;
         let admitted = ServingAdmission {
             pool: current.pool.into(), database_id: current.database_id, writer_epoch,
             expires_at: grant.expires_at.min(Timestamp(capability.expires_at().as_micros())), capability,
@@ -596,7 +626,7 @@ impl VerifiedWorkloadGrant {
         match &self.permission {
             Permission::Feed(scope) if scope.cell == cell && scope.pool == pool
                 && requested.iter().all(|range| scope.intervals.iter().any(|grant| grant.covers(range))) => {}
-            Permission::Direct if self.capability_chain.as_ref().is_some_and(|chain| chain.cell == cell && chain.pool == pool) => {}
+            Permission::Direct if self.capability_chain.as_ref().is_some_and(|chain| chain.cell().as_str() == cell && chain.pool().as_str() == pool) => {}
             _ => return Err(invalid_grant()),
         }
         self.revalidate(now)
@@ -675,7 +705,7 @@ impl VerifiedWorkloadGrant {
     }
 
     pub(super) fn memory_bytes(&self) -> usize {
-        self.database.capacity() + self.capability_chain.as_ref().map_or(0, |chain| chain.links.len() * 8192) + match &self.permission {
+        self.database.capacity() + self.capability_chain.as_ref().map_or(0, |chain| chain.delegation_count().saturating_add(1) * 8192) + match &self.permission {
             Permission::Direct | Permission::Footprint | Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
             Permission::Feed(scope) => scope.cell.capacity() + scope.pool.capacity() + scope.audience.capacity()
                 + scope.intervals.iter().map(|range| range.start.capacity() + range.end.as_ref().map_or(0, Vec::capacity)).sum::<usize>(),
@@ -707,7 +737,15 @@ mod tests {
 
     fn due_chain(cell: &str, pool: &str, database_id: [u8; 16]) -> Chain {
         rtdb_trust::capability::PoolSigner::new(1, &[5; 32])
-            .issue(cell, pool, database_id, [7; 32], Timestamp(0)).unwrap()
+            .issue(
+                &rtdb_value::names::CellName::try_from(cell.to_owned()).unwrap(),
+                &rtdb_value::names::PoolName::try_from(pool.to_owned()).unwrap(),
+                database_id,
+                vec![1],
+                KeyDigest::from([7; 32]),
+                Timestamp(0),
+            )
+            .unwrap()
     }
 
     #[test]
@@ -717,7 +755,7 @@ mod tests {
         let claim = serde_json::json!({
             "version": 8, "audience": "assignment", "grant_id": ([7u8; 16].to_vec()), "expires_at_micros": 10,
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
-            "capability_chain": due_chain("c", "p", [1; 16]),
+            "capability_chain": due_chain("c", "p", [1; 16]).encode_base64url(),
             "scope": { "audience": "assignment", "cell": "c", "pool": "p", "ops": ["feed"], "expiry": 10,
                 "intervals": [{ "start": [1], "end": [3] }] },
         });
@@ -800,7 +838,7 @@ mod tests {
             "version": 8, "audience": "assignment", "database": "exact",
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) }, "database_id": database_id,
             "grant_id": ([2; 16]), "expires_at_micros": 80,
-            "capability_chain": due_chain("cell", "pool", database_id),
+            "capability_chain": due_chain("cell", "pool", database_id).encode_base64url(),
             "placement_fence": { "role": "claim", "epoch": epoch, "assignment": assignment }
         });
         let claim = PlacementFence::Claim { epoch, assignment };
@@ -841,7 +879,7 @@ mod tests {
         json!({
             "version": 8, "audience": "assignment", "database": "exact",
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
-            "capability_chain": due_chain("cell", "pool", DATABASE_ID),
+            "capability_chain": due_chain("cell", "pool", DATABASE_ID).encode_base64url(),
             "database_id": DATABASE_ID, "grant_id": ([2u8; 16]), "expires_at_micros": 80,
             "scope": {
                 "audience": "assignment", "pool": "pool", "database_id": DATABASE_ID,
@@ -922,13 +960,38 @@ mod tests {
         }
 
         async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<TrustRootFreshness>> {
+            use std::sync::Mutex;
+            use rtdb_trust::{
+                admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
+                capability::{PoolSigner, SignerCustody},
+            };
+
+            struct MemRegister(Arc<Mutex<RootSet>>);
+            impl RootRegisterWrite for MemRegister {
+                type Tag = ();
+                async fn current(&self) -> Result<Held<()>> {
+                    Ok(Held::new(self.0.lock().unwrap().clone(), ()))
+                }
+                async fn publish(&self, successor: Successor<()>) -> Result<()> {
+                    let (next, ()) = successor.into_parts();
+                    *self.0.lock().unwrap() = next;
+                    Ok(())
+                }
+            }
+            struct SeedCustody;
+            impl SignerCustody for SeedCustody {
+                async fn stage(&self, version: u64) -> Result<PoolSigner> { Ok(PoolSigner::new(version, &[5; 32])) }
+                async fn open(&self, version: u64) -> Result<PoolSigner> { Ok(PoolSigner::new(version, &[5; 32])) }
+            }
+
             let monotonic: Arc<dyn rtdb_effects::Monotonic> = Arc::new(TestMonotonic);
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
-            let signer = rtdb_trust::capability::PoolSigner::new(1, &[5; 32]);
+            let shared = Arc::new(Mutex::new(RootSet::genesis()));
+            let admin = TrustRootAdmin::new(MemRegister(Arc::clone(&shared)));
+            admin.activate_signer(1, &SeedCustody).await.unwrap();
+            let current = shared.lock().unwrap().clone();
             let roots = TrustRootFreshness::new(Arc::clone(&monotonic));
-            roots.install(rtdb_trust::capability::RootSet {
-                version: 1, roots: [(rtdb_trust::capability::DUE_ROOT_ID.into(), signer.root())].into(),
-            }, monotonic.now());
+            roots.install(current, monotonic.now());
             Ok(Arc::new(roots))
         }
     }
@@ -959,7 +1022,7 @@ mod tests {
             pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9, feed_key: vec![1],
         });
         let now = Now(WallTime::from_micros(59));
-        let raw = serde_json::to_vec(&due_chain("cell", "pool", DATABASE_ID)).unwrap();
+        let raw = due_chain("cell", "pool", DATABASE_ID).encode_cbor();
         let authenticator = crate::Authenticator {
             authentication: crate::Authentication::SingleRootUser { password: None },
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20),
@@ -969,7 +1032,10 @@ mod tests {
         let subject = format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode([7; 32]));
         assert_eq!(direct.user_id(), Some(subject.as_str()));
         assert!(direct.configured_account().is_none());
-        assert!(authenticate(&raw, Some([8; 32])).is_err());
+        let wrong_key = authenticate(&raw, Some([8; 32])).unwrap();
+        assert!(VerifiedWorkloadGrant::admit_serving(
+            &wrong_key, Some(&current), "exact", 9, ServingGrantRoute::AdapterRead, &now,
+        ).await.is_err());
         assert!(authenticate(&raw, None).is_err());
         let mut oversized = raw.clone();
         oversized.resize(MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1, b' ');
@@ -983,13 +1049,14 @@ mod tests {
             assert!(admit(9).await.unwrap().check(DATABASE_ID, now.now()).is_ok());
             assert!(admit(10).await.is_err());
         }
-        let mut forged = due_chain("cell", "pool", DATABASE_ID);
-        forged.links[0].signatures[0].signature[0] ^= 1;
-        let raw = serde_json::to_vec(&forged).unwrap();
-        let direct = authenticate(&raw, Some([7; 32])).unwrap();
-        assert!(VerifiedWorkloadGrant::admit_serving(
-            &direct, Some(&current), "exact", 9, ServingGrantRoute::AdapterRead, &now,
-        ).await.is_err());
+        let mut forged = due_chain("cell", "pool", DATABASE_ID).encode_cbor();
+        let last = forged.len() - 1;
+        forged[last] ^= 1;
+        if let Ok(direct) = authenticate(&forged, Some([7; 32])) {
+            assert!(VerifiedWorkloadGrant::admit_serving(
+                &direct, Some(&current), "exact", 9, ServingGrantRoute::AdapterRead, &now,
+            ).await.is_err());
+        }
     }
 
     #[tokio::test]
@@ -1000,7 +1067,7 @@ mod tests {
         let roots = current.capability_roots("cell", "pool", 1).await.unwrap();
         let principal = serving_principal(&["submit"]);
         let grant = principal.workload_grant().unwrap();
-        assert_eq!(grant.read_grant_roots(&roots, "cell", "pool", WallTime::from_micros(1)).unwrap().version, 1);
+        assert_eq!(grant.read_grant_roots(&roots, "cell", "pool", WallTime::from_micros(1)).unwrap().version(), 1);
         assert!(grant.read_grant_roots(&roots, "cell", "elsewhere", WallTime::from_micros(1)).is_err());
     }
 

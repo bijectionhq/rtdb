@@ -113,7 +113,7 @@ pub enum Request {
     DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
     Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
-    ReadFootprintRoot { pool: rtdb_store::directory::Pool, root_id: String },
+    ReadFootprintRoot { pool: rtdb_store::directory::Pool },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -141,7 +141,7 @@ pub enum Answer {
     Admin(crate::admin::Reply),
     AdapterReady,
     Refused(Anomaly),
-    FootprintRoot(Option<rtdb_trust::capability::Root>),
+    FootprintRoot(Option<rtdb_trust::capability::RootSet>),
 }
 
 impl Answer {
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn footprint_root_read_goes_from_any_data_pool_to_control() {
-        let request = Request::ReadFootprintRoot { pool: rtdb_store::directory::Pool::new("pool-b"), root_id: "billing".into() };
+        let request = Request::ReadFootprintRoot { pool: rtdb_store::directory::Pool::new("pool-b") };
         let control = certified(CONTROL_POOL).scope;
         let data = certified("pool-a");
         assert!(admits(&control, &data, &request));

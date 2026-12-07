@@ -1373,7 +1373,7 @@ rule DisposeNativeApplication {
 -- A terminal keeper page carries successor starts.
 -- A watch holding multiple predecessors of a merged range starts its successor after consuming every held terminal.
 -- The client can resume from that vector after obtaining its database evidence.
--- Each page checks a certificate-bound v8 feed grant for the cell, pool and intervals, then checks every change against that grant.
+-- Each page checks a key-bound capability chain for the cell, pool and intervals, then checks every change against that capability.
 -- Before exposing a public head publication, the shard records its newest head under the immutable feed key and database id within its root.
 -- The current-head index keeps terminal heads and supplies an admitted initial baseline after sampling a feed position.
 -- A pool head replay checks a certificate-bound feed capability for one exact interval, a held position and a sampled horizon.
@@ -1399,24 +1399,23 @@ rule DisposeNativeApplication {
 -- A completed keeper replay returns the exact requested floor for adoption after the consumer verifies the addressed heads and seals.
 -- The consumer changes only the repaired range cursor, and the next watch starts after its verified source positions.
 -- When the held database cursor is behind the first remaining seal of its hot segment, the watch verifies the retained seal chain to that seal's predecessor before advancing.
--- The pool grant trust register carries a strictly increasing version and the activation version of each named root.
--- Any current grant for the pool authorizes reading the public roots and their scope ceilings from a fresh node cache.
--- An operator certificate of the cell authorizes registering a root, removing a root and widening a root's maximum scope on the cell control listener.
--- An externally managed root authorizes its own replacement at the next pool version under its current signature rule and keeps its maximum scope.
--- Each rotation endorsement signs the same canonical COSE statement naming the cell, pool, root, next version, coverage and replacement rule.
--- Root administration decides one edit from a held root set and publishes it using the same register tag.
+-- The pool grant trust register carries a strictly increasing version, an optional pool-signer slot, and the activation version of each named operator root.
+-- Any admitted capability of the pool authorizes reading the pool's public roots and their ceilings from a fresh node cache.
+-- An operator certificate of the cell authorizes registering a root, removing a root and widening a root's ceiling on the cell control listener.
+-- An externally managed root authorizes its own replacement at the next pool version under its current signature rule and keeps its ceiling.
+-- Each rotation endorsement signs the same canonical COSE statement naming the cell, pool, root, next version, ceiling and replacement rule.
+-- Root administration decides one transition from a held root set and publishes it using the same register tag.
 -- A competing edit that changes the register tag invalidates that decision.
--- The operator provisions and rotates the pool's reserved due root using a fresh Ed25519 key for each activation.
--- The domain KMS wraps the private signing key for its cell, pool and activation version, and both key-home buckets hold it before the public key becomes a root.
--- Root administration opens the staged signer from custody and compares its public key and activation version before publishing the root.
--- A pool node unwraps an active due key once to issue database-scoped tickets bound to the feed client's certificate.
--- The pool's server TLS identity and due signing key rotate independently.
--- A link under a threshold root proves its threshold with distinct listed keys over the same link bytes.
--- Admission verifies each v8 link under the previous delegate or the pool root, enforces narrowing scope and shortening expiry, and matches each confirmation including the leaf to the connection certificate.
--- A pool adapter request can present a v8 chain in a single header of at most 7168 bytes, using the same verification as a chain carried by an issuer grant.
--- The direct chain authorizes the requested target within its signed scope, and a serving request checks the writer epoch of the currently bound database.
--- A direct credential's principal for a provisioned deployment's named grants is its TLS certificate digest under the mTLS principal namespace.
--- The final scope covers the requested database id or its immutable feed key, or the requested pool feed interval.
+-- The operator provisions and rotates the pool's dedicated pool-signer slot using a fresh Ed25519 key for each activation.
+-- The domain KMS wraps the private signing key for its cell, pool and activation version, and both key-home buckets hold it before the public key becomes active.
+-- Root administration opens the staged signer from custody and compares its public key and activation version before publishing the root set.
+-- A pool node unwraps the active pool signer once to issue database-scoped capabilities and row-deadline attestations bound to the subject key.
+-- The pool's server TLS identity and pool-signer key rotate independently.
+-- A link under a threshold root proves its threshold with distinct listed keys over the same COSE payload.
+-- Admission verifies each COSE delegation link under the previous delegate or the pool root, enforces narrowing coverage, rights and expiry, and matches the leaf's subject key to the connection's proved key.
+-- A pool adapter request can present a canonical CBOR capability chain in a single header of at most 7168 bytes.
+-- An admitted capability authorizes the requested target when its coverage admits the target and its rights contain the route's required right.
+-- The leaf coverage admits the requested database id and birth key, the requested pool feed key ranges, or the whole pool.
 -- A committed grant trust update publishes RootsRotated with the pool and new root-set version.
 -- The control process pushes the committed version to the pool nodes.
 -- Every pool node invalidates the prior observation on delivery and consumes the new version from the feed.

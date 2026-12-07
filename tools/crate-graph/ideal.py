@@ -60,7 +60,6 @@ USES = {
     'identity-aws': 'identity',
     'log': 'identity',
     'outbound': 'tls',
-    'trust': 'log',
     'store': 'blob log',
     'read-tiers': 'blob',
     'unit-store': 'blob keys log read-tiers scratch store trust',

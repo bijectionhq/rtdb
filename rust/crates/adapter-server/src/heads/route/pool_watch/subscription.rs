@@ -45,7 +45,12 @@ impl PoolWatch {
         let key = node.access.birth_feed_key(db).await?.ok_or_else(forbidden)?;
         let interval = database_interval(key);
         grant.admit_feed(node.access.cell(), self.pool.as_str(), std::slice::from_ref(&interval), rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))?;
-        grant.admit_capability(node, self.pool.as_str(), Target::Database(*db.as_bytes(), &interval.start), self.wall.as_ref()).await?;
+        let target = AccessTarget::Database {
+            id: *db.as_bytes(),
+            birth_key: &interval.start,
+            labels: &LabelCoverage::All,
+        };
+        grant.admit_capability(node, self.pool.as_str(), target, Right::Read, self.wall.as_ref()).await?;
         Ok(interval)
     }
 
@@ -112,8 +117,12 @@ impl Subscriber {
             let grant = self.principal.workload_grant().ok_or_else(|| denied("Subscribe requires a feed grant"))?;
             grant.admit_feed_change(&self.interval.start, rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros()))?;
             if let Some(event) = self.pending.pop_front() {
-                grant.admit_capability(node.as_ref(), watch.pool.as_str(),
-                    Target::Database(*self.database.as_bytes(), &self.interval.start), watch.wall.as_ref()).await?;
+                let target = AccessTarget::Database {
+                    id: *self.database.as_bytes(),
+                    birth_key: &self.interval.start,
+                    labels: &LabelCoverage::All,
+                };
+                grant.admit_capability(node.as_ref(), watch.pool.as_str(), target, Right::Read, watch.wall.as_ref()).await?;
                 return Ok(Some(event));
             }
             if self.ended {

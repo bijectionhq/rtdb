@@ -1,9 +1,14 @@
 use std::future::Future;
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::{
+    error::{Anomaly, AnomalyCategory, Result},
+    names::{CellName, PoolName},
+};
 
-use crate::rotation::Rotation;
-use crate::capability::{DUE_ROOT_ID, RootEdit, RootSet, RootTransition, Scope, SignerCustody};
+use crate::{
+    capability::{RootSet, RootTransition, SignerActivation, SignerCustody},
+    rotation::Rotation,
+};
 
 pub struct Held<Tag> {
     roots: RootSet,
@@ -15,9 +20,8 @@ impl<Tag> Held<Tag> {
         Self { roots, tag }
     }
 
-    fn successor(self, next: Option<RootSet>) -> Result<Successor<Tag>> {
-        let roots = next.ok_or_else(invalid_transition)?;
-        Ok(Successor { roots, tag: self.tag })
+    fn successor(self, next: Result<RootSet>) -> Result<Successor<Tag>> {
+        Ok(Successor { roots: next?, tag: self.tag })
     }
 }
 
@@ -48,57 +52,53 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         Self { register }
     }
 
-    pub async fn edit<F>(
-        &self, version: u64, edit: RootEdit, birth_key: impl FnOnce([u8; 16]) -> F + Send,
-    ) -> Result<()>
-    where
-        F: Future<Output = Result<Option<Vec<u8>>>> + Send,
-    {
+    pub async fn apply(&self, expected_version: u64, transition: RootTransition) -> Result<()> {
         let held = self.register.current().await?;
-        let database = match &edit {
-            RootEdit::Widen { root_id, maximum_scope } if matches!(maximum_scope.coverage(), Scope::FeedKey { .. }) => {
-                match held.roots.roots.get(root_id).map(|root| root.definition.maximum_scope.coverage()) {
-                    Some(Scope::DatabaseId { database_id }) => {
-                        birth_key(*database_id).await?.map(|key| (*database_id, key))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        let database = database.as_ref().map(|(id, key)| (*id, key.as_slice()));
-        let next = held.roots.apply(RootTransition::Edit { version, edit, database });
+        if held.roots.version().checked_add(1) != Some(expected_version) {
+            return Err(invalid_transition());
+        }
+        let next = held.roots.apply(transition);
         self.register.publish(held.successor(next)?).await
     }
 
-    pub async fn rotate(&self, cell: &str, pool: &str, rotation: &Rotation) -> Result<()> {
+    pub async fn rotate(&self, cell: &CellName, pool: &PoolName, rotation: Rotation) -> Result<()> {
         let held = self.register.current().await?;
-        let next = held.roots.apply(RootTransition::Rotate { cell, pool, rotation });
+        let next = held.roots.apply(RootTransition::Rotate {
+            cell: cell.clone(),
+            pool: pool.clone(),
+            rotation,
+        });
         self.register.publish(held.successor(next)?).await
     }
 
     pub async fn activate_signer(&self, version: u64, custody: &impl SignerCustody) -> Result<()> {
         let held = self.register.current().await?;
-        if held.roots.roots.get(DUE_ROOT_ID).is_some_and(|root| root.version == version) {
+        if held.roots.pool_signer().is_some_and(|slot| slot.version() == version) {
             return Ok(());
         }
-        if held.roots.version.checked_add(1) != Some(version) {
+        if held.roots.version().checked_add(1) != Some(version) {
             return Err(invalid_transition());
         }
-        let staged = custody.stage(version).await?.root();
-        let opened = custody.open(version).await?.root();
-        if staged != opened || opened.version != version {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots",
-                "The staged signing key changed when opened from custody"));
+        let staged = custody.stage(version).await?.slot();
+        let opened = custody.open(version).await?.slot();
+        if staged != opened || opened.version() != version {
+            return Err(Anomaly::new(
+                AnomalyCategory::Unavailable,
+                "rtdb.multi/grant-roots",
+                "The staged signing key changed when opened from custody",
+            ));
         }
-        let next = held.roots.activate_signer(opened);
+        let next = held.roots.apply(RootTransition::ActivateSigner(SignerActivation::new(opened)));
         self.register.publish(held.successor(next)?).await
     }
 }
 
 fn invalid_transition() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.cell/grant-root-change",
-        "The requested grant root change is not authorized at the current version")
+    Anomaly::new(
+        AnomalyCategory::Forbidden,
+        "rtdb.cell/grant-root-change",
+        "The requested grant root change is not authorized at the current version",
+    )
 }
 
 #[cfg(test)]
@@ -115,13 +115,13 @@ mod tests {
 
         async fn current(&self) -> Result<Held<u64>> {
             let roots = self.0.lock().unwrap();
-            Ok(Held::new(roots.clone(), roots.version))
+            Ok(Held::new(roots.clone(), roots.version()))
         }
 
         async fn publish(&self, successor: Successor<u64>) -> Result<()> {
             let (next, previous) = successor.into_parts();
             let mut roots = self.0.lock().unwrap();
-            if roots.version != previous {
+            if roots.version() != previous {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.cell/grant-root-write", "Register changed"));
             }
             *roots = next;
@@ -129,7 +129,10 @@ mod tests {
         }
     }
 
-    struct Custody { staged: u8, opened: u8 }
+    struct Custody {
+        staged: u8,
+        opened: u8,
+    }
 
     impl SignerCustody for Custody {
         async fn stage(&self, version: u64) -> Result<PoolSigner> {
@@ -146,13 +149,14 @@ mod tests {
         let admin = TrustRootAdmin::new(Register::default());
         let disagree = Custody { staged: 1, opened: 2 };
         assert!(admin.activate_signer(1, &disagree).await.is_err());
-        assert_eq!(admin.register.current().await.unwrap().roots.version, 0);
+        assert_eq!(admin.register.current().await.unwrap().roots.version(), 0);
 
         let matching = Custody { staged: 2, opened: 2 };
         admin.activate_signer(1, &matching).await.unwrap();
         admin.activate_signer(1, &matching).await.unwrap();
         let held = admin.register.current().await.unwrap();
-        assert_eq!(held.roots.version, 1);
-        assert_eq!(held.roots.roots[DUE_ROOT_ID], PoolSigner::new(1, &[2; 32]).root());
+        assert_eq!(held.roots.version(), 1);
+        assert_eq!(held.roots.pool_signer(), Some(&PoolSigner::new(1, &[2; 32]).slot()));
+        assert!(held.roots.roots().is_empty());
     }
 }

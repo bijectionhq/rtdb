@@ -114,10 +114,10 @@ mod tests {
         let first = home();
         let second = home();
         let (a, b) = tokio::join!(first.stage(1), second.stage(1));
-        let root = a.unwrap().root();
-        assert_eq!(b.unwrap().root(), root);
-        assert_eq!(home().open(1).await.unwrap().root(), root);
-        assert_ne!(home().stage(2).await.unwrap().root().definition, root.definition);
+        let slot = a.unwrap().slot();
+        assert_eq!(b.unwrap().slot(), slot);
+        assert_eq!(home().open(1).await.unwrap().slot(), slot);
+        assert_ne!(home().stage(2).await.unwrap().slot().key(), slot.key());
         let path = first.path(1);
         let stored = primary.get(&path).await.unwrap().unwrap().0;
         assert_eq!(replica.get(&path).await.unwrap().unwrap().0, stored);

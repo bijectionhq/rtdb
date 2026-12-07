@@ -182,15 +182,24 @@ impl HeadsBackend for BoundHeads {
         if request.pool != watch.pool { return Err(Reason::Forbidden(Empty {})); }
         let held = grant.read_grant_roots(&watch.roots, self.heads.access.cell(), &request.pool, watch.wall.now())
             .map_err(|error| refusal(&error))?;
-        let roots = held.roots.iter().map(|(root_id, root)| {
-            Ok(proto::GrantRoot {
-                root_id: root_id.clone(),
-                version: root.version,
-                rule: serde_json::to_vec(&root.definition.rule)?.into(),
-                maximum_scope: serde_json::to_vec(&root.definition.maximum_scope)?.into(),
-            })
-        }).collect::<std::result::Result<Vec<_>, serde_json::Error>>().map_err(|_| Reason::Unavailable(Empty {}))?;
-        Ok(proto::GrantRootSet { version: held.version, roots })
+        let mut roots = Vec::with_capacity(held.roots().len() + usize::from(held.pool_signer().is_some()));
+        if let Some(slot) = held.pool_signer() {
+            roots.push(proto::GrantRoot {
+                root_id: "pool-signer".into(),
+                version: slot.version(),
+                rule: serde_json::to_vec(&slot.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+                maximum_scope: serde_json::to_vec(&slot.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+            });
+        }
+        for (root_id, root) in held.roots() {
+            roots.push(proto::GrantRoot {
+                root_id: root_id.as_str().to_owned(),
+                version: root.version(),
+                rule: serde_json::to_vec(root.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+                maximum_scope: serde_json::to_vec(root.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+            });
+        }
+        Ok(proto::GrantRootSet { version: held.version(), roots })
     }
 
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {
@@ -254,8 +263,12 @@ impl HeadsBackend for BoundHeads {
                         && let Some((birth_key, _)) = self.heads.access.moved_from(source_pool, db).await.map_err(|error| refusal(&error))?
                     {
                         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-                        if grant.admit_capability(self.heads.as_ref(), source_pool,
-                            rtdb_trust::capability::Target::Database(*db.as_bytes(), &birth_key), watch.wall.as_ref()).await.is_ok()
+                        let target = rtdb_trust::capability::AccessTarget::Database {
+                            id: *db.as_bytes(),
+                            birth_key: &birth_key,
+                            labels: &rtdb_trust::capability::LabelCoverage::All,
+                        };
+                        if grant.admit_capability(self.heads.as_ref(), source_pool, target, rtdb_trust::rights::Right::Read, watch.wall.as_ref()).await.is_ok()
                         {
                             return Err(super::name_gone(NameGone::Moved(pool)));
                         }
@@ -263,8 +276,12 @@ impl HeadsBackend for BoundHeads {
                     return Err(Reason::Unauthorized(Empty {}));
                 }
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-                grant.admit_capability(self.heads.as_ref(), pool.as_str(),
-                    rtdb_trust::capability::Target::Database(*db.as_bytes(), &feed_key), watch.wall.as_ref())
+                let target = rtdb_trust::capability::AccessTarget::Database {
+                    id: *db.as_bytes(),
+                    birth_key: &feed_key,
+                    labels: &rtdb_trust::capability::LabelCoverage::All,
+                };
+                grant.admit_capability(self.heads.as_ref(), pool.as_str(), target, rtdb_trust::rights::Right::Read, watch.wall.as_ref())
                     .await.map_err(|error| refusal(&error))?;
             }
             (db, pool)

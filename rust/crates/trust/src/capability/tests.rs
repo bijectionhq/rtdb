@@ -1,269 +1,313 @@
 use super::*;
 
 const DB: [u8; 16] = [4; 16];
-const CERT: [u8; 32] = [9; 32];
+const SUBJECT_KEY: KeyDigest = [9; 32];
 
-fn key(seed: u8) -> Ed25519KeyPair { Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap() }
-
-fn public(key: &Ed25519KeyPair) -> PublicKey {
-    PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap()
+fn cell() -> CellName {
+    CellName::try_from("cell".to_owned()).unwrap()
 }
 
-fn single(key: &Ed25519KeyPair) -> RootRule { RootRule::Single { key: public(key) } }
+fn pool() -> PoolName {
+    PoolName::try_from("pool".to_owned()).unwrap()
+}
 
-fn root(rule: RootRule, maximum_scope: Scope) -> Root { Root { version: 1, definition: RootDefinition { maximum_scope, rule } } }
+fn root_id(name: &str) -> RootId {
+    RootId::try_from(name.to_owned()).unwrap()
+}
 
-fn link(scope: Scope, expiry: i64, delegate: Option<PublicKey>, cert: Option<[u8; 32]>) -> Link {
-    Link {
-        scope, expires_at_micros: expiry, delegate, signatures: Vec::new(),
-        cnf: cert.map(|cert| Confirmation { thumbprint: URL_SAFE_NO_PAD.encode(cert) }),
+fn signer(seed: u8) -> PoolSigner {
+    PoolSigner::new(1, &[seed; 32])
+}
+
+fn single(s: &PoolSigner) -> RootRule {
+    RootRule::Single { key: s.public_key().clone() }
+}
+
+fn range(start: &[u8], end: &[u8]) -> Coverage {
+    Coverage::KeyRanges { ranges: vec![KeyRange::bounded(start.to_vec(), end.to_vec()).unwrap()] }
+}
+
+fn db_coverage(id: [u8; 16], birth_key: &[u8], labels: LabelCoverage) -> Coverage {
+    Coverage::Database { id, birth_key: birth_key.to_vec(), labels }
+}
+
+fn register_root(rule: RootRule, coverage: Coverage, rights: RightSet) -> RootSet {
+    RootSet::genesis()
+        .apply(RootTransition::Register {
+            id: root_id("custodian"),
+            ceiling: RootCeiling { coverage, rights },
+            rule,
+        })
+        .unwrap()
+}
+
+fn delegated_chain(
+    root_signer: &PoolSigner,
+    delegate_signer: &PoolSigner,
+    first_coverage: Coverage,
+    first_rights: RightSet,
+    leaf_coverage: Coverage,
+    leaf_rights: RightSet,
+    first_expiry: i64,
+    leaf_expiry: i64,
+) -> Chain {
+    let root = RootRef::Operator(root_id("custodian"));
+    let first = Signed::sign(
+        &Delegation {
+            cell: cell(),
+            pool: pool(),
+            root: root.clone(),
+            root_version: 1,
+            parent_digest: [0; 32],
+            delegate: delegate_signer.public_key().clone(),
+            coverage: first_coverage,
+            rights: first_rights,
+            expires_at: Timestamp(first_expiry),
+        },
+        root_signer,
+    )
+    .unwrap();
+    let parent_digest = Chain::link_digest(std::slice::from_ref(&first));
+    let leaf = Signed::sign(
+        &Leaf {
+            cell: cell(),
+            pool: pool(),
+            root: root.clone(),
+            root_version: 1,
+            parent_digest,
+            subject_key: SUBJECT_KEY,
+            coverage: leaf_coverage,
+            rights: leaf_rights,
+            expires_at: Timestamp(leaf_expiry),
+        },
+        delegate_signer,
+    )
+    .unwrap();
+    Chain::new(cell(), pool(), root, 1, vec![vec![first]], vec![leaf]).unwrap()
+}
+
+#[test]
+fn admits_a_canonical_cose_chain_and_checks_pure_birth_key_and_label_coverage() {
+    let root_signer = signer(1);
+    let delegate_signer = signer(2);
+    let roots = register_root(single(&root_signer), Coverage::Pool, RightSet::ALL);
+    let labels = LabelCoverage::Only(LabelScope {
+        read: BTreeSet::from([b"a".to_vec(), b"b".to_vec()]),
+        write: BTreeSet::from([b"a".to_vec()]),
+    });
+    let chain = delegated_chain(
+        &root_signer,
+        &delegate_signer,
+        range(&[10], &[20]),
+        RightSet::only(Right::Read).with(Right::Write),
+        db_coverage(DB, &[10], labels.clone()),
+        RightSet::only(Right::Read),
+        100,
+        80,
+    );
+    let encoded = chain.encode_cbor();
+    let decoded = Chain::decode_cbor(&encoded).unwrap();
+    assert_eq!(decoded, chain);
+
+    let leaf = decoded.verify(&roots, SUBJECT_KEY, Timestamp(20)).unwrap();
+    assert_eq!(leaf.rights, RightSet::only(Right::Read));
+    assert!(leaf.coverage.admits(AccessTarget::Database {
+        id: DB,
+        birth_key: &[10],
+        labels: &LabelCoverage::Only(LabelScope {
+            read: BTreeSet::from([b"a".to_vec()]),
+            write: BTreeSet::new(),
+        }),
+    }));
+    assert!(!leaf.coverage.admits(AccessTarget::Database {
+        id: DB,
+        birth_key: &[10],
+        labels: &LabelCoverage::All,
+    }));
+    assert!(!leaf.coverage.admits(AccessTarget::Database {
+        id: DB,
+        birth_key: &[11],
+        labels: &labels,
+    }));
+    assert!(!leaf.coverage.admits(AccessTarget::Database {
+        id: [5; 16],
+        birth_key: &[10],
+        labels: &labels,
+    }));
+    assert!(decoded.verify(&roots, [8; 32], Timestamp(20)).is_err());
+    assert!(decoded.verify(&roots, SUBJECT_KEY, Timestamp(80)).is_err());
+}
+
+#[test]
+fn refuses_coverage_rights_and_expiry_widening_across_links() {
+    let root_signer = signer(1);
+    let delegate_signer = signer(2);
+    let roots = register_root(single(&root_signer), Coverage::Pool, RightSet::only(Right::Read).with(Right::ReadFootprint));
+
+    let wider_coverage = delegated_chain(
+        &root_signer,
+        &delegate_signer,
+        range(&[10], &[20]),
+        RightSet::only(Right::Read),
+        Coverage::Pool,
+        RightSet::only(Right::Read),
+        100,
+        80,
+    );
+    assert!(wider_coverage.verify(&roots, SUBJECT_KEY, Timestamp(20)).is_err());
+
+    let wider_rights = delegated_chain(
+        &root_signer,
+        &delegate_signer,
+        Coverage::Pool,
+        RightSet::only(Right::ReadFootprint),
+        Coverage::Pool,
+        RightSet::only(Right::ReadFootprint).with(Right::Read),
+        100,
+        80,
+    );
+    assert!(wider_rights.verify(&roots, SUBJECT_KEY, Timestamp(20)).is_err());
+
+    let longer_expiry = delegated_chain(
+        &root_signer,
+        &delegate_signer,
+        Coverage::Pool,
+        RightSet::only(Right::Read),
+        range(&[10], &[20]),
+        RightSet::only(Right::Read),
+        80,
+        100,
+    );
+    assert!(longer_expiry.verify(&roots, SUBJECT_KEY, Timestamp(20)).is_err());
+}
+
+#[test]
+fn threshold_root_requires_k_distinct_signers_and_enforces_eight_link_bound() {
+    let k1 = signer(1);
+    let k2 = signer(2);
+    let k3 = signer(3);
+    let rule = RootRule::Threshold {
+        k: 2,
+        keys: vec![k1.public_key().clone(), k2.public_key().clone(), k3.public_key().clone()],
+    };
+    let roots = register_root(rule, Coverage::Pool, RightSet::only(Right::Read));
+    let root = RootRef::Operator(root_id("custodian"));
+    let leaf = Leaf {
+        cell: cell(),
+        pool: pool(),
+        root: root.clone(),
+        root_version: 1,
+        parent_digest: [0; 32],
+        subject_key: SUBJECT_KEY,
+        coverage: Coverage::Pool,
+        rights: RightSet::only(Right::Read),
+        expires_at: Timestamp(100),
+    };
+    let s1 = Signed::sign(&leaf, &k1).unwrap();
+    let s2 = Signed::sign(&leaf, &k2).unwrap();
+
+    let duplicate = Chain::single_leaf(cell(), pool(), root.clone(), 1, vec![s1.clone(), s1.clone()]).unwrap();
+    assert!(duplicate.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+
+    let distinct = Chain::single_leaf(cell(), pool(), root.clone(), 1, vec![s1, s2]).unwrap();
+    assert!(distinct.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_ok());
+
+    let mut delegations = Vec::new();
+    let mut parent = [0u8; 32];
+    let mut current_key = signer(10);
+    let single_roots = register_root(single(&current_key), Coverage::Pool, RightSet::only(Right::Read));
+    for hop in 0..MAX_DELEGATIONS {
+        let next_key = signer(20 + hop as u8);
+        let link = Signed::sign(
+            &Delegation {
+                cell: cell(),
+                pool: pool(),
+                root: root.clone(),
+                root_version: 1,
+                parent_digest: parent,
+                delegate: next_key.public_key().clone(),
+                coverage: Coverage::Pool,
+                rights: RightSet::only(Right::Read),
+                expires_at: Timestamp(100),
+            },
+            &current_key,
+        )
+        .unwrap();
+        parent = Chain::link_digest(std::slice::from_ref(&link));
+        delegations.push(vec![link]);
+        current_key = next_key;
     }
-}
-
-fn chain(links: Vec<Link>) -> Chain {
-    Chain { cell: "cell".into(), pool: "pool".into(), root_id: "custodian".into(), root_version: 1, links }
-}
-
-fn sign(key: &Ed25519KeyPair, id: Option<String>, bytes: &[u8]) -> Signature {
-    Signature { key_id: id, signature: key.sign(bytes).as_ref().to_vec() }
-}
-
-fn interval() -> Scope { Scope::FeedKey { start: vec![10], end: vec![20] } }
-
-fn delegated(first_scope: Scope, leaf_scope: Scope, first_expiry: i64, leaf_expiry: i64, bound: [u8; 32]) -> Chain {
-    let signer = key(1);
-    let next = key(2);
-    let mut chain = chain(vec![
-        link(first_scope, first_expiry, Some(public(&next)), Some(bound)),
-        link(leaf_scope, leaf_expiry, None, Some(CERT)),
-    ]);
-    chain.links[0].signatures = vec![sign(&signer, None, &chain.signing_bytes(0).unwrap())];
-    chain.links[1].signatures = vec![sign(&next, None, &chain.signing_bytes(1).unwrap())];
-    chain
+    let final_leaf = Signed::sign(
+        &Leaf {
+            cell: cell(),
+            pool: pool(),
+            root: root.clone(),
+            root_version: 1,
+            parent_digest: parent,
+            subject_key: SUBJECT_KEY,
+            coverage: Coverage::Pool,
+            rights: RightSet::only(Right::Read),
+            expires_at: Timestamp(100),
+        },
+        &current_key,
+    )
+    .unwrap();
+    let eight_links = Chain::new(cell(), pool(), root.clone(), 1, delegations.clone(), vec![final_leaf.clone()]).unwrap();
+    assert!(eight_links.verify(&single_roots, SUBJECT_KEY, Timestamp(10)).is_ok());
+    delegations.push(delegations[0].clone());
+    assert!(Chain::new(cell(), pool(), root, 1, delegations, vec![final_leaf]).is_err());
 }
 
 #[test]
-fn admits_a_valid_chain_and_checks_the_immutable_database_key() {
-    let root = root(single(&key(1)), Scope::Pool);
-    let chain = delegated(interval(), Scope::DatabaseId { database_id: DB }, 100, 80, CERT);
-    assert_eq!(chain.admit(&root, Target::Database(DB, &[10]), CERT, Timestamp(20)), Some(Timestamp(80)));
-    assert_eq!(chain.admit(&root, Target::Database(DB, &[20]), CERT, Timestamp(20)), None);
-    assert_eq!(chain.admit(&root, Target::Database([5; 16], &[10]), CERT, Timestamp(20)), None);
-}
-
-#[test]
-fn footprint_delegates_only_footprint_within_its_coverage() {
-    let footprint = |scope| Scope::Footprint { scope: Box::new(scope) };
-    let database = Scope::DatabaseId { database_id: DB };
-    let root = root(single(&key(1)), footprint(interval()));
-    let chain = delegated(footprint(interval()), footprint(database.clone()), 100, 80, CERT);
-    let now = Timestamp(20);
-    assert_eq!(chain.admit(&root, Target::Footprint(DB, &[10]), CERT, now), Some(Timestamp(80)));
-    assert!(chain.admit(&root, Target::Footprint(DB, &[20]), CERT, now).is_none());
-    assert!(chain.admit(&root, Target::Footprint([5; 16], &[10]), CERT, now).is_none());
-    assert!(chain.admit(&root, Target::Database(DB, &[10]), CERT, now).is_none());
-    assert!(chain.admit(&root, Target::GrantRoots, CERT, now).is_none());
-    let escalation = delegated(footprint(interval()), database, 100, 80, CERT);
-    assert!(escalation.admit(&root, Target::Database(DB, &[10]), CERT, now).is_none());
-    assert!(escalation.admit(&root, Target::GrantRoots, CERT, now).is_none());
-}
-
-#[test]
-fn footprint_interval_refuses_the_feed_it_covers() {
-    let root = root(single(&key(1)), interval());
-    let scope = Scope::Footprint { scope: Box::new(interval()) };
-    let chain = delegated(scope.clone(), scope, 100, 80, CERT);
-    let ranges = [FeedInterval { start: vec![10], end: Some(vec![20]) }];
-    let now = Timestamp(20);
-    let feed = Target::Feed(&ranges);
-
-    assert!(interval().admits(feed));
-    assert_eq!(chain.admit(&root, feed, CERT, now), None);
-    assert_eq!(chain.admit(&root, Target::Database(DB, &[10]), CERT, now), None);
-    assert_eq!(chain.admit(&root, Target::GrantRoots, CERT, now), None);
-    assert_eq!(chain.admit(&root, Target::Footprint(DB, &[10]), CERT, now), Some(Timestamp(80)));
-    assert_eq!(chain.admit(&root, Target::Footprint(DB, &[20]), CERT, now), None);
-}
-
-#[test]
-fn a_database_delegated_from_an_interval_can_discover_pool_roots() {
-    let root = root(single(&key(1)), interval());
-    let mut chain = delegated(interval(), Scope::DatabaseId { database_id: DB }, 100, 80, CERT);
-    assert_eq!(chain.admit(&root, Target::GrantRoots, CERT, Timestamp(20)), Some(Timestamp(80)));
-    assert!(chain.admit(&root, Target::GrantRoots, [0; 32], Timestamp(20)).is_none());
-    chain.links[1].signatures[0].signature[0] ^= 1;
-    assert!(chain.admit(&root, Target::GrantRoots, CERT, Timestamp(20)).is_none());
-}
-
-#[test]
-fn refuses_scope_and_expiry_widening() {
-    let root = root(single(&key(1)), Scope::Pool);
-    let target = Target::Database(DB, &[12]);
-    let wider = delegated(interval(), Scope::Pool, 100, 80, CERT);
-    assert_eq!(wider.admit(&root, target, CERT, Timestamp(20)), None);
-    let longer = delegated(Scope::Pool, interval(), 80, 100, CERT);
-    assert_eq!(longer.admit(&root, target, CERT, Timestamp(20)), None);
-    let outside = root_with_interval();
-    assert_eq!(longer.admit(&outside, target, CERT, Timestamp(20)), None);
-}
-
-fn root_with_interval() -> Root { root(single(&key(1)), interval()) }
-
-#[test]
-fn refuses_expired_links_and_certificate_mismatches() {
-    let root = root(single(&key(1)), Scope::Pool);
-    let target = Target::Database(DB, &[12]);
-    let valid = delegated(Scope::Pool, interval(), 100, 80, CERT);
-    assert_eq!(valid.admit(&root, target, CERT, Timestamp(100)), None);
-    assert_eq!(valid.admit(&root, target, CERT, Timestamp(80)), None);
-    assert_eq!(valid.admit(&root, target, [8; 32], Timestamp(20)), None);
-    let mismatched_parent = delegated(Scope::Pool, interval(), 100, 80, [8; 32]);
-    assert_eq!(mismatched_parent.admit(&root, target, CERT, Timestamp(20)), None);
-}
-
-#[test]
-fn a_due_ticket_authorizes_only_its_database_and_certificate_until_expiry() {
-    let signer = PoolSigner::new(1, &[2; 32]);
-    let ticket = signer.issue("cell", "pool", DB, CERT, Timestamp(0)).unwrap();
-    let root = signer.root();
-    assert!(ticket.admit(&root, Target::Database(DB, &[0]), CERT, Timestamp(1)).is_some());
-    assert!(ticket.admit(&root, Target::Database([5; 16], &[0]), CERT, Timestamp(1)).is_none());
-    assert!(ticket.admit(&root, Target::Database(DB, &[0]), [5; 32], Timestamp(1)).is_none());
-    assert!(ticket.admit(&root, Target::Database(DB, &[0]), CERT, Timestamp(DUE_TICKET_MICROS)).is_none());
-}
-
-#[test]
-fn operator_edits_cannot_use_the_reserved_due_root() {
-    let due = PoolSigner::new(1, &[2; 32]).root();
-    let current = RootSet::default().activate_signer(due.clone()).unwrap();
-    let register = |name: &str| RootTransition::Edit {
-        version: 2,
-        edit: RootEdit::Register { root_id: name.into(), definition: due.definition.clone() },
-        database: None,
+fn root_set_transitions_enforce_product_order_widening_and_cose_rotation() {
+    let k1 = signer(1);
+    let k2 = signer(2);
+    let initial_ceiling = RootCeiling {
+        coverage: db_coverage(DB, &[15], LabelCoverage::All),
+        rights: RightSet::only(Right::Read),
     };
-    let next = current.apply(register("operator")).unwrap();
-    assert_eq!(next.roots[DUE_ROOT_ID], due);
-    assert!(current.apply(register(DUE_ROOT_ID)).is_none());
-    assert!(current.activate_signer(PoolSigner::new(3, &[3; 32]).root()).is_none());
-    assert!(current.activate_signer(PoolSigner::new(2, &[2; 32]).root()).is_none());
-}
-
-fn quorum() -> RootRule {
-    RootRule::KOfN { k: 4, keys: (1..=5).map(|id| {
-        NamedKey { key_id: id.to_string(), key: public(&key(id)) }
-    }).collect() }
-}
-
-fn four_signatures(bytes: &[u8]) -> Vec<Signature> {
-    (1..=4).map(|id| sign(&key(id), Some(id.to_string()), bytes)).collect()
-}
-
-#[test]
-fn accepts_four_distinct_signatures_and_rejects_three_duplicates_or_unknown_keys() {
-    let root = root(quorum(), Scope::Pool);
-    let mut chain = chain(vec![link(interval(), 100, None, Some(CERT))]);
-    let target = Target::Database(DB, &[12]);
-    let signed = chain.signing_bytes(0).unwrap();
-    chain.links[0].signatures = four_signatures(&signed);
-    assert!(chain.admit(&root, target, CERT, Timestamp(20)).is_some());
-    let json = serde_json::to_vec(&root).unwrap();
-    assert_eq!(serde_json::from_slice::<Root>(&json).unwrap(), root);
-    let fourth = chain.links[0].signatures.pop().unwrap();
-    assert!(chain.admit(&root, target, CERT, Timestamp(20)).is_none());
-    let duplicate = chain.links[0].signatures[0].clone();
-    chain.links[0].signatures.push(duplicate);
-    assert!(chain.admit(&root, target, CERT, Timestamp(20)).is_none());
-    chain.links[0].signatures[3] = Signature { key_id: Some("absent".into()), ..fourth };
-    assert!(chain.admit(&root, target, CERT, Timestamp(20)).is_none());
-}
-
-#[test]
-fn rejects_impossible_thresholds_and_shared_key_material_at_registration() {
-    let RootRule::KOfN { keys, .. } = quorum() else { unreachable!() };
-    let mut shared = keys.clone();
-    shared[1].key = keys[0].key.clone();
-    for (k, keys) in [(0, keys.clone()), (6, keys), (4, shared)] {
-        let edit = RootEdit::Register {
-            root_id: "root".into(),
-            definition: root(RootRule::KOfN { k, keys }, Scope::Pool).definition,
-        };
-        assert!(RootSet::default().apply(RootTransition::Edit { version: 1, edit, database: None }).is_none());
-    }
-}
-
-#[test]
-fn signs_p256_links_with_der_signatures() {
-    use aws_lc_rs::{rand::SystemRandom, signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair}};
-    let random = SystemRandom::new();
-    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &random).unwrap();
-    let signer = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref()).unwrap();
-    let key = PublicKey::from_raw(SignatureAlgorithm::EcdsaP256Sha256, signer.public_key().as_ref()).unwrap();
-    let root = root(RootRule::Single { key }, Scope::Pool);
-    let mut chain = chain(vec![link(interval(), 100, None, Some(CERT))]);
-    let bytes = chain.signing_bytes(0).unwrap();
-    chain.links[0].signatures = vec![Signature { key_id: None, signature: signer.sign(&random, &bytes).unwrap().as_ref().to_vec() }];
-    assert!(chain.admit(&root, Target::Database(DB, &[10]), CERT, Timestamp(20)).is_some());
-}
-
-#[test]
-fn rotation_replaces_only_the_named_root_at_the_next_version_and_kills_its_grants() {
-    let register = |version, name: &str, definition| RootTransition::Edit {
-        version, edit: RootEdit::Register { root_id: name.into(), definition }, database: None,
+    let set = RootSet::genesis()
+        .apply(RootTransition::Register {
+            id: root_id("custodian"),
+            ceiling: initial_ceiling.clone(),
+            rule: single(&k1),
+        })
+        .unwrap();
+    assert_eq!(set.version(), 1);
+    assert!(set
+        .apply(RootTransition::Widen { id: root_id("custodian"), ceiling: initial_ceiling.clone() })
+        .is_err());
+    assert!(set
+        .apply(RootTransition::Widen {
+            id: root_id("custodian"),
+            ceiling: RootCeiling { coverage: range(&[20], &[30]), rights: RightSet::only(Right::Read) },
+        })
+        .is_err());
+    let widened_ceiling = RootCeiling {
+        coverage: range(&[10], &[20]),
+        rights: RightSet::only(Right::Read).with(Right::ReadFootprint),
     };
-    let current = RootSet::default()
-        .apply(register(1, "custodian", root(quorum(), interval()).definition)).unwrap()
-        .apply(register(2, "other", root(single(&key(7)), Scope::Pool).definition)).unwrap();
-    let mut old = chain(vec![link(interval(), 100, None, Some(CERT))]);
-    old.links[0].signatures = four_signatures(&old.signing_bytes(0).unwrap());
-    let target = Target::Database(DB, &[12]);
-    assert!(old.admit(&current.roots["custodian"], target, CERT, Timestamp(20)).is_some());
+    let widened = set
+        .apply(RootTransition::Widen { id: root_id("custodian"), ceiling: widened_ceiling.clone() })
+        .unwrap();
+    assert_eq!(widened.version(), 2);
 
-    let rotation = |version, maximum_scope| {
-        let mut rotation = Rotation { root_id: "custodian".into(), version,
-            definition: RootDefinition { maximum_scope, rule: single(&key(6)) }, signatures: Vec::new() };
-        let statement = rotation.statement("cell", "pool").unwrap();
-        rotation.signatures = (1..=4).map(|id| {
-            let signer = PoolSigner::new(1, &[id; 32]);
-            let signature = Signed::sign(&statement, &signer).unwrap().into_bytes();
-            Signature { key_id: Some(id.to_string()), signature }
-        }).collect();
-        rotation
+    let mut rotation = Rotation {
+        root_id: root_id("custodian"),
+        version: 3,
+        ceiling: widened_ceiling,
+        rule: single(&k2),
+        signatures: Vec::new(),
     };
-    assert!(current.rotate("cell", "pool", &rotation(4, interval())).is_none());
-    assert!(current.rotate("cell", "pool", &rotation(3, Scope::Pool)).is_none());
-    assert!(current.rotate("cell", "other-pool", &rotation(3, interval())).is_none());
+    let statement = rotation.statement(&cell(), &pool()).unwrap();
+    rotation.signatures.push(Signed::sign(&statement, &k1).unwrap().into_bytes());
+    let rotated = widened
+        .apply(RootTransition::Rotate { cell: cell(), pool: pool(), rotation })
+        .unwrap();
+    assert_eq!(rotated.version(), 3);
+    assert_eq!(rotated.root(&root_id("custodian")).unwrap().rule(), &single(&k2));
 
-    let signed = rotation(3, interval());
-    let mut unendorsed = signed.clone();
-    unendorsed.signatures.pop();
-    assert!(current.rotate("cell", "pool", &unendorsed).is_none());
-    let mut retired = signed.clone();
-    let mut obsolete = b"rtdb/capability-rotation/v1\0".to_vec();
-    obsolete.extend(serde_json::to_vec(&("cell", "pool", &retired.root_id, retired.version, &retired.definition)).unwrap());
-    retired.signatures = four_signatures(&obsolete);
-    assert!(current.rotate("cell", "pool", &retired).is_none());
-    let next = current.rotate("cell", "pool", &signed).unwrap();
-    assert_eq!(next.roots["other"], current.roots["other"]);
-    assert!(next.rotate("cell", "pool", &signed).is_none());
-    assert!(old.admit(&next.roots["custodian"], target, CERT, Timestamp(20)).is_none());
-    let mut renewed = old;
-    renewed.root_version = 3;
-    renewed.links[0].signatures = vec![sign(&key(6), None, &renewed.signing_bytes(0).unwrap())];
-    assert!(renewed.admit(&next.roots["custodian"], target, CERT, Timestamp(20)).is_some());
-}
-
-#[test]
-fn root_encoding_retains_its_key_fields_and_refuses_invalid_points() {
-    let signer = key(1);
-    let point = signer.public_key().as_ref();
-    let expected = serde_json::json!({"algorithm": "ed25519", "public_key": point});
-    assert_eq!(serde_json::to_value(public(&signer)).unwrap(), expected);
-    assert_eq!(serde_json::from_value::<PublicKey>(expected).unwrap(), public(&signer));
-
-    let mut invalid_point = vec![0; 65];
-    invalid_point[0] = 4;
-    assert!(serde_json::from_value::<PublicKey>(serde_json::json!({
-        "algorithm": "ecdsa-p256-sha256",
-        "public_key": invalid_point,
-    })).is_err());
+    let removed = rotated.apply(RootTransition::Remove { id: root_id("custodian") }).unwrap();
+    assert_eq!(removed.version(), 4);
+    assert!(removed.roots().is_empty());
 }
