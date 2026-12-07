@@ -533,8 +533,9 @@ impl<'a> Candidate<'a> {
                 }
                 let schema = definition.schema.declare(columns)?;
                 if std::mem::take(&mut definition.dropped) {
-                    // The dropped table's erasability was its history's; the table declared anew declares its own.
+                    // The dropped table's erasability and history access were its history's; the table declared anew declares its own.
                     definition.erasable = false;
+                    definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
                 } else if !definition.schema.is_declared() {
                     self.require_history_conforms(table, &BranchTable { schema: schema.clone(), ..definition.clone() })?;
                 }
@@ -643,6 +644,7 @@ impl<'a> Candidate<'a> {
             Declaration::Drop => definition = BranchTable {
                 generation: cut.basis.position(), dropped: true, erasable: definition.erasable,
                 visibility: definition.visibility, single_label_per_tx: definition.single_label_per_tx,
+                history: definition.history,
                 ..BranchTable::default()
             },
             Declaration::Visibility(visibility) => {
@@ -656,6 +658,7 @@ impl<'a> Candidate<'a> {
                 }
             }
             Declaration::Erasable => definition.erasable = true,
+            Declaration::History(access) => definition.history = *access,
             Declaration::DropIndex(name) => {
                 if definition.constraints.values().any(|range| range.index == *name) {
                     return Err(conflict("rtdb/index-in-use", "A constraint of the table ranges over the index"));

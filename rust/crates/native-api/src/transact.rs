@@ -239,6 +239,11 @@ fn declaration(
             Change::Visibility(value) => Declaration::Visibility { column: value.column },
             Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
             Change::Erasable(_) => Declaration::Erasable,
+            Change::History(value) => match proto::HistoryAccess::try_from(value) {
+                Ok(proto::HistoryAccess::Current) => Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Current),
+                Ok(proto::HistoryAccess::Archive) => Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Archive),
+                _ => return Err(error::incorrect("History access requires Current or Archive")),
+            },
         },
     )
 }
@@ -565,5 +570,24 @@ mod tests {
             ("_valid_to", Arc::new(Int64Array::from(vec![10]))),
         ]);
         assert!(inverted.is_err());
+    }
+
+    #[test]
+    fn declare_history_access_decodes_current_and_archive_and_refuses_unspecified() {
+        let memory = MemoryBudget::new(1 << 20);
+        let table = TableRef::new("public", "events");
+        let change = |value: proto::HistoryAccess| Some(proto::declare::Change::History(value as i32));
+        assert!(matches!(
+            declaration(&table, change(proto::HistoryAccess::Current), &memory).unwrap(),
+            Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Current)
+        ));
+        assert!(matches!(
+            declaration(&table, change(proto::HistoryAccess::Archive), &memory).unwrap(),
+            Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Archive)
+        ));
+        assert_eq!(
+            declaration(&table, change(proto::HistoryAccess::Unspecified), &memory).unwrap_err().code(),
+            tonic::Code::InvalidArgument
+        );
     }
 }

@@ -10,7 +10,7 @@ use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
-use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat}};
+use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{NativeSession, NativeSessionBackend, QueryBasis}};
@@ -146,7 +146,7 @@ pub enum ControlKind<'a> {
     ShowSessionParameter,
     Execute(&'a str),
     CopyIn,
-    CopyOut { query: &'a str, format: CopyOutFormat },
+    CopyOut { query: &'a str },
     Other,
 }
 
@@ -167,7 +167,7 @@ impl<'a> SessionControl<'a> {
             ControlStatement::ShowSessionParameter { .. } => ControlKind::ShowSessionParameter,
             ControlStatement::Execute { name, .. } => ControlKind::Execute(name),
             ControlStatement::CopyIn { .. } => ControlKind::CopyIn,
-            ControlStatement::CopyOut { query, format } => ControlKind::CopyOut { query, format: *format },
+            ControlStatement::CopyOut { query } => ControlKind::CopyOut { query },
             _ => ControlKind::Other,
         }
     }

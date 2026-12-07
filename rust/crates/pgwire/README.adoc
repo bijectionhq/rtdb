@@ -116,14 +116,6 @@ RTDB extends pgwire with Arrow-stream COPY OUT and its configured COPY IN byte l
 The same listener can require TLS and admit capabilities or gateway-session frames when those are configured.
 These extensions serve native deployments and preserve the classic authentication and COPY wire formats for ordinary connections.
 
-A history reader can offer `/* rtdb-history-label-dictionary-v1 */` immediately inside the opening query parenthesis of `COPY (query) TO STDOUT WITH (FORMAT 'arrow-stream')`.
-An owner that accepts the offer writes the Utf8 `label` projection as `Dictionary<Int32, Struct<id: FixedSizeBinary(16), canonical: Utf8>>`.
-Older owners ignore the comment and return the ordinary Arrow schema.
-Each replacement dictionary carries the exact stored spelling and the first 16 SHA-256 bytes of the Bijection native Root catalog label preimage.
-The preimage concatenates `bijection.native-root-catalog.v1`, the big-endian 64-bit length of `label`, the bytes of `label`, the big-endian 64-bit length of the spelling, and the spelling's UTF-8 bytes.
-The owner bounds each dictionary to 4,096 entries, 4,096 bytes per spelling and 1 MiB of distinct spelling bytes.
-Dictionary rows use the same query basis and delivery grants as ordinary COPY.
-
 The protocol checks the configured byte limit on every COPY input frame.
 An admitted first Arrow frame can stay in memory, with a retention limit of 256 KiB for autocommit Arrow streams and 8 KiB for explicit Arrow streams and autocommit Arrow files.
 When more storage is needed, COPY writes the retained prefix to a temporary file and spools subsequent bytes there.

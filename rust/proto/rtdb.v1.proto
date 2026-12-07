@@ -295,6 +295,11 @@ message Constraint {
   }
 }
 message Visibility { string column = 1; }
+enum HistoryAccess {
+  HISTORY_ACCESS_UNSPECIFIED = 0;
+  HISTORY_ACCESS_CURRENT = 1;
+  HISTORY_ACCESS_ARCHIVE = 2;
+}
 message Declare {
   string table = 1;
   oneof change {
@@ -307,6 +312,8 @@ message Declare {
     google.protobuf.Empty single_label_per_tx = 8;
     // Lets rtdb.adapter.v1.erase name the table. A table that does not declare it refuses that erase NotErasable.
     google.protobuf.Empty erasable = 9;
+    // Declares whether the table admits archive history reads; undeclared tables default to Current.
+    HistoryAccess history = 10;
   }
 }
 message Op {

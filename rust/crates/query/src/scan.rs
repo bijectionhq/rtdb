@@ -3229,9 +3229,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     #[tokio::test]
-    async fn bj_table_binding_exposes_no_archive_position_columns() {
+    async fn table_binding_exposes_no_archive_position_columns() {
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let table = TableRef::new("public", "bj_archive_fixture");
+        let table = TableRef::new("public", "archive_fixture");
         let memory = MemoryBudget::new(1 << 20);
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
         let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory).unwrap();

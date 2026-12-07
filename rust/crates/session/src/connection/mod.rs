@@ -9,7 +9,7 @@ mod placed_write;
 mod write_retry;
 mod connection_host;
 
-pub use state::{IDEMPOTENCY_KEY_PARAMETER, QueryBasis, Session, SessionCapture, SessionParametersHandle, SessionService, TransactionWrite};
+pub use state::{IDEMPOTENCY_KEY_PARAMETER, QueryBasis, Session, SessionCapture, SessionClock, SessionParametersHandle, SessionService, TransactionWrite};
 pub use client::{Caller, CallerOwner};
 pub use native::{NativeSession, NativeSessionBackend};
 pub use control::{ControlArguments, ControlExecutionOptions, ControlKind, ControlResult, SessionControl, control_schema, transaction_settings};

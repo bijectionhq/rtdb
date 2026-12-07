@@ -206,13 +206,38 @@ impl<C: Clone> RetainedBasis<C> {
     }
 }
 
+/// The connection's query clock: live, or fixed at an instant that restricts the session to read-only work (Pass A §2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SessionClock {
+    #[default]
+    Live,
+    Fixed(Instant),
+}
+
+impl SessionClock {
+    pub fn from_option(instant: Option<Instant>) -> Self {
+        instant.map_or(Self::Live, Self::Fixed)
+    }
+
+    pub fn fixed(self) -> Option<Instant> {
+        match self {
+            Self::Live => None,
+            Self::Fixed(instant) => Some(instant),
+        }
+    }
+
+    pub fn is_fixed(self) -> bool {
+        matches!(self, Self::Fixed(_))
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct GatewaySettings {
     parameters: BTreeMap<String, Option<String>>,
     timezone: String,
     access_mode: Option<AccessMode>,
     #[serde(default)]
-    clock_time: Option<Instant>,
+    clock: SessionClock,
 }
 
 fn portable_parameter(name: &str) -> bool {
@@ -229,7 +254,7 @@ pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
     default_access_mode: Option<AccessMode>,
     timezone: RetainedText,
     initial_timezone: RetainedText,
-    clock_time: Option<Instant>,
+    clock: SessionClock,
     await_token: Option<RetainedText>,
     await_token_revision: u64,
     settings_revision: u64,
@@ -247,7 +272,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let database = RetainedText::new(database.into(), service.memory())?;
         let timezone = RetainedText::new(timezone, service.memory())?;
         Ok(Self { service, database, lifecycle: Lifecycle::Open(None), auto_commit: true, default_access_mode: None,
-            initial_timezone: timezone.clone(), timezone, clock_time: None, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), idempotency_sequence: None, cancellation: parent.child_token() })
+            initial_timezone: timezone.clone(), timezone, clock: SessionClock::Live, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), idempotency_sequence: None, cancellation: parent.child_token() })
     }
     fn ensure_open(&self) -> Result<()> {
         if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("xtdb/connection-closed", "Connection is closed")); }
@@ -321,7 +346,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         }
         Ok(())
     }
-    pub fn set_clock_time(&mut self, instant: Option<Instant>) -> Result<()> {
+    pub fn set_clock(&mut self, clock: SessionClock) -> Result<()> {
         self.ensure_open()?;
         if self.transaction().is_some() {
             return Err(Anomaly::incorrect(
@@ -329,15 +354,23 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
                 "SET CLOCK_TIME requires an idle session",
             ));
         }
-        if self.clock_time != instant {
-            self.clock_time = instant;
+        if self.clock != clock {
+            self.clock = clock;
             self.settings_revision = self.settings_revision.wrapping_add(1);
         }
         Ok(())
     }
 
+    pub fn set_clock_time(&mut self, instant: Option<Instant>) -> Result<()> {
+        self.set_clock(SessionClock::from_option(instant))
+    }
+
+    pub fn clock(&self) -> SessionClock {
+        self.clock
+    }
+
     pub fn clock_time(&self) -> Option<Instant> {
-        self.clock_time
+        self.clock.fixed()
     }
 
     pub fn set_parameter(&mut self, name: impl Into<String>, value: Option<String>) -> Result<()> {
@@ -367,7 +400,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             parameters: entries.map(|(name, value)| (name.to_owned(), value.map(str::to_owned))).collect(),
             timezone: self.timezone.to_string(),
             access_mode: self.default_access_mode,
-            clock_time: self.clock_time,
+            clock: self.clock,
         };
         let encoded = serde_json::to_vec(&settings).map_err(|error| Anomaly::fault("rtdb.node/gateway-settings", error.to_string()))?;
         Ok((encoded, reservation))
@@ -397,7 +430,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         parameters.append(&mut restored);
         self.timezone = timezone;
         self.default_access_mode = settings.access_mode;
-        self.clock_time = settings.clock_time;
+        self.clock = settings.clock;
         self.settings_revision = self.settings_revision.wrapping_add(1);
         Ok(())
     }
@@ -411,10 +444,10 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub fn begin(&mut self) -> Result<()> {
         self.check_begin()?;
-        let phase = match (self.clock_time.is_some(), self.default_access_mode) {
-            (true, _) | (_, Some(AccessMode::ReadOnly)) => Phase::Pending(Some(ReadOptions::default())),
-            (_, Some(AccessMode::ReadWrite)) => Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None },
-            (_, None) => Phase::Pending(None),
+        let phase = match (self.clock, self.default_access_mode) {
+            (SessionClock::Fixed(_), _) | (SessionClock::Live, Some(AccessMode::ReadOnly)) => Phase::Pending(Some(ReadOptions::default())),
+            (SessionClock::Live, Some(AccessMode::ReadWrite)) => Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None },
+            (SessionClock::Live, None) => Phase::Pending(None),
         };
         self.lifecycle = Lifecycle::Open(Some(Transaction::new(phase, &self.timezone)));
         Ok(())
@@ -431,7 +464,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub fn set_transaction(&mut self, settings: TransactionSettings) -> Result<()> {
         self.ensure_open()?;
-        if matches!(&settings.access, Some(AccessSettings::ReadWrite(_))) { self.require_open_world()?; }
+        if matches!(&settings.access, Some(AccessSettings::ReadWrite(_))) { self.require_live_clock()?; }
         if settings.access.is_none() && settings.timezone.is_unchanged() { return Ok(()); }
         if self.transaction().is_none() && self.auto_commit { return Err(Anomaly::incorrect("xtdb/set-transaction-outside-tx", "SET TRANSACTION can only be used in a transaction")); }
         if self.transaction().is_some_and(|tx| !tx.can_shape()) { return Err(Anomaly::incorrect("xtdb/set-transaction-after-first-statement", "SET TRANSACTION must be called before any query or write")); }
@@ -495,7 +528,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/discard-in-tx", "DISCARD ALL cannot run inside a transaction block")); }
         Arc::make_mut(&mut self.parameters).retain(|name, _| name == "application_name");
         self.timezone = self.initial_timezone.clone();
-        self.clock_time = None;
+        self.clock = SessionClock::Live;
         self.replace_await_token(None);
         self.last_submitted = None;
         self.default_access_mode = None;
@@ -511,7 +544,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     async fn pin(&self, options: &ReadOptions) -> Result<(QueryBasis<C>, Option<String>)> {
         let token = options.await_token.as_deref().or(self.await_token.as_deref());
-        let session_clock = self.clock_time;
+        let session_clock = self.clock.fixed();
         let has_await_floor = token.is_some();
         let applied = self.service.await_client_token(token, Duration::from_secs(60), &self.cancellation).await?;
         let explicit_clock = session_clock.or(options.clock_time);
@@ -596,12 +629,12 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             basis.timezone = self.effective_timezone().to_owned();
             return Ok(basis);
         }
-        let current_time = self.clock_time
+        let current_time = self.clock.fixed()
             .unwrap_or_else(|| self.service.query_instant());
         Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned() })
     }
-    pub fn require_open_world(&self) -> Result<()> {
-        if self.clock_time.is_some() {
+    pub fn require_live_clock(&self) -> Result<()> {
+        if self.clock.is_fixed() {
             return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write with a pinned CLOCK_TIME"));
         }
         Ok(())
@@ -648,7 +681,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub async fn execute_scheduled_operation(&mut self, operation: W::Operation) -> Result<Option<TransactionResult>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        self.require_open_world()?;
+        self.require_live_clock()?;
         if self.auto_commit && self.transaction().is_none() {
             let options = SubmitOptions { default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
             let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, Submission::Ordinary, None).await?;
@@ -686,7 +719,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             },
             _ => return Ok(()),
         };
-        self.require_open_world()?;
+        self.require_live_clock()?;
         self.service.check_submission_basis(&self.database, self.await_token.as_deref(), &self.cancellation).await?;
         let opened = self.service.open_transaction(&self.database, options, &self.cancellation).await?;
         if let Some(Transaction { phase: Phase::Writing { open, .. }, .. }) = self.transaction_mut() { *open = opened; }
@@ -707,7 +740,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
         self.ensure_open()?;
-        self.require_open_world()?;
+        self.require_live_clock()?;
         self.service.check_submission_basis(&database, self.await_token.as_deref(), &self.cancellation).await?;
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.timezone.to_string(); }
@@ -884,4 +917,22 @@ fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anomaly {
             .with_context("system-time", serde_json::Value::String(requested.to_iso_string()?)))
     };
     context().unwrap_or(error)
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    #[test]
+    fn session_clock_distinguishes_live_and_fixed_instants() {
+        assert_eq!(SessionClock::default(), SessionClock::Live);
+        assert!(!SessionClock::Live.is_fixed());
+        assert_eq!(SessionClock::Live.fixed(), None);
+        let at = Instant::from(Timestamp(1_700_000_000_000_000));
+        let fixed = SessionClock::from_option(Some(at));
+        assert_eq!(fixed, SessionClock::Fixed(at));
+        assert!(fixed.is_fixed());
+        assert_eq!(fixed.fixed(), Some(at));
+        assert_eq!(SessionClock::from_option(None), SessionClock::Live);
+    }
 }

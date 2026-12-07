@@ -9,7 +9,6 @@ use rtdb_session::{connection::{CommitResult, TransactionStatus}};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
 use rtdb_session::{connection::{ControlKind, SessionControl}};
-use rtdb_columnar::copy_format::CopyOutFormat;
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
@@ -34,7 +33,7 @@ fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<Me
     }).transpose()
 }
 
-enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, CopyOutFormat), Dml(PreparedSql), Control(PreparedControl) }
+enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql), Dml(PreparedSql), Control(PreparedControl) }
 
 /// How a portal's query cursor is opened: rows for the extended and simple protocols, Arrow columns for COPY TO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -643,7 +642,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         } else if let Some(control) = options.parse_control(source, self.node.memory())
             .map_err(|error| extended_syntax_error(original, error, self.node.memory()))? {
             match control.statement().kind() {
-                ControlKind::CopyOut { query, format } => self.prepare_copy_out(query, format, options, &oids, settings).await?,
+                ControlKind::CopyOut { query } => self.prepare_copy_out(query, options, &oids, settings).await?,
                 _ => control_shape(PreparedControl::Extended(control), oids.len())?,
             }
         } else {
@@ -668,16 +667,16 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let (statement, allocation) = command.bind(&options)?;
         let shape = match statement {
             BatchStatement::Control(control) => match control.statement().kind() {
-                ControlKind::CopyOut { query, format } if executing => {
+                ControlKind::CopyOut { query } if executing => {
                     if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
                     let token = self.token();
                     let _active = self.cancellations.enter(&token);
                     let context = self.session.open_statement_read(&token, true).await?;
-                    let shape = Self::copy_out_shape(query, format, options, &[], &context, self.session.shared_plans())?;
+                    let shape = Self::copy_out_shape(query, options, &[], &context, self.session.shared_plans())?;
                     read = Some((context, token));
                     shape
                 }
-                ControlKind::CopyOut { query, format } => self.prepare_copy_out(query, format, options, &[], settings).await?,
+                ControlKind::CopyOut { query } => self.prepare_copy_out(query, options, &[], settings).await?,
                 _ => control_shape(PreparedControl::Batch(control), 0)?,
             },
             BatchStatement::Sql(syntax) => {
@@ -699,20 +698,20 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 
     async fn prepare_copy_out(
-        &mut self, query: &str, format: CopyOutFormat, options: StatementOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
+        &mut self, query: &str, options: StatementOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
     ) -> Result<PreparedShape> {
         let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
-        Self::copy_out_shape(query, format, options, oids, &context, self.session.shared_plans())
+        Self::copy_out_shape(query, options, oids, &context, self.session.shared_plans())
     }
 
     fn copy_out_shape(
-        query: &str, format: CopyOutFormat, options: StatementOptions, oids: &[i32],
+        query: &str, options: StatementOptions, oids: &[i32],
         context: &StatementRead, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
         let hints: Vec<Option<LogicalType>> = oids.iter().map(|&oid| PgType::from_oid(oid).and_then(PgType::logical_type)).collect();
         let query = context.prepare_copy_query(query, options, &hints, plans)?;
         let parameter_count = query.parameter_count();
-        Ok(PreparedShape { kind: PreparedKind::CopyOut(query, format), columns: None, parameter_count })
+        Ok(PreparedShape { kind: PreparedKind::CopyOut(query), columns: None, parameter_count })
     }
 
     fn retain_prepared(&self, source: &str, mut oids: Vec<i32>, shape: PreparedShape) -> Result<Arc<Prepared>> {
@@ -743,7 +742,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 
     async fn planning_warnings<W: AsyncWrite + Unpin>(prepared: &Prepared, writer: &mut Writer<W>) -> Result<()> {
-        if let Some(PreparedKind::Query(statement) | PreparedKind::CopyOut(statement, _) | PreparedKind::Dml(statement)) = prepared.ordinary_kind() {
+        if let Some(PreparedKind::Query(statement) | PreparedKind::CopyOut(statement) | PreparedKind::Dml(statement)) = prepared.ordinary_kind() {
             for notice in statement.notices() { writer.planning_warning(&notice.message).await?; }
         }
         Ok(())
@@ -769,7 +768,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let mut portal = Portal { prepared: Arc::clone(&prepared), arguments, columns, state: PortalState::Ready, cancellation: token.clone(), _charges: charges, binding: None, reuse_dml_plan: false };
         let control_options = self.control_options();
         let cursor = match (prepared.ordinary_kind(), prepared.control()) {
-            (Some(PreparedKind::CopyOut(query, _)), _) => {
+            (Some(PreparedKind::CopyOut(query)), _) => {
                 if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
                 portal.state = PortalState::Query(self.open_primed(&mut portal, query, Opened::CopyOut, read).await?);
                 None
@@ -877,7 +876,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 Box::pin(self.stream(portal, command, limit, writer)).await
                     .map_err(|error| if token.is_cancelled() && error.code != "xtdb.pgwire/connection-error" { cancelled() } else { error })
             }
-            (PreparedKind::CopyOut(_, format), _) => {
+            (PreparedKind::CopyOut(_), _) => {
                 if limit != 0 { return Err(protocol("COPY TO cannot suspend a portal")); }
                 self.begin_implicit(Some(true))?;
                 let PortalState::Query(query) = std::mem::replace(&mut portal.state, PortalState::Ready) else {
@@ -886,7 +885,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let memory = self.node.query_memory();
                 let token = portal.cancellation.clone();
                 let _active = self.cancellations.enter(&token);
-                Box::pin(crate::copy::write_arrow(query.cursor, query.batch, *format, &memory, &token, writer)).await
+                Box::pin(crate::copy::write_arrow(query.cursor, query.batch, &memory, &token, writer)).await
                     .map_err(|error| if token.is_cancelled() && error.code != "xtdb.pgwire/connection-error" { cancelled() } else { error })
             }
             (PreparedKind::Dml(statement), _) => {

@@ -163,6 +163,17 @@ pub struct BranchTable {
     pub single_label_per_tx: bool,
     /// Declared erasable: the adapter's erase action may name the table.
     pub erasable: bool,
+    /// Declared history readability of the table; defaults to [`HistoryAccess::Current`].
+    #[serde(default)]
+    pub history: HistoryAccess,
+}
+
+/// The declared history readability of a table (Pass A §2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HistoryAccess {
+    #[default]
+    Current,
+    Archive,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

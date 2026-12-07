@@ -373,6 +373,8 @@ pub enum Declaration {
     SingleLabelPerTx,
     /// Lets the adapter's erase action name the table.
     Erasable,
+    /// Declares whether the table admits archive history reads (`Archive`) or only current reads (`Current`).
+    History(rtdb_fold_persisted::meta::HistoryAccess),
     /// Removes the table's ordered or ranked index of that name.
     DropIndex(String),
     /// Fixes the table's placement class (SHARD-v1 §7): only a table that holds no definition and no row yet may be

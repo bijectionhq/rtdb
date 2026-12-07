@@ -12,7 +12,7 @@ use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::connection::NativeSession;
 use rtdb_session::{connection::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus}};
 use rtdb_pg_codec::Format;
-use rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat};
+use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use rtdb_value::error::AnomalyKind;
@@ -20,7 +20,6 @@ use tokio_util::sync::CancellationToken;
 use crate::error::{cancelled, protocol};
 use crate::wire::{Frame, Writer};
 
-mod history_labels;
 #[cfg(unix)]
 mod spool;
 mod stream_headers;
@@ -109,23 +108,11 @@ impl CopyArrowEncoder {
     }
 
     fn write(
-        &mut self, batch: &RecordBatch, replace_dictionaries: bool, mut reservation: Arc<MemoryReservation>,
+        &mut self, batch: &RecordBatch, mut reservation: Arc<MemoryReservation>,
     ) -> Result<CopyArrowPage> {
-        let mut page_tracker;
-        let tracker = if replace_dictionaries {
-            // Keep the stream's dictionary IDs without carrying spellings across delivery grants.
-            page_tracker = DictionaryTracker::new(false);
-            for &id in self.tracker.dict_id() {
-                let page_id = page_tracker.next_dict_id();
-                debug_assert_eq!(id, page_id);
-            }
-            &mut page_tracker
-        } else {
-            &mut self.tracker
-        };
         let normalized = rtdb_format::ipc::normalize_stream_slices(batch)?;
         let (dictionaries, record) = IpcDataGenerator::default()
-            .encode(&normalized, tracker, &self.options, &mut CompressionContext::default())
+            .encode(&normalized, &mut self.tracker, &self.options, &mut CompressionContext::default())
             .map_err(arrow_output_error)?;
         drop(normalized);
         let mut messages = Vec::with_capacity(dictionaries.len() + 1);
@@ -148,7 +135,7 @@ impl CopyArrowEncoder {
 /// them before waiting on the connection. `first` is the batch the portal pulled before it ran; `None` once the cursor
 /// had nothing to answer.
 pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
-    mut cursor: rtdb_session::ResultCursor, first: Option<OwnedBatch>, format: CopyOutFormat, memory: &Arc<MemoryBudget>,
+    mut cursor: rtdb_session::ResultCursor, first: Option<OwnedBatch>, memory: &Arc<MemoryBudget>,
     token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
 ) -> Result<()> {
     let schema = cursor.runtime_schema();
@@ -161,12 +148,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     let fields = schema.fields().iter().map(|field| rtdb_columnar::to_field(&field.name, &field.data_type))
         .collect::<Result<Vec<_>>>()?;
     let schema = DeclaredSchema::with_reservation(arrow_schema::Schema::new(fields), schema_charge);
-    let labels = match format {
-        CopyOutFormat::ArrowStream => None,
-        CopyOutFormat::HistoryLabelDictionaryV1 => history_labels::HistoryLabels::for_schema(schema.schema()),
-    };
-    let wire_schema = labels.as_ref().map_or(schema.schema(), |labels| &labels.schema);
-    let (mut encoder, header) = CopyArrowEncoder::new(wire_schema)?;
+    let (mut encoder, header) = CopyArrowEncoder::new(schema.schema())?;
     let grant = cursor.delivery_grant().await?;
     grant.deliver(crate::wire::while_sending(token, async {
         wire.send(b'H', &[1, 0, 1, 0, 1]).await?;
@@ -180,17 +162,11 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     loop {
         let encode = |batch: &OwnedBatch| -> Result<_> {
             let batch = schema.conform(batch.clone(), memory)?;
-            let dictionary;
-            let batch = if let Some(labels) = &labels {
-                dictionary = labels.encode(batch.batch(), memory)?;
-                &dictionary
-            } else {
-                batch.batch()
-            };
+            let batch = batch.batch();
             let bytes = batch.get_array_memory_size().checked_mul(6)
                 .and_then(|bytes| bytes.checked_add(bound)).ok_or_else(copy_output_size)?;
             let reservation = memory.reserve(bytes)?;
-            let page = encoder.write(batch, labels.is_some(), reservation)?;
+            let page = encoder.write(batch, reservation)?;
             Ok((batch.num_rows() as u64, page))
         };
         let encoded = match first.take() {

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat};
+use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_plan::{
     AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget,
     ReadOnlyOptions, ReadWriteOptions, TransactionOptions,
@@ -349,18 +349,12 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
 
 fn lower_copy(input: &str, copy: ast::CopyStatement) -> Result<ControlStatement<ast::Expr>> {
     match (copy.target, copy.direction) {
-        (ast::CopyTarget::Query { open_paren_end, query_span, .. }, ast::CopyDirection::ToStdout) => {
+        (ast::CopyTarget::Query { query_span, .. }, ast::CopyDirection::ToStdout) => {
             if copy.formats.len() != 1 || copy.formats[0] != "arrow-stream" {
                 return Err(sql_error("COPY TO requires the arrow-stream format", input, copy.span));
             }
             let query_text = input.get(query_span.start..query_span.end).unwrap_or("");
-            let offer = input.get(open_paren_end..query_span.start).unwrap_or("").trim();
-            let format = if offer == "/* rtdb-history-label-dictionary-v1 */" {
-                CopyOutFormat::HistoryLabelDictionaryV1
-            } else {
-                CopyOutFormat::ArrowStream
-            };
-            Ok(ControlStatement::CopyOut { query: query_text.into(), format })
+            Ok(ControlStatement::CopyOut { query: query_text.into() })
         }
         (ast::CopyTarget::Table { name, .. }, ast::CopyDirection::FromStdin) => {
             let table = crate::bind::identifiers(&name);

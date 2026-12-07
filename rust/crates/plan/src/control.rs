@@ -1,7 +1,7 @@
 use crate::{AccessMode, Expr, Identifier};
 use serde::{Deserialize, Serialize};
 use rtdb_value::error::Result;
-use rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat};
+use rtdb_columnar::copy_format::CopyFormat;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlValue<E = Expr> {
@@ -73,7 +73,7 @@ pub enum ControlStatement<E = Expr> {
     Prepare { name: String, source: String },
     Execute { name: String, arguments: Vec<E> },
     CopyIn { table: Vec<Identifier>, format: Option<CopyFormat> },
-    CopyOut { query: String, format: CopyOutFormat },
+    CopyOut { query: String },
     ShowSessionParameter { name: String },
 }
 
@@ -101,7 +101,7 @@ impl<E> ControlStatement<E> {
             Self::Prepare { name, source } => ControlStatement::Prepare { name, source },
             Self::Execute { name, arguments } => ControlStatement::Execute { name, arguments: arguments.into_iter().map(map).collect::<Result<_>>()? },
             Self::CopyIn { table, format } => ControlStatement::CopyIn { table, format },
-            Self::CopyOut { query, format } => ControlStatement::CopyOut { query, format },
+            Self::CopyOut { query } => ControlStatement::CopyOut { query },
             Self::ShowSessionParameter { name } => ControlStatement::ShowSessionParameter { name },
         })
     }
