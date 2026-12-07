@@ -20,7 +20,7 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_fold_persisted::read::{ReadPoint, ReadSelector},
-    rtdb_keys::claims::ClaimEvidence,
+
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -28,7 +28,9 @@ use work_gate::{GateEntry, WritePermit, WriterWorkGate, closing_anomaly};
 
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::AdapterLifecycle;
-use crate::{Adapter, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
+use crate::{Adapter, AdmittedQuery, ServingScope, cut};
+use rtdb_cell::database_handle::read_capture::{DatabaseRead, admit_cut};
+use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead};
 
 
 /// Explicit attachment access policy: never an `Option` meaning admit-all.
@@ -139,58 +141,38 @@ impl MultiFollower {
         }).await
     }
 
+    /// A follower read held for any statement, admitted where every shard is complete, and the follower's progress
+    /// against the writer where `observe_progress`. Its statements each open the tables they scan.
     pub async fn query(
-        &self, source: QuerySource, now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
-    ) -> Result<(QueryView, Option<MultiFollowerProgress>)> {
-        let view = self.query_view(source, now, cancellation).await?;
-        let progress = self.progress(view.cut, observe_progress, cancellation).await?;
-        Ok((view, progress))
+        &self, at: ReadSelector, _now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
+    ) -> Result<(AdmittedRead, Option<MultiFollowerProgress>)> {
+        let read = self.admit(at, None, cancellation).await?;
+        let progress = self.progress(read.cut(), observe_progress, cancellation).await?;
+        Ok((read, progress))
     }
 
-    /// Select a locally retained head for an assigned exact scope, whose statements each make their own tables resident.
-    pub async fn retained_head(
-        &self, basis: Basis, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryHead> {
+    /// A follower read for the statements of `sql` against `database`, admitted where every shard they route to is
+    /// complete (SHARD-v1 §4).
+    pub async fn query_sql(
+        &self, at: ReadSelector, database: &str, sql: &str, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<AdmittedRead> {
+        self.admit(at, Some((database, sql)), cancellation).await
+    }
+
+    async fn admit(
+        &self, at: ReadSelector, statements: Option<(&str, &str)>, cancellation: &CancellationToken,
+    ) -> Result<AdmittedRead> {
         self.serving.serve(async {
-            cancellation.run_until_cancelled(async {
-                let source = QuerySource::new(ReadSelector::exact(basis), cut::Reads::Unknown);
-                let (head, selection) = self.select(&source, now).await?;
-                Ok(match selection {
-                    Selection::Head(cut) =>
-                        QueryHead { head, cut, key_generation: None, shards: None },
-                    Selection::Shards(cuts) => QueryHead {
-                        head: cuts.primary().map_or(head, |part| part.head.clone()), cut: cuts.cut,
-                        key_generation: None, shards: Some(Arc::new(cuts)),
-                    },
-                })
-            }).await.ok_or_else(interrupted)?
+            cancellation.run_until_cancelled(self.admitted(at, statements)).await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn query_view(
-        &self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        self.serving.serve(async {
-            cancellation.run_until_cancelled(async {
-                let (head, selection) = self.select(&source, now).await?;
-                let (snapshot, selected) = match selection {
-                    Selection::Head(selected) => (cut::read(&head, selected, &source.reads, &self.serving.memory).await?, selected),
-                    Selection::Shards(cuts) => (cuts.read(&cut::tables(&head, &source.reads, &self.serving.memory)?).await?, cuts.cut),
-                };
-                Ok(QueryView {
-                    snapshot, cut: selected, claim: None,
-                    scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
-                    key_generation: None,
-                })
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    /// Home's head at the follower and what `source` selects there. Across shards (SHARD-v1 §4) home's multiplexed
-    /// log holds every shard's stream, so the follower folds each shard's head from it beside home's, routes `source`
-    /// as the writer does, and reads where every touched shard is complete ([`sharded_read::complete_cuts`]).
-    async fn select(&self, source: &QuerySource, _now: Timestamp) -> Result<(CapturedHead, Selection)> {
-        let at = self.confirmed(source.at).await?;
+    /// What `at` admits at the follower: a cut of home's head at one shard. Across shards (SHARD-v1 §4) home's
+    /// multiplexed log holds every shard's stream, so the follower folds each shard's head from it beside home's, routes
+    /// `statements` as the writer does, every shard for a read held for any statement, and admits where every touched
+    /// shard is complete ([`sharded_read::complete_cuts`]).
+    async fn admitted(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<AdmittedRead> {
+        let at = self.confirmed(at).await?;
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
@@ -198,14 +180,16 @@ impl MultiFollower {
         let placement = head.shard_placement();
         if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
             let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
-            let every = parts.iter().map(|part| part.shard).collect();
-            let touched = cut::route(&head, &source.reads, &every, &self.serving.memory)?;
+            let every: BTreeSet<ShardId> = parts.iter().map(|part| part.shard).collect();
+            let touched = match statements {
+                Some((database, sql)) => cut::statement_shards(&head, database, sql, &every, &self.serving.memory)?,
+                None => every,
+            };
             let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
-            let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at).await?;
-            return Ok((head, Selection::Shards(cuts)));
+            return sharded_read::complete_cuts(parts, &self.serving.storage, at).await?.admitted();
         }
         let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
-        Ok((head, Selection::Head(selected)))
+        Ok(AdmittedRead::Cut(admit_cut(&head, selected)?))
     }
 
     /// Whether the follower can read exactly at `basis`. Across shards (SHARD-v1 §4) a basis is a version of the
@@ -232,17 +216,6 @@ impl MultiFollower {
             }).await.ok_or_else(interrupted)?
         }).await
     }
-}
-
-/// What a follower's read selected: a cut of home's head at one shard, every touched shard's cut across shards.
-enum Selection {
-    Head(Cut),
-    Shards(sharded_read::ShardCuts),
-}
-
-/// Passive value: what an unscoped read's gates admitted against one head.
-struct AdmittedRead {
-    selected: Cut,
 }
 
 impl Attachment {
@@ -337,62 +310,32 @@ impl Attachment {
         ChangeSource { head, storage, memory: &self.memory, floor: 0, generation: None }
     }
 
-    /// The head an unscoped read is served from, and what its gates admitted there: the mirrored head where it reads
-    /// `source` as the confirmed head would, otherwise the confirmed one.
-    async fn admitted_reply(&self, source: &QuerySource) -> Result<(Arc<CapturedHead>, AdmittedRead)> {
-        if let Some(admitted) = self.mirror_admits(source).await? {
-            return Ok(admitted);
+    /// The admitted cut an unscoped read is served from: the mirrored head's where it admits `at` as the confirmed head
+    /// would, the history floor of the mirror's own image included, otherwise the confirmed one's. A floor raised past
+    /// the mirror only makes a cut refusable from then on: the mirror's files still hold every version at it.
+    async fn admitted_reply(&self, at: ReadSelector) -> Result<AdmittedCut> {
+        if let Some(mirrored) = self.handle.mirrored_head(at).await? {
+            return rtdb_cell::database_handle::read_capture::admit(&mirrored, &self.storage, at).await;
         }
-        let reply = if source.at.is_linearizable() {
+        let reply = if at.is_linearizable() {
             Arc::new(self.linearizable_head().await?)
         } else {
             self.handle.coalesced_head().await?
         };
-        let admitted = self.admit_read(&reply, source).await?;
-        Ok((reply, admitted))
+        rtdb_cell::database_handle::read_capture::admit(&reply, &self.storage, at).await
     }
 
-    /// The mirrored head and what `admit_read` admitted on it, the history floor of the mirror's own image included.
-    /// A floor raised past the mirror only makes a cut refusable from then on: the mirror's files still hold every
-    /// version at it.
-    async fn mirror_admits(&self, source: &QuerySource) -> Result<Option<(Arc<CapturedHead>, AdmittedRead)>> {
-        let Some(reply) = self.handle.mirrored_head(source.at).await? else { return Ok(None) };
-        let admitted = self.admit_read(&reply, source).await?;
-        Ok(Some((Arc::new(reply), admitted)))
-    }
-
-    /// The gates of an unscoped read, whichever path produced `head`.
-    async fn admit_read(&self, head: &CapturedHead, source: &QuerySource) -> Result<AdmittedRead> {
-        let admitted = rtdb_cell::database_handle::read_capture::admit(head, &self.storage, source.at).await?;
-        let selected = admitted.cut();
-        Ok(AdmittedRead { selected })
-    }
-
-    async fn open_query_head(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
+    /// The read `at` admits for its statements (Pass J §3.1 stage 1): a cut of one head, or across shards (SHARD-v1 §4)
+    /// the version `v_r` of the shards `statements` route to, every shard for a read held for any statement.
+    async fn admit_query(
+        &self, at: ReadSelector, statements: Option<(&str, &str)>, cancellation: &CancellationToken,
+    ) -> Result<AdmittedRead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                if let Some(head) = self.open_sharded_head(at).await? {
-                    return Ok(head);
+                if let Some(read) = self.admit_sharded(at, statements).await? {
+                    return Ok(read);
                 }
-                let (head, AdmittedRead { selected }) =
-                    self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
-                Ok(QueryHead {
-                    head: head.as_ref().clone(), cut: selected, key_generation: None, shards: None,
-                })
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn open_query_view(
-        &self, source: QuerySource, track: bool, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                if let Some(view) = self.open_sharded(&source, track).await? {
-                    return Ok(view);
-                }
-                let (reply, admitted) = self.admitted_reply(&source).await?;
-                self.open_admitted(reply, admitted, &source, track).await
+                Ok(AdmittedRead::Cut(self.admitted_reply(at).await?))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -400,21 +343,19 @@ impl Attachment {
     /// A read of a database this node writes across shards (SHARD-v1 §4), `None` at one shard, whose reads take
     /// today's path. Routed against home's head, the shards it touches answer at one version `v_r`, each part at its
     /// own last batch at or below it, and their rows are unioned: one shard where `PLACE BY` predicates bound every
-    /// scan to its places, every shard where none does.
-    async fn open_sharded(&self, source: &QuerySource, track: bool) -> Result<Option<QueryView>> {
+    /// scan to its places, every shard where none does or the statements are not yet known.
+    async fn admit_sharded(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<Option<AdmittedRead>> {
         let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
-        let home = self.sharded_home(source.at).await?;
-        let shards = cut::route(&home, &source.reads, &reads.every_shard(), &self.memory)?;
-        let cuts = sharded_read::select(&reads, &shards, &self.storage, source.at).await?;
-        let tables = cut::tables(&home, &source.reads, &self.memory)?;
-        cuts.check_erasure_pending(&tables).await?;
-        let snapshot = cuts.read(&tables).await?;
-        drop(home);
-        Ok(Some(QueryView {
-            snapshot, cut: cuts.cut, claim: self.view_claim(cuts.cut, track).await?,
-            scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
-            key_generation: None,
-        }))
+        let every = reads.every_shard();
+        let shards = match statements {
+            Some((database, sql)) => {
+                let home = self.sharded_home(at).await?;
+                cut::statement_shards(&home, database, sql, &every, &self.memory)?
+            }
+            None => every,
+        };
+        let cuts = sharded_read::select(&reads, &shards, &self.storage, at).await?;
+        cuts.admitted().map(Some)
     }
 
     /// Home's head a read across shards routes and answers its catalog against: the writer's own for a linearizable
@@ -427,47 +368,22 @@ impl Attachment {
         }
     }
 
-    /// The query head of a capture of a database this node writes across shards (SHARD-v1 §4), `None` at one shard.
-    /// A capture's statements are not known when it opens, so it holds every shard's cut at one version `v_r`, each
-    /// statement making its tables resident at every part's own cut, and its catalog answered from the primary part.
-    async fn open_sharded_head(&self, at: ReadSelector) -> Result<Option<QueryHead>> {
-        let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
-        let home = self.sharded_home(at).await?;
-        let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
-        cuts.check_erasure_pending(&cut::tables(&home, &cut::Reads::Unknown, &self.memory)?).await?;
-        let head = cuts.primary().map_or_else(|| home.as_ref().clone(), |part| part.head.clone());
-        drop(home);
-        Ok(Some(QueryHead {
-            head, cut: cuts.cut, key_generation: None,
-            shards: Some(Arc::new(cuts)),
-        }))
-    }
-
-    async fn view_claim(&self, selected: Cut, track: bool) -> Result<Option<rtdb_keys::claims::Claim>> {
-        if !track { return Ok(None); }
-        Ok(Some(self.tokens.seal_claim(&ClaimEvidence {
-            basis: selected.basis,
-            footprint: Default::default(),
-            binding: rtdb_keys::claims::ClaimBinding::Unbound,
-        }).await?))
-    }
-
-    #[cfg(test)]
-    async fn open_view(&self, reply: Arc<CapturedHead>, source: &QuerySource, track: bool) -> Result<QueryView> {
-        let admitted = self.admit_read(&reply, source).await?;
-        self.open_admitted(reply, admitted, source, track).await
-    }
-
-    async fn open_admitted(&self, reply: Arc<CapturedHead>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
-        let AdmittedRead { selected } = admitted;
-        let snapshot = cut::read(&reply, selected, &source.reads, &self.memory).await?;
-        drop(reply);
-        let claim = self.view_claim(selected, track).await?;
-        Ok(QueryView {
-            snapshot, cut: selected, claim,
-            scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
-            key_generation: None,
-        })
+    /// The read a session write resolves against (SHARD-v1 §3, §4): a linearizable read with every table resident under
+    /// the residency budget of a read that names none, across shards every part at one version.
+    async fn write_read(&self, cancellation: &CancellationToken) -> Result<DatabaseRead> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let at = ReadSelector::linearizable();
+                if let Some(reads) = self.handle.shard_reads().await? {
+                    let tables = self.sharded_home(at).await?.all_tables()?;
+                    let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
+                    return cuts.read(&tables).await;
+                }
+                let admitted = self.admitted_reply(at).await?;
+                let head = CapturedHead::from(admitted.head().clone());
+                head.read(admitted.cut(), &head.all_tables()?).await
+            }).await.ok_or_else(interrupted)?
+        }).await
     }
 
     pub async fn replay_follower(&self) -> Result<()> {
@@ -553,14 +469,23 @@ impl QueryPort<'_> {
         }).await
     }
 
-    pub async fn open(
-        &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        self.0.open_query_view(source, track, now, cancellation).await
+    /// A read held for any statement (Pass J §3.1 stage 1), across shards every shard's cut at one version.
+    pub async fn admit(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<AdmittedRead> {
+        self.0.admit_query(at, None, cancellation).await
     }
 
-    pub async fn head(&self, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
-        self.0.open_query_head(at, now, cancellation).await
+    /// A read for the statements of `sql` against `database`: across shards (SHARD-v1 §4) the shards their bound scans'
+    /// places route to, at one version.
+    pub async fn admit_sql(
+        &self, at: ReadSelector, database: &str, sql: &str, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<AdmittedQuery> {
+        let read = self.0.admit_query(at, Some((database, sql)), cancellation).await?;
+        Ok(AdmittedQuery::unscoped(read, None))
+    }
+
+    /// The read a session write resolves against ([`Attachment::write_read`]).
+    pub async fn write_read(&self, cancellation: &CancellationToken) -> Result<DatabaseRead> {
+        self.0.write_read(cancellation).await
     }
 
     pub async fn check_read_delivery(&self, _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
@@ -903,8 +828,8 @@ impl LifecyclePort<'_> {
 }
 
 impl QueryPort<'_> {
-    pub async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
-                          scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView> {
+    pub async fn query_scoped(&self, at: ReadSelector, track: bool, now: Timestamp,
+                          scope: &ServingScope, cancellation: &CancellationToken) -> Result<AdmittedQuery> {
         self.0.serve(async {
             cancellation.run_until_cancelled(async {
                 let deadline = self.0.runtime_now() + Duration::from_secs(30);
@@ -912,18 +837,12 @@ impl QueryPort<'_> {
                 loop {
                     applied.mark_seen();
                     let head = self.0.current_head().await?;
-                    match scope.query(&head, &self.0.storage, &self.0.memory, source.clone(), now).await {
-                        Ok((view, raw)) => {
-                            let claim = if track {
-                                Some(self.0.tokens.seal_scoped_claim(raw, &scope.labels).await?)
-                            } else {
-                                None
-                            };
-                            return Ok(QueryView {
-                                snapshot: view.snapshot, cut: view.cut, claim,
-                                scoped_source_basis: Some(raw), reader_scope: view.reader_scope,
-                                key_generation: None,
-                            });
+                    match scope.query(&head, &self.0.storage, &self.0.memory, at, now).await {
+                        Ok((mut query, raw)) => {
+                            if track {
+                                query.claim = Some(self.0.tokens.seal_scoped_claim(raw, &scope.labels).await?);
+                            }
+                            return Ok(query);
                         }
                         Err(error) if error.is(AnomalyKind::BasisAhead) && self.0.runtime_now() < deadline => {
                             drop(head);
@@ -1015,7 +934,6 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::placed::TestCell;
-    use crate::cut::Reads;
     use crate::{feeds::{ChangeImages, ChangeKind}};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
@@ -1047,14 +965,15 @@ mod tests {
         }
     }
 
-    fn latest() -> QuerySource {
-        QuerySource::new(ReadSelector::latest(), Reads::Tables(vec![TableRef::new("public", "notes")]))
-    }
+    fn latest() -> ReadSelector { ReadSelector::latest() }
 
-    async fn titles(view: QueryView, cell: &TestCell) -> Vec<Value> {
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], Arc::clone(&cell.buffers), rtdb_query::open_source))]), false).unwrap();
+    /// The titles a statement over `read` reads, opening the table it scans.
+    async fn titles(read: AdmittedRead, cell: &TestCell) -> Vec<Value> {
+        let cut = read.cut();
+        let snapshot = DatabaseSnapshot::admitted(read, Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]), false).unwrap();
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
-        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
+        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
             .unwrap();
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
         let mut values = Vec::new();
@@ -1177,25 +1096,24 @@ mod tests {
             ..rows[0].clone()
         });
         let first = writer.transact(initial).await.unwrap();
-        let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let head = writer.applied_head().await.unwrap();
-        let original = cut::read(&head.clone().into(), head.cut(), &notes(), &memory).await.unwrap();
+        let head = CapturedHead::from(writer.applied_head().await.unwrap());
+        let original = head.read(head.cut(), &[TableRef::new("public", "notes")]).await.unwrap();
         let follower = Arc::new(Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.transact(write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
-        let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
+        let select = |at, progress| reader.query(at, Timestamp(10), progress, &cancellation);
 
         for selector in [ReadSelector::at_least(second.basis), ReadSelector::exact(second.basis)] {
             assert_eq!(select(selector, false).await.err().unwrap().code, "rtdb/basis-ahead");
         }
         let (local, evidence) = select(ReadSelector::latest(), true).await.unwrap();
-        assert_eq!(local.cut.basis, first.basis);
+        assert_eq!(local.cut().basis, first.basis);
         let evidence = evidence.unwrap();
         assert_eq!(evidence.writer_head, second.basis);
         assert_eq!(evidence.writer_head_position, evidence.applied_position + 2);
-        assert_eq!(select(ReadSelector::at_least(first.basis), false).await.unwrap().0.cut.basis, second.basis);
-        assert_eq!(select(ReadSelector::exact(first.basis), false).await.unwrap().0.cut.basis, first.basis);
+        assert_eq!(select(ReadSelector::at_least(first.basis), false).await.unwrap().0.cut().basis, second.basis);
+        assert_eq!(select(ReadSelector::exact(first.basis), false).await.unwrap().0.cut().basis, first.basis);
         let unretained = Basis::new(*id.as_bytes(), evidence.applied_position + 1);
         assert_eq!(select(ReadSelector::exact(unretained), false).await.err().unwrap().code, "rtdb/cursor-expired");
         assert_eq!(select(ReadSelector::exact(Basis::new([5; 16], 0)), false).await.err().unwrap().code, "rtdb/foreign-basis");
@@ -1205,22 +1123,16 @@ mod tests {
             select(ReadSelector::latest(), true).await.err().unwrap().code,
             "rtdb/follower-progress-unavailable",
         );
-        let scope = reader.retained_head(first.basis, Timestamp(200), &cancellation).await.unwrap();
-        assert_eq!(scope.cut.basis, first.basis);
+        let (scope, _) = reader.query(ReadSelector::exact(first.basis), Timestamp(200), false, &cancellation).await.unwrap();
+        assert_eq!(scope.cut().basis, first.basis);
         reader.check_retained_delivery(&cancellation).await.unwrap();
-        let storage = Arc::clone(&buffers);
-        let context = |snapshot: rtdb_cell::database_handle::read_capture::DatabaseRead, residency: Option<cut::HeadResidency<QueryHead>>| {
-            let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot.into_engine_read()], Arc::clone(&storage), rtdb_query::open_source))]), false).unwrap();
-            let catalog = match residency {
-                Some(residency) => catalog.with_statement_residency(Arc::new(residency)),
-                None => catalog,
-            };
+        let context = |snapshot: DatabaseSnapshot| {
+            let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]), false).unwrap();
             QueryContext::new(catalog, Arc::clone(&memory), first.system_time, "UTC", QueryOptions::default(), &cancellation)
                 .unwrap().with_system_time_cap(Some(first.system_time)).unwrap().with_clock(first.system_time.into(), false)
         };
-        let original = context(original, None);
-        let unloaded = scope.head.read(scope.cut, &[]).await.unwrap();
-        let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
+        let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
+        let retained = context(DatabaseSnapshot::admitted(scope, Arc::clone(&buffers), rtdb_query::open_source).unwrap());
         retained.retain_wire_scope(rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(2))).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
@@ -1255,22 +1167,13 @@ mod tests {
         assert_eq!(second.basis.position(), first.basis.position() + 2);
         assert!(driver.write().tx_status(&[2; 16], &cancel).await.unwrap().replayed);
 
-        let view = driver
-            .query().open(
-                QuerySource::new(ReadSelector::linearizable(), Reads::Unknown),
-                true,
-                Timestamp(11),
-                &cancel,
-            )
-            .await
-            .unwrap();
-        assert_eq!(view.cut.basis, second.basis);
-        assert!(view.claim.is_some());
+        let view = driver.query().admit(ReadSelector::linearizable(), Timestamp(11), &cancel).await.unwrap();
+        assert_eq!(view.cut().basis, second.basis);
         let catalog = CatalogSnapshot::new(
             "xtdb",
             std::collections::BTreeMap::from([(
                 "xtdb".into(),
-                DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], buffers, rtdb_query::open_source),
+                DatabaseSnapshot::admitted(view, buffers, rtdb_query::open_source).unwrap(),
             )]),
             false,
         )
@@ -1390,10 +1293,9 @@ mod tests {
         let receipt = driver.write().transact_scoped(labelled(2, 1, 1).into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
         let raw = driver.write().transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
-        let source = QuerySource::new(ReadSelector::linearizable(), Reads::Unknown);
-        let view = driver.query().query_scoped(source, true, Timestamp(11), &scope, &cancel).await.unwrap();
-        assert_eq!(view.cut.basis, receipt.basis);
-        assert_ne!(view.cut.basis.database_id(), raw.basis.database_id());
+        let view = driver.query().query_scoped(ReadSelector::linearizable(), true, Timestamp(11), &scope, &cancel).await.unwrap();
+        assert_eq!(view.cut().basis, receipt.basis);
+        assert_ne!(view.cut().basis.database_id(), raw.basis.database_id());
         let claim = view.claim.unwrap();
         let changes = || Changes {
             tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
@@ -1444,10 +1346,6 @@ mod tests {
         let [group] = page.groups.as_slice() else { panic!("expected one change group"); };
         let [row] = group.rows.as_slice() else { panic!("expected one changed row"); };
         assert_eq!(row.id, EntityId::Integer(4));
-    }
-
-    fn notes_at(at: ReadSelector) -> QuerySource {
-        QuerySource::new(at, Reads::Tables(vec![TableRef::new("public", "notes")]))
     }
 
     #[tokio::test]
@@ -1505,17 +1403,15 @@ mod tests {
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);
 
-        let view = writer.query().open(notes_at(ReadSelector::exact(second.basis)), false, now(), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, second.basis);
+        let view = writer.query().admit(ReadSelector::exact(second.basis), now(), &cancellation).await.unwrap();
+        assert_eq!(view.cut().basis, second.basis);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
         for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
-            let refused = writer.query().open(notes_at(at), false, now(), &cancellation).await.err().unwrap();
+            let refused = writer.query().admit(at, now(), &cancellation).await.err().unwrap();
             assert_eq!(refused.code, "rtdb/history-window");
             assert_eq!(refused.category, AnomalyCategory::Incorrect);
             assert_eq!(refused.context["earliest-system-time"], floor.0);
         }
-        let held = writer.query().head(ReadSelector::as_of(first.system_time), now(), &cancellation).await.err().unwrap();
-        assert_eq!(held.code, "rtdb/history-window");
     }
 
     #[tokio::test]
@@ -1532,7 +1428,7 @@ mod tests {
         assert!(writer.maintenance().history_floor().await.unwrap() <= first.system_time);
 
         for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
-            let view = writer.query().open(notes_at(at), false, now(), &cancellation).await.unwrap();
+            let view = writer.query().admit(at, now(), &cancellation).await.unwrap();
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
         }
     }
@@ -1544,19 +1440,16 @@ mod tests {
         let cancellation = CancellationToken::new();
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
-        let opened = writer.query().open(notes_at(ReadSelector::exact(first.basis)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_value::coord::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
+        let opened = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
+        let page = rtdb_value::coord::PageToken { basis: opened.cut().basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
         writer.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
         writer.maintenance().retained_root(None).await.unwrap();
         assert!(writer.maintenance().history_floor().await.unwrap() > first.system_time);
 
-        let reads = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        for source in [QuerySource::continuing(&page, reads()), QuerySource::new(ReadSelector::exact(page.basis), reads())] {
-            let refused = writer.query().open(source, false, now(), &cancellation).await.err().unwrap();
-            assert_eq!(refused.code, "rtdb/history-window");
-        }
+        let refused = writer.query().admit(ReadSelector::exact(page.basis), now(), &cancellation).await.err().unwrap();
+        assert_eq!(refused.code, "rtdb/history-window");
     }
 
     #[tokio::test]
@@ -1576,14 +1469,19 @@ mod tests {
         clock.store(40, Ordering::Relaxed);
 
         for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
-            let view = writer.query().open(notes_at(at), false, now(), &cancellation).await.unwrap();
-            assert_eq!(view.cut.basis, first.basis);
+            let view = writer.query().admit(at, now(), &cancellation).await.unwrap();
+            assert_eq!(view.cut().basis, first.basis);
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
         }
     }
 
     fn single(key: u8, op: Op) -> Transact {
         Transact { ops: vec![op], ..write(key, "", None) }
+    }
+
+    /// The read `reply` admits at `at`, whose statements each open the tables they scan.
+    async fn admit_from(writer: &Attachment, reply: Arc<CapturedHead>, at: ReadSelector) -> Result<AdmittedRead> {
+        Ok(AdmittedRead::Cut(rtdb_cell::database_handle::read_capture::admit(&reply, &writer.storage, at).await?))
     }
 
     /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
@@ -1618,11 +1516,11 @@ mod tests {
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
         for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
-            let refused = writer.open_view(reply, &notes_at(ReadSelector::exact(first.basis)), false).await.err().unwrap();
+            let refused = admit_from(&writer, reply, ReadSelector::exact(first.basis)).await.err().unwrap();
             assert_eq!(refused.code, "rtdb/history-window");
         }
         for reply in both_heads(&writer, ReadSelector::exact(second.basis)).await {
-            let view = writer.open_view(reply, &notes_at(ReadSelector::exact(second.basis)), false).await.unwrap();
+            let view = admit_from(&writer, reply, ReadSelector::exact(second.basis)).await.unwrap();
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
         }
     }
@@ -1641,8 +1539,8 @@ mod tests {
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
         for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
-            let view = writer.open_view(reply, &notes_at(ReadSelector::exact(first.basis)), false).await.unwrap();
-            assert_eq!(view.cut.basis, first.basis);
+            let view = admit_from(&writer, reply, ReadSelector::exact(first.basis)).await.unwrap();
+            assert_eq!(view.cut().basis, first.basis);
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
         }
     }
@@ -1698,7 +1596,7 @@ mod tests {
     #[tokio::test]
     async fn a_head_read_masks_an_erased_row_its_unrewritten_file_still_holds() {
         let (cell, _, writer, _, _) = erased_in_a_flushed_file().await;
-        let view = writer.query().open(latest(), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
+        let view = writer.query().admit(latest(), Timestamp(10), &CancellationToken::new()).await.unwrap();
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("kept".into())]);
     }
 
@@ -1708,7 +1606,7 @@ mod tests {
         let later = writer.write().transact(note(4, 3, "later").into(), &CancellationToken::new()).await.unwrap().basis;
         for basis in [erased, later] {
             for reply in both_heads(&writer, ReadSelector::exact(basis)).await {
-                let view = writer.open_view(reply, &notes_at(ReadSelector::exact(basis)), false).await.unwrap();
+                let view = admit_from(&writer, reply, ReadSelector::exact(basis)).await.unwrap();
                 let read = titles(view, &cell).await;
                 assert!(!read.contains(&Value::Utf8("erased".into())), "{basis:?}: {read:?}");
                 assert!(read.contains(&Value::Utf8("kept".into())), "{basis:?}: {read:?}");
@@ -1720,7 +1618,7 @@ mod tests {
     async fn a_read_before_an_erase_reads_the_row_absent_before_its_rewrite() {
         let (cell, _, writer, written, _) = erased_in_a_flushed_file().await;
         for reply in both_heads(&writer, ReadSelector::exact(written)).await {
-            let view = writer.open_view(reply, &notes_at(ReadSelector::exact(written)), false).await.unwrap();
+            let view = admit_from(&writer, reply, ReadSelector::exact(written)).await.unwrap();
             assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
         }
         assert!(notes_tainted(&writer).await, "the rewrite has not run");
@@ -1730,13 +1628,12 @@ mod tests {
     async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row() {
         let (_cell, _, writer, written, _) = erased_in_a_flushed_file().await;
         let head = writer.handle.coalesced_head().await.unwrap();
-        let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
+        let notes = [TableRef::new("public", "notes")];
         let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
-        let memory = MemoryBudget::new(1 << 20);
-        cut::read(&head, below, &reads, &memory).await.unwrap();
-        let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erasure::LineageErasures::none());
-        assert_eq!(cut::read(&unread.clone().into(), below, &reads, &memory).await.unwrap_err().code, rtdb_fold_core::erasure::ERASED_SINCE_BASIS);
-        cut::read(&unread.clone().into(), unread.cut(), &reads, &memory).await.unwrap();
+        head.read(below, &notes).await.unwrap();
+        let unread = CapturedHead::from(writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erasure::LineageErasures::none()));
+        assert_eq!(unread.read(below, &notes).await.unwrap_err().code, rtdb_fold_core::erasure::ERASED_SINCE_BASIS);
+        unread.read(unread.cut(), &notes).await.unwrap();
     }
 
     /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.
@@ -1760,8 +1657,8 @@ mod tests {
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
-        let streaming = writer.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        let basis = InflightBasis::of(&streaming.snapshot);
+        let streaming = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
+        let basis = InflightBasis::of(&streaming);
         writer.query().check_erased_since(&basis, &cancellation).await.unwrap();
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
@@ -1772,8 +1669,8 @@ mod tests {
         let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
         assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
 
-        let rebased = writer.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        writer.query().check_erased_since(&InflightBasis::of(&rebased.snapshot), &cancellation).await
+        let rebased = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
+        writer.query().check_erased_since(&InflightBasis::of(&rebased), &cancellation).await
             .expect("a stream re-based past the erase holds it");
         assert_eq!(titles(rebased, &cell).await, Vec::<Value>::new());
     }
@@ -1788,7 +1685,7 @@ mod tests {
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
-        let opened = writer.query().open(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
+        let opened = writer.query().write_read(&cancellation).await.unwrap();
         let predecessor = opened.tx_basis().unwrap();
         let own = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
         let buffer = rtdb_fold_persisted::live::TransactionBuffer::new(opened.engine_read().snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
@@ -1814,8 +1711,8 @@ mod tests {
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
-        let streaming = writer.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        let basis = InflightBasis::of(&streaming.snapshot);
+        let streaming = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
+        let basis = InflightBasis::of(&streaming);
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
 
         let raised = cell.with_erase_inflight(EraseInflight::new(EraseInflight::MAX, ERASE_REWRITE_BOUND).unwrap());
@@ -1879,14 +1776,14 @@ mod tests {
         child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
         child.handle.coalesced_head().await.unwrap();
         for reply in both_heads(&child, ReadSelector::exact(own)).await {
-            let view = child.open_view(reply, &notes_at(ReadSelector::exact(own)), false).await.unwrap();
+            let view = admit_from(&child, reply, ReadSelector::exact(own)).await.unwrap();
             let mut read = titles(view, &cell).await;
             read.sort_by_key(|title| format!("{title:?}"));
             assert_eq!(read, vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
         }
         let before_fork = Basis::new(own.database_id(), shared.position());
         for reply in both_heads(&child, ReadSelector::exact(before_fork)).await {
-            let view = child.open_view(reply, &notes_at(ReadSelector::exact(before_fork)), false).await.unwrap();
+            let view = admit_from(&child, reply, ReadSelector::exact(before_fork)).await.unwrap();
             assert_eq!(titles(view, &cell).await, Vec::<Value>::new(), "the parent's row, as of the write that put it");
         }
         let imaged = imaged_titles(&child).await.unwrap();
@@ -1928,17 +1825,17 @@ mod tests {
         clock.store(20, Ordering::Relaxed);
         let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
         let mirrored = child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
-        let view = child.open_view(Arc::new(mirrored), &notes_at(ReadSelector::exact(written)), false).await.unwrap();
+        let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
         assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
         clock.store(30, Ordering::Relaxed);
         parent.handle.transact(erase_note(3, 1).into()).await.unwrap();
         cell.past_lease();
         assert!(child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
-        let view = child.query().open(notes_at(ReadSelector::exact(written)), false, Timestamp(30), &cancellation).await.unwrap();
+        let view = child.query().admit(ReadSelector::exact(written), Timestamp(30), &cancellation).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
         let mirrored = child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
-        let view = child.open_view(Arc::new(mirrored), &notes_at(ReadSelector::exact(written)), false).await.unwrap();
+        let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
     }
 
@@ -1959,7 +1856,7 @@ mod tests {
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         child.write().transact(note(4, 3, "own").into(), &cancellation).await.unwrap();
-        let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        let view = child.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap().len(), 3, "the child leases the keys of every row it reads");
         cell.advance_lease(L_KEY / 2);
         child.maintenance().retained_root(None).await.unwrap();
@@ -1967,10 +1864,12 @@ mod tests {
     }
 
     /// The titles `view` reads through a buffer pool of its own.
-    async fn opened_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source))]), false)?;
+    async fn opened_titles(view: AdmittedRead, cell: &TestCell) -> Result<Vec<Value>> {
+        let cut = view.cut();
+        let snapshot = DatabaseSnapshot::admitted(view, cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]), false)?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
-        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
         let mut values = Vec::new();
         while let Some(result) = rows.next_batch().await? {
@@ -1992,15 +1891,17 @@ mod tests {
         let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
         assert!(outcome.punctured > 0, "the erase punctured the file the child inherits: {outcome:?}");
         cell.advance_lease(L_KEY / 2);
-        let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        let view = child.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
-    async fn scanned_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source))]), false)?;
+    async fn scanned_titles(view: AdmittedRead, cell: &TestCell) -> Result<Vec<Value>> {
+        let cut = view.cut();
+        let snapshot = DatabaseSnapshot::admitted(view, cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]), false)?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
-        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
         let mut values = Vec::new();
         while let Some(result) = rows.next_batch().await? {
@@ -2028,7 +1929,7 @@ mod tests {
             raw.list(Some(&rtdb_blob::key::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
                 .collect::<BTreeSet<_>>()
         };
-        let mut stale = Some(writer.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap());
+        let mut stale = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
         let superseded = objects().await;
 
         rewrite_erasures(&cell, id, &writer).await;
@@ -2043,7 +1944,7 @@ mod tests {
             async move {
                 let view = match stale {
                     Some(view) => view,
-                    None => writer.query().open(latest(), false, Timestamp(10), cancellation).await?,
+                    None => writer.query().admit(latest(), Timestamp(10), cancellation).await?,
                 };
                 scanned_titles(view, cell).await
             }
@@ -2079,11 +1980,11 @@ mod tests {
 
         let mut columns = Vec::new();
         for reply in both_heads(&writer, ReadSelector::exact(raw.basis)).await {
-            let source = QuerySource::new(ReadSelector::latest(), Reads::Unknown);
-            let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, source, Timestamp(11)).await.unwrap();
+            let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
             assert_eq!(basis, raw.basis);
             assert_eq!(view.reader_scope, rtdb_query_scan::ReaderScope::scoped(scope.labels.clone()));
-            columns.push(view.snapshot.engine_read().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
+            let unloaded = view.read.unloaded(Arc::clone(&cell.buffers)).unwrap();
+            columns.push(unloaded.partitions().first().read().snapshot().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
         }
         assert_eq!(columns[0], Some("label".to_owned()));
         assert_eq!(columns[0], columns[1]);
@@ -2110,8 +2011,8 @@ mod tests {
 
         let mirrored = writer.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
         assert!(mirrored.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
-        let view = writer.open_view(Arc::new(mirrored), &notes_at(ReadSelector::exact(written)), false).await.unwrap();
-        assert_eq!(view.cut.basis, written);
+        let view = admit_from(&writer, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
+        assert_eq!(view.cut().basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
     }
 
@@ -2124,12 +2025,11 @@ mod tests {
             successor.flush().await.unwrap();
         }
 
-        let source = notes_at(ReadSelector::exact(written));
-        let (reply, admitted) = writer.mirror_admits(&source).await.unwrap()
-            .expect("floor raises past the mirror leave it serving");
+        let at = ReadSelector::exact(written);
+        let reply = writer.handle.mirrored_head(at).await.unwrap().expect("floor raises past the mirror leave it serving");
         assert!(reply.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
-        let view = writer.open_admitted(reply, admitted, &source, false).await.unwrap();
-        assert_eq!(view.cut.basis, written);
+        let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
+        assert_eq!(view.cut().basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
     }
 
@@ -2142,10 +2042,10 @@ mod tests {
         clock.store(first.system_time.0 + 1_000_000, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
 
-        let source = notes_at(ReadSelector::exact(first.basis));
-        let (reply, admitted) = writer.mirror_admits(&source).await.unwrap().expect("a quiet writer's mirror serves");
-        let view = writer.open_admitted(reply, admitted, &source, false).await.unwrap();
-        assert_eq!(view.cut.basis, first.basis);
+        let at = ReadSelector::exact(first.basis);
+        let reply = writer.handle.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror serves");
+        let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
+        assert_eq!(view.cut().basis, first.basis);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
     }
 
@@ -2156,14 +2056,12 @@ mod tests {
         successor.transact(note(3, 3, "later")).await.unwrap();
 
         assert!(writer.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none());
-        let view = writer.query().open(notes_at(ReadSelector::exact(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
-        assert_eq!(view.cut.basis, written);
+        let view = writer.query().admit(ReadSelector::exact(written), Timestamp(10), &CancellationToken::new()).await.unwrap();
+        assert_eq!(view.cut().basis, written);
         assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
     }
 
-    fn linearizable() -> QuerySource {
-        QuerySource::new(ReadSelector::linearizable(), Reads::Unknown)
-    }
+    fn linearizable() -> ReadSelector { ReadSelector::linearizable() }
 
     /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed writer and its successor.
     async fn deposed_writer(cell: &TestCell, id: Uuid) -> (Attachment, Attachment, Basis) {
@@ -2172,8 +2070,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let db_writer = serving(cell.writer(id, 1).await);
         let first = db_writer.write().transact(note(1, 1, "one").into(), &cancellation).await.unwrap().basis;
-        let view = db_writer.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, first, "a linearizable read is served while the writer holds");
+        let view = db_writer.query().admit(linearizable(), Timestamp(1000), &cancellation).await.unwrap();
+        assert_eq!(view.cut().basis, first, "a linearizable read is served while the writer holds");
         let successor = serving(cell.writer(id, 2).await);
         let second = successor.write().transact(note(2, 2, "two").into(), &cancellation).await.unwrap().basis;
         (db_writer, successor, second)
@@ -2201,10 +2099,10 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let cancellation = CancellationToken::new();
         let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
-        let refusal = db_writer.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.err().unwrap();
+        let refusal = db_writer.query().admit(linearizable(), Timestamp(1000), &cancellation).await.err().unwrap();
         assert_eq!(refusal.code, rtdb_value::error::NOT_HELD, "the deposed writer does not answer from its stale state");
-        let view = successor.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, second, "the new writer serves its own commit");
+        let view = successor.query().admit(linearizable(), Timestamp(1000), &cancellation).await.unwrap();
+        assert_eq!(view.cut().basis, second, "the new writer serves its own commit");
     }
 
     #[tokio::test]
@@ -2214,8 +2112,8 @@ mod tests {
         let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
         let refused = db_writer.write().transact(note(99, 99, "deposed").into(), &cancellation).await;
         assert!(refused.is_err(), "a deposed writer's write does not commit: {refused:?}");
-        let view = successor.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, second, "the deposed writer's writes are visible nowhere");
+        let view = successor.query().admit(linearizable(), Timestamp(1000), &cancellation).await.unwrap();
+        assert_eq!(view.cut().basis, second, "the deposed writer's writes are visible nowhere");
     }
 
     #[tokio::test]

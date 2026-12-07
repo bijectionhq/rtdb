@@ -635,37 +635,6 @@ async fn live_catalog_omits_tables_whose_live_rows_are_all_flushed() {
     assert!(!columns.iter().any(|row| row[0] == docs), "{columns:?}");
 }
 
-#[tokio::test]
-async fn a_statement_reads_the_partitions_its_residency_makes_resident_for_its_scanned_tables() {
-    struct Resident { snapshot: Snapshot, asked: parking_lot::Mutex<Vec<(String, Vec<TableRef>)>> }
-    #[async_trait::async_trait]
-    impl rtdb_query::StatementResidency for Resident {
-        async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
-            self.asked.lock().push((database.to_owned(), tables.to_vec()));
-            Ok(Some(rtdb_query::StatementPartitions::from_read(rtdb_testkit::snapshot::over_bare_snapshot(self.snapshot.clone()))))
-        }
-    }
-
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
-    let memory = MemoryBudget::new(1 << 27);
-    let mut first = tx(&state, &memory, 0, 10);
-    first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
-    state.apply(&first.stage().unwrap()).unwrap();
-    let bound = state.value().snapshot();
-    let mut second = tx(&state, &memory, 1, 20);
-    second.put(table(), document(2, Value::I64(2)), Interval::ALL).unwrap();
-    state.apply(&second.stage().unwrap()).unwrap();
-    let residency = Arc::new(Resident { snapshot: state.value().snapshot(), asked: Default::default() });
-
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(bound)], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
-        .with_statement_residency(Arc::clone(&residency) as Arc<dyn rtdb_query::StatementResidency>);
-    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 28), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-    let rows = collect(scan(&context, &["_id"], TemporalFilter::All, TemporalFilter::All, None), context).await.unwrap();
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert_eq!(*residency.asked.lock(), [("xtdb".to_owned(), vec![table()])]);
-}
-
 fn with_predicate(relation: Arc<Relation>, predicate: impl FnOnce(&Scan) -> Expr) -> Arc<Relation> {
     let rtdb_plan::RelationNode::Scan(scan) = relation.node() else { unreachable!() };
     let mut scan = scan.clone();

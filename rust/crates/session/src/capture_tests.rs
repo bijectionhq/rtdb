@@ -9,7 +9,10 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::meta::FoldMeta;
-use rtdb_query::StatementResidency;
+use rtdb_query::DatabaseSnapshot;
+use rtdb_cell::database_handle::read_capture::{CapturedHead, admit_cut};
+use rtdb_fold_persisted::read::AdmittedRead;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use rtdb_format::trie::TrieConfig;
@@ -18,9 +21,6 @@ use {
     rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication},
 };
 
-use crate::{CaptureResidency, LogQueryCapture};
-use crate::QueryHead;
-use crate::cut::{self, HeadResidency};
 use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -76,35 +76,39 @@ async fn installed_head() -> HeadState {
         LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.unwrap()
 }
 
-#[tokio::test]
-async fn a_statement_makes_only_the_tables_it_scans_resident_in_a_capture() {
-    let head = installed_head().await;
-    assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
+fn admitted(head: HeadState) -> AdmittedRead {
     let cut = head.cut();
-    let capture = Arc::new(LogQueryCapture {
-        attachment: std::sync::Weak::<()>::new(),
-        read: QueryHead { head: head.into(), cut, key_generation: None, shards: None },
-    });
-    let residency = CaptureResidency::new(capture, "xtdb", std::iter::empty());
+    AdmittedRead::Cut(admit_cut(&head.into(), cut).unwrap())
+}
 
-    let partitions = residency.resident("xtdb", &[docs()]).await.unwrap().unwrap().into_reads();
-    assert_eq!(partitions.len(), 1);
-    assert_eq!(partitions[0].trie_entries(&docs()).len(), 1);
-    assert!(partitions[0].trie_entries(&other()).is_empty());
+fn buffers() -> Arc<BufferPool> {
+    Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()))
 }
 
 #[tokio::test]
-async fn an_exact_read_statement_makes_only_the_tables_it_scans_resident() {
+async fn an_admitted_read_opens_only_the_tables_a_statement_scans() {
     let head = installed_head().await;
-    let cut = head.cut();
-    let read = QueryHead { head: head.into(), cut, key_generation: Some(1), shards: None };
-    let residency = HeadResidency::new(read, "xtdb");
+    assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
+    let admitted = admitted(head);
 
-    let partitions = residency.resident("xtdb", &[other()]).await.unwrap().unwrap().into_reads();
-    assert_eq!(partitions.len(), 1);
-    assert_eq!(partitions[0].trie_entries(&other()).len(), 1);
-    assert!(partitions[0].trie_entries(&docs()).is_empty());
-    assert_eq!(residency.resident("elsewhere", &[other()]).await.unwrap_err().code, "rtdb/head-residency");
+    let opened = admitted.open(&[docs()], buffers()).await.unwrap();
+    assert_eq!(opened.partitions().len(), 1);
+    assert_eq!(opened.partitions().first().snapshot().trie_entries(&docs()).len(), 1);
+    assert!(opened.partitions().first().snapshot().trie_entries(&other()).is_empty());
+
+    let opened = admitted.open(&[other()], buffers()).await.unwrap();
+    assert_eq!(opened.partitions().first().snapshot().trie_entries(&other()).len(), 1);
+    assert!(opened.partitions().first().snapshot().trie_entries(&docs()).is_empty());
+}
+
+#[tokio::test]
+async fn a_context_over_an_admitted_read_binds_with_no_table_resident() {
+    let admitted = admitted(installed_head().await);
+    let snapshot = DatabaseSnapshot::admitted(admitted, buffers(), rtdb_query::open_source).unwrap();
+    assert_eq!(snapshot.partitions().len(), 1);
+    assert!(snapshot.partitions()[0].contains_table(&docs()));
+    assert!(snapshot.partitions()[0].trie_entries(&docs()).is_empty());
+    assert!(snapshot.partitions()[0].trie_entries(&other()).is_empty());
 }
 
 #[tokio::test]
@@ -115,8 +119,7 @@ async fn a_changes_read_makes_only_its_tables_resident() {
         limit: 1, wait: Duration::ZERO,
     };
 
-    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let snapshot = cut::read(&head.clone().into(), head.cut(), &cut::Reads::Tables(changes.read_tables()), &memory).await.unwrap();
-    assert_eq!(snapshot.engine_read().trie_entries(&docs()).len(), 1);
-    assert!(snapshot.engine_read().trie_entries(&other()).is_empty());
+    let read = CapturedHead::from(head.clone()).read(head.cut(), &changes.read_tables()).await.unwrap();
+    assert_eq!(read.engine_read().trie_entries(&docs()).len(), 1);
+    assert!(read.engine_read().trie_entries(&other()).is_empty());
 }

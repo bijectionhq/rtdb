@@ -5,12 +5,12 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, coord::Version, coord::Cut as Basis};
-use rtdb_fold_persisted::read::{ReadPoint, ReadSelector};
+use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, NonEmpty, ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
 
 pub use rtdb_writer::shard::{FreshRead, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads};
 
-use super::{DatabaseHandle, read_capture::{CapturedHead, DatabaseRead, exact}, read_files::DatabaseFiles};
+use super::{DatabaseHandle, read_capture::{CapturedHead, DatabaseRead, admit_cut, exact}, read_files::DatabaseFiles};
 
 impl DatabaseHandle {
     /// The readers of each shard of a database this node writes across several; `None` at one shard, whose reads take
@@ -58,23 +58,16 @@ impl ShardCuts {
         DatabaseRead::sharded(self.cut, placement, parts)
     }
 
-    /// [`ShardCuts::read`] for one statement of a capture: each part's [`CapturedHead::resident`], capped at its own
-    /// cut's system time as a head read at one shard is.
-    pub async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
+    /// The read across every part admitted for its statements to open (SHARD-v1 §4, Pass J D4): `v_r` stays the
+    /// version this selection fixed, each part at its own cut, the catalog answered by the primary part.
+    pub fn admitted(&self) -> Result<AdmittedRead> {
         let placement = self.primary().map(|part| part.head.shard_placement().clone()).unwrap_or_default();
-        let mut parts = Vec::with_capacity(self.parts.len());
-        for part in &self.parts {
-            parts.push((part.shard, part.head.resident(part.cut, &part.held(tables)).await?));
-        }
-        DatabaseRead::sharded(self.cut, placement, parts)
-    }
-
-    /// [`CapturedHead::check_erasure_pending`] on every part at its own cut.
-    pub async fn check_erasure_pending(&self, tables: &[TableRef]) -> Result<()> {
-        for part in &self.parts {
-            part.head.check_erasure_pending(part.cut, &part.held(tables)).await?;
-        }
-        Ok(())
+        let parts = self.parts.iter()
+            .map(|part| Ok((part.shard, admit_cut(&part.head, part.cut)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let parts = NonEmpty::try_from_vec(parts)
+            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
+        Ok(AdmittedRead::Shards(AdmittedShards::new(self.cut, placement, parts)))
     }
 }
 

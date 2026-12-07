@@ -18,7 +18,6 @@ use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_keys::claim_reads::ClaimReads;
-use rtdb_fold_persisted::read::ReadSelector;
 use rtdb_sql::PreparedDml;
 use rtdb_tx::resolution::{ResolvedWrite, ShardBase};
 use rtdb_tx::scheduled_operation::{ScheduledOperation, ScheduledWrite};
@@ -30,9 +29,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::placed_route::operation_places_in;
 use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, ResolveAttempt, RetryKey, complete_write};
-use crate::cut::{QuerySource, Reads};
 use crate::serving::{Attachment, ServingAttachment};
-use crate::{QueryCapture, QueryHead, QueryView, TransactionCapture};
+use crate::{QueryCapture, TransactionCapture};
 
 /// Supplies SQL resolution and the serving capability of a placed attachment.
 #[async_trait]
@@ -112,7 +110,7 @@ pub async fn open_placed_write<A: PlacedWriteHost>(database: &Arc<A>, options: S
 
 #[async_trait]
 impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
-    type Capture = QueryCapture<A, QueryHead>;
+    type Capture = QueryCapture<A>;
     type Operation = ScheduledOperation<PreparedDml>;
 
     async fn apply(&mut self, operation: Self::Operation) -> Result<()> {
@@ -124,7 +122,7 @@ impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
         apply_staged(database.as_ref(), &mut self.staged, operation).await
     }
 
-    fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<A, QueryHead>>> {
+    fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<A>>> {
         let PlacedBatchRead { read, inflight, current_time, claim_reads } = A::batch_read(&self.staged.batch)?;
         let capture = TransactionCapture {
             attachment: self.attachment.clone(), read, inflight, current_time, claim_reads,
@@ -193,20 +191,20 @@ impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for 
 async fn open_batch<A: PlacedWriteHost>(
     database: &A, driver: &Attachment, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<Staged<A>> {
-    let view = driver.query().open(QuerySource::new(ReadSelector::linearizable(), Reads::Unknown), false, now, cancellation).await?;
-    let across = view.snapshot.shard_parts().is_some()
-        .then(|| Across { view: view.snapshot.clone(), places: Some(BTreeSet::new()) });
-    let batch = batch_at(database, view, now, options)?;
+    let read = driver.query().write_read(cancellation).await?;
+    let across = read.shard_parts().is_some()
+        .then(|| Across { view: read.clone(), places: Some(BTreeSet::new()) });
+    let batch = batch_at(database, read, now, options)?;
     Ok(Staged { batch, across })
 }
 
-/// The batch resolving against `view`'s read: at one shard against it, and across shards against every part of it as
+/// The batch resolving against `read`: at one shard against it, and across shards against every part of it as
 /// one read.
-fn batch_at<A: PlacedWriteHost>(database: &A, view: QueryView, now: Timestamp, options: SubmitOptions) -> Result<A::Batch> {
-    if let Some(shards) = view.snapshot.shard_base() {
+fn batch_at<A: PlacedWriteHost>(database: &A, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<A::Batch> {
+    if let Some(shards) = read.shard_base() {
         return database.open_across(shards, now, options);
     }
-    database.open_batch(view.snapshot, now, options)
+    database.open_batch(read, now, options)
 }
 
 /// Applies `operation` to the write's batch; across shards, once the places it names are added to the write's.

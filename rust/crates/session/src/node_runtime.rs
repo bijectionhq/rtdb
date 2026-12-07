@@ -1,4 +1,3 @@
-use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,12 +10,12 @@ use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_fold_persisted::read::{AdmittedRead, ReadSelector};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    connection::{NativeSession, NativeSessionService, PlacedSessionHost, QueryBasis, REOPEN_WAIT}, QueryCapture, QueryHead,
+    connection::{NativeSession, NativeSessionService, PlacedSessionHost, QueryBasis, REOPEN_WAIT}, QueryCapture,
 };
 
 mod config;
@@ -173,7 +172,7 @@ impl Node {
     }
 
     pub async fn query_context(
-        &self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>,
+        &self, database: &str, basis: &QueryBasis<QueryCapture<Database>>,
         principal: &Principal, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         PlacedSessionHost::query_context(self, database, basis, principal, cancellation).await
@@ -189,10 +188,10 @@ impl Node {
     }
 
     pub async fn wire_query_context_at_read(
-        &self, database: &str, principal: &Principal, read: DatabaseRead,
-        cut: Timestamp, current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
+        &self, database: &str, principal: &Principal, read: AdmittedRead,
+        current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
     ) -> Result<crate::StatementRead> {
-        PlacedSessionHost::wire_query_context_at_read(self, database, principal, read, cut, current_time, cancellation)
+        PlacedSessionHost::wire_query_context_at_read(self, database, principal, read, current_time, cancellation)
             .await
             .map(crate::StatementRead::new)
     }
@@ -224,11 +223,12 @@ impl Node {
         // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does
         // not refuse it.
         let query = database.serving().query();
-        let head = tokio::time::timeout(catch_up, query.head(ReadSelector::exact(basis), self.now(), cancellation));
-        let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
-        let read = head.head.read(head.cut, &[]).await?
+        let admitted = tokio::time::timeout(catch_up, query.admit(ReadSelector::exact(basis), self.now(), cancellation));
+        let admitted = cancellation.run_until_cancelled(admitted).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
+        // A fragment reads one partition, the catalog part's at its cut, with the files the fragment names.
+        let read = AdmittedRead::Cut(admitted.catalog().clone()).unloaded(Arc::clone(database.storage.engine_files()))?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
-        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(database.storage.engine_files()), rtdb_query::open_source))]);
+        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
             .with_effects(self.factory.entropy.clone(), Some(Arc::clone(&self.factory.monotonic)))
@@ -310,7 +310,7 @@ impl NodeDriver {
 #[async_trait]
 impl crate::connection::NativeSessionHost for Node {
     type Attachment = Database;
-    type Capture = QueryCapture<Database, QueryHead>;
+    type Capture = QueryCapture<Database>;
     type Backend = NativeSessionService<Self>;
 
     fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog().database(database) }
@@ -352,10 +352,10 @@ impl PlacedSessionHost for Node {
         attachment.storage()
     }
 
-    fn build_query_context(&self, database: &str, held: &Arc<Database>, read: DatabaseRead, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, include_virtual_providers: bool,
+    fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, basis: &QueryBasis<QueryCapture<Database>>, include_virtual_providers: bool,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let snapshots = BTreeMap::from([(database.to_owned(), crate::query_view::engine_snapshot(read, &held.storage))]);
+        let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?;
         if include_virtual_providers {
             catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {

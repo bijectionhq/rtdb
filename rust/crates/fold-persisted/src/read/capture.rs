@@ -253,6 +253,128 @@ impl AdmittedCut {
     }
 }
 
+/// What the cell admitted for one database read, before binding names the tables a statement opens (Pass J §3.1
+/// stage 1): a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one version `v_r`, fixed
+/// once at admission. Binding reads its catalog through [`Self::unloaded`]; [`Self::open`] makes exactly a bound
+/// statement's stored tables resident, under the read law's erasure check over those tables.
+#[derive(Clone, Debug)]
+pub enum AdmittedRead {
+    Cut(AdmittedCut),
+    Shards(AdmittedShards),
+}
+
+/// The parts of a read across shards (SHARD-v1 §4) at one version: each shard's admitted cut at its own last batch at
+/// or below it, in shard order, home's first where the read touches home.
+#[derive(Clone, Debug)]
+pub struct AdmittedShards {
+    cut: Cut,
+    placement: ShardPlacement,
+    parts: NonEmpty<(ShardId, AdmittedCut)>,
+}
+
+impl AdmittedShards {
+    /// The read across shards at `cut`, the read's version with the latest system time any part reads at.
+    pub fn new(cut: Cut, placement: ShardPlacement, parts: NonEmpty<(ShardId, AdmittedCut)>) -> Self {
+        Self { cut, placement, parts }
+    }
+
+    pub fn parts(&self) -> &NonEmpty<(ShardId, AdmittedCut)> {
+        &self.parts
+    }
+
+    /// One partition per share of each part's read, the temporal basis answered by the primary part as its catalog is.
+    fn capture(&self, reads: Vec<(ShardId, Read)>, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
+        let basis = match reads.first() {
+            Some((_, read)) => temporal_basis_for_read(read)?,
+            None => return Err(Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part")),
+        };
+        DatabaseCapture::from_sharded(self.cut, basis, None, &self.placement, reads, storage)
+    }
+}
+
+impl AdmittedRead {
+    /// The read's cut: its own at one shard, the version `v_r` across shards.
+    pub fn cut(&self) -> Cut {
+        match self {
+            Self::Cut(admitted) => admitted.cut(),
+            Self::Shards(shards) => shards.cut,
+        }
+    }
+
+    /// The admitted head binding reads the catalog from: across shards the primary part's.
+    pub fn catalog(&self) -> &AdmittedCut {
+        match self {
+            Self::Cut(admitted) => admitted,
+            Self::Shards(shards) => &shards.parts.first().1,
+        }
+    }
+
+    /// The parts of a read across shards; `None` at one shard.
+    pub fn shards(&self) -> Option<&AdmittedShards> {
+        match self {
+            Self::Cut(_) => None,
+            Self::Shards(shards) => Some(shards),
+        }
+    }
+
+    /// The database at the cut with no table made resident: the catalog a statement binds against.
+    pub fn unloaded(&self, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
+        match self {
+            Self::Cut(admitted) => {
+                let read = statement_cap(super::read(admitted.head(), None, admitted.cut())?, admitted)?;
+                Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
+            }
+            Self::Shards(shards) => {
+                let reads = shards.parts.iter()
+                    .map(|(shard, part)| Ok((*shard, statement_cap(super::read(part.head(), None, part.cut())?, part)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                shards.capture(reads, storage)
+            }
+        }
+    }
+
+    /// The database at the cut with the stored `tables` a bound statement scans resident (Pass J §3.1 stage 4), each
+    /// read capped at its own cut's system time, as every read of a held capture is. Across shards each part holds
+    /// those of `tables` its catalog holds: a table home created after a shard split off has no rows on that shard.
+    /// The read law refuses `rtdb/erased-since-basis` over exactly the tables opened.
+    pub async fn open(&self, tables: &[TableRef], storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
+        match self {
+            Self::Cut(admitted) => {
+                let read = statement_cap(super::open(admitted.head(), admitted.cut(), tables).await?, admitted)?;
+                Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
+            }
+            Self::Shards(shards) => {
+                let mut reads = Vec::with_capacity(shards.parts.len());
+                for (shard, part) in shards.parts.iter() {
+                    let held: Vec<TableRef> = tables.iter().filter(|table| part.contains_table(table)).cloned().collect();
+                    reads.push((*shard, statement_cap(super::open(part.head(), part.cut(), &held).await?, part)?));
+                }
+                shards.capture(reads, storage)
+            }
+        }
+    }
+}
+
+impl rtdb_fold_core::erasure::EraseBasis for AdmittedRead {
+    fn erase_position(&self) -> u64 {
+        rtdb_fold_core::erasure::EraseBasis::erase_position(self.catalog().head())
+    }
+
+    fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> {
+        rtdb_fold_core::erasure::EraseBasis::erase_masks(self.catalog().head())
+    }
+}
+
+/// `read` capped at `admitted`'s cut time, lowered to its selector's cap, where it holds a committed transaction
+/// basis, leaving an empty database uncapped: a statement of a held read reads no version its cut did not.
+fn statement_cap(read: Read, admitted: &AdmittedCut) -> Result<Read> {
+    if read.tx_basis().is_none() {
+        return Ok(read);
+    }
+    let cut = admitted.cut().system_time;
+    read.with_system_time_cap(Some(admitted.cap().map_or(cut, |cap| cap.min(cut))))
+}
+
 /// One database captured at one admitted cut: `NonEmpty<Partition>` and its buffer pool; principal-free.
 #[derive(Clone)]
 pub struct DatabaseCapture {
@@ -467,5 +589,21 @@ mod tests {
         assert_eq!(capture.partitions().len(), 1);
         assert!(!capture.is_shared());
         assert_eq!(capture.partitions().first().share(), &PartitionShare::Whole);
+    }
+
+    #[tokio::test]
+    async fn an_admitted_read_binds_unloaded_and_opens_only_its_statement_tables() {
+        let (head, storage) = empty_head();
+        let cut = head.cut();
+        let admitted = AdmittedRead::Cut(AdmittedCut::from_head(head, cut, None).unwrap());
+        assert_eq!(admitted.cut(), cut);
+        assert!(admitted.shards().is_none());
+        let unloaded = admitted.unloaded(Arc::clone(&storage)).unwrap();
+        assert_eq!(unloaded.cut(), cut);
+        assert_eq!(unloaded.partitions().len(), 1);
+        let opened = admitted.open(&[], storage).await.unwrap();
+        assert_eq!(opened.cut(), cut);
+        assert!(!opened.is_shared());
+        assert_eq!(opened.partitions().first().share(), &PartitionShare::Whole);
     }
 }

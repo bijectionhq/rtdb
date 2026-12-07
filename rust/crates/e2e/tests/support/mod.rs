@@ -51,7 +51,6 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
-use rtdb_session::cut::{QuerySource, Reads};
 use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
@@ -721,15 +720,15 @@ impl Node {
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
         let files = driver.files();
-        let source = QuerySource::new(ReadSelector::linearizable(), Reads::Tables(vec![docs()]));
-        let view = driver.query().open(source, false, self.server.node().now(), &CancellationToken::new()).await?;
+        let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
+        let capture = read.open(&[docs()], std::sync::Arc::clone(files.engine_files())).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
-        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(view.snapshot.engine_read(), view.cut, files.engine_files(), &docs(), &ids).await?;
+        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(capture.partitions().first().read(), read.cut(), files.engine_files(), &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
             (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
             (id, _) => Err(Anomaly::fault("rtdb.e2e/row", format!("{id:?}: {row:?}"))),
         }).collect::<Result<_>>()?;
-        Ok((Lsn(view.cut.basis.position()), rows, total))
+        Ok((Lsn(read.cut().basis.position()), rows, total))
     }
 
     /// Fires every PinExpiry timer of this node's pool once, whatever time the node's clock says: the timer itself
@@ -874,9 +873,9 @@ impl Node {
     pub async fn search_files(&self, db: Db) -> Result<usize> {
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
-        let source = QuerySource::new(ReadSelector::linearizable(), Reads::Tables(vec![docs()]));
-        let view = driver.query().open(source, false, self.server.node().now(), &CancellationToken::new()).await?;
-        let tries = view.snapshot.engine_read().head().catalog.tries(&docs()).await?;
+        let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
+        let capture = read.open(&[docs()], std::sync::Arc::clone(driver.files().engine_files())).await?;
+        let tries = capture.partitions().first().read().head().catalog.tries(&docs()).await?;
         Ok(tries.descriptors().iter()
             .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())
             .sum())

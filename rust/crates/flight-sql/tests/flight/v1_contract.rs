@@ -96,7 +96,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         database: "replica-only".into(),
         installation,
         instance,
-        files: driver.files().clone().into(),
+        storage: driver.files().clone(),
         read: driver,
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
@@ -283,15 +283,17 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             self.inner.query().check_erased_since(basis, cancellation).await
         }
 
-        async fn open(
+        async fn admit_sql(
             &self,
-            source: rtdb_session::cut::QuerySource,
+            at: rtdb_fold_persisted::read::ReadSelector,
+            database: &str,
+            sql: &str,
             now: Timestamp,
             cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<rtdb_session::QueryView> {
-            let mut view = self.inner.query().open(source, false, now, cancellation).await?;
-            view.key_generation = Some(self.active_generation.load(Ordering::SeqCst));
-            Ok(view)
+        ) -> Result<rtdb_session::AdmittedQuery> {
+            let mut query = self.inner.query().admit_sql(at, database, sql, now, cancellation).await?;
+            query.key_generation = Some(self.active_generation.load(Ordering::SeqCst));
+            Ok(query)
         }
 
         async fn check_read_delivery(
@@ -361,7 +363,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         installation,
         instance: attached_instance,
         read: fenced.clone(),
-        files: storage.clone().into(),
+        storage: storage.clone(),
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
     };

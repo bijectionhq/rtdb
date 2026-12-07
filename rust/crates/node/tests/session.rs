@@ -7,7 +7,7 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_session::node_runtime::Database;
-use rtdb_session::{connection::{OpenWrite, PlacedWrite, Session, SessionService}, QueryCapture, QueryHead};
+use rtdb_session::{connection::{OpenWrite, PlacedWrite, Session, SessionService}, QueryCapture};
 use rtdb_session::connection::{AccessSettings, AutonomousTxOptions, CommitMode, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
 use rtdb_plan::AccessMode;
 use rtdb_tx::{SqlArguments, TxOp};
@@ -28,10 +28,10 @@ struct Service { state: Mutex<State>, memory: Arc<MemoryBudget>, metrics: Arc<Me
 impl Service {
     fn new() -> Arc<Self> { Self::with_memory(1_000_000) }
     fn with_memory(bytes: usize) -> Arc<Self> { Arc::new(Self { state: Mutex::new(State { clock: 1, extra_nanos: 0, submissions: Vec::new(), observations: Vec::new(), abort: None }), memory: MemoryBudget::new(bytes), metrics: Arc::new(Metrics::default()) }) }
-    fn session(self: &Arc<Self>) -> Session<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Database>>> { Session::new(self.clone(), "xtdb", "UTC", &CancellationToken::new()).unwrap() }
+    fn session(self: &Arc<Self>) -> Session<QueryCapture<Database>, OpenWrite<PlacedWrite<Database>>> { Session::new(self.clone(), "xtdb", "UTC", &CancellationToken::new()).unwrap() }
 }
 #[async_trait]
-impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Database>>> for Service {
+impl SessionService<QueryCapture<Database>, OpenWrite<PlacedWrite<Database>>> for Service {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Some(self.metrics.clone()) }
     fn user(&self) -> Option<&str> { Some("alice") }

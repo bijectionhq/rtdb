@@ -48,10 +48,6 @@ impl Database {
 
     pub fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens { self.serving.read_tokens() }
 
-    pub fn query_files(&self) -> crate::QueryFiles {
-        self.storage().clone().into()
-    }
-
     pub fn name(&self) -> &str { &self.name }
 
     /// The 16-byte id of the database this attachment serves.

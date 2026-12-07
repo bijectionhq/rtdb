@@ -11,8 +11,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::read::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
-    Admitted, QueryView, ResultCursor, StatementRead,
-    cut::{QuerySource, Reads},
+    Admitted, AdmittedQuery, ReaderScope, ResultCursor, StatementRead,
     node_runtime::Database,
     query_arguments::QueryArguments,
     restart::{ReadRestarts, after_delivery},
@@ -86,21 +85,15 @@ struct OpenedQuery {
     inflight: Option<InflightBasis>,
 }
 
-struct SelectedQuery {
-    view: QueryView,
-}
-
 impl NativeSessionService {
-    async fn query_view(
+    async fn admit_query(
         &self,
-        _call: &NativeCall,
         admitted: &Admitted<'_>,
-        source: QuerySource,
+        at: ReadSelector,
         request: &proto::QueryRequest,
         now: Timestamp,
-    ) -> Result<SelectedQuery, Status> {
-        let view = admitted.query(source, request.track, now).await.map_err(error::anomaly)?;
-        Ok(SelectedQuery { view })
+    ) -> Result<AdmittedQuery, Status> {
+        admitted.query(at, &request.sql, request.track, now).await.map_err(error::anomaly)
     }
 
     pub async fn v1_query(
@@ -331,28 +324,26 @@ impl NativeSessionService {
         };
         let now = self.host.node().now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
-        let (query_source, clock, offset) =
-            applied_source(selection, continuation, now, sql_reads(call, &request))?;
-        let view = replica
+        let (at, clock, offset) = applied_at(selection, continuation, now)?;
+        let AdmittedQuery { read, cut: read_cut, key_generation, .. } = replica
             .read
-            .open(query_source, now, &call.cancellation)
+            .admit_sql(at, &call.database, &request.sql, now, &call.cancellation)
             .await
             .map_err(error::anomaly)?;
-        let cut = view.cut.system_time;
+        let cut = read_cut.system_time;
         let clock = if exact { cut } else { clock };
-        let inflight = InflightBasis::of(&view.snapshot);
-        let context = StatementRead::from_capped_view(
+        let inflight = InflightBasis::of(&read);
+        let context = StatementRead::admitted(
             &call.database,
-            &replica.files,
-            view.snapshot,
-            cut,
+            &replica.storage,
+            read,
             Arc::clone(&replica.memory),
             clock,
             &call.cancellation,
         )
         .map_err(error::anomaly)?
         .with_query_cpu(replica.cpu.as_ref())
-        .with_reader_scope(view.reader_scope);
+        .with_reader_scope(ReaderScope::Unrestricted);
         let parameters = request
             .params_ipc
             .map(|bytes| {
@@ -371,7 +362,7 @@ impl NativeSessionService {
             .await
             .map_err(error::anomaly)?;
         let page = PageToken {
-            basis: view.cut.basis,
+            basis: read_cut.basis,
             clock,
             offset,
             request: request_hash,
@@ -389,7 +380,7 @@ impl NativeSessionService {
             page,
             limit,
             trailer,
-            key_generation: view.key_generation,
+            key_generation,
             inflight: Some(inflight),
         })
     }
@@ -487,19 +478,18 @@ impl NativeSessionService {
         };
         let now = self.host.node().now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
-        let (query_source, clock, offset) =
-            applied_source(selection, continuation, now, sql_reads(call, &request))?;
-        let SelectedQuery { view } = self.query_view(call, &admitted, query_source, &request, now).await?;
-        let cut = view.cut.system_time;
-        let inflight = InflightBasis::of(&view.snapshot);
+        let (at, clock, offset) = applied_at(selection, continuation, now)?;
+        let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope, key_generation } =
+            self.admit_query(&admitted, at, &request, now).await?;
+        let cut = view_cut.system_time;
+        let inflight = InflightBasis::of(&read);
         let mut shared_plans = None;
         let (context, clock) = if admitted.scope().is_some() {
             let clock = continuation.map_or(now, |page| page.clock);
-            let context = StatementRead::from_capped_view(
+            let context = StatementRead::admitted(
                 &call.database,
-                &database.query_files(),
-                view.snapshot,
-                cut,
+                database.storage(),
+                read,
                 Arc::clone(call.memory()),
                 clock,
                 &call.cancellation,
@@ -510,13 +500,13 @@ impl NativeSessionService {
             let clock = if exact { cut } else { clock };
             shared_plans = Some(self.host.shared_plans().clone());
             let context = self
-                .wire_context_at_read(call, &database, view.snapshot, cut, clock.into())
+                .wire_context_at_read(call, &database, read, clock.into())
                 .await?;
             (context, clock)
         };
-        let context = context.with_reader_scope(view.reader_scope);
+        let context = context.with_reader_scope(reader_scope);
         let page = PageToken {
-            basis: view.cut.basis,
+            basis: view_cut.basis,
             clock,
             offset,
             request: request_hash,
@@ -538,7 +528,7 @@ impl NativeSessionService {
             .await
             .map_err(error::anomaly)?;
         let claim = if admitted.scope().is_some() && request.track {
-            let claim = view.claim.ok_or_else(|| error::unsupported("query.track"))?;
+            let claim = view_claim.ok_or_else(|| error::unsupported("query.track"))?;
             Some(proto::Claim { value: claim.into_bytes() })
         } else if request.track {
             let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("query.track"))?;
@@ -571,25 +561,10 @@ impl NativeSessionService {
             page,
             limit,
             trailer,
-            key_generation: view.key_generation,
+            key_generation,
             inflight: Some(inflight),
         })
     }
-}
-
-fn applied_source(
-    selection: Option<&Selection>,
-    continuation: Option<PageToken>,
-    now: Timestamp,
-    reads: Reads,
-) -> Result<(QuerySource, Timestamp, u64), Status> {
-    Ok(match continuation {
-        Some(page) => (QuerySource::continuing(&page, reads), page.clock, page.offset),
-        None => {
-            let (at, clock, offset) = applied_at(selection, None, now)?;
-            (QuerySource::new(at, reads), clock, offset)
-        }
-    })
 }
 
 fn applied_at(
@@ -608,13 +583,6 @@ fn applied_at(
             Some(Selection::AsOfMicros(time)) => (ReadSelector::as_of(Timestamp(*time)), Timestamp(*time), 0),
         },
     })
-}
-
-fn sql_reads(call: &NativeCall, request: &proto::QueryRequest) -> Reads {
-    Reads::Sql {
-        database: call.database.clone(),
-        sql: request.sql.clone(),
-    }
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::read::{DatabaseCapture as PersistedDatabaseCapture, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
+use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDatabaseCapture, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -33,6 +33,9 @@ pub struct DatabaseSnapshot {
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
+    /// The cell-admitted read each statement opens its own stored tables from (Pass J §3.1 stage 4); `None` where
+    /// the partitions were opened before the context was built.
+    admitted: Option<AdmittedRead>,
 }
 
 impl DatabaseSnapshot {
@@ -44,7 +47,7 @@ impl DatabaseSnapshot {
         let basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
         let partitions: Vec<Snapshot> = reads.into_iter().map(Read::into_snapshot).collect();
         let shares = vec![PartitionShare::Whole; partitions.len()];
-        Self { partitions, shares, basis, storage, scan_factory, scan_source }
+        Self { partitions, shares, basis, storage, scan_factory, scan_source, admitted: None }
     }
 
     pub fn from_capture(
@@ -59,7 +62,17 @@ impl DatabaseSnapshot {
             .iter()
             .map(|part| (part.snapshot().clone(), part.share().clone()))
             .unzip();
-        Self { partitions, shares, basis, storage, scan_factory, scan_source }
+        Self { partitions, shares, basis, storage, scan_factory, scan_source, admitted: None }
+    }
+
+    /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
+    /// which each statement replaces by [`AdmittedRead::open`] over exactly the stored tables it scans.
+    pub fn admitted(
+        admitted: AdmittedRead, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Result<Self> {
+        let unloaded = admitted.unloaded(Arc::clone(&storage))?;
+        Ok(Self { admitted: Some(admitted), ..Self::from_capture(unloaded, scan_factory) })
     }
 
     /// A database read across shards at one version (SHARD-v1 §4): each read with the rows it serves.
@@ -71,7 +84,7 @@ impl DatabaseSnapshot {
         let basis = parts.first().and_then(|(read, _)| temporal_basis_for_read(read).ok());
         let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) =
             parts.into_iter().map(|(read, share)| (read.into_snapshot(), share)).unzip();
-        Self { partitions, shares, basis, storage, scan_factory, scan_source }
+        Self { partitions, shares, basis, storage, scan_factory, scan_source, admitted: None }
     }
 
     /// [`Self::sharded`] of each shard's read at one version, every read serving the rows its shard owns by `placement`:
@@ -145,7 +158,8 @@ impl DatabaseSnapshot {
     pub fn narrowed_to(&self, partition: &Snapshot) -> Option<Self> {
         let index = self.partitions.iter().position(|held| std::ptr::eq(held, partition))?;
         Some(Self { partitions: vec![self.partitions[index].clone()], shares: vec![self.share(index).clone()],
-            basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
+            basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source),
+            admitted: None })
     }
 
     /// A database with no partition, which holds no table.
@@ -168,14 +182,12 @@ impl DatabaseSnapshot {
     /// The filtered snapshot of each read.
     pub fn partitions(&self) -> &[Snapshot] { &self.partitions }
 
-    /// The same database read through `reads`.
-    /// Each partition keeps its share where `reads` replaces the partitions one for one.
-    pub(crate) fn set_reads(&mut self, reads: Vec<Read>) {
-        self.basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
-        self.partitions = reads.into_iter().map(Read::into_snapshot).collect();
-        if self.shares.len() != self.partitions.len() {
-            self.shares = vec![PartitionShare::Whole; self.partitions.len()];
-        }
+    /// This database with the stored `tables` one statement scans opened from its admitted read, at the admitted cut
+    /// and with every partition's share; `None` where its partitions were opened before the context was built.
+    async fn opened(&self, tables: &[TableRef]) -> Result<Option<Self>> {
+        let Some(admitted) = &self.admitted else { return Ok(None) };
+        let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;
+        Ok(Some(Self::from_capture(capture, self.scan_factory)))
     }
 
     pub fn basis(&self) -> Option<TemporalBasis> {
@@ -222,36 +234,6 @@ impl DatabaseSnapshot {
     }
 }
 
-/// The resolved partitions a statement opens under its captured cut.
-#[derive(Debug)]
-pub struct StatementPartitions(Vec<Read>);
-
-impl From<Vec<Read>> for StatementPartitions {
-    fn from(reads: Vec<Read>) -> Self {
-        Self(reads)
-    }
-}
-
-impl StatementPartitions {
-    pub fn into_reads(self) -> Vec<Read> {
-        self.0
-    }
-
-
-    pub fn from_read(read: Read) -> Self {
-        Self(vec![read])
-    }
-}
-
-/// Makes the tables one statement scans resident just before it executes, for a capture that holds its cut rather than a
-/// snapshot with every table already resident.
-#[async_trait::async_trait]
-pub trait StatementResidency: Send + Sync {
-    /// `database`'s partitions at the capture's cut, with `tables` resident; `None` keeps the partitions the context
-    /// captured.
-    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<StatementPartitions>>;
-}
-
 #[derive(Clone)]
 pub struct CatalogSnapshot {
     pub(crate) default_database: String,
@@ -263,7 +245,6 @@ pub struct CatalogSnapshot {
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
     read_view: Arc<async_lock::OnceCell<Arc<rtdb_unit_store::HeldView>>>,
-    statement_residency: Option<Arc<dyn StatementResidency>>,
 }
 
 impl CatalogSnapshot {
@@ -274,7 +255,7 @@ impl CatalogSnapshot {
         if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.resolves_one_read()) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), statement_residency: None })
+        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() })
     }
 
     pub fn from_read_capture(
@@ -304,6 +285,7 @@ impl CatalogSnapshot {
                     storage,
                     scan_factory,
                     scan_source,
+                    admitted: None,
                 };
                 let name = capture.database().to_owned();
                 (name.clone(), BTreeMap::from([(name, db)]), true)
@@ -324,11 +306,6 @@ impl CatalogSnapshot {
     pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>, origin: Option<rtdb_query_scan::FragmentOrigin>) -> Self {
         self.fragmenter = fragmenter;
         self.fragment_origin = origin;
-        self
-    }
-    /// Each statement swaps in its own scanned tables' resident partitions from `residency` before it executes.
-    pub fn with_statement_residency(mut self, residency: Arc<dyn StatementResidency>) -> Self {
-        self.statement_residency = Some(residency);
         self
     }
     /// Provider requests for this catalog's files begin only while the lease admits them.
@@ -960,28 +937,28 @@ impl QueryContext {
         plaintext.track_protected_cut(view, lease)
     }
 
-    /// This context with the stored tables in `scans` made resident by the catalog's statement residency, if it has one.
-    pub(crate) async fn resident_for(mut self: Arc<Self>, scans: &[&TableBinding]) -> Result<Arc<Self>> {
-        let Some(residency) = self.catalog.statement_residency.clone() else { return Ok(self); };
+    /// This context with each admitted database opened over exactly the stored tables in `scans` (Pass J §3.1: bind,
+    /// then open the bound plan's footprint); a database opened before the context was built keeps its partitions.
+    pub(crate) async fn open_statement(mut self: Arc<Self>, scans: &[&TableBinding]) -> Result<Arc<Self>> {
         let mut tables: BTreeMap<&str, Vec<TableRef>> = BTreeMap::new();
         for scan in scans {
             let name = &scan.name;
-            if !self.catalog.databases.contains_key(&name.database)
-                || !scan.source().is_stored() {
+            if !scan.source().is_stored()
+                || self.catalog.databases.get(&name.database).is_none_or(|database| database.admitted.is_none()) {
                 continue;
             }
             tables.entry(name.database.as_str()).or_default().push(name.table.clone());
         }
         if tables.is_empty() { return Ok(self); }
-        let mut resident = Vec::with_capacity(tables.len());
+        let mut opened = Vec::with_capacity(tables.len());
         for (database, tables) in tables {
             self.check_cancelled()?;
-            resident.push((database, residency.resident(database, &tables).await?));
+            let Some(snapshot) = self.catalog.databases[database].opened(&tables).await? else { continue };
+            opened.push((database.to_owned(), snapshot));
         }
         let catalog = &mut Arc::make_mut(&mut self).catalog;
-        for (database, partitions) in resident {
-            let Some(partitions) = partitions else { continue };
-            if let Some(database) = catalog.database_mut(database) { database.set_reads(partitions.into_reads()); }
+        for (database, snapshot) in opened {
+            if let Some(held) = catalog.database_mut(&database) { *held = snapshot; }
         }
         catalog.read_view = Arc::default();
         Ok(self)

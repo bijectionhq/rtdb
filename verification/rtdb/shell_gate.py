@@ -373,6 +373,50 @@ class ShellTests(unittest.TestCase):
             gate, (gate.replace("(head,", "(other_head,"), ""),
         )
 
+    def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
+        for law, original, replacement in (
+            ("the mirror applies read admission to the same head that it returns",
+             "read_capture::admit(&mirrored, &self.storage, at)",
+             "read_capture::admit(&*self.handle.coalesced_head().await?, &self.storage, at)"),
+            ("read admission resolves the cut on the same head",
+             "rtdb_cell::database_handle::read_capture::admit(&reply, &self.storage, at).await\n",
+             "rtdb_cell::database_handle::read_capture::admit(&self.current_head().await?, &self.storage, at).await\n"),
+            ("an active query carries the captured head and its admission into its admitted read",
+             "Ok(AdmittedRead::Cut(self.admitted_reply(at).await?))",
+             "Ok(AdmittedRead::Cut(self.admitted_reply(ReadSelector::latest()).await?))"),
+            ("a session write reads the admitted head and cut with every table resident",
+             "head.read(admitted.cut(), &head.all_tables()?).await",
+             "head.read(admitted.cut(), &[]).await"),
+            ("the Multi query role takes the admitted read path",
+             "self.0.admit_query(at, None, cancellation).await",
+             "self.0.admit_query(ReadSelector::latest(), None, cancellation).await"),
+            ("the Multi statement query role routes its statements on the admitted read path",
+             "self.0.admit_query(at, Some((database, sql)), cancellation).await?",
+             "self.0.admit_query(at, None, cancellation).await?"),
+            ("a query read carries the captured head and its admitted cut",
+             "AdmittedCut::from_head(head.fold().clone(), cut, selector.cap)",
+             "AdmittedCut::from_head(head.fold().clone(), cut, None)"),
+            ("a statement binds against the admitted head and cut with no table resident",
+             "statement_cap(super::read(admitted.head(), None, admitted.cut())?, admitted)?",
+             "super::read(admitted.head(), None, admitted.cut())?"),
+            ("a statement opens the tables it scans at the admitted head and cut",
+             "statement_cap(super::open(admitted.head(), admitted.cut(), tables).await?, admitted)?",
+             "super::open(admitted.head(), admitted.cut(), tables).await?"),
+            ("a statement opens the tables it scans at the admitted head and cut",
+             "super::open(part.head(), part.cut(), &held)",
+             "super::open(part.head(), part.cut(), tables)"),
+            ("statement residency retains a typed read at the captured cut",
+             "admitted.cap().map_or(cut, |cap| cap.min(cut))",
+             "admitted.cap().unwrap_or(cut)"),
+            ("the statement gives its typed read to Query",
+             "let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;",
+             "let capture = admitted.unloaded(Arc::clone(&self.storage))?;"),
+            ("the held query opens each admitted database over the stored tables its statement scans",
+             "catalog.read_view = Arc::default();",
+             ""),
+        ):
+            self.check_rejected_replacements("view-cache", law, original, (replacement,))
+
     def test_captured_erases_cannot_be_bounded_by_the_read_cut(self):
         admitted = "erase.0 > cut.basis.position()"
         self.check_rejected_replacements(
@@ -1979,11 +2023,17 @@ class ShellTests(unittest.TestCase):
 
     def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):
         shell = "funded-clock-range"
-        fresh = "driver.query().open(QuerySource::new(ReadSelector::linearizable(), Reads::Unknown), false, now, cancellation).await?"
+        fresh = "driver.query().write_read(cancellation).await?"
         for law, original, replacement in (
             ("the attachment seals its recorded reads at the original linearizable cut",
-             "let batch = batch_at(database, view, now, options)?;",
+             "let batch = batch_at(database, read, now, options)?;",
              f"let batch = batch_at(database, {fresh}, now, options)?;"),
+            ("a session write resolves at a linearizable read with every table resident, across shards every part at one version",
+             "let at = ReadSelector::linearizable();\n                if let Some(reads)",
+             "let at = ReadSelector::latest();\n                if let Some(reads)"),
+            ("a session write resolves at a linearizable read with every table resident, across shards every part at one version",
+             "let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;",
+             "let cuts = sharded_read::select(&reads, &BTreeSet::from([ShardId::HOME]), &self.storage, at).await?;"),
             ("an across batch's base is home's part re-cut at the read's version",
              "let base = part_at(home, shards.cut)?;", "let base = home.clone();"),
             ("part_at re-cuts a part only at or above its own cut, in its own database",

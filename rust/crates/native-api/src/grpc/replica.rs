@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::{read_progress::InflightBasis, read_tokens::ReadTokens};
-use rtdb_session::{QueryFiles, QueryView, cut::QuerySource, serving::Attachment};
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_session::{AdmittedQuery, serving::Attachment};
 use rtdb_value::error::Result;
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
@@ -15,7 +17,10 @@ pub trait ExactReplicaRead: Send + Sync {
     fn database_id(&self) -> [u8; 16];
     fn read_tokens(&self) -> ReadTokens;
 
-    async fn open(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView>;
+    /// The read `at` admits for the statements of `sql` against `database` (Pass J §3.1 stage 1).
+    async fn admit_sql(
+        &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<AdmittedQuery>;
 
     async fn check_read_delivery(
         &self, generation: Option<u64>, cancellation: &CancellationToken,
@@ -30,8 +35,10 @@ impl ExactReplicaRead for Attachment {
 
     fn read_tokens(&self) -> ReadTokens { Attachment::read_tokens(self) }
 
-    async fn open(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView> {
-        self.query().open(source, false, now, cancellation).await
+    async fn admit_sql(
+        &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<AdmittedQuery> {
+        self.query().admit_sql(at, database, sql, now, cancellation).await
     }
 
     async fn check_read_delivery(
@@ -52,7 +59,7 @@ pub struct ExactReplicaAttachment {
     pub installation: Uuid,
     pub instance: Uuid,
     pub read: Arc<dyn ExactReplicaRead>,
-    pub files: QueryFiles,
+    pub storage: DatabaseFiles,
     pub memory: Arc<MemoryBudget>,
     pub cpu: Option<rtdb_session::ReadCpuAllowance>,
 }

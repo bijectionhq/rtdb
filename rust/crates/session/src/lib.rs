@@ -15,8 +15,6 @@ mod scoped_writer;
 pub use scoped_writer::{NativeWrite, TransactionWriter};
 
 pub mod query_arguments;
-mod query_view;
-pub use query_view::{QueryFiles, QueryHead, QueryView};
 
 mod applied_time;
 pub use applied_time::await_applied_time;
@@ -25,7 +23,7 @@ mod role_memberships;
 pub use role_memberships::{MembershipRead, role_memberships};
 
 mod visibility;
-pub use visibility::{ROW_VISIBILITY, ScopedQuery, ServingScope};
+pub use visibility::{ROW_VISIBILITY, ServingScope};
 pub use rtdb_query_scan::ReaderScope;
 
 pub mod snapshot_token;
@@ -56,7 +54,7 @@ pub use capture_context::open_captured_context;
 mod capture;
 #[cfg(test)]
 mod capture_tests;
-pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
+pub use capture::{AdmittedQuery, LogQueryCapture, QueryCapture, TransactionCapture, admitted_snapshot, database_snapshot};
 
 pub mod metadata;
 pub mod portable;

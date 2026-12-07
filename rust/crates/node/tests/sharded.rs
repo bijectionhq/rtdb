@@ -6,16 +6,15 @@ use std::time::Duration;
 
 use rtdb_columnar::read_value;
 use rtdb_format::log_record::shard::PlaceRange;
-use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_fold_persisted::read::{AdmittedRead, ReadSelector};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_query::{CatalogSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_session::connection::AutonomousTxOptions;
-use rtdb_session::cut::{QuerySource, Reads};
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_session::serving::Attachment;
-use rtdb_session::{QueryFiles, QueryView};
 use rtdb_tx::TxOp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::{error::Result, id::{EntityId, Place, TableRef}, value::Value};
@@ -63,13 +62,15 @@ fn insert(id: i64, customer: i64, note: &str) -> TxOp {
 
 fn note(text: &str) -> Vec<Value> { vec![Value::Utf8(text.into())] }
 
-/// The notes `view` reads, in `_id` order, through the engine's snapshot of every shard's part.
-async fn view_notes(view: QueryView, files: &QueryFiles, placed: &Placed) -> Vec<Vec<Value>> {
+/// The notes `read` reads, in `_id` order, through the engine's database over every shard's part, the statement
+/// opening the table it scans.
+async fn read_notes(read: AdmittedRead, files: &DatabaseFiles, placed: &Placed) -> Vec<Vec<Value>> {
     let memory = Arc::clone(&placed.cell.memory);
-    let snapshot = files.snapshot(view.snapshot);
+    let cut = read.cut();
+    let snapshot = rtdb_session::admitted_snapshot(read, files).unwrap();
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".to_owned(), snapshot)].into(), false).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT note FROM orders ORDER BY _id", &catalog, &Default::default(), &memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
+    let context = QueryContext::new(catalog, Arc::clone(&memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
         .unwrap();
     rows(PreparedQuery::from_prepared(prepared, &memory).unwrap().execute(context, Vec::new()).await.unwrap()).await
 }
@@ -129,7 +130,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         // The basis is the writer's head across shards. No version a client sees is an idle marker's (SHARD-v1 §13 A7),
         // so once the lanes have idled for `IDLE_MARK` that head is still the version of shard 1's last write, not
         // home's marker frame, and a follower proves every shard complete through it.
-        let fresh = writer.query().open(QuerySource::new(ReadSelector::latest(), Reads::Unknown), false, node.now(), &cancellation).await.unwrap().cut.basis;
+        let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(
@@ -137,7 +138,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
                 Arc::clone(&placed.cell.memory),
             ));
             let assigned = follower.assign_follower().await.unwrap();
-            match assigned.query(QuerySource::new(ReadSelector::at_least(fresh), Reads::Unknown), node.now(), false, &cancellation).await {
+            match assigned.query(ReadSelector::at_least(fresh), node.now(), false, &cancellation).await {
                 Ok((view, _)) => break (follower, assigned, view),
                 Err(error) if error.code == "rtdb.shard/incomplete" && tokio::time::Instant::now() < deadline => {
                     drop((assigned, follower));
@@ -146,16 +147,16 @@ async fn a_full_query_at_two_shards_through_the_session() {
                 Err(error) => panic!("an idle home covers its stream, and the follower reads at the writer's version: {error:?}"),
             }
         };
-        let files = QueryFiles::from(follower.handle().files());
-        assert!(view.cut.basis.position() >= fresh.position());
-        assert_eq!(view_notes(view, &files, &placed).await, [note("far"), note("near"), note("far again")]);
+        let files = follower.handle().files();
+        assert!(view.cut().basis.position() >= fresh.position());
+        assert_eq!(read_notes(view, &files, &placed).await, [note("far"), note("near"), note("far again")]);
         // Delivery of the writer's version, shard 1's write above home's head, is checked across every shard.
         assigned.check_delivery(fresh, node.now(), &cancellation).await.unwrap();
 
         // A follower read bounded to shard 1 is complete through shard 1's head, and reads its later row.
-        let bounded = Reads::Sql { database: "xtdb".into(), sql: format!("SELECT note FROM orders WHERE customer = {far}") };
-        let (view, _) = assigned.query(QuerySource::new(ReadSelector::latest(), bounded), node.now(), false, &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, fresh, "shard 1's write is the writer's latest");
+        let bounded = format!("SELECT note FROM orders WHERE customer = {far}");
+        let view = assigned.query_sql(ReadSelector::latest(), "xtdb", &bounded, node.now(), &cancellation).await.unwrap();
+        assert_eq!(view.cut().basis, fresh, "shard 1's write is the writer's latest");
         placed.stop().await;
     }).await.unwrap();
 }
@@ -191,9 +192,9 @@ async fn an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_leas
 
         let writer = placed.serving("xtdb");
         let cancellation = CancellationToken::new();
-        let bounded_to_one = Reads::Sql { database: "xtdb".into(), sql: format!("SELECT note FROM orders WHERE customer = {far}") };
-        let last_real = writer.query().open(QuerySource::new(ReadSelector::latest(), bounded_to_one), false, node.now(), &cancellation).await.unwrap().cut.basis;
-        let head = writer.query().open(QuerySource::new(ReadSelector::latest(), Reads::Unknown), false, node.now(), &cancellation).await.unwrap().cut.basis;
+        let bounded_to_one = format!("SELECT note FROM orders WHERE customer = {far}");
+        let last_real = writer.query().admit_sql(ReadSelector::latest(), "xtdb", &bounded_to_one, node.now(), &cancellation).await.unwrap().cut.basis;
+        let head = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         assert_eq!(head, last_real, "the writer's head across shards is its last real version, never an idle marker's");
 
         let follower = Arc::new(Attachment::new(
@@ -203,9 +204,9 @@ async fn an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_leas
         let assigned = follower.assign_follower().await.unwrap();
         let (view, _) = tokio::time::timeout(
             Duration::from_secs(5),
-            assigned.query(QuerySource::new(ReadSelector::at_least(head), Reads::Unknown), node.now(), false, &cancellation),
+            assigned.query(ReadSelector::at_least(head), node.now(), false, &cancellation),
         ).await.expect("a follower AtLeast the head waits for no idle shard").expect("the follower proves every shard complete through the head");
-        assert_eq!(view.cut.basis, head, "the follower answers at the last real version");
+        assert_eq!(view.cut().basis, head, "the follower answers at the last real version");
         // Delivery of the head is checked across every shard, home's marker above it notwithstanding.
         assigned.check_delivery(head, node.now(), &cancellation).await.unwrap();
         placed.stop().await;

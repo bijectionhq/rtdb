@@ -3,7 +3,7 @@ use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::EraseBasis;
-use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, NonEmpty, Partition, Read, ReadPoint, ReadSelector};
+use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read, ReadPoint, ReadSelector, temporal_basis_for_read};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use super::read_files::DatabaseFiles;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut}};
@@ -98,10 +98,6 @@ impl CapturedHead {
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
         read(&self.0, cut, tables).await
     }
-
-    pub async fn resident(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
-        resident(&self.0, cut, tables).await
-    }
 }
 
 impl EraseBasis for CapturedHead {
@@ -126,12 +122,6 @@ pub struct ShardParts {
     pub cut: Cut,
     pub placement: ShardPlacement,
     pub reads: Vec<(ShardId, Read)>,
-}
-
-/// What [`DatabaseRead::into_engine_parts`] hands an execution engine.
-pub enum EngineParts {
-    Whole(Read),
-    Shards { placement: ShardPlacement, reads: Vec<(ShardId, Read)> },
 }
 
 impl From<Read> for DatabaseRead {
@@ -195,13 +185,17 @@ impl DatabaseRead {
         Self::sharded(cut, placement, parts.into_iter().map(|(shard, read)| (shard, Self::from(read))).collect())
     }
 
-    /// The partitions an engine reads: today's one at one shard, and each shard's part beside its shard across shards.
-    pub fn into_engine_parts(self) -> EngineParts {
+    /// The database capture an execution engine reads (Pass J D4): today's one partition at one shard, and across
+    /// shards each shard's part serving the rows that shard owns, one partition per share, so no row is read twice
+    /// where a split left one file in two catalogs; the version `v_r` stays the one this read fixed.
+    pub fn into_capture(self, storage: &DatabaseFiles) -> Result<DatabaseCapture> {
+        let files = Arc::clone(storage.engine_files());
         match self.1 {
-            None => EngineParts::Whole(self.0),
+            None => DatabaseCapture::from_read(self.0, files),
             Some(parts) => {
-                let ShardParts { placement, reads, .. } = Arc::unwrap_or_clone(parts);
-                EngineParts::Shards { placement, reads }
+                let ShardParts { cut, placement, reads } = Arc::unwrap_or_clone(parts);
+                let basis = temporal_basis_for_read(&self.0)?;
+                DatabaseCapture::from_sharded(cut, basis, None, &placement, reads, files)
             }
         }
     }
@@ -316,39 +310,21 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
     Ok(Cut { basis, system_time: storage.batch_time(head, basis.position()).await? })
 }
 
-/// Stage 1 of staged capture (Pass J §3.1): resolves `selector` against `head` into a principal-free [`AdmittedCut`].
+/// Stage 1 of staged capture (Pass J §3.1): resolves `selector` against `head` into a principal-free [`AdmittedCut`],
+/// which a bound statement opens ([`rtdb_fold_persisted::read::AdmittedRead::open`]).
 pub async fn admit(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<AdmittedCut> {
     let cut = resolve(head, storage, selector).await?;
     AdmittedCut::from_head(head.fold().clone(), cut, selector.cap)
 }
 
-/// Stage 2 of staged capture (Pass J §3.1): opens a principal-free [`DatabaseCapture`] at `admitted` for `tables`.
-pub async fn open(admitted: &AdmittedCut, tables: &[TableRef], storage: &DatabaseFiles) -> Result<DatabaseCapture> {
-    let read = rtdb_fold_persisted::read::open(admitted.head(), admitted.cut(), tables).await?;
-    let read = match admitted.cap() {
-        Some(cap) if read.tx_basis().is_some() => read.with_system_time_cap(Some(cap))?,
-        _ => read,
-    };
-    Ok(DatabaseCapture::new(
-        admitted.cut(),
-        admitted.basis(),
-        admitted.cap(),
-        NonEmpty::single(Partition::whole(read)),
-        Arc::clone(storage.engine_files()),
-    ))
+/// `cut` of `head`, already resolved and gated, admitted for its statements to open.
+pub fn admit_cut(head: &CapturedHead, cut: Cut) -> Result<AdmittedCut> {
+    AdmittedCut::from_head(head.fold().clone(), cut, None)
 }
 
 /// Opens a captured cut with the requested tables resident under the read law.
 pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
     rtdb_fold_persisted::read::open(head, cut, tables).await.map(DatabaseRead::from)
-}
-
-/// `read`'s partition with `tables` resident.
-async fn resident(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
-    let resident = self::read(head, cut, tables).await?;
-    // A head read is left uncapped, and this replaces a partition `with_wire_cut` capped even there.
-    let cap = resident.tx_basis().map(|_| cut.system_time);
-    resident.with_system_time_cap(cap)
 }
 
 fn require_database_id(head: Cut, basis: Basis) -> Result<()> {

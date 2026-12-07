@@ -1,6 +1,7 @@
 use std::{sync::Arc, time::Instant};
 
-use rtdb_cell::database_handle::read_capture::DatabaseRead;
+use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_fold_persisted::read::AdmittedRead;
 use rtdb_cell::database_handle::delivery::DeliveryGrant;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
@@ -10,7 +11,7 @@ use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis, SessionCapture}, PreparedSql, QueryFiles, QueryHead, SharedPlans, StatementOptions, cut};
+use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis, SessionCapture}, PreparedSql, SharedPlans, StatementOptions};
 use rtdb_query_scan::ReaderScope;
 
 /// A captured statement basis shared by preparation and execution.
@@ -79,38 +80,27 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 }
 
 impl StatementRead {
-    pub fn from_view(
-        database: &str, files: &QueryFiles, read: Option<DatabaseRead>,
-        memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
+    /// A read over a database with no partition, which holds no table.
+    pub fn without_partitions(
+        database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Self> {
-        let snapshot = match read {
-            Some(read) => crate::query_view::engine_snapshot(read, files.storage()),
-            None => DatabaseSnapshot::without_partitions(Arc::clone(files.storage().engine_files()), open_source),
-        };
+        let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
+        Self::over(database, snapshot, memory, clock, cancellation)
+    }
+
+    /// A read over the cell's admitted `read`, whose statements each open the stored tables they scan (Pass J §3.1).
+    pub fn admitted(
+        database: &str, storage: &DatabaseFiles, read: AdmittedRead, memory: Arc<MemoryBudget>, clock: Timestamp,
+        cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        Self::over(database, crate::admitted_snapshot(read, storage)?, memory, clock, cancellation)
+    }
+
+    fn over(
+        database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<Self> {
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?;
         QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(StatementRead::new)
-    }
-
-    pub fn from_capped_view(
-        database: &str, files: &QueryFiles, read: DatabaseRead, cut: Timestamp,
-        memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<Self> {
-        let read = crate::query_view::cap_database_read(read, cut)?;
-        Self::from_view(database, files, Some(read), memory, clock, cancellation)
-    }
-
-    pub async fn retain_head(
-        database: &str, files: &QueryFiles, head: QueryHead, memory: Arc<MemoryBudget>,
-        deadline: rtdb_effects::Tick, cancellation: &CancellationToken,
-    ) -> Result<Self> {
-        let time = head.cut.system_time;
-        let loaded = crate::query_view::cap_database_read(head.unloaded().await?, time)?;
-        let snapshot = crate::query_view::engine_snapshot(loaded, files.storage());
-        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
-            .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));
-        let read = Self::new(QueryContext::new(catalog, memory, time, "UTC", QueryOptions::default(), cancellation)?);
-        read.0.retain_wire_scope(deadline).await?;
-        Ok(read)
     }
 
     pub fn for_page(&self, cancellation: &CancellationToken) -> Self {

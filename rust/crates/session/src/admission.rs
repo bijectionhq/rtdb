@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use {
     rtdb_budget::memory::MemoryBudget,
+    rtdb_fold_persisted::read::ReadSelector,
     rtdb_effects::WallTime,
     rtdb_tx::transaction_api::{NativeReceipt, request},
     rtdb_value::{coord::Cut as Basis, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
@@ -10,9 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Coverage, LabelCoverage, Principal, Right};
 use crate::{
-    NativeWrite, QueryView, ServingScope, StatementRead, TransactionWriter,
+    AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,
-    cut::QuerySource,
     feeds::{ChangePage, Changes},
     node_runtime::{Database, Node},
 };
@@ -170,13 +170,15 @@ impl Admitted<'_> {
         check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)
     }
 
-    pub async fn query(&self, source: QuerySource, track_labels: bool, now: Timestamp) -> Result<QueryView> {
+    /// The read `at` admits for the statements of `sql`: unscoped, routed across shards by their bound scans; label
+    /// scoped, at the raw cut its projected selection names. Its statements each open the tables they scan.
+    pub async fn query(&self, at: ReadSelector, sql: &str, track_labels: bool, now: Timestamp) -> Result<AdmittedQuery> {
         let ports = self.ports();
         self.check_still_attached()?;
         let query = ports.database.serving().query();
         match self {
-            Self::Unscoped(_) => query.open(source, false, now, ports.cancellation).await,
-            Self::Labelled(_, scope) => query.query_scoped(source, track_labels, now, scope, ports.cancellation).await,
+            Self::Unscoped(_) => query.admit_sql(at, ports.database.name(), sql, now, ports.cancellation).await,
+            Self::Labelled(_, scope) => query.query_scoped(at, track_labels, now, scope, ports.cancellation).await,
         }
     }
 
@@ -212,10 +214,9 @@ impl Admitted<'_> {
             Self::Labelled(_, scope) => {
                 let now = ports.node.now();
                 let page = feed.changes_scoped(change, scope, cancellation).await?;
-                let read = StatementRead::from_view(
+                let read = StatementRead::without_partitions(
                     database.name(),
-                    &database.query_files(),
-                    None,
+                    database.storage(),
                     Arc::clone(memory),
                     now,
                     cancellation,

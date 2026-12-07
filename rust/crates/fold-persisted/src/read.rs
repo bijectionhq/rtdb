@@ -14,7 +14,7 @@
 pub mod capture;
 pub mod partition_share;
 pub mod selector;
-pub use capture::{AdmittedCut, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for, temporal_basis_for_read};
+pub use capture::{AdmittedCut, AdmittedRead, AdmittedShards, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for, temporal_basis_for_read};
 pub use selector::{ReadPoint, ReadSelector};
 
 use std::{ops::Deref, sync::Arc};

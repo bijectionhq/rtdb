@@ -194,8 +194,7 @@ impl NativeSessionService {
         &self,
         call: &NativeCall,
         database: &Arc<Database>,
-        read: rtdb_cell::database_handle::read_capture::DatabaseRead,
-        cut: rtdb_value::timestamp::Timestamp,
+        read: rtdb_fold_persisted::read::AdmittedRead,
         clock: rtdb_value::instant_text::Instant,
     ) -> Result<StatementRead, Status> {
         if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
@@ -207,7 +206,6 @@ impl NativeSessionService {
                 &call.database,
                 call.caller.principal.as_ref(),
                 read,
-                cut,
                 clock,
                 &call.cancellation,
             ))
