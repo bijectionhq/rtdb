@@ -26,6 +26,7 @@ pub mod murmur3;
 pub mod numeric;
 #[cfg(feature = "arrow")]
 pub mod numeric_list;
+pub mod order;
 pub mod ordered;
 pub mod ordered_hex;
 pub mod pg;
