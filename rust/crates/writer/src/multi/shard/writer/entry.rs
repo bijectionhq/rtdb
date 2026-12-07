@@ -61,6 +61,9 @@ pub struct FundedEntry {
     /// The keepers' time the router read: a floor of the time the appointment is checked current at.
     pub keeper_upper: Timestamp,
     pub memory: Arc<MemoryBudget>,
+    /// The keepers' signed time, which refuses a guarded original whose decision witnessed time already shows late
+    /// before it is submitted, as today's writer does (`admit_timed`).
+    pub witnesses: Arc<dyn rtdb_log::WitnessSource>,
 }
 
 /// What a workload request brings to home's writer.
@@ -129,6 +132,37 @@ impl Kind<'_> {
             Self::Workload { .. } => TerminalClock::Checked(index),
         })
     }
+}
+
+impl ShardWriter {
+    /// The `admit_before` of the decision `record` that `kind` appends (SHARD-v1 §5), checked first against the
+    /// keepers' signed time where today's writer checks it: a guarded funded original's decision close, bounded by its
+    /// managed appointment's expiry, refused late once signed time reaches it or it lies past its log cutoff; a
+    /// workload original's timed cutoff, or its request's expiry. Home refuses the batch at its append once the
+    /// witnessed lower bound reaches it. `None` for any other decision.
+    pub(super) async fn admit_before(kind: &Kind<'_>, record: &[u8]) -> Result<Option<Timestamp>> {
+        match kind {
+            Kind::Funded(entry) => {
+                let TransactionRecord::Tx(tx) = TransactionRecord::decode(record)? else {
+                    return Err(Anomaly::fault("rtdb/transaction-order", "The funded command must append one resolved transaction"));
+                };
+                let Some((_, decision_before, cutoff)) = tx.funded_guard()? else { return Ok(None) };
+                let admit_before = entry.managed.as_ref()
+                    .map_or(decision_before, |appointment| decision_before.min(appointment.expires_at()));
+                if admit_before > cutoff.before() || rtdb_log::signed_time::fresh(entry.witnesses.as_ref()).await?.lower >= admit_before {
+                    return Err(decision_late());
+                }
+                Ok(Some(admit_before))
+            }
+            Kind::Workload { entry, admission } => Ok(Some(admission.cutoff().unwrap_or(entry.request.expires_at))),
+            Kind::Plain | Kind::Granted { .. } => Ok(None),
+        }
+    }
+}
+
+/// Today's refusal of a timed decision that signed time shows late before its append (`admit_timed`).
+fn decision_late() -> Anomaly {
+    Anomaly::incorrect("rtdb.clock/decision-late", "The timed Store decision window has closed by signed time")
 }
 
 /// What decides a timed write's terminal ([`Kind::terminal_clock`]).

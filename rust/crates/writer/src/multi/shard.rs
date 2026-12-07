@@ -46,7 +46,7 @@ use std::sync::Arc;
 pub use home::{Home, HomeResume, PendingGlobal};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
-    Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_MOVED, SHARD_STALE,
+    AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_MOVED, SHARD_STALE,
     SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, is_definite, is_stale,
 };
 pub use catalog_flush::CatalogFlush;

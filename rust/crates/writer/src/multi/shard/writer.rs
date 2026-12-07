@@ -55,7 +55,7 @@ use entry::{Kind, Ready, TerminalClock, receipt_of};
 
 use super::read::{ShardProgress, ShardReader};
 use super::port::{
-    Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale, moved,
+    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale, moved,
     stale,
 };
 
@@ -113,12 +113,13 @@ pub struct ShardWriter {
     owed: Option<OwedTerminal>,
 }
 
-/// A committed timed write's terminal that did not land, or may not have: its original's version, and the witness its
-/// terminal is decided by.
+/// A committed timed write's terminal that did not land, or may not have: its original's version, the witness its
+/// terminal is decided by, and the `admit_before` its `Settle` is appended under.
 #[derive(Clone, Copy, Debug)]
 struct OwedTerminal {
     original: Version,
     upper: Timestamp,
+    admit_before: Option<Timestamp>,
 }
 
 /// One request of a batch, admitted and granted.
@@ -161,6 +162,10 @@ impl ShardWriter {
     pub fn shard(&self) -> ShardId { self.shard }
 
     pub fn epoch(&self) -> u64 { self.epoch }
+
+    /// Sends this writer's calls on home through `port` from now on: the runtime's trim gate, in front of home's own
+    /// writer as of every other (SHARD-v1 §8 "Trim, stage 1"). Called before the writer runs or hands out a reader.
+    pub(crate) fn submit_through(&mut self, port: Arc<dyn ShardPort>) { self.port = port; }
 
     /// This shard's read side, for fresh reads while the writer runs (SHARD-v1 §4).
     pub fn reader(&self) -> ShardReader {
@@ -348,11 +353,11 @@ impl ShardWriter {
             let granted = self.port.grant(ask).await?;
             let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
             let decided = self.decide_granted(requests, admitted, granted, &*opened, &mut planned).await;
-            let (frames, released, timed) = match decided {
+            let (frames, released, timed, admit_before) = match decided {
                 Ok(decided) => decided,
                 Err(error) => {
                     // Nothing was submitted: every granted version is a hole, and home's gate must not wait on it.
-                    let batch = FrameBatch {
+                    let batch = FrameBatch { terms: Default::default(),
                         shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: Vec::new(), released: versions,
                     };
                     drop(self.port.submit(batch).await);
@@ -362,7 +367,9 @@ impl ShardWriter {
             if !frames.is_empty() || !released.is_empty() {
                 // Where this writer's stream stood before the submission: a reopen reads what landed above it.
                 let before = self.stream_applied();
-                let batch = FrameBatch { shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released };
+                let batch = FrameBatch {
+                    terms: AppendTerms { admit_before }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released,
+                };
                 let submitted = match self.port.submit(batch).await {
                     Ok(submitted) => submitted,
                     Err(error) if is_definite(&error) => return Err(error),
@@ -382,15 +389,17 @@ impl ShardWriter {
                     self.settle_live();
                     // The original is committed: a failed terminal fails the timed write's reply, never the batch.
                     if let Some((version, clock)) = timed {
-                        let upper = match clock {
-                            TerminalClock::Witness => bound.upper,
-                            TerminalClock::Unguarded => Timestamp::MAX,
+                        let (upper, settle_before) = match clock {
+                            TerminalClock::Witness => (bound.upper, None),
+                            TerminalClock::Unguarded => (Timestamp::MAX, None),
                             TerminalClock::Checked(index) => match &requests[index].kind {
-                                Kind::Workload { entry, .. } => self.workload_terminal_clock(entry, bound.upper).await,
-                                _ => bound.upper,
+                                // A workload's `Settle` is appended under its cutoff, as today's is.
+                                Kind::Workload { entry, admission } =>
+                                    (self.workload_terminal_clock(entry, bound.upper).await, admission.cutoff()),
+                                _ => (bound.upper, None),
                             },
                         };
-                        match self.terminal(version, upper).await {
+                        match self.terminal(version, upper, settle_before).await {
                             Ok(settled) => receipts.extend(settled),
                             Err(error) => terminal_error = Some(error),
                         }
@@ -454,7 +463,7 @@ impl ShardWriter {
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;
-        let batch = FrameBatch {
+        let batch = FrameBatch { terms: Default::default(),
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame { version: grant.version, record }], released: Vec::new(),
         };
@@ -513,11 +522,11 @@ impl ShardWriter {
             Some(TransactionRecord::Refuse { tx }) if tx == original.0);
         match timed {
             Some(original) if pending(self, original) => {
-                receipts.extend(self.submit_terminal(original, Timestamp::MAX).await?);
+                receipts.extend(self.submit_terminal(original, Timestamp::MAX, None).await?);
             }
             _ if !owed.is_empty() => {
                 // The original did not land: its terminal version is a hole, which no completeness waits on.
-                let release = FrameBatch {
+                let release = FrameBatch { terms: Default::default(),
                     shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: Vec::new(), released: owed,
                 };
                 drop(self.port.submit(release).await);
@@ -529,15 +538,19 @@ impl ShardWriter {
     }
 
     /// The terminal of the timed write whose original was appended at `version`, decided by `upper`, the keepers'
-    /// witness `hi` at the append that held the original (SHARD-v1 §5), appended at `version + 1`; returns the receipts
-    /// it releases. Where its submission fails the terminal may have landed or not, and home holds its version no
-    /// longer, so the writer settles it at once ([`ShardWriter::settle_owed`]); a settlement that fails too leaves it
-    /// owed, and the next batch settles it first. The failed submission's error is the answer either way it fails.
-    async fn terminal(&mut self, version: Version, upper: Timestamp) -> Result<Vec<Receipt>> {
-        match self.submit_terminal(version, upper).await {
+    /// witness `hi` at the append that held the original (SHARD-v1 §5), appended at `version + 1`, a `Settle` under
+    /// `admit_before`; returns the receipts it releases. Where its submission fails the terminal may have landed or not,
+    /// and home holds its version no longer, so the writer settles it at once ([`ShardWriter::settle_owed`]); a
+    /// settlement that fails too leaves it owed, and the next batch settles it first. A `Settle` home refused late is
+    /// settled as a `Refuse`, decided with no witness, as today's recovery refuses the original whose `Settle` its
+    /// append refused. The failed submission's error is the answer either way it fails.
+    async fn terminal(&mut self, version: Version, upper: Timestamp, admit_before: Option<Timestamp>) -> Result<Vec<Receipt>> {
+        match self.submit_terminal(version, upper, admit_before).await {
             Ok(receipts) => Ok(receipts),
             Err(error) => {
-                self.owed = Some(OwedTerminal { original: version, upper });
+                let late = error.code == rtdb_tx::transaction_api::workload::denied().code;
+                let upper = if late { Timestamp::MAX } else { upper };
+                self.owed = Some(OwedTerminal { original: version, upper, admit_before });
                 self.settle_owed().await.map_err(|_| error)
             }
         }
@@ -548,7 +561,7 @@ impl ShardWriter {
     /// landed and takes the fence's epoch, and a terminal that did not land is decided again by the same witness, so to
     /// the same record, and submitted at the version home grants it again. Returns the receipts it releases.
     async fn settle_owed(&mut self) -> Result<Vec<Receipt>> {
-        let Some(OwedTerminal { original, upper }) = self.owed else { return Ok(Vec::new()) };
+        let Some(OwedTerminal { original, upper, admit_before }) = self.owed else { return Ok(Vec::new()) };
         let terminal = Version(original.0.checked_add(1)
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A timed write's terminal version is exhausted"))?);
         self.pipeline.withdraw();
@@ -565,16 +578,17 @@ impl ShardWriter {
         // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
         self.catch_up().await?;
         if self.pipeline.durable().pending_before(original.0).is_some() {
-            receipts.extend(self.submit_terminal(original, upper).await?);
+            receipts.extend(self.submit_terminal(original, upper, admit_before).await?);
         }
         self.owed = None;
         Ok(receipts)
     }
 
-    async fn submit_terminal(&mut self, version: Version, upper: Timestamp) -> Result<Vec<Receipt>> {
+    async fn submit_terminal(&mut self, version: Version, upper: Timestamp, admit_before: Option<Timestamp>) -> Result<Vec<Receipt>> {
         let Terminal { position, record, .. } = self.pipeline.terminal(version.0, upper)?;
         let frame = ShardFrame { version: Version(position), record: log_record(record)? };
-        let batch = FrameBatch {
+        let settles = matches!(frame.record, Record::Settle { .. });
+        let batch = FrameBatch { terms: AppendTerms { admit_before: admit_before.filter(|_| settles) },
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: vec![frame], released: Vec::new(),
         };
         let bound = self.port.submit(batch).await?
@@ -586,12 +600,14 @@ impl ShardWriter {
     }
 
     /// Applies the grant's global records, then decides each admitted request at its grant (§3 step 3), and returns
-    /// the frames to submit, the granted versions left unwritten, and the version of the timed write the batch appends,
-    /// whose terminal version stays granted until its terminal, with what decides that terminal.
+    /// the frames to submit, the granted versions left unwritten, the version of the timed write the batch appends,
+    /// whose terminal version stays granted until its terminal, with what decides that terminal, and the earliest
+    /// `admit_before` a decision appended carries (SHARD-v1 §5). A decision that signed time already shows late fails
+    /// the attempt; it runs alone in its batch.
     async fn decide_granted(
         &mut self, requests: &[Ready<'_>], admitted: Vec<Admitted>, granted: Granted, opened: &dyn ClaimVerifier,
         planned: &mut [Option<Planned>],
-    ) -> Result<(Vec<ShardFrame>, Vec<Version>, Option<(Version, TerminalClock)>)> {
+    ) -> Result<(Vec<ShardFrame>, Vec<Version>, Option<(Version, TerminalClock)>, Option<Timestamp>)> {
         if granted.grants.len() != admitted.len() {
             return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"));
         }
@@ -605,6 +621,7 @@ impl ShardWriter {
         let mut frames = Vec::new();
         let mut released = Vec::new();
         let mut timed = None;
+        let mut admit_before: Option<Timestamp> = None;
         for (Admitted { index, mut admission, floor, funding }, grant) in admitted.into_iter().zip(granted.grants) {
             self.check_grant(&grant)?;
             let ready = &requests[index];
@@ -637,6 +654,9 @@ impl ShardWriter {
                 Ok(Decision::Append { position, record }) => {
                     if position != grant.version.0 {
                         return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
+                    }
+                    if let Some(before) = Self::admit_before(&ready.kind, &record).await? {
+                        admit_before = Some(admit_before.map_or(before, |earliest| earliest.min(before)));
                     }
                     let pending = self.pipeline.awaiting_terminal().any(|at| at == grant.version.0);
                     let clock = match (grant.terminal, pending) {
@@ -672,7 +692,7 @@ impl ShardWriter {
                 }
             });
         }
-        Ok((frames, released, timed))
+        Ok((frames, released, timed, admit_before))
     }
 
     /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own `U`.

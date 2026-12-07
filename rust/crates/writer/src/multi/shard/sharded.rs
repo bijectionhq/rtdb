@@ -408,8 +408,10 @@ impl MultiDatabase {
         let chain = self.flush_read().chain_from();
         let retention = self.options.adapter_receipt_retention;
         let runtime = self.shard_runtime()?;
-        let (home, log, home_writer, factory) = runtime.into_parts();
+        let (home, log, mut home_writer, factory) = runtime.into_parts();
         let trim = Arc::new(TrimGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, TrimLedger::new(self.options.limits.unpublished_bytes, tail)));
+        // Home's own frames count toward the log above the trim point too (SHARD-v1 §8), though none is refused there.
+        home_writer.submit_through(Arc::clone(&trim) as Arc<dyn ShardPort>);
         let flush = CatalogFlush::new(self.options.database, Arc::clone(&home), publications, Arc::clone(&self.options.memory), chain);
         let mut sharded = Sharded {
             database: self.options.database, home: Arc::clone(&home), log, factory, trim, flush,

@@ -152,7 +152,7 @@ async fn two_shards_write_their_own_places_through_one_home_log() {
 
 /// Submits one frame of `shard`'s stream at `version`.
 async fn submit_one(home: &Home, shard: ShardId, epoch: u64, version: Version) -> Result<Option<Bound>> {
-    home.submit(FrameBatch {
+    home.submit(FrameBatch { terms: Default::default(),
         shard, epoch, home_epoch: HOME_EPOCH, released: Vec::new(), frames: vec![ShardFrame { version, record: Record::Beacon }],
     }).await
 }
@@ -245,7 +245,7 @@ async fn a_fenced_epoch_is_refused_stale_and_its_successor_takes_over() {
     assert!(is_stale(refused[0].as_ref().unwrap_err()), "the old epoch's grant is refused for good once it sees the fence");
     assert!(old.fenced());
 
-    let late = FrameBatch {
+    let late = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
         frames: vec![ShardFrame { version: Version(99), record: Record::Beacon }],
     };
@@ -276,7 +276,7 @@ async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_fi
     // Home speculates past its own global record.
     let own = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
     assert!(own.grants[0].version > global);
-    let release = FrameBatch {
+    let release = FrameBatch { terms: Default::default(),
         shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![own.grants[0].version],
     };
     assert_eq!(database.home.submit(release).await.unwrap(), None);
@@ -286,7 +286,7 @@ async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_fi
     let granted = gated.await.unwrap();
     assert!(granted.grants[0].version > global);
     assert_eq!(granted.globals.iter().map(|global| global.version).collect::<Vec<_>>(), vec![global], "it ships the record");
-    let release = FrameBatch {
+    let release = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
     database.home.submit(release).await.unwrap();
@@ -701,13 +701,39 @@ async fn a_refused_batch_releases_its_versions_at_once() {
     let granted = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
     assert!(!database.home.complete_through(ShardId(1), granted), "a granted version is outstanding until written or released");
 
-    let stale = FrameBatch {
+    let stale = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: Epoch(HOME_EPOCH.0 - 1), released: Vec::new(),
         frames: vec![ShardFrame { version: granted, record: Record::Beacon }],
     };
     assert!(is_stale(&database.home.submit(stale).await.unwrap_err()));
     assert!(database.home.complete_through(ShardId(1), granted), "a refused batch's versions are holes at once (V5)");
     assert!(database.home.completeness(ShardId(1), granted).await.unwrap());
+}
+
+#[tokio::test]
+async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_bound_shows_late() {
+    let lower = Arc::new(std::sync::atomic::AtomicI64::new(1_000));
+    let read = Arc::clone(&lower);
+    let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1))
+        .with_lower(Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst)))));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+        FoldMeta::new([1; 16]));
+    home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let batch = |version, admit_before| FrameBatch {
+        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+        frames: vec![ShardFrame { version, record: Record::Beacon }], terms: AppendTerms { admit_before: Some(admit_before) },
+    };
+
+    let early = home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    assert!(home.submit(batch(early, Timestamp(2_000))).await.unwrap().is_some(), "a decision due after the witnessed lower bound lands");
+
+    lower.store(2_000, std::sync::atomic::Ordering::SeqCst);
+    let late = home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let refused = home.submit(batch(late, Timestamp(2_000))).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::transaction_api::workload::denied().code, "today's append refuses it so");
+    assert!(is_definite(&refused), "nothing of it was appended, so its writer reopens nothing");
+    assert!(home.complete_through(ShardId(1), late), "a refused batch's versions are holes at once (V5)");
+    assert_eq!(home.stream_head(ShardId(1)), Some(early));
 }
 
 /// A port that loses the first submission carrying frames before it reaches home: its outcome is unknown to the shard.

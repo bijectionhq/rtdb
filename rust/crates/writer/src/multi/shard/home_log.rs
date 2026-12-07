@@ -49,6 +49,11 @@ pub trait HomeLog: Send + Sync {
     /// seal for it and the keepers' witness at it once the group is durable.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
 
+    /// The keepers' newest witnessed lower bound on now, as of the last append: a decision due before `T` is known late
+    /// once it reaches `T` (SHARD-v1 §5, `admit_before`). `Timestamp::MIN` where nothing was witnessed, which finds
+    /// nothing late.
+    fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }
+
     /// `shard`'s frames above `after` that the log holds, read where they lie, in version order: what home reads when a
     /// writer reopens its stream after a submission whose outcome is unknown ([`super::ShardPort::reopen`]). A log that
     /// reads no frame back refuses.
@@ -92,6 +97,11 @@ impl SegmentHomeLog {
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
     fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    /// The seat's newest witness, as today's writer reads it at its own append (`Authority::witnessed_lower`).
+    fn witnessed_lower(&self) -> Timestamp {
+        self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+    }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
@@ -179,6 +189,8 @@ pub struct MemoryHomeLog {
     /// The keepers' witness `hi` each append takes; `None` witnesses nothing, so every append's `upper` is
     /// `Timestamp::MAX`.
     witness: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
+    /// The keepers' newest witnessed lower bound; `None` witnesses nothing, which finds no decision late.
+    lower: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
 }
 
 struct MemoryState {
@@ -190,8 +202,11 @@ struct MemoryState {
 impl MemoryHomeLog {
     /// An empty log whose first append lands at `next`.
     pub fn starting_at(next: Lsn) -> Self {
-        Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None }
+        Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None, lower: None }
     }
+
+    /// This log, its keepers' newest witnessed lower bound read from `lower()`.
+    pub fn with_lower(self, lower: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self { Self { lower: Some(lower), ..self } }
 
     /// An empty log whose first append lands at `next`, each append witnessed at `witness()`.
     pub fn witnessed_by(next: Lsn, witness: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
@@ -207,6 +222,8 @@ impl MemoryHomeLog {
 #[async_trait::async_trait]
 impl HomeLog for MemoryHomeLog {
     fn next(&self) -> Lsn { self.state.lock().unwrap_or_else(|error| error.into_inner()).next }
+
+    fn witnessed_lower(&self) -> Timestamp { self.lower.as_ref().map_or(Timestamp::MIN, |lower| lower()) }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await

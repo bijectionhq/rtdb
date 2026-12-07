@@ -130,7 +130,7 @@ async fn a_receiver_does_not_adopt_before_the_giver_is_complete_through_the_plac
     assert_eq!(refused.code, GIVER_INCOMPLETE);
     assert!(!two.adopted(later.place));
 
-    let release = FrameBatch {
+    let release = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
     database.home.submit(release).await.unwrap();
@@ -317,7 +317,7 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     assert_eq!(refused.code, NO_FLUSH);
     let granted = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)))
         .await.expect("a released Restored gates no grant").unwrap();
-    let release = FrameBatch {
+    let release = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
     database.home.submit(release).await.unwrap();

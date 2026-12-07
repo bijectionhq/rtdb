@@ -147,7 +147,7 @@ impl PendingGlobal {
     pub async fn commit(mut self) -> Result<Bound> {
         let record = self.record.take().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A global record commits once"))?;
         let epoch = self.home.home_epoch();
-        let batch = FrameBatch {
+        let batch = FrameBatch { terms: Default::default(),
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
             frames: vec![super::port::ShardFrame { version: self.version, record }], released: Vec::new(),
         };
@@ -451,7 +451,7 @@ impl Home {
         let appended = match built {
             Ok((mut records, value)) if records.len() == count => {
                 let epoch = self.home_epoch();
-                let batch = FrameBatch { shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, frames: Vec::new(), released: Vec::new() };
+                let batch = FrameBatch { terms: Default::default(), shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, frames: Vec::new(), released: Vec::new() };
                 let logged = slots.iter().zip(records.iter()).map(|((version, at), record)| {
                     coordinates(&batch, *version, *at).map(|coordinates| LoggedFrame { coordinates, record: record.clone(), settled: None })
                 }).collect::<Result<Vec<_>>>();
@@ -629,6 +629,8 @@ impl Home {
         let mut accepted = Vec::with_capacity(queued.len());
         let mut frames = Vec::new();
         let mut resumed = false;
+        // Read once before the group is checked, right before its append, as today's append reads it (SHARD-v1 §5).
+        let lower = self.log.witnessed_lower();
         {
             let mut state = self.lock();
             // The versions of home's stream this group settles: a begun record among them does not defer the rest.
@@ -649,6 +651,7 @@ impl Home {
                 // A `Settle` takes the effects of the original it settles, which this stream appended earlier: they
                 // classify whether its header masks.
                 let verdict = Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch)
+                    .and_then(|()| admit_terms(&batch, lower))
                     .and_then(|()| batch.frames.iter().map(|frame| settled_effects(&state, batch.shard, &frame.record)).collect::<Result<Vec<_>>>());
                 let settled = match verdict {
                     Ok(settled) => settled,
@@ -808,6 +811,15 @@ impl Home {
     }
 }
 
+/// The checks that stay with the appender (SHARD-v1 §5): a batch whose decision is due before `admit_before` is refused
+/// once the keepers' witnessed `lower` has reached it, appending nothing, with the refusal today's append gives.
+fn admit_terms(batch: &FrameBatch, lower: Timestamp) -> Result<()> {
+    if !batch.frames.is_empty() && batch.terms.admit_before.is_some_and(|cutoff| lower >= cutoff) {
+        return Err(rtdb_tx::transaction_api::workload::denied());
+    }
+    Ok(())
+}
+
 /// The coordinates of `batch`'s frame at `version`, landing at `at`: home's stream, or the shard with its epochs, and
 /// the version as a signed offset from `at`.
 fn coordinates(batch: &FrameBatch, version: Version, at: Lsn) -> Result<FrameCoordinates> {
@@ -926,6 +938,8 @@ impl ShardPort for Home {
         }
         Ok(StreamRound { head: state.streams.get(&shard).copied() })
     }
+
+    fn witnessed_lower(&self) -> Timestamp { self.log.witnessed_lower() }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
         let state = self.lock();

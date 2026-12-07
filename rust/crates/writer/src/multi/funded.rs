@@ -196,7 +196,7 @@ impl super::MultiDatabase {
         let entry = super::shard::FundedEntry {
             command, funding, managed, appointment_reads, claims, features,
             record_limit: limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES), clock, keeper_upper,
-            memory: Arc::clone(&self.options.memory),
+            memory: Arc::clone(&self.options.memory), witnesses: Arc::clone(&self.seat.time_witnesses),
         };
         Ok(super::shard::ShardRequest::Funded { transact, entry: Box::new(entry) })
     }

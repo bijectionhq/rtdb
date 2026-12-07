@@ -138,6 +138,17 @@ pub struct FrameBatch {
     pub home_epoch: Epoch,
     pub frames: Vec<ShardFrame>,
     pub released: Vec<Version>,
+    /// What the append that holds the frames must meet besides their epochs and versions.
+    pub terms: AppendTerms,
+}
+
+/// The checks that stay with the appender (SHARD-v1 §5): home applies them at the append that holds a batch's frames,
+/// as today's writer applies them at its own append.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AppendTerms {
+    /// The keepers' newest witnessed lower bound must lie below this at the append: a decision due before it that
+    /// witnessed time already shows late is refused, appending nothing, as today's append refuses it (`admit_before`).
+    pub admit_before: Option<Timestamp>,
 }
 
 /// Where home appended a submission: the log position of its last frame, home's committed seal for the append that
@@ -205,6 +216,10 @@ pub trait ShardPort: Send + Sync {
     /// version at or below `through` home granted it is in its stream or voided by an epoch fence, and no later grant
     /// can fall at or below `through`. The sequencer's side of completeness: one query.
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool>;
+
+    /// The keepers' newest witnessed lower bound at home's appends (SHARD-v1 §5: the appender's witness in stage 1): a
+    /// decision due before `T` is known late once it reaches `T`. `Timestamp::MIN` from a port that witnesses nothing.
+    fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }
 
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
     /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`

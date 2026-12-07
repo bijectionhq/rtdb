@@ -106,7 +106,7 @@ impl ShardWriter {
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;
         let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });
-        let batch = FrameBatch {
+        let batch = FrameBatch { terms: Default::default(),
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame { version: grant.version, record }], released: Vec::new(),
         };

@@ -1999,7 +1999,7 @@ async fn home_appends_the_shard_streams_to_its_seated_log_in_arrival_order() {
     };
     let slow = home.grant(ask(ShardId(1), 1)).await.unwrap().grants[0].version;
     let fast = home.grant(ask(ShardId::HOME, epoch.0)).await.unwrap().grants[0].version;
-    let batch = |shard, shard_epoch, version| FrameBatch {
+    let batch = |shard, shard_epoch, version| FrameBatch { terms: Default::default(),
         shard, epoch: shard_epoch, home_epoch: epoch, released: Vec::new(), frames: vec![ShardFrame { version, record: Record::Beacon }],
     };
     let first = home.submit(batch(ShardId::HOME, epoch.0, fast)).await.unwrap().unwrap();

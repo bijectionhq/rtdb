@@ -7,13 +7,16 @@
 //!   counts as the log tail. A shard whose own frames above its root exceed `U` is flushed, and while the log above
 //!   the minimum `replay_start` holds `2U` or more, frames of shards other than the laggard are refused `Overloaded`
 //!   until the laggard's flush lands.
-//! - [`TrimGate`] applies the ledger at home's port.
+//! - [`TrimGate`] applies the ledger at home's port. Every writer of the runtime submits through it, home's own
+//!   included, so the ledger counts every frame a writer appends; home's frames and a timed write's terminal are never
+//!   refused. A terminal completes a write already admitted, and refusing it would free no log and leave its original
+//!   pending, so the bound is `2U` plus one terminal frame per shard, each shard holding at most one pending original.
 //!
 //! At N = 1 none of it runs: the one stream's log is trimmed below its root as today.
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_log::segment_log::Epoch;
 use rtdb_value::{error::{Anomaly, OverloadCause, Result}, position::{Lsn, Version}};
@@ -175,7 +178,8 @@ impl ShardPort for TrimGate {
         if batch.frames.is_empty() {
             return self.port.submit(batch).await;
         }
-        let admitted = self.lock().admit(batch.shard);
+        let terminal = batch.frames.iter().all(|frame| matches!(frame.record, Record::Settle { .. } | Record::Refuse { .. }));
+        let admitted = if terminal { Ok(()) } else { self.lock().admit(batch.shard) };
         if let Err(error) = admitted {
             let mut released = batch.released.clone();
             released.extend(batch.frames.iter().map(|frame| frame.version));
@@ -203,6 +207,8 @@ impl ShardPort for TrimGate {
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
+
+    fn witnessed_lower(&self) -> rtdb_value::timestamp::Timestamp { self.port.witnessed_lower() }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
@@ -260,6 +266,33 @@ mod tests {
         assert_eq!(ledger.above(), 90);
         assert!(ledger.admit(TWO).is_ok(), "the laggard's flush lands and the others are admitted again");
         assert!(ledger.must_flush().is_empty());
+    }
+
+    #[tokio::test]
+    async fn past_two_u_a_terminal_reaches_home_and_another_frame_of_a_shard_but_the_laggard_does_not() {
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_fold_persisted::meta::FoldMeta;
+        use super::super::{ShardFrame, in_memory_home};
+
+        let (home, _log) = in_memory_home(Epoch(7), FoldMeta::new([1; 16]));
+        home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ONE, 1).await.unwrap();
+        home.place(vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: Some([0xc0, 0, 0, 0]) }], TWO, 1).await.unwrap();
+        let gate = TrimGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, TrimLedger::new(100, Lsn(1)));
+        {
+            let mut ledger = gate.lock();
+            ledger.appended(ONE, Lsn(1), 150);
+            ledger.appended(TWO, Lsn(2), 60);
+        }
+        let batch = |record| FrameBatch {
+            shard: TWO, epoch: 1, home_epoch: Epoch(7), frames: vec![ShardFrame { version: Version(40), record }],
+            released: Vec::new(), terms: Default::default(),
+        };
+        let refused = gate.submit(batch(Record::Beacon)).await.unwrap_err();
+        assert_eq!(refused.code, OverloadCause::UnpublishedBytes.code(), "a frame of a shard other than the laggard waits for its flush");
+        // Home may refuse this terminal, which names a version it never granted, but the gate lets it through.
+        let terminal = gate.submit(batch(Record::Settle { tx: Version(39) })).await;
+        assert!(terminal.as_ref().err().is_none_or(|error| error.code != OverloadCause::UnpublishedBytes.code()),
+            "a terminal is never refused at the gate: {terminal:?}");
     }
 
     /// The trim bound: whatever order shards append in, with each shard over `U`, and the laggard past `2U`, flushed
