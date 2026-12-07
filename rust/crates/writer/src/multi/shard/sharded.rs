@@ -588,7 +588,7 @@ impl Sharded {
 }
 
 impl MultiDatabase {
-    pub(super) async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+    pub(in crate::multi) async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         let buffers = Arc::clone(&self.buffers);
         let memory = Arc::clone(&self.options.memory);
         let sharded = self.sharded_or_refuse()?;
@@ -615,7 +615,7 @@ impl MultiDatabase {
         let state = self.state();
         let home = state.transactions.head();
         let placement = home.meta.shard_placement();
-        let mut shard_folds = vec![(home.meta.census_fold().clone(), home.cut().system_time)];
+        let mut shard_folds = vec![home.meta.census_fold().clone()];
         let through = state.stream.version(state.head)?;
         for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
             let head = if let Some(stream) = placement.stream_of(shard) {
@@ -635,11 +635,11 @@ impl MultiDatabase {
                 Committed::open_shard(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, state.head, home, shard)
                     .await.map_err(replay_failure)?.transactions.head().clone()
             };
-            shard_folds.push((head.meta.census_fold().clone(), head.cut().system_time));
+            shard_folds.push(head.meta.census_fold().clone());
         }
-        let time = time.unwrap_or_else(|| shard_folds.iter().map(|(_, time)| *time).max().unwrap_or(Timestamp::MIN));
+        let time = time.unwrap_or_else(|| shard_folds.iter().map(|fold| fold.time()).max().unwrap_or(Timestamp::MIN));
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
-        for (mut fold, _) in shard_folds {
+        for mut fold in shard_folds {
             fold.advance(time)?;
             aggregate.merge(fold.aggregate())?;
         }

@@ -46,8 +46,9 @@ impl CensusFold {
         if at < self.time {
             return Err(rtdb_value::error::Anomaly::fault("rtdb.census/cut-regressed", "The census fold lies above the requested cut"));
         }
-        while let Some(&(time, id)) = self.due.iter().next() {
-            if time > at { break; }
+        loop {
+            let first = self.due.iter().next().copied();
+            let Some((_, id)) = first.filter(|&(time, _)| time <= at) else { break; };
             let row = self.rows.get(&id).cloned().ok_or_else(register_mismatch)?;
             let mut next = row.clone();
             next.timeline.advance(at)?;
@@ -82,7 +83,9 @@ impl CensusFold {
     }
 
     pub fn drop_table(&mut self, table: Iid) -> Result<()> {
-        while let Some((&id, _)) = self.rows.range((table, Iid::MIN)..=(table, Iid::MAX)).next() {
+        loop {
+            let first = self.rows.range((table, Iid::MIN)..=(table, Iid::MAX)).next().map(|(&id, _)| id);
+            let Some(id) = first else { break; };
             self.erase(id)?;
         }
         Ok(())

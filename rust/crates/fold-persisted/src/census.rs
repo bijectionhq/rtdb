@@ -10,7 +10,7 @@ use rtdb_format::{
     transit::encode_msgpack, transit_cell::document_to_transit,
 };
 use rtdb_keys::lineage::LineageKeys;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,7 +141,10 @@ pub fn table_id(keys: &LineageKeys, table: &TableRef) -> Iid {
 
 pub fn measure(table: &TableRef, mut cells: StructFields<Value>) -> Result<(Vec<u8>, RowSize)> {
     let invalid = || Anomaly::fault("rtdb.census/invalid-row", "A live census row has no measurable key or value");
-    let id = cells.remove("_id").ok_or_else(invalid)?.owned_entity_id()?;
+    let id = match cells.remove("_id").ok_or_else(invalid)? {
+        Value::Binary(key) | Value::FixedSizeBinary(key) => EntityId::Binary(key),
+        value => value.owned_entity_id()?,
+    };
     let mut integer = [0; 8];
     let (_, key) = id.handle_parts(&mut integer);
     let store = *table == crate::meta::store_rows::store_table();
