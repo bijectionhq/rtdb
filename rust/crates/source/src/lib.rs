@@ -7,11 +7,14 @@
 //! `RowTransform`s, refusal routing and quarantine schema, core lease-release dispatch, and the
 //! `SourceCredentials` port.
 
+pub mod contract;
 pub mod credentials;
 pub mod fault;
+pub mod faulty;
 pub mod kinds;
 pub mod lease;
 pub mod mapping;
+pub mod memory;
 pub mod owed;
 pub mod quarantine;
 pub mod status;

@@ -1,0 +1,176 @@
+//! Passive deterministic fault decorators for Logkeeper's [`KeeperPort`] and [`RegisterStore`],
+//! constructible only from [`Consultation`] (Pass O §3.2, N10(b), N10(c)).
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use logkeeper::{Condition, KeeperPort, PortError, RegisterError, RegisterStore, Tag};
+use logkeeper_contract::{BoxFuture, KeeperId, KeyDigest, NodeId};
+use logkeeper_proto::{SegReply, SegRequest};
+use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
+
+/// Passive [`KeeperPort`] decorator consulting [`Consultation`] on every keeper RPC.
+pub struct Faulty<K> {
+    inner: K,
+    consultation: Consultation,
+    process: ProcessIdentity,
+}
+
+impl<K> Faulty<K> {
+    pub fn new(inner: K, consultation: Consultation, process: ProcessIdentity) -> Self {
+        Self {
+            inner,
+            consultation,
+            process,
+        }
+    }
+}
+
+fn keeper_operation(request: &SegRequest) -> &'static str {
+    match request {
+        SegRequest::Append { .. } => "append",
+        SegRequest::Genesis { .. } => "genesis",
+        SegRequest::Beacon { .. } => "beacon",
+        SegRequest::Fence { .. } => "fence",
+        SegRequest::Witness { .. } => "witness",
+        SegRequest::Read { .. } => "read",
+        SegRequest::Repair { .. } => "repair",
+        _ => "other",
+    }
+}
+
+impl<K: KeeperPort + Send + Sync> KeeperPort for Faulty<K> {
+    fn key(&self) -> KeyDigest {
+        self.inner.key()
+    }
+
+    fn node(&self) -> NodeId {
+        self.inner.node()
+    }
+
+    fn call(
+        &self,
+        keeper: KeeperId,
+        request: SegRequest,
+    ) -> BoxFuture<'_, Result<SegReply, PortError>> {
+        Box::pin(async move {
+            let operation = keeper_operation(&request);
+            let site = CallSite::new("keeper", operation, format!("keeper/{}", keeper.0));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|_| PortError::Unreachable)?;
+            let reply = self.inner.call(keeper, request).await?;
+            if lose_ack {
+                return Err(PortError::Unreachable);
+            }
+            Ok(reply)
+        })
+    }
+}
+
+/// Blanket impl allowing `Faulty<Arc<dyn KeeperPort>>`.
+pub struct ArcKeeperPort(pub Arc<dyn KeeperPort>);
+
+impl KeeperPort for ArcKeeperPort {
+    fn key(&self) -> KeyDigest {
+        self.0.key()
+    }
+
+    fn node(&self) -> NodeId {
+        self.0.node()
+    }
+
+    fn call(
+        &self,
+        keeper: KeeperId,
+        request: SegRequest,
+    ) -> BoxFuture<'_, Result<SegReply, PortError>> {
+        self.0.call(keeper, request)
+    }
+}
+
+/// Passive [`RegisterStore`] decorator consulting [`Consultation`] on every head/hint register call.
+pub struct FaultyRegisters<R> {
+    inner: R,
+    consultation: Consultation,
+    process: ProcessIdentity,
+}
+
+impl<R> FaultyRegisters<R> {
+    pub fn new(inner: R, consultation: Consultation, process: ProcessIdentity) -> Self {
+        Self {
+            inner,
+            consultation,
+            process,
+        }
+    }
+}
+
+impl<R: RegisterStore + Send + Sync> RegisterStore for FaultyRegisters<R> {
+    fn get<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move {
+            let site = CallSite::new("registers", "get", key);
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|a| {
+                    RegisterError::Failed(format!("{}: {}", a.code, a.message.unwrap_or_default()))
+                })?;
+            let out = self.inner.get(key).await?;
+            if lose_ack {
+                return Err(RegisterError::Ambiguous);
+            }
+            Ok(out)
+        })
+    }
+
+    fn put<'a>(
+        &'a self,
+        key: &'a str,
+        bytes: Bytes,
+        condition: Condition,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        Box::pin(async move {
+            let site = CallSite::new("registers", "put", key);
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|a| {
+                    RegisterError::Failed(format!("{}: {}", a.code, a.message.unwrap_or_default()))
+                })?;
+            let out = self.inner.put(key, bytes, condition).await?;
+            if lose_ack {
+                return Err(RegisterError::Ambiguous);
+            }
+            Ok(out)
+        })
+    }
+}
+
+/// Wrapper enabling `FaultyRegisters<ArcRegisterStore>` over trait objects.
+pub struct ArcRegisterStore(pub Arc<dyn RegisterStore>);
+
+impl RegisterStore for ArcRegisterStore {
+    fn get<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        self.0.get(key)
+    }
+
+    fn put<'a>(
+        &'a self,
+        key: &'a str,
+        bytes: Bytes,
+        condition: Condition,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        self.0.put(key, bytes, condition)
+    }
+}

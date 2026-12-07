@@ -14,20 +14,23 @@ rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
+logkeeper-keeper.workspace = true
+logkeeper-proto.workspace = true
+logkeeper-testkit.workspace = true
+parking_lot.workspace = true
 sha2.workspace = true
 futures.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 logkeeper-contract.workspace = true
 ring = "0.17"
+tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
 logkeeper-net = { workspace = true, features = ["tls"] }
-logkeeper-proto.workspace = true
-logkeeper-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

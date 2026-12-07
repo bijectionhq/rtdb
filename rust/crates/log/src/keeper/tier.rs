@@ -70,6 +70,19 @@ pub enum Placement {
     Hints(Arc<KeeperDirectory>),
 }
 
+/// Process-level keeper boundary carried in `rtdb-host::Providers`: the process's [`KeeperPort`]
+/// and its [`Placement`] source; `rtdb-host::assemble` builds [`LogTier`] from it (Pass O §2, N28(b)).
+pub struct KeeperBoundary {
+    pub port: Arc<dyn KeeperPort>,
+    pub placement: Placement,
+}
+
+impl KeeperBoundary {
+    pub fn new(port: Arc<dyn KeeperPort>, placement: Placement) -> Self {
+        Self { port, placement }
+    }
+}
+
 /// One node's Logkeeper clients on the log tier of its cell, one per pool.
 pub struct LogTier {
     port: Arc<dyn KeeperPort>,

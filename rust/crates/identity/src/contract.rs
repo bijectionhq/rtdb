@@ -34,13 +34,12 @@ mod tests {
     };
 
     use super::*;
-    use crate::{NodePool, UrnSubjectCodec, faulty::Faulty, local::LocalAuthority};
+    use crate::{PoolAddress, UrnSubjectCodec, faulty::Faulty, local::LocalAuthority};
 
     fn test_subject() -> NodeSubject {
         NodeSubject {
             node: NodeId::try_from(uuid::Uuid::from_bytes([7; 16])).unwrap(),
-            cell: "cell-a".into(),
-            pool: NodePool::Serving("pool-a".into()),
+            scope: PoolAddress::new("cell-a", "pool-a").unwrap(),
         }
     }
 

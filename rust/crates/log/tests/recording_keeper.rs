@@ -1,0 +1,132 @@
+//! Recording [`KeeperPort`] test asserting witnessing sends no append and appended records are
+//! sealed ciphertext (Pass O §3.2, N10(c')).
+
+use std::{sync::Arc, time::Duration};
+
+use bytes::Bytes;
+use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
+use logkeeper_contract::{
+    BoxFuture, CellId, Clock, DbRef, Heads, KeeperId, KeyDigest, Next, NoRoots, NodeId, PoolId,
+    Record, Scope, Sealed,
+};
+use logkeeper_proto::{SegReply, SegRequest};
+use logkeeper_testkit::MemorySegmentKeys;
+use parking_lot::Mutex;
+use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+use rtdb_log::{
+    keeper::LogTier,
+    log_address::db_ref,
+    memory::in_process,
+};
+use uuid::Uuid;
+
+struct RecordingKeeperPort {
+    inner: Arc<dyn KeeperPort>,
+    requests: Mutex<Vec<SegRequest>>,
+}
+
+impl RecordingKeeperPort {
+    fn new(inner: Arc<dyn KeeperPort>) -> Self {
+        Self {
+            inner,
+            requests: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn take_requests(&self) -> Vec<SegRequest> {
+        std::mem::take(&mut *self.requests.lock())
+    }
+}
+
+impl KeeperPort for RecordingKeeperPort {
+    fn key(&self) -> KeyDigest {
+        self.inner.key()
+    }
+
+    fn node(&self) -> NodeId {
+        self.inner.node()
+    }
+
+    fn call(
+        &self,
+        keeper: KeeperId,
+        request: SegRequest,
+    ) -> BoxFuture<'_, Result<SegReply, PortError>> {
+        self.requests.lock().push(request.clone());
+        self.inner.call(keeper, request)
+    }
+}
+
+#[test]
+fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
+    let det = DeterministicEffects::new(Seed(77), FaultPlan::empty()).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let cell = CellId::new("cell").unwrap();
+        let pool = PoolId::new("pool").unwrap();
+        let scope = Scope {
+            cell: cell.clone(),
+            pool: pool.clone(),
+        };
+        let (keepers, ports) =
+            in_process(cell.clone(), 3, 3, 1_000, Arc::clone(effects.wall())).unwrap();
+        let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
+        let recorder = Arc::new(RecordingKeeperPort::new(boundary.port));
+        let tier = LogTier::new(
+            Arc::clone(&recorder) as Arc<dyn KeeperPort>,
+            Arc::new(MemoryRegisters::new()),
+            boundary.placement,
+            cell.clone(),
+            1_000,
+            LogConfig::new(Duration::from_millis(1_000)),
+            keepers.verifier(),
+            Arc::new(MemorySegmentKeys::new()),
+            Arc::new(NoRoots),
+        )
+        .unwrap();
+        let log = tier.log(&pool).unwrap();
+
+        // Witnessing sends only Witness RPCs, never Append.
+        let _ = log.witness(&scope, [42; 32]).await.unwrap();
+        let witness_requests = recorder.take_requests();
+        assert!(!witness_requests.is_empty());
+        assert!(
+            witness_requests
+                .iter()
+                .all(|req| !matches!(req, SegRequest::Append { .. })),
+            "witnessing must send no append requests"
+        );
+
+        // Appending a sensitive plaintext record sends ciphertext to keepers, never raw plaintext.
+        let db: DbRef = db_ref(&scope, Uuid::from_bytes([9; 16]));
+        let head = log.create(&db, Bytes::from_static(b"birth")).await.unwrap();
+        let Sealed::Hot { writer, .. } = log
+            .seal(&db, head.version, Next::Hot { checkpoint: None })
+            .await
+            .unwrap()
+        else {
+            panic!("expected Hot seat");
+        };
+        let secret = b"TOP-SECRET-PLAINTEXT-PAYLOAD-12345";
+        let _ = writer
+            .append(&[Record::plain(Bytes::from_static(secret), [0; 32])])
+            .await
+            .unwrap();
+        let append_requests = recorder.take_requests();
+        let mut saw_append = false;
+        for req in append_requests {
+            if let SegRequest::Append { records, .. } = req {
+                saw_append = true;
+                for rec in records {
+                    assert!(
+                        !rec.payload
+                            .windows(secret.len())
+                            .any(|window| window == secret),
+                        "keeper received unsealed plaintext bytes"
+                    );
+                }
+            }
+        }
+        assert!(saw_append, "expected at least one Append RPC");
+    });
+}

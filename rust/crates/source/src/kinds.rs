@@ -191,6 +191,37 @@ impl SourceKinds {
         self.supervision
     }
 
+    /// Wraps every installed [`SourceKind`] in [`crate::faulty::FaultyKind`] under `consultation`
+    /// and `process` (Pass O §3.2, N10(b)).
+    pub fn decorate(
+        &self,
+        consultation: &rtdb_effects::deterministic::Consultation,
+        process: rtdb_effects::deterministic::ProcessIdentity,
+    ) -> Self {
+        let kinds = self
+            .kinds
+            .values()
+            .map(|kind| {
+                Arc::new(crate::faulty::FaultyKind::new(
+                    Arc::clone(kind),
+                    consultation.clone(),
+                    process.clone(),
+                )) as Arc<dyn SourceKind>
+            })
+            .collect::<Vec<_>>();
+        Self::new(
+            kinds,
+            Arc::clone(&self.monotonic),
+            Arc::clone(&self.wall),
+            Arc::clone(&self.entropy),
+            Arc::clone(&self.incidents),
+            Arc::clone(&self.credentials),
+            self.connector.clone(),
+            Arc::clone(&self.mappers),
+            self.supervision,
+        )
+    }
+
     /// Validates a bind request at bind time: refuses an uninstalled kind (M7) and delegates
     /// secret-free settings admission to the kind.
     pub fn validate_binding(&self, kind: SourceKindId, settings: &[u8]) -> Result<(), SourceFault> {

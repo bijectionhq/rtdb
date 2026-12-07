@@ -4,7 +4,8 @@
 //! Every log type is Logkeeper's own, named at its crate root (`logkeeper_contract`, `logkeeper`, `logkeeper_proto`,
 //! `logkeeper_net`); RTDB's database addressing, limits and refusal mapping are `rtdb_log`'s.
 
-pub use tier::{LogTier, Placement, Scale, Zones};
+pub use tier::{KeeperBoundary, LogTier, Placement, Scale, Zones};
 
+pub mod faulty;
 pub mod subject;
 mod tier;

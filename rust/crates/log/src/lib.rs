@@ -25,7 +25,9 @@ pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, FENCE_CER
 pub use signed_time::{FoldedWitness, WitnessedTime};
 pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
 
+pub mod contract;
 pub mod keeper;
+pub mod memory;
 
 pub mod seal_pack;
 
