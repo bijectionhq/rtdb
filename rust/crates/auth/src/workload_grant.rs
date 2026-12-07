@@ -770,7 +770,7 @@ mod tests {
         let config = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap()
             .with_assignment(Point::new("public.authority", "feed".into(), Timestamp(0)).unwrap());
         let claim = serde_json::json!({
-            "version": 8, "audience": "assignment", "grant_id": [7; 16].to_vec(), "expires_at_micros": 10,
+            "version": 8, "audience": "assignment", "grant_id": ([7u8; 16].to_vec()), "expires_at_micros": 10,
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
             "capability_chain": due_chain("c", "p", [1; 16]),
             "scope": { "audience": "assignment", "cell": "c", "pool": "p", "ops": ["feed"], "expiry": 10,
@@ -893,7 +893,7 @@ mod tests {
         let config = serving_config();
         let raw = json!({
             "version": 6, "audience": "assignment", "database": "exact",
-            "database_id": DATABASE_ID, "grant_id": [2; 16], "expires_at_micros": 80,
+            "database_id": DATABASE_ID, "grant_id": ([2u8; 16]), "expires_at_micros": 80,
             "capability_chain": due_chain("cell", "pool", DATABASE_ID),
             "store_fence": { "role": "fence-placement", "epoch": 2, "scope": declaration_keys() },
         });
@@ -924,7 +924,7 @@ mod tests {
             "version": 8, "audience": "assignment", "database": "exact",
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
             "capability_chain": due_chain("cell", "pool", DATABASE_ID),
-            "database_id": DATABASE_ID, "grant_id": [2; 16], "expires_at_micros": 80,
+            "database_id": DATABASE_ID, "grant_id": ([2u8; 16]), "expires_at_micros": 80,
             "scope": {
                 "audience": "assignment", "pool": "pool", "database_id": DATABASE_ID,
                 "writer_epoch": 9, "ops": ops, "expiry": 80,
@@ -971,7 +971,7 @@ mod tests {
         assert!(verify_serving(&v7, &config).is_err());
 
         for (field, value) in [
-            ("audience", json!("other")), ("database_id", json!([3; 16])), ("pool", json!("*")),
+            ("audience", json!("other")), ("database_id", json!(([3u8; 16]))), ("pool", json!("*")),
             ("writer_epoch", json!(0)), ("ops", json!([])), ("ops", json!(["submit", "submit"])),
             ("ops", json!(["watch"])), ("expiry", json!(81)),
         ] {
@@ -980,7 +980,7 @@ mod tests {
             assert!(verify_serving(&torn, &config).is_err(), "{field}");
         }
         for (field, value) in [
-            ("database_id", json!([8; 16])), ("writer_epoch", json!(10)),
+            ("database_id", json!(([8u8; 16]))), ("writer_epoch", json!(10)),
             ("scope", json!({ "reads": [[0, 16, 3]], "writes": [] })),
         ] {
             let mut torn = valid.clone();

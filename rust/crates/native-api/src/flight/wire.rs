@@ -787,7 +787,7 @@ mod tests {
         let owned = OwnedBatch::new(batch.clone(), &batch_memory).unwrap();
         let short = MemoryBudget::new(bound - 1);
         for error in [
-            ParameterTypes::from_batch(&batch, &short).err().unwrap(),
+            ParameterTypes::from_batch(&batch, &short).map_err(status).err().unwrap(),
             arguments(&owned, &short).err().unwrap(),
         ] {
             assert_eq!(error.code(), tonic::Code::InvalidArgument);
@@ -1204,7 +1204,7 @@ mod tests {
         let batch = RecordBatch::new_empty(Arc::clone(&schema));
         let bound = schema_bound(&schema).unwrap();
         let memory = MemoryBudget::new(bound);
-        let error = ParameterTypes::from_batch(&batch, &memory).err().unwrap();
+        let error = ParameterTypes::from_batch(&batch, &memory).map_err(status).err().unwrap();
         assert_eq!(error.code(), tonic::Code::Unimplemented);
         assert_eq!(memory.peak_bytes(), bound);
         assert_eq!(memory.used_bytes(), 0);

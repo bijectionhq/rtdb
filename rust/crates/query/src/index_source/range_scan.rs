@@ -52,7 +52,7 @@ impl RangeFile for PrimaryRangeFile {
         };
         match pages {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
-            Err(store::Error::MemoryLimit { .. }) => Ok(None),
+            Err(store::error::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -85,7 +85,7 @@ impl RangeFile for PrimaryRangeFile {
         if remaining < 2 { return Ok(None); }
         match self.0.storage().scan_frames(self.0.key(), layout.file_size, self.0.version(), frames, memory) {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
-            Err(store::Error::MemoryLimit { .. }) => Ok(None),
+            Err(store::error::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }

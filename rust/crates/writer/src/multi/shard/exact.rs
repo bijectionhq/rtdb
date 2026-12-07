@@ -5,7 +5,7 @@
 //!
 //! At N = 1 the plan is home's alone: its root and its one stream's suffix, today's exact read.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};

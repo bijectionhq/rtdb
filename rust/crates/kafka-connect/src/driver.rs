@@ -113,41 +113,7 @@ impl SourceDriver {
         self.metrics = Some((SourceIdentity { database, topic: self.source.topic.clone(), partition: self.options.partition }, observer)); self
     }
     pub fn subscribe(&self) -> watch::Receiver<SourceStatus> { self.progress.0.subscribe() }
-    pub(crate) struct OffsetWatch {
-    consumer: Arc<BaseConsumer>,
-    _configuration: ConsumerConfiguration,
-    topic: String,
-    partition: i32,
-    timeout: Duration,
-}
-
-impl OffsetWatch {
-    pub(crate) fn open(
-        broker: BrokerTransport, cluster: KafkaClusterConfig, topic: String, mut options: SourceOptions,
-        memory: Arc<MemoryBudget>, group: String,
-    ) -> Result<Self> {
-        let mut configuration = consumer_configuration(broker, &cluster, &memory, &mut options)?;
-        configuration.client.set("group.id", group).set("auto.offset.reset", "latest");
-        let consumer: BaseConsumer = configuration.create().map_err(transport)?;
-        consumer.subscribe(&[&topic]).map_err(transport)?;
-        Ok(Self { consumer: Arc::new(consumer), _configuration: configuration,
-            topic, partition: options.partition, timeout: options.request_timeout })
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_tx::external_source::SourceWatch for OffsetWatch {
-    async fn sample(&mut self, _: u64) -> Result<u64> {
-        let (consumer, topic, partition, timeout) = (Arc::clone(&self.consumer), self.topic.clone(), self.partition, self.timeout);
-        tokio::task::spawn_blocking(move || {
-            let _event = consumer.poll(Duration::ZERO);
-            let (low, high) = consumer.fetch_watermarks(&topic, partition, timeout).map_err(transport)?;
-            Ok(if high > low { u64::try_from(high).map_err(|cause| error("watermarks", cause))? } else { 0 })
-        }).await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/watermarks", cause.to_string()))?
-    }
-}
-
-fn consumer_configuration(&mut self) -> Result<ConsumerConfiguration> {
+    fn consumer_configuration(&mut self) -> Result<ConsumerConfiguration> {
         consumer_configuration(self.plugins.broker()?, &self.cluster, &self.memory, &mut self.options)
     }
     /// Reads the partition from `start`, a batch at a time, and hands each batch to `port` before reading the next, so
@@ -327,6 +293,40 @@ fn kafka_timestamp(timestamp: KafkaTimestamp) -> Option<i64> {
 }
 fn transport(cause: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "xtdb.kafka-connect-source/kafka", cause.to_string()) }
 fn overflow() -> Anomaly { error("allocation-overflow", "Kafka Connect allocation size overflow") }
+
+pub(crate) struct OffsetWatch {
+    consumer: Arc<BaseConsumer>,
+    _configuration: ConsumerConfiguration,
+    topic: String,
+    partition: i32,
+    timeout: Duration,
+}
+
+impl OffsetWatch {
+    pub(crate) fn open(
+        broker: BrokerTransport, cluster: KafkaClusterConfig, topic: String, mut options: SourceOptions,
+        memory: Arc<MemoryBudget>, group: String,
+    ) -> Result<Self> {
+        let mut configuration = consumer_configuration(broker, &cluster, &memory, &mut options)?;
+        configuration.client.set("group.id", group).set("auto.offset.reset", "latest");
+        let consumer: BaseConsumer = configuration.create().map_err(transport)?;
+        consumer.subscribe(&[&topic]).map_err(transport)?;
+        Ok(Self { consumer: Arc::new(consumer), _configuration: configuration,
+            topic, partition: options.partition, timeout: options.request_timeout })
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_tx::external_source::SourceWatch for OffsetWatch {
+    async fn sample(&mut self, _: u64) -> Result<u64> {
+        let (consumer, topic, partition, timeout) = (Arc::clone(&self.consumer), self.topic.clone(), self.partition, self.timeout);
+        tokio::task::spawn_blocking(move || {
+            let _event = consumer.poll(Duration::ZERO);
+            let (low, high) = consumer.fetch_watermarks(&topic, partition, timeout).map_err(transport)?;
+            Ok(if high > low { u64::try_from(high).map_err(|cause| error("watermarks", cause))? } else { 0 })
+        }).await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/watermarks", cause.to_string()))?
+    }
+}
 
 #[cfg(test)]
 mod client_tests;

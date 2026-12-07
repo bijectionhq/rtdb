@@ -985,7 +985,7 @@ impl rtdb_query_columnar::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
     fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
-        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
+        rtdb_expr::sql_eq_in_timezone(left, right, &self.timezone, scope)
     }
 }
 

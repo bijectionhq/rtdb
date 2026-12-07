@@ -171,10 +171,12 @@ impl AccessPathSelection<'_> {
             scan.predicates.iter().find_map(|predicate| spatial_ask(scan, predicate)),
         ];
         let asks = &asks;
-        let nominations = indexes.indexes.iter().flat_map(move |index| {
+        // Collected before the loop awaits: closure adaptors held across an await keep the scan's future from being
+        // `Send` for every lifetime (rustc's higher-ranked auto-trait check).
+        let nominations: Vec<_> = indexes.indexes.iter().flat_map(move |index| {
             asks.iter().flatten().filter(move |ask| indexes.supports(index.as_ref(), ask)).map(move |ask| (index, ask))
-        });
-        for (index, ask) in nominations.filter(|_| matches!(iids, IidAdmission::Nominate) && !ranked_here) {
+        }).filter(|_| matches!(iids, IidAdmission::Nominate) && !ranked_here).collect();
+        for (index, ask) in nominations {
             let request = crate::ScanRequest { database: name, scan,
                 candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
                 current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
@@ -185,11 +187,13 @@ impl AccessPathSelection<'_> {
                     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || selection.as_mut().poll(context))
                 }).await?
             };
-            if let Some((mut candidates, scores)) = match selection {
+            // Taken out of the narrowing, which drops here: it borrows the request, which borrows `candidate_iids`.
+            let narrowed = match { selection } {
                 Some(Narrowing::Candidates(iids)) => Some((iids, None)),
                 Some(Narrowing::Ranked(RankedNarrowing::Winners { iids, scores })) => Some((iids, Some(scores))),
                 _ => None,
-            } {
+            };
+            if let Some((mut candidates, scores)) = narrowed {
                 if verifier.pushdowns.is_some() || scan.access.points().is_some() || candidate_iids.is_some() {
                     candidates = match candidates.retain(|iid| {
                         verifier.pushdowns.as_ref().is_none_or(|filters| filters.iid_matches(&scan.columns, iid, verifier.canonical_entity_iids))
