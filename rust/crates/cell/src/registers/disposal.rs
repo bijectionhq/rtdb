@@ -44,18 +44,18 @@ impl Registers {
                     Anomaly::incorrect("rtdb.directory/register-disposal", format!("Invalid database binding: {key}")))?;
                 let bound_pool = Pool::new(bound_pool);
                 self.dispose_name(cell, &bound_pool, db, name).await?;
-                self.shared.named_records().forget_attached_fork(&bound_pool, db).await?;
+                self.control_records().forget_attached_fork(&bound_pool, db).await?;
                 self.forget_disposed_timers(&bound_pool, db).await?;
                 objects.delete(key).await?;
             }
         }
-        let named = self.shared.named_records();
+        let named = self.control_records();
         if let Some(record) = named.named(cell, db).await?
             && let Some(provisioned) = record.value.provisioned
         {
             if named.fork_disposition(&provisioned.pool, db).await?.is_some_and(|record| matches!(record.value,
-                rtdb_store::directory::registers::named::ForkDisposition::Discarding { .. }
-                | rtdb_store::directory::registers::named::ForkDisposition::Discarded { .. }))
+                crate::records::ForkDisposition::Discarding { .. }
+                | crate::records::ForkDisposition::Discarded { .. }))
             {
                 return Ok(());
             }
@@ -102,7 +102,7 @@ impl Registers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::directory::registers::named::NamedRecord;
+    use crate::records::NamedRecord;
     use rtdb_testkit::memory_store::MemoryStore;
     use std::sync::Arc;
 
@@ -125,7 +125,7 @@ mod tests {
         node.index_name(&cell, db, &pool, name).await.unwrap();
         records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
         records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-        node.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+        node.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
         let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
         let timers = node.timers();
         timers.arm(&disposal, "node").await.unwrap();
@@ -156,6 +156,6 @@ mod tests {
         assert!(timers.armed(&other).await.unwrap());
         assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().tag, replacement);
         assert!(records.name(&pool, name).await.unwrap().is_none());
-        assert!(node.shared().named_records().named(&cell, db).await.unwrap().is_none());
+        assert!(node.control_records().named(&cell, db).await.unwrap().is_none());
     }
 }

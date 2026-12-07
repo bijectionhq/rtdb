@@ -100,11 +100,11 @@ impl CellLifecycle {
                 let (source_db, source_cut) = source.map_or((db, decision.expected), |source| (source.database, source.cut));
                 for (child, filter_digest) in children {
                     let refused = |cause| Some(TerminalAnswer::SplitChildRejected { child: *child, cause });
-                    let named = self.registers.shared().named_records().binding(self.cell(), *child).await?;
+                    let named = self.registers.control_records().binding(self.cell(), *child).await?;
                     let Some(reservation) = named.and_then(|named| named.provisioned).filter(|reserved| reserved.is_fork) else {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     };
-                    if reservation.access == rtdb_store::directory::registers::named::TenantAccess::Hidden {
+                    if reservation.access == crate::records::TenantAccess::Hidden {
                         let retry = self.registers.retries().retry(&reservation.pool, &reservation.owner).await?;
                         let Some(retry) = retry.filter(|retry| retry.value.planned == Some(*child) && retry.value.request == reservation.request
                             && retry.value.outcome.is_some() && retry.value.fork.is_some())

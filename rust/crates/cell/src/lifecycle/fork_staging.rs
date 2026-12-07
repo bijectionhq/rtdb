@@ -26,7 +26,7 @@ impl CellLifecycle {
         // Check after publishing Writing. A disposer that closes the reservation before checking for writers
         // either sees this attempt or wins before it can touch storage.
         let admission = async {
-            let disposition = self.registers.shared().named_records().fork_disposition(pool, child).await?;
+            let disposition = self.registers.control_records().fork_disposition(pool, child).await?;
             if disposition.is_some() {
                 return Err(Anomaly::gone("The fork reservation has a disposition"));
             }
@@ -65,7 +65,7 @@ impl CellLifecycle {
             observed = settled;
         }
 
-        let records = self.registers.shared().named_records();
+        let records = self.registers.control_records();
         let disposition = records.fork_disposition(pool, child).await?.map(|state| state.value);
 
         match disposition {

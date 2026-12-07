@@ -1,8 +1,7 @@
 use std::{borrow::Cow, time::Duration};
 
 use rtdb_store::PutOutcome;
-use crate::records::DropRecord;
-use rtdb_store::directory::registers::named::{ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource};
+use crate::records::{DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource};
 use rtdb_store::directory::registers::{suspension::{Resume, Suspension}, terminal::TerminalRecord};
 use {
     rtdb_history::lineage::ForkFilter,
@@ -458,7 +457,7 @@ impl CellLifecycle {
         if !caller.admits(pool) { return Err(LifecycleRefusal::Forbidden); }
         if let Some(outcome) = record.value.outcome { return Ok(Served::Recorded(outcome)); }
 
-        let named = self.registers.shared().named_records().named(&self.cell, child).await?
+        let named = self.registers.control_records().named(&self.cell, child).await?
             .ok_or(LifecycleRefusal::Unavailable)?;
         let belongs = named.value.provisioned.as_ref().is_some_and(|reservation| {
             reservation.is_fork && reservation.owner.same_fork_reservation(id) && reservation.request == fingerprint && reservation.pool == *pool
@@ -499,7 +498,7 @@ impl CellLifecycle {
         let pool = &retry.pool;
         let birth = BirthReservation { database: child, feed_key, owner: id, request: &record.request, pool: pool.clone() };
         self.reserve_birth(birth, ReservedBirth::Fork(ForkSource { parent: *parent, cut: proof.cut })).await?;
-        if self.registers.shared().named_records().fork_disposition(pool, child).await?.is_some_and(|state| {
+        if self.registers.control_records().fork_disposition(pool, child).await?.is_some_and(|state| {
             matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
             return Err(LifecycleRefusal::DiscardSelected);
@@ -555,7 +554,7 @@ impl CellLifecycle {
         if self.answer(&pool, name, None, &acted).await?? != Some(child) { return Err(LifecycleRefusal::Unavailable); }
         let mut scope = acted.require_scope(child)?.clone();
         let birth = self.attached_birth(child, &acted)?;
-        let records = self.registers.shared().named_records();
+        let records = self.registers.control_records();
         let prior = records.fork_disposition(&pool, child).await?.ok_or(LifecycleRefusal::Unavailable)?;
         match prior.value {
             ForkDisposition::Attaching { binding: held } if held == binding => {
@@ -573,7 +572,7 @@ impl CellLifecycle {
     async fn discard_fork(&self, caller: &Caller, id: &RetryId, fingerprint: &str, child: Db, fork: &ForkOrder<'_>) -> ServingResult<Outcome> {
         id.fork_issued_at()?;
         id.fork_nonce().ok_or(LifecycleRefusal::KeyConflict)?;
-        let records = self.registers.shared().named_records();
+        let records = self.registers.control_records();
         if records.named(&self.cell, child).await?.is_none() {
             let parent = self.resolve(caller, fork.parent).await??;
             self.reserve_birth(BirthReservation { database: child, feed_key: fork.feed_key, owner: id,

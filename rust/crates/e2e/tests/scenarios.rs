@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rtdb_store::directory::Db;
 use rtdb_cell::registers::due::{DueKind, DueMarker};
-use rtdb_store::directory::registers::named::SurvivingCut;
+use rtdb_cell::records::SurvivingCut;
 mod support;
 
 use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};

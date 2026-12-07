@@ -14,7 +14,7 @@ use rtdb_store::{PutOutcome, Tag};
 const RETRY_FORMAT: u32 = 4;
 const FORK_WATERMARK_FORMAT: u32 = 1;
 
-pub use rtdb_store::directory::registers::retry::RetryId;
+pub use crate::records::RetryId;
 
 /// `retry/<pool>/v4/<hh>/<principal>/<key>`: one lifecycle request under its retry key. Created (create-only) before the
 /// request acts, after its expiry timer; rewritten once, by CAS, to add the outcome. A retry with the same request

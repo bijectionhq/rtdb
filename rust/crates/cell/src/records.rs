@@ -125,7 +125,7 @@ impl ControlFamily {
         match self {
             Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 1),
-            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 1),
+            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
@@ -271,15 +271,170 @@ pub struct CensusFenceRecord {
     pub as_of_micros: i64,
 }
 
-/// Create-only name/birth binding record (`ControlFamily::NameBinding`).
+/// The identity of one lifecycle retry record: the hex SHA-256 of the authenticated principal,
+/// and the request's retry key in hex. Retry keys are scoped per principal.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryId {
+    pub principal: String,
+    pub key: String,
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl RetryId {
+    pub fn new(principal: &str, key: &[u8]) -> Self {
+        Self { principal: hex_lower(&Sha256::digest(principal.as_bytes())), key: hex_lower(key) }
+    }
+
+    pub fn same_fork_reservation(&self, other: &Self) -> bool {
+        self.principal == other.principal && self.fork_nonce().is_some_and(|nonce| Some(nonce) == other.fork_nonce())
+    }
+
+    pub fn fork_nonce(&self) -> Option<&str> {
+        self.key.get(16..).filter(|nonce| nonce.len() >= 16 && nonce.len() <= 112)
+    }
+
+    fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
+
+    /// The hashed prefix the record and its timer share.
+    pub fn prefix(&self) -> u8 { Sha256::digest(self.id().as_bytes())[0] }
+
+    pub fn record_key(&self, pool: &Pool) -> Result<String> {
+        rtdb_store::register::check_component(pool.as_str())?;
+        rtdb_store::register::check_component(&self.principal)?;
+        rtdb_store::register::check_component(&self.key)?;
+        Ok(format!("retry/{pool}/v4/{:02x}/{}/{}", self.prefix(), self.principal, self.key))
+    }
+
+    pub fn fork_issued_at(&self) -> Result<rtdb_store::directory::Millis> {
+        self.key.get(..16).and_then(|prefix| i64::from_str_radix(prefix, 16).ok())
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-retry-time", "A fork retry key begins with a Unix millisecond timestamp"))
+    }
+}
+
+/// Birth name, reservation, and declared-loss lineage (`ControlFamily::NameBinding`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NameBindingRecord {
-    pub name: DatabaseName,
-    pub pool: Pool,
+pub struct NamedRecord {
+    pub name: String,
     pub feed_key: Vec<u8>,
+    /// The declared loss of this database, recorded before the seal that decides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<Db>,
+    pub loss: Option<LossRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provisioned: Option<Provisioned>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_source: Option<ForkSource>,
+    /// For a loss successor, the lost database whose `loss` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub succeeds: Option<Db>,
+}
+
+impl NamedRecord {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            feed_key: Vec::new(),
+            loss: None,
+            provisioned: None,
+            fork_source: None,
+            succeeds: None,
+        }
+    }
+}
+
+/// A caller-reserved database and the decision that owns its birth.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Provisioned {
+    pub owner: RetryId,
+    pub request: String,
+    pub pool: Pool,
+    pub access: TenantAccess,
+    pub is_fork: bool,
+}
+
+/// A reserved fork's first attachment in the pool named in its reservation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForkName {
+    pub name: String,
+    pub principals: BTreeSet<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkSource {
+    pub parent: Db,
+    pub cut: rtdb_store::directory::registers::terminal::TerminalCut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkDiscard {
+    pub reservation: [u8; 32],
+    pub decision: [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DiscardedBirth {
+    Sealed(Vec<u8>),
+    EndedBeforeSeal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForkDiscardFence {
+    Unborn(Vec<u8>),
+    Born { head_version: u64, position: u64, unreadable_by_micros: i64, birth: DiscardedBirth },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ForkDisposition {
+    Attaching { binding: ForkName },
+    Attached { binding: ForkName, writer_epoch: u64 },
+    Discarding { order: ForkDiscard, fence: Option<ForkDiscardFence> },
+    Discarded { order: ForkDiscard, fence: ForkDiscardFence },
+}
+
+/// A declared loss: the successor that continues the history, and the prefix shared with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LossRecord {
+    pub successor: Db,
+    pub surviving: SurvivingCut,
+    pub stage: LossStage,
+}
+
+/// Whether the `End{successor, lost}` that decides a [`LossRecord`] is known to be sealed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LossStage {
+    Pending,
+    Decided,
+}
+
+/// The highest commit position a lost database and its successor share, and the system time of its last batch at or below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurvivingCut {
+    pub position: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_micros: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TenantAccess {
+    Hidden,
+    Granted { principals: BTreeSet<String> },
+}
+
+impl TenantAccess {
+    pub fn admits(&self, principal: Option<&str>) -> bool {
+        matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
+    }
 }
 
 /// Maximum byte length of the opaque caller label on a database drop.
@@ -302,7 +457,7 @@ pub struct DropRecord {
 pub struct DropOrigin {
     #[serde(deserialize_with = "drop_caller_label")]
     pub caller_label: Vec<u8>,
-    pub retry: Option<rtdb_store::directory::registers::retry::RetryId>,
+    pub retry: Option<RetryId>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     pub scope_epoch: Option<u64>,
 }
@@ -710,7 +865,8 @@ impl ControlRecords {
 
     pub fn routes(&self) -> Register<RouteRecord> { self.store.family(ControlFamily::Route.declaration()) }
     pub fn names(&self) -> Register<NameRecord> { self.store.family(ControlFamily::Name.declaration()) }
-    pub fn name_bindings(&self) -> Register<NameBindingRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
+    pub fn name_bindings(&self) -> Register<NamedRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
+    pub fn fork_dispositions(&self) -> Register<ForkDisposition> { self.store.family(ControlFamily::ForkDisposition.declaration()) }
     pub fn drops(&self) -> Register<DropRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
     pub fn quarantine_evidence(&self) -> Register<QuarantineEvidenceRecord> { self.store.family(ControlFamily::QuarantineEvidence.declaration()) }
@@ -784,6 +940,108 @@ impl ControlRecords {
 
     pub async fn forget_parked_seal(&self, cell: &Cell, db: Db) -> Result<()> {
         self.store.delete(&self.parked_seal_key(cell, db)?).await
+    }
+
+    pub fn named_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
+        ControlFamily::NameBinding.key(cell.as_str(), &[&db.to_string()])
+    }
+
+    /// The birth record before applying any fork attachment.
+    pub async fn named(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<NamedRecord>>> {
+        self.name_bindings().read(&self.named_key(cell, db)?).await
+    }
+
+    pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<NamedRecord>> {
+        let Some(mut named) = self.named(cell, db).await?.map(|named| named.value) else {
+            return Ok(None);
+        };
+        if let Some(reservation) = named.provisioned.as_mut()
+            && reservation.is_fork
+            && reservation.access == TenantAccess::Hidden
+            && let Some(disposition) = self.fork_disposition(&reservation.pool, db).await?
+        {
+            match disposition.value {
+                ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. } => {
+                    named.name = binding.name;
+                    reservation.access = TenantAccess::Granted { principals: binding.principals };
+                }
+                ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {}
+            }
+        }
+        Ok(Some(named))
+    }
+
+    pub fn fork_disposition_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
+        ControlFamily::ForkDisposition.key(pool.as_str(), &[&db.to_string()])
+    }
+
+    pub async fn fork_disposition(&self, pool: &Pool, db: Db) -> Result<Option<Tagged<ForkDisposition>>> {
+        self.fork_dispositions().read(&self.fork_disposition_key(pool, db)?).await
+    }
+
+    pub async fn put_fork_disposition(
+        &self,
+        pool: &Pool,
+        db: Db,
+        prior: Option<&Tag>,
+        disposition: &ForkDisposition,
+    ) -> Result<PutOutcome> {
+        self.fork_dispositions().cas(&self.fork_disposition_key(pool, db)?, prior, disposition).await
+    }
+
+    pub async fn admits(&self, cell: &Cell, db: Db, principal: Option<&str>) -> Result<bool> {
+        Ok(self
+            .binding(cell, db)
+            .await?
+            .and_then(|named| named.provisioned)
+            .is_none_or(|provisioned| provisioned.access.admits(principal)))
+    }
+
+    pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<PutOutcome> {
+        self.put_named(cell, db, None, record).await
+    }
+
+    /// Replaces a birth record to record or resolve a declared loss.
+    pub async fn replace_named(&self, cell: &Cell, db: Db, observed: &Tag, record: &NamedRecord) -> Result<PutOutcome> {
+        self.put_named(cell, db, Some(observed), record).await
+    }
+
+    async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<PutOutcome> {
+        rtdb_store::register::check_component(&record.name)?;
+        let key = self.named_key(cell, db)?;
+        let mut record = record.clone();
+        if record.feed_key.is_empty() {
+            record.feed_key = db.0.as_bytes().to_vec();
+        }
+        if record.feed_key.len() > rtdb_log::feed_key::MAX_FEED_KEY {
+            return Err(Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
+        }
+        if let Some(expected) = observed {
+            let Some(current) = self.named(cell, db).await? else { return Ok(PutOutcome::Conflict) };
+            if &current.tag != expected {
+                return Ok(PutOutcome::Conflict);
+            }
+            if current.value.feed_key != record.feed_key {
+                return Err(Anomaly::incorrect("rtdb.multi/feed-key", "The birth feed key is immutable"));
+            }
+        }
+        self.name_bindings().cas(&key, observed, &record).await
+    }
+
+    pub async fn forget_attached_fork(&self, pool: &Pool, db: Db) -> Result<()> {
+        if let Some(record) = self.fork_disposition(pool, db).await?
+            && matches!(record.value, ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. })
+        {
+            self.fork_dispositions()
+                .delete_tagged(&self.fork_disposition_key(pool, db)?, &record.tag)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Deletes the birth record once the database has been disposed of.
+    pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&self.named_key(cell, db)?).await
     }
 
     pub fn route_key_str(&self, cell: &Cell, name: &str) -> Result<RegisterKey> {
@@ -1669,5 +1927,51 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(records.parked_seal(&cell, db1).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let cell = Cell::new("c");
+        let pool = Pool::new("p");
+        let db1 = Db(Uuid::from_u128(1));
+        let db2 = Db(Uuid::from_u128(2));
+
+        records.create_named(&cell, db1, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
+        assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other")).await.unwrap(), PutOutcome::Conflict);
+        let mut observed = records.named(&cell, db1).await.unwrap().unwrap();
+        assert_eq!(observed.value.feed_key, db1.0.as_bytes());
+        let mut bad_fk = observed.value.clone();
+        bad_fk.feed_key = vec![3];
+        assert_eq!(records.replace_named(&cell, db1, &observed.tag, &bad_fk).await.unwrap_err().code, "rtdb.multi/feed-key");
+
+        let loss = LossRecord {
+            successor: db2,
+            surviving: SurvivingCut { position: 7, time_micros: Some(70) },
+            stage: LossStage::Decided,
+        };
+        observed.value.loss = Some(loss);
+        records.replace_named(&cell, db1, &observed.tag, &observed.value).await.unwrap().applied().unwrap();
+        assert_eq!(records.named(&cell, db1).await.unwrap().unwrap().value, observed.value);
+
+        // Old NamedRecord envelope formats (3, 5, 6) and unknown ForkDisposition format (2) are refused.
+        for (ver, id) in [(3, 10u128), (5, 11), (6, 12)] {
+            let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
+            let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
+            records.store().put_if(key.as_str(), raw.as_bytes(), rtdb_store::Condition::Absent).await.unwrap();
+            assert_eq!(records.named(&cell, Db(Uuid::from_u128(id))).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        }
+        let disp_key = records.fork_disposition_key(&pool, db2).unwrap();
+        records.store().put_if(disp_key.as_str(), br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        assert_eq!(records.fork_disposition(&pool, db2).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+
+        // TenantAccess representation round-trip.
+        let wire = r#"{"state":"granted","principals":["ada"]}"#;
+        let access = serde_json::from_str::<TenantAccess>(wire).unwrap();
+        assert!(access.admits(Some("ada")));
+        assert!(!access.admits(Some("bea")));
+        assert!(!access.admits(None));
+        assert_eq!(serde_json::to_string(&access).unwrap(), wire);
+        assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
     }
 }

@@ -167,7 +167,7 @@ impl HeadAccess {
         &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         let db = Db(database);
-        let named = self.registers.shared().named_records().binding(&self.cell, db).await?;
+        let named = self.registers.control_records().binding(&self.cell, db).await?;
         if let Some(provisioned) = named.as_ref().and_then(|named| named.provisioned.as_ref()) {
             if matches!(provisioned.access, TenantAccess::Hidden) {
                 return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
@@ -319,7 +319,7 @@ impl HeadAccess {
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
-        let named = self.registers.shared().named_records().named(&self.cell, Db(database)).await?;
+        let named = self.registers.control_records().named(&self.cell, Db(database)).await?;
         Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
     }
 
@@ -328,7 +328,7 @@ impl HeadAccess {
     /// `source_pool`'s name register or head register records a move of `database` out of `source_pool`.
     pub async fn moved_from(&self, source_pool: &str, database: Uuid) -> Result<Option<(Vec<u8>, String)>> {
         let db = Db(database);
-        let Some(named) = self.registers.shared().named_records().binding(&self.cell, db).await? else {
+        let Some(named) = self.registers.control_records().binding(&self.cell, db).await? else {
             return Ok(None);
         };
         if named.provisioned.as_ref().is_some_and(|provisioned| matches!(provisioned.access, TenantAccess::Hidden)) {

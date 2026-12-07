@@ -161,7 +161,7 @@ impl CellLifecycle {
 
     /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
     pub async fn end_unbound(&self, db: Db, name: Option<&str>) -> Result<Outcome> {
-        if let Some(record) = self.registers.shared().named_records().named(self.cell(), db).await?
+        if let Some(record) = self.registers.control_records().named(self.cell(), db).await?
             && record.value.fork_source.is_some()
         {
             let order = super::fork_discard_order(self.cell(), db, &record.value)?;
@@ -174,9 +174,9 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let provisioned_name = if name.is_none() {
-            self.registers.shared().named_records().binding(self.cell(), db).await?
+            self.registers.control_records().binding(self.cell(), db).await?
                 .filter(|named| named.provisioned.as_ref().is_some_and(|provisioned| {
-                    matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Granted { .. })
+                    matches!(provisioned.access, crate::records::TenantAccess::Granted { .. })
                 }))
                 .map(|named| named.name)
         } else {

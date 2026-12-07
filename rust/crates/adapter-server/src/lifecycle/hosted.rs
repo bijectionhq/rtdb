@@ -213,7 +213,7 @@ impl WireReplies<'_> {
                 })
             }
             Outcome::ForkDiscarded { child, cell, pool, feed_key, order, fence } => {
-                use rtdb_store::directory::registers::named::{DiscardedBirth, ForkDiscardFence};
+                use rtdb_cell::records::{DiscardedBirth, ForkDiscardFence};
                 use proto::{discarded_fork_head::Birth, fork_discarded::Fence};
                 let fence = match fence {
                     ForkDiscardFence::Unborn(receipt) => Fence::RetiredUnborn(Bytes::copy_from_slice(receipt)),

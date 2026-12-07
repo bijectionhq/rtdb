@@ -281,7 +281,7 @@ async fn ending(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision:
         TerminalCause::Split { children, .. } => {
             let mut successors = Vec::with_capacity(children.len());
             for (child, filter_digest) in children {
-                let named = registers.shared().named_records().named(cell, *child).await?.ok_or_else(undecided)?;
+                let named = registers.control_records().named(cell, *child).await?.ok_or_else(undecided)?;
                 let reservation = named.value.provisioned.filter(|reservation| reservation.is_fork).ok_or_else(undecided)?;
                 let pool = PoolId::new(reservation.pool.as_str()).ok_or_else(undecided)?;
                 let successor = DbRef { cell: log.db.cell.clone(), pool, db: DbId(child.0.as_u128()) };
@@ -544,9 +544,8 @@ mod tests {
     #[tokio::test]
     async fn a_split_at_a_fence_only_cut_replays_the_verified_fence_and_requires_a_later_drop_for_disposal() {
         use rtdb_log::restorable_floor::RestorableFloor;
-        use rtdb_store::directory::{Pool, registers::{named::{NamedRecord, Provisioned}}};
-        use crate::registers::retry::RetryId;
-        use rtdb_store::directory::registers::named::TenantAccess;
+        use rtdb_store::directory::Pool;
+        use crate::records::{NamedRecord, Provisioned, RetryId, TenantAccess};
 
         let (x, parked) = fence_only_park().await;
         let checkpoint = parked.value.checkpoint().unwrap();
@@ -570,7 +569,7 @@ mod tests {
             }),
             ..NamedRecord::new(child.to_string())
         };
-        x.registers.shared().named_records().create_named(&x.cell, child, &named).await.unwrap();
+        x.registers.control_records().create_named(&x.cell, child, &named).await.unwrap();
 
         let floor_at_seal = RestorableFloor::from_head(&parked).unwrap();
         assert_eq!(x.ask(decision.clone(), TerminalMode::Order).await, TerminalReply::Sealed(decision.clone()));

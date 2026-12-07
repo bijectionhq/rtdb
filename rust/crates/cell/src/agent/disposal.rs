@@ -143,8 +143,8 @@ pub(super) async fn collect_drop_record(
 ) -> Result<Option<Millis>> {
     let drops = registers.control_records();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
-    if registers.shared().named_records().fork_disposition(pool, db).await?.is_some_and(|state| {
-        matches!(state.value, rtdb_store::directory::registers::named::ForkDisposition::Discarding { fence: None, .. })
+    if registers.control_records().fork_disposition(pool, db).await?.is_some_and(|state| {
+        matches!(state.value, crate::records::ForkDisposition::Discarding { fence: None, .. })
     }) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }

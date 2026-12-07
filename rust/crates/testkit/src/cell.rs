@@ -16,7 +16,7 @@ use crate::wall_millis;
 use rtdb_cell::registers::due::{DueKind, DueMarker};
 #[cfg(test)]
 use rtdb_cell::records::{MemberRecord, MemberRole};
-use rtdb_store::directory::registers::named::SurvivingCut;
+use rtdb_cell::records::SurvivingCut;
 #[cfg(test)]
 use rtdb_cell::records::NameRecord;
 #[cfg(test)]

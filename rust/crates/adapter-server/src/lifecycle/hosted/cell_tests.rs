@@ -18,7 +18,7 @@ use rtdb_store::{ObjectStore, PutOutcome};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_testkit::wall_millis;
 use rtdb_cell::registers::retry::{RetryId, RetryRecord};
-use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
+use rtdb_cell::records::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_cell::records::NameRecord;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
@@ -225,7 +225,7 @@ impl Acts for ObserveCreate {
         Box::pin(async move {
             if let Act::CreateReserved { name, db, .. } = act {
                 let cell = Cell::new("c");
-                let record = self.registers.shared().named_records().named(&cell, *db).await?.unwrap().value;
+                let record = self.registers.control_records().named(&cell, *db).await?.unwrap().value;
                 let access = record.provisioned.unwrap().access;
                 assert!(access.admits(Some("alice")));
                 assert!(!access.admits(Some("tenant")));
@@ -291,7 +291,7 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     let resolved = edge.resolve(&request.name).await.unwrap();
     assert_eq!(resolved.db, db_of(&created.database_id));
-    let record = registers.shared().named_records().named(&cell, resolved.db).await.unwrap().unwrap().value.provisioned.unwrap();
+    let record = registers.control_records().named(&cell, resolved.db).await.unwrap().unwrap().value.provisioned.unwrap();
     assert_eq!(record.history, db_of(&created.database_id).0);
     assert!(record.access.admits(Some("alice")));
     assert!(!record.access.admits(Some("tenant")));
@@ -460,7 +460,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     assert_scope(&created.scope, orders, head(&local.node.log, orders).await.version.0);
     let fork = exact_fork(&local.node, "orders", orders, 2).await;
     assert_eq!(registers.control_records().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
-    assert_eq!(registers.shared().named_records().named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
+    assert_eq!(registers.control_records().named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
     assert_eq!(registers.control_records().read_route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.pool, pool("p"));
 
     let forked = backend.fork(fork.clone()).await.expect("fork");
@@ -995,7 +995,7 @@ async fn discard_settles_one_born_and_one_unborn_reservation_and_excludes_attach
 #[tokio::test]
 async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() {
     use rtdb_cell::registers::retry::ForkRetry;
-    use rtdb_store::directory::registers::named::{Provisioned, TenantAccess};
+    use rtdb_cell::records::{Provisioned, TenantAccess};
 
     let registers = registers();
     let (api, local) = local(&registers);
@@ -1023,7 +1023,7 @@ async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() 
         provisioned: Some(Provisioned { owner: id, request, pool, access: TenantAccess::Hidden, is_fork: true }),
         ..NamedRecord::new(child.to_string())
     };
-    assert!(matches!(registers.shared().named_records().create_named(&Cell::new("c"), child, &named).await.unwrap(),
+    assert!(matches!(registers.control_records().create_named(&Cell::new("c"), child, &named).await.unwrap(),
         PutOutcome::Applied(_)));
 
     local.fail_after_acting.store(1, Ordering::SeqCst);
@@ -1102,17 +1102,17 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
     let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
         rtdb_testkit::wall());
     assert!(edge.resolve("copy").await.is_err());
-    assert!(!registers.shared().named_records().admits(&cell, child, Some("alice")).await.unwrap());
-    let birth = registers.shared().named_records().named(&cell, child).await.unwrap().unwrap();
+    assert!(!registers.control_records().admits(&cell, child, Some("alice")).await.unwrap());
+    let birth = registers.control_records().named(&cell, child).await.unwrap().unwrap();
 
     let attach = attach(&fork, "copy");
     assert!(api.bind("bob").attach(attach.clone()).await.is_err());
     let attached = backend.attach(attach.clone()).await.unwrap();
     assert_eq!(attached.scope, receipt.scope);
     assert_eq!(edge.resolve("copy").await.unwrap().db, child);
-    assert!(registers.shared().named_records().admits(&cell, child, Some("alice")).await.unwrap());
-    assert!(!registers.shared().named_records().admits(&cell, child, Some("bob")).await.unwrap());
-    assert_eq!(registers.shared().named_records().named(&cell, child).await.unwrap(), Some(birth));
+    assert!(registers.control_records().admits(&cell, child, Some("alice")).await.unwrap());
+    assert!(!registers.control_records().admits(&cell, child, Some("bob")).await.unwrap());
+    assert_eq!(registers.control_records().named(&cell, child).await.unwrap(), Some(birth));
     assert_eq!(backend.attach(attach).await, Ok(attached));
 }
 
@@ -1193,7 +1193,7 @@ async fn retry_records_expire_by_their_timer() {
 /// A database named `n` in pool `p`, bound to `db`, as the registers resolve an adapter id.
 async fn bound(registers: &Registers, db: Db) {
     registers.control_records().claim_route(&Cell::new("c"), "n", &pool("p")).await.unwrap();
-    registers.shared().named_records().create_named(&Cell::new("c"), db, &NamedRecord::new("n")).await.unwrap();
+    registers.control_records().create_named(&Cell::new("c"), db, &NamedRecord::new("n")).await.unwrap();
     registers.control_records().put_name(&pool("p"), "n", None, &NameRecord::bound(db)).await.unwrap();
 }
 
@@ -1255,7 +1255,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
     registers.control_records().claim_route(&cell, "l", &pool("p")).await.unwrap();
     registers.control_records().put_name(&pool("p"), "l", None, &NameRecord::bound(successor)).await.unwrap();
     let loss = LossRecord { successor, surviving, stage: LossStage::Decided };
-    registers.shared().named_records().create_named(&cell, lost, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
+    registers.control_records().create_named(&cell, lost, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
     let lost_to = Err(Reason::Gone(Gone {
         current_scope: None,
         cause: GoneCause::Lost.into(),
@@ -1292,7 +1292,7 @@ async fn a_lost_create_reply_never_resolves_the_reserved_id_after_a_rebind() {
         Err(gone_with(GoneCause::Rebound, None, Some(db_of(&rebound.database_id)))));
     let stray = Db(uuid::Uuid::from_u128(42));
     rtdb_cell::control::name_database(&registers, &cell, &pool("p"), stray, "orders").await.unwrap();
-    assert!(registers.shared().named_records().named(&cell, stray).await.unwrap().is_none());
+    assert!(registers.control_records().named(&cell, stray).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -1301,7 +1301,7 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
     let db = db_of(&created.database_id);
-    assert_eq!(registers.shared().named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "orders");
+    assert_eq!(registers.control_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "orders");
     // Dropped outside the API: the hint stays.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
     let restore = scoped_restore(db, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, 0, 2);
@@ -1363,7 +1363,7 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
 
     let crashed = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     assert_eq!(crashed.code, "rtdb.multi/peer-io", "the seal ran, and its answer was lost");
-    let pending = registers.shared().named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded before the seal");
+    let pending = registers.control_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded before the seal");
     assert_eq!((pending.stage, pending.surviving), (LossStage::Pending, ROOT_CUT));
     assert!(matches!(head(&local.node.log, db).await.value, Head::End { cause: EndCause::Lost { .. }, .. }), "sealed");
     assert_eq!(api.bind("a").drop_database(drop_request(db, 11)).await, lost_to(db, pending.successor), "a pending loss the name reached is LOST");
@@ -1372,9 +1372,9 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
     let retried = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
     assert_eq!(retried.0, rtdb_cell::decide::Outcome::Created { db: pending.successor }, "the same successor, not another");
     assert_scope(&retried.1.as_ref().map(super::scope_proto), pending.successor, head(&local.node.log, pending.successor).await.version.0);
-    let decided = registers.shared().named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
+    let decided = registers.control_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
     assert_eq!(decided, LossRecord { stage: LossStage::Decided, ..pending });
-    assert_eq!(registers.shared().named_records().named(&cell, pending.successor).await.unwrap().unwrap().value.succeeds, Some(db));
+    assert_eq!(registers.control_records().named(&cell, pending.successor).await.unwrap().unwrap().value.succeeds, Some(db));
     assert_eq!(api.bind("a").drop_database(drop_request(db, 12)).await, lost_to(db, pending.successor), "the same answer once decided");
 }
 
@@ -1386,14 +1386,14 @@ async fn a_loss_retried_after_a_crash_before_its_seal_resumes_the_same_successor
     let claim = awake_then_silenced(&shared, &x, db, true).await;
 
     declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
-    let pending = registers.shared().named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded");
+    let pending = registers.control_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded");
     assert!(matches!(head(&local.node.log, db).await.value, Head::Hot { .. }), "nothing sealed");
 
     local.fault(SealFault::None);
     let retried = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
     assert_eq!(retried.0, rtdb_cell::decide::Outcome::Created { db: pending.successor });
     assert_eq!(*storage.successors.lock(), vec![pending.successor], "one D′, prepared once");
-    assert_eq!(registers.shared().named_records().named(&cell, db).await.unwrap().unwrap().value.loss,
+    assert_eq!(registers.control_records().named(&cell, db).await.unwrap().unwrap().value.loss,
         Some(LossRecord { stage: LossStage::Decided, ..pending }), "the same birth cut");
 }
 
@@ -1403,8 +1403,8 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
     let cell = Cell::new("c");
     let successors = storage.successors.lock().clone();
     let [successor] = successors.as_slice() else { panic!("one D′ was made: {successors:?}") };
-    assert_eq!(registers.shared().named_records().named(&cell, db).await.unwrap().unwrap().value.loss, None, "the pending loss is forgotten");
-    assert!(registers.shared().named_records().named(&cell, *successor).await.unwrap().is_none(), "D′'s named/ record is gone");
+    assert_eq!(registers.control_records().named(&cell, db).await.unwrap().unwrap().value.loss, None, "the pending loss is forgotten");
+    assert!(registers.control_records().named(&cell, *successor).await.unwrap().is_none(), "D′'s named/ record is gone");
     assert!(matches!(head(&local.node.log, *successor).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()), "D′ ended by a drop");
     let mut kinds: Vec<String> = registers.timers().markers_of(&pool("p"), &successor.to_string()).await.unwrap()
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
@@ -1815,7 +1815,7 @@ async fn an_admin_create_then_delete_round_trips_the_deployment_under_its_reques
     assert_eq!((database.0, epoch.0), (LEDGER, 2));
     assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     assert_eq!(registers.control_records().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db));
-    assert_eq!(registers.shared().named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "ledger");
+    assert_eq!(registers.control_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "ledger");
 
     let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
         panic!("expected the deployment dropped");
@@ -1885,7 +1885,7 @@ async fn an_admin_create_of_a_live_id_whose_named_hint_is_gone_is_refused() {
     let registers = registers();
     let (api, local) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
-    registers.shared().named_records().forget_named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap();
+    registers.control_records().forget_named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap();
     expire_retry_timers(&api, &local, &registers, wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
     assert!(registers.control_records().name(&pool("p"), "other").await.unwrap().is_none(), "no second name binds the live database");
@@ -1932,8 +1932,8 @@ async fn a_drop_by_id_from_another_pool_is_refused_even_when_the_hint_points_int
     let mine = db_of(&[7; 16]);
     registers.control_records().claim_route(&cell, "mine", &pool("q")).await.unwrap();
     registers.control_records().put_name(&pool("q"), "mine", None, &NameRecord::bound(mine)).await.unwrap();
-    let observed = registers.shared().named_records().named(&cell, ledger).await.unwrap().unwrap();
-    registers.shared().named_records().replace_named(&cell, ledger, &observed.tag, &NamedRecord::new("mine")).await.unwrap();
+    let observed = registers.control_records().named(&cell, ledger).await.unwrap().unwrap();
+    registers.control_records().replace_named(&cell, ledger, &observed.tag, &NamedRecord::new("mine")).await.unwrap();
 
     let refused = api.bind_for(Caller::Pool(pool("q")), "mallory").drop_database(drop_request(ledger, 1)).await;
     assert!(matches!(refused, Err(Reason::Gone(_))), "{refused:?}");

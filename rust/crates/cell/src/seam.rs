@@ -14,7 +14,7 @@ use rtdb_format::log_record::restore::RestoreScopeChange;
 use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
 use rtdb_store::directory::{Db, Millis};
 use crate::registers::due::DueKind;
-use rtdb_store::directory::registers::named::SurvivingCut;
+use crate::records::SurvivingCut;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};

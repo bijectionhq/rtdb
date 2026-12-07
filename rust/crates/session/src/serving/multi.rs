@@ -34,11 +34,11 @@ use crate::{Adapter, QueryHead, QueryView, ServingScope, cut::{self, QuerySource
 #[derive(Clone, Debug)]
 pub enum AttachmentAccess {
     Open,
-    Granted(rtdb_store::directory::registers::named::TenantAccess),
+    Granted(rtdb_cell::records::TenantAccess),
 }
 
 impl AttachmentAccess {
-    pub fn from_option(access: Option<rtdb_store::directory::registers::named::TenantAccess>) -> Self {
+    pub fn from_option(access: Option<rtdb_cell::records::TenantAccess>) -> Self {
         match access {
             None => Self::Open,
             Some(access) => Self::Granted(access),
@@ -252,7 +252,7 @@ impl Attachment {
         self
     }
 
-    pub fn with_tenant_access(mut self, access: Option<rtdb_store::directory::registers::named::TenantAccess>) -> Self {
+    pub fn with_tenant_access(mut self, access: Option<rtdb_cell::records::TenantAccess>) -> Self {
         self.access = AccessRegister::new(AttachmentAccess::from_option(access));
         self
     }

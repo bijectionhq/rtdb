@@ -108,9 +108,9 @@ impl CellLifecycle {
             Ok::<_, Anomaly>(ForkSelection { filter, position: cut.position, time_micros })
         }).transpose()?;
         let _child_turn = self.hold_turn(child).await;
-        if self.registers.shared().named_records().fork_disposition(&self.options.pool, child).await?.is_some_and(|state| {
-            matches!(state.value, rtdb_store::directory::registers::named::ForkDisposition::Discarding { .. }
-                | rtdb_store::directory::registers::named::ForkDisposition::Discarded { .. })
+        if self.registers.control_records().fork_disposition(&self.options.pool, child).await?.is_some_and(|state| {
+            matches!(state.value, crate::records::ForkDisposition::Discarding { .. }
+                | crate::records::ForkDisposition::Discarded { .. })
         }) {
             return Err(Anomaly::gone("Discard owns the reserved fork"));
         }

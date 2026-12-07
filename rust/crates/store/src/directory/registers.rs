@@ -11,16 +11,12 @@ use crate::{Condition, PutOutcome, Tag};
 
 
 pub mod fork_staging;
-pub mod named;
 pub mod terminal;
 pub mod suspension;
 pub mod quarantine;
-pub mod retry;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
-#[cfg(test)]
-const PROVISIONING_FORMAT: u32 = 2;
 const SEAL_REGISTER_FORMAT: u32 = 2;
 
 /// A database id: one history, never reused. The RTDB id `rtdb_log::log_address::db_ref` addresses Logkeeper by, as text in keys.
@@ -121,10 +117,6 @@ impl Registers {
 
     pub fn objects(&self) -> &RegisterObjects { &self.store }
 
-    pub fn named_records(&self) -> named::NamedRegisters<'_> {
-        named::NamedRegisters { store: &self.store }
-    }
-
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
         terminal::TerminalRegisters { store: &self.store }
     }
@@ -140,12 +132,6 @@ impl Registers {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_register_from_before_reserved_provisioning_is_refused() {
-        let bytes = br#"{"format":1,"value":{"name":"orders"}}"#;
-        assert_eq!(super::decode_at::<super::named::NamedRecord>(super::PROVISIONING_FORMAT, bytes).unwrap_err().code, "rtdb.directory/format-unsupported");
-    }
-
     use super::*;
     use crate::directory::test_store::MemoryStore;
 

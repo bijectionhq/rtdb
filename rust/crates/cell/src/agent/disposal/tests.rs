@@ -3,8 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
-use crate::records::ParkedSeal;
-use rtdb_store::directory::registers::{named::{ForkDisposition, ForkName, NamedRecord}, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal};
+use rtdb_store::directory::registers::{quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
@@ -58,7 +58,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     cell_fixture.create(db.0).await;
     lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();
     registers.control_records().claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
-    shared.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    let named_key = registers.control_records().named_key(&cell, db).unwrap().into_string();
+    registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1) }).await.unwrap();
     let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
@@ -70,7 +71,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     for location in [&former, &pool] {
         registers.index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
-        shared.named_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
+        registers.control_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
             binding: ForkName { name: name.into(), principals: BTreeSet::from(["user".into()]) }, writer_epoch: 1,
         }).await.unwrap();
         let marker = DueMarker::of_db(location.clone(), 50, DueKind::Sweep, db);
@@ -115,6 +116,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(before.contains(&current_route) && !after.contains(&current_route));
     assert!(before.contains(&drop_key) && !after.contains(&drop_key));
     assert!(before.contains(&parked_seal_key) && !after.contains(&parked_seal_key));
+    assert!(before.contains(&named_key) && !after.contains(&named_key));
 
     let db = db.to_string();
     let catalog = include_str!("../../registers.rs").lines()

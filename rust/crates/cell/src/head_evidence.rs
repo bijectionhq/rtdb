@@ -4,8 +4,7 @@ use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, Ro
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;
-use rtdb_store::directory::registers::named::{LossStage, NamedRecord, TenantAccess};
-use crate::records::ParkedSeal;
+use crate::records::{LossStage, NamedRecord, ParkedSeal, TenantAccess};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
@@ -200,7 +199,7 @@ pub(crate) async fn binding_for(
     registers: &Registers, cell: &Cell, db: Db, admits: impl FnOnce(&TenantAccess) -> bool,
     may_read: impl FnOnce(&str) -> bool,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
-    let Some(named) = registers.shared().named_records().binding(cell, db).await? else {
+    let Some(named) = registers.control_records().binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
     if let Some(provisioned) = &named.provisioned {
@@ -315,7 +314,8 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::directory::{Pool, registers::named::{LossRecord, SurvivingCut}};
+    use rtdb_store::directory::Pool;
+    use crate::records::{LossRecord, SurvivingCut};
 
     #[test]
     fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {

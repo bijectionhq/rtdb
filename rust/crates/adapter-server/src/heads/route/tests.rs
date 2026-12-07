@@ -15,7 +15,7 @@ use crate::protocol::seal_evidence::decode;
 use rtdb_log::writer_seal::VerifiedSeal;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_store::directory::registers::{named::NamedRecord};
+use rtdb_cell::records::NamedRecord;
 use rtdb_cell::records::NameRecord;
 use rtdb_cell::PoolLogs;
 use rtdb_store::directory::{Cell, Db, Pool};
@@ -292,7 +292,7 @@ impl Fixture {
 
     async fn bind(&self, name: &str, n: u128) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
-        self.registers.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+        self.registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
         self.registers.control_records().put_route(&cell, name, None, &pool).await.unwrap();
         self.registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         db
@@ -1615,7 +1615,7 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
     use proto::restorable_floor::Evidence;
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
     use rtdb_log::{sealed_frame::SealedBirth, seat::Seat};
-    use rtdb_store::directory::registers::named::{LossRecord, LossStage, SurvivingCut};
+    use rtdb_cell::records::{LossRecord, LossStage, SurvivingCut};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     let fixture = Fixture::new();
@@ -1637,7 +1637,7 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let cold = successor_log.adopt_fork(Bytes::from_static(b"successor catalog"),
         RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) }).await.unwrap();
 
-    let names = fixture.registers.shared().named_records();
+    let names = fixture.registers.control_records();
     let observed = names.named(&cell, lost).await.unwrap().unwrap();
     let surviving = SurvivingCut { position: 1, time_micros: Some(5) };
     let record = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..observed.value };
@@ -2126,7 +2126,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let cell = Cell::new("cell");
     let source_pool = Pool::new("pool");
     let dest_pool = Pool::new("dest");
-    fixture.registers.shared().named_records().create_named(&cell, born_in_dest, &NamedRecord::new("born-dest")).await.unwrap();
+    fixture.registers.control_records().create_named(&cell, born_in_dest, &NamedRecord::new("born-dest")).await.unwrap();
     fixture.registers.control_records().put_route(&cell, "born-dest", None, &dest_pool).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
 

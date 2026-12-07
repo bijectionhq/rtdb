@@ -59,8 +59,8 @@ impl rtdb_log::scoped_head::FeedKeyLookup for LogRegisters {
     fn feed_key<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
         Box::pin(async move {
             let id = rtdb_log::log_address::database(db);
-            let registers = rtdb_store::directory::Registers::on(self.objects.clone());
-            let birth = registers.named_records().named(&rtdb_store::directory::Cell::new(db.cell.as_str()), rtdb_store::directory::Db(id))
+            let records = crate::records::ControlRecords::new(Arc::clone(self.objects.store()));
+            let birth = records.named(&rtdb_store::directory::Cell::new(db.cell.as_str()), rtdb_store::directory::Db(id))
                 .await.map_err(register_error)?;
             Ok(birth.map_or_else(|| id.as_bytes().to_vec(), |record| record.value.feed_key))
         })

@@ -28,15 +28,13 @@ use rtdb_cell::{
     head_access::{HeadAccess, SealedChangesReader},
     records::NameRecord,
     registers::Registers,
+    records::NamedRecord,
 };
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW, FoldMetaView as _}, placed_roots::ForkCut};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::VerifiedSeal};
 use rtdb_store::directory::{
     Cell, Db, Pool,
-    registers::{
-        named::NamedRecord,
-        terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord},
-    },
+    registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord},
 };
 use rtdb_testkit::{
     log_cell::LogCell,
@@ -112,7 +110,7 @@ fn single_op(key: u8, op: Op) -> Transact {
 
 async fn register_database(registers: &Registers, name: &str, db: Db) {
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
-    registers.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     registers.control_records().put_route(&cell, name, None, &pool).await.unwrap();
     registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
 }

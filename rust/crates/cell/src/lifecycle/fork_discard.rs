@@ -1,13 +1,11 @@
 use logkeeper_contract::{DbRef, FeedKey, Head, Predecessor, RetireUnborn, RetireUnbornOutcome, RootBasis, UnbornFenceReceipt};
 use rtdb_log::{log_error, write_error};
-use rtdb_store::{PutOutcome, directory::{Cell, Db, log_ended::{EndWitness, LogEnded}, registers::{
-    named::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDisposition, NamedRecord},
-}}};
+use rtdb_store::{PutOutcome, directory::{Cell, Db, log_ended::{EndWitness, LogEnded}}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 
 use super::{CellLifecycle, Outcome};
-use crate::records::DropOrigin;
+use crate::records::{DiscardedBirth, DropOrigin, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, NamedRecord};
 use crate::registers::due::DueKind;
 
 pub(crate) fn fork_discard_order(cell: &Cell, child: Db, named: &NamedRecord) -> Result<ForkDiscard> {
@@ -23,7 +21,7 @@ pub(crate) fn fork_discard_order(cell: &Cell, child: Db, named: &NamedRecord) ->
 
 impl CellLifecycle {
     pub(crate) async fn discard_fork(&self, child: Db, order: ForkDiscard) -> Result<(Outcome, Option<ForkDiscardFence>)> {
-        let records = self.registers.shared().named_records();
+        let records = self.registers.control_records();
         let named = records.named(self.cell(), child).await?.ok_or_else(fork_conflict)?.value;
         let owner = named.provisioned.as_ref().ok_or_else(fork_conflict)?;
         if owner.pool != self.options.pool || fork_discard_order(self.cell(), child, &named)? != order {
@@ -130,7 +128,7 @@ impl CellLifecycle {
     }
 
     pub(super) async fn reclaim_fork_discard(
-        &self, child: Db, source: rtdb_store::directory::registers::named::ForkSource, feed_key: &[u8], order: ForkDiscard, fence: &ForkDiscardFence,
+        &self, child: Db, source: ForkSource, feed_key: &[u8], order: ForkDiscard, fence: &ForkDiscardFence,
     ) -> Result<bool> {
         let log = self.db_log(child);
         let ended = match fence {
@@ -158,7 +156,7 @@ fn unborn_retirement(child: &DbRef, feed_key: &[u8], order: ForkDiscard) -> Resu
     Ok(RetireUnborn { child: child.clone(), feed_key, reservation: order.reservation, decision: order.decision })
 }
 
-fn check_birth(db: &logkeeper_contract::DbRef, key: &FeedKey, source: rtdb_store::directory::registers::named::ForkSource, bytes: &[u8]) -> Result<()> {
+fn check_birth(db: &logkeeper_contract::DbRef, key: &FeedKey, source: ForkSource, bytes: &[u8]) -> Result<()> {
     let birth = rtdb_log::sealed_frame::SealedBirth::decode(bytes)?;
     let point = birth.branch().ok_or_else(fork_conflict)?;
     if &birth.witness.genesis.db != db || &birth.witness.genesis.feed_key != key

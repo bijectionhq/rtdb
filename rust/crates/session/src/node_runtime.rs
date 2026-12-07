@@ -414,7 +414,7 @@ impl rtdb_cell::agent::residency::LocalAttachments for Node {
 
     async fn attach(
         &self, name: String, handle: Arc<rtdb_cell::database_handle::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
-        access: Option<rtdb_store::directory::registers::named::TenantAccess>, pool: String, feed_key: Vec<u8>,
+        access: Option<rtdb_cell::records::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(handle, Arc::clone(self.memory()))
             .with_tenant_access(access)

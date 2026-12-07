@@ -4,8 +4,7 @@ use std::{sync::Arc, time::Duration};
 pub mod serve;
 
 pub use rtdb_store::directory::{Cell, Db, Pool};
-use crate::records::{DropOrigin, DropRecord};
-use rtdb_store::directory::registers::named::{ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned};
+use crate::records::{DropOrigin, DropRecord, ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned, TenantAccess};
 use crate::registers::retry::{RetryId, RetryRecord};
 pub use rtdb_store::directory::registers::suspension::ScopeRef;
 pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource};
@@ -13,7 +12,7 @@ pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut,
 use crate::registers::Registers;
 use crate::records::{HistoryPolicy, NameRecord};
 use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock, rtdb_store::directory::registers::named::TenantAccess};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock};
 
 use crate::control::{Acts, RETRY_FOR, name_database};
 use crate::decide::{CLAIMED_ID_TAKEN, Outcome};
@@ -159,11 +158,11 @@ impl CellLifecycle {
     }
 
     async fn is_provisioned(&self, db: Db) -> Result<bool> {
-        Ok(self.registers.shared().named_records().named(&self.cell, db).await?.is_some_and(|named| named.value.provisioned.is_some()))
+        Ok(self.registers.control_records().named(&self.cell, db).await?.is_some_and(|named| named.value.provisioned.is_some()))
     }
 
     async fn require_access(&self, db: Db, principal: &str) -> Result<std::result::Result<(), LifecycleRefusal>> {
-        let access = self.registers.shared().named_records().binding(&self.cell, db).await?
+        let access = self.registers.control_records().binding(&self.cell, db).await?
             .and_then(|named| named.provisioned).map(|provisioned| provisioned.access);
         Ok(match access {
             Some(TenantAccess::Hidden) => Err(LifecycleRefusal::Gone(NameGone::Unknown)),
@@ -181,7 +180,7 @@ impl CellLifecycle {
         &self, caller: &Caller, db: Db, id: &RetryId, name: &str, grants: &[String], committed: impl FnOnce(&str) -> bool,
     ) -> Result<std::result::Result<ForkPlacement, LifecycleRefusal>> {
         let binding = ForkName { name: name.to_owned(), principals: grant_principals(grants)? };
-        let records = self.registers.shared().named_records();
+        let records = self.registers.control_records();
         let Some(provisioned) = records.named(&self.cell, db).await?.and_then(|named| named.value.provisioned) else {
             return Ok(Err(LifecycleRefusal::ForkNeverAdmitted));
         };
@@ -223,7 +222,7 @@ impl CellLifecycle {
         provisioned.owner = id.clone();
         provisioned.is_fork = false;
         let birth = NamedRecord { provisioned: Some(provisioned), ..NamedRecord::new(keep_as) };
-        let records = self.registers.shared().named_records();
+        let records = self.registers.control_records();
         Ok(records.create_named(&self.cell, kept, &birth).await? != PutOutcome::Conflict
             || records.named(&self.cell, kept).await?.is_some_and(|record|
                 record.value.name == birth.name && record.value.provisioned == birth.provisioned))
@@ -268,7 +267,7 @@ impl CellLifecycle {
     }
 
     async fn resolve(&self, caller: &Caller, db: Db) -> Result<std::result::Result<Resolved, LifecycleRefusal>> {
-        let Some(named) = self.registers.shared().named_records().binding(&self.cell, db).await? else {
+        let Some(named) = self.registers.control_records().binding(&self.cell, db).await? else {
             return Ok(Err(LifecycleRefusal::Gone(NameGone::Unknown)));
         };
         let name = named.name.clone();
@@ -319,7 +318,7 @@ impl CellLifecycle {
 
     /// The pool the name `db`'s `named/` record names routes to.
     async fn routed_pool(&self, db: Db) -> Result<Option<Pool>> {
-        let Some(named) = self.registers.shared().named_records().binding(&self.cell, db).await? else { return Ok(None) };
+        let Some(named) = self.registers.control_records().binding(&self.cell, db).await? else { return Ok(None) };
         Ok(self.registers.control_records().read_route(&self.cell, &named.name).await?.map(|route| route.value.pool))
     }
 
@@ -337,7 +336,7 @@ impl CellLifecycle {
 
     async fn reserve(&self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned, fork_source: Option<ForkSource>) -> Result<()> {
         let taken = || Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, "The database UUID has already been used");
-        let records = self.registers.shared().named_records();
+        let records = self.registers.control_records();
         let feed_key = rtdb_log::feed_key::at_birth(requested_key, db.0);
         let matches = |named: &NamedRecord| {
             named.feed_key == feed_key && named.fork_source == fork_source && named.provisioned.as_ref().is_some_and(|prior| {

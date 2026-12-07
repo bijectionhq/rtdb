@@ -264,7 +264,7 @@ pub trait LocalAttachments: Send + Sync {
 
     async fn attach(
         &self, name: String, handle: Arc<DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
-        access: Option<rtdb_store::directory::registers::named::TenantAccess>, pool: String, feed_key: Vec<u8>,
+        access: Option<crate::records::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()>;
 
     async fn detach(&self, name: String) -> Result<()>;
@@ -411,10 +411,9 @@ impl Residency {
         }
     }
 
-    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_store::directory::registers::named::TenantAccess>> {
-        use crate::records::NameRecord;
-        use rtdb_store::directory::registers::named::TenantAccess;
-        let Some(named) = self.cell.registers().shared().named_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
+    async fn tenant_access(&self, db: Db) -> Result<Option<crate::records::TenantAccess>> {
+        use crate::records::{NameRecord, TenantAccess};
+        let Some(named) = self.cell.registers().control_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
         let Some(provisioned) = named.provisioned else { return Ok(None); };
         let bound = self.cell.registers().control_records().name(self.cell.pool(), &named.name).await?
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
@@ -425,7 +424,7 @@ impl Residency {
         &self, db_id: DatabaseId, request: &rtdb_tx::adapter_erase::EraseRows,
     ) -> Result<ErasePreflight> {
         let db = Db(db_id.uuid());
-        if matches!(self.tenant_access(db).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden)) {
+        if matches!(self.tenant_access(db).await?, Some(crate::records::TenantAccess::Hidden)) {
             return Err(Anomaly::gone("The database is hidden"));
         }
         self.cell.registers().shared().quarantines().require_clear(self.cell.cell(), db).await?;
@@ -445,7 +444,7 @@ impl Residency {
     pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {
         let db = Db(db_id.uuid());
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
-            && matches!(self.tenant_access(db).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden))
+            && matches!(self.tenant_access(db).await?, Some(crate::records::TenantAccess::Hidden))
         {
             return Ok(Verdict::Gone { rescope: None });
         }
