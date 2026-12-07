@@ -2,12 +2,20 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::BoxBatchCursor;
+use rtdb_fold_persisted::live::Snapshot;
+use rtdb_format::{FragmentBytes, encode_batch};
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_format::FragmentBytes;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::{Interval, TemporalBounds}, timestamp::Timestamp, position::TransactionKey, value::Value};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{
+    error::{Anomaly, AnomalyCategory, Result},
+    id::{Iid, TableRef},
+    position::TransactionKey,
+    time::{Interval, TemporalBounds},
+    timestamp::Timestamp,
+};
 use serde::{Deserialize, Serialize};
-
-mod literals;
+use tokio_util::sync::CancellationToken;
 
 /// The deepest split: 4^4 = 256 fragments.
 const MAXIMUM_DEPTH: u8 = 4;
@@ -116,25 +124,59 @@ impl ScanFragment {
         }
         Self { scan, prefix, basis, origin, bounds, timezone: timezone.to_owned() }
     }
+
+    /// Encodes a fragment request in typed CBOR directly into a budget-charged `FragmentBytes` buffer,
+    /// preserving exact float bit patterns, durations, decimals, timestamps and nested values.
+    pub fn encode_wire(&self, memory: &Arc<MemoryBudget>) -> Result<FragmentBytes> {
+        if self.scan.predicates.iter().any(|predicate| !portable(predicate)) {
+            return Err(invalid("fragment-predicate", "A scan fragment carries only portable predicates"));
+        }
+        let mut encoded = FragmentBytes::new(memory)?;
+        ciborium::into_writer(self, &mut encoded)
+            .map_err(|error| invalid("fragment-encode", format!("Failed to encode scan fragment: {error}")))?;
+        Ok(encoded)
+    }
+
+    /// Decodes a typed CBOR fragment request and verifies that every carried predicate is portable.
+    pub fn decode_wire(bytes: &[u8]) -> Result<Self> {
+        let fragment: Self = ciborium::from_reader(bytes)
+            .map_err(|error| invalid("fragment-decode", format!("Failed to decode scan fragment: {error}")))?;
+        if fragment.scan.predicates.iter().any(|predicate| !portable(predicate)) {
+            return Err(invalid("fragment-predicate", "A scan fragment carries only portable predicates"));
+        }
+        Ok(fragment)
+    }
 }
 
-fn numeric_literal(expr: &rtdb_plan::Expr) -> Option<Value> {
-    use rtdb_plan::Expr;
-    let scalar = |value: &Value| matches!(value, Value::Null | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_)
-        | Value::F16(_) | Value::F32(_) | Value::F64(_) | Value::Decimal(_));
-    match expr {
-        Expr::Literal(value @ (Value::List(values) | Value::FixedSizeList(values))) =>
-            (!values.is_empty() && values.array().is_some()).then(|| value.clone()),
-        Expr::List(items) if !items.is_empty() && items.iter().all(|expr| matches!(expr, Expr::Literal(value) if scalar(value))) => {
-            let mut values = rtdb_value::list_value::ListBuilder::with_capacity(items.len());
-            for item in items {
-                let Expr::Literal(value) = item else { unreachable!("checked literal list") };
-                values.push(value.clone());
-            }
-            Some(Value::List(values.finish()))
-        }
-        _ => None,
+/// Evaluates a delegated scan fragment at the coordinator's exact admitted basis and encodes its
+/// output batches as Arrow IPC inside a budget-charged `FragmentBytes` buffer.
+pub async fn evaluate_fragment_batches<F>(
+    snapshot: &Snapshot,
+    storage: &Arc<BufferPool>,
+    fragment: &ScanFragment,
+    memory: &Arc<MemoryBudget>,
+    cancellation: &CancellationToken,
+    open: F,
+) -> Result<FragmentBytes>
+where
+    F: FnOnce() -> Result<BoxBatchCursor>,
+{
+    if snapshot.has_overlays()
+        || snapshot.system_time_cap() != Some(fragment.basis.system_time)
+        || !snapshot.records_transaction(storage, memory, cancellation, fragment.basis).await?
+    {
+        return Err(Anomaly::new(
+            AnomalyCategory::Unavailable,
+            "rtdb.query/fragment-basis",
+            format!("This node cannot serve the fragment's basis {:?}", fragment.basis),
+        ));
     }
+    let mut batches = open()?;
+    let mut encoded = FragmentBytes::new(memory)?;
+    while let Some(batch) = batches.next_batch().await? {
+        encode_batch(&batch, memory, &mut encoded)?;
+    }
+    Ok(encoded)
 }
 
 /// Decides whether a placed database's scans are split, and runs each fragment on the node it belongs to.
@@ -142,7 +184,7 @@ fn numeric_literal(expr: &rtdb_plan::Expr) -> Option<Value> {
 pub trait ScanFragmenter: Send + Sync {
     /// The depth a scan of `table` splits at, given the bytes of persisted tries the whole database holds; `None` scans it whole.
     fn depth(&self, database: &str, table: &TableRef, persisted_bytes: u64) -> Option<FragmentDepth>;
-    /// The fragment's rows as encoded by `encode_fragment` on the node it belongs to, or `None` when that node is this one.
+    /// The fragment's rows as encoded by `evaluate_fragment_batches` on the node it belongs to, or `None` when that node is this one.
     /// An unavailable reader or a declined fragment leaves the coordinator to scan its own capture.
     /// Definite erasure and retired-basis refusals fail the scan regardless of their anomaly category.
     async fn dispatch(&self, fragment: &ScanFragment) -> Result<Option<Vec<u8>>>;
@@ -163,6 +205,7 @@ pub type FragmentReply = BoxFuture<'static, Result<FragmentBytes>>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::value::Value;
 
     #[test]
     fn the_prefixes_of_a_depth_cover_every_iid_once_in_order() {
@@ -191,14 +234,14 @@ mod tests {
     }
 
     #[test]
-    fn fragment_argument_page_carries_typed_literals_outside_the_header() {
-        use arrow_array::{Array, Float64Array, ListArray, UnionArray};
+    fn cbor_fragment_wire_codec_preserves_exact_float_bits_and_typed_literals() {
         use rtdb_plan::{BinaryOp, Expr};
+        use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
 
         let nan = f64::from_bits(0xfff8_0000_0000_1234);
         let vector = Value::list(vec![Value::F32(-0.0), Value::Null, Value::F64(nan)]);
         let text = Expr::Literal(Value::Utf8("2026-01-01".into()));
-        let timestamp = Expr::Literal(Value::Timestamp { value: 1, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+        let timestamp = Expr::Literal(Value::Timestamp { value: 1, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
         let original = fragment(vec![
             Expr::binary(BinaryOp::Eq, timestamp, text.clone()),
             Expr::Literal(Value::Bool(false)),
@@ -209,61 +252,50 @@ mod tests {
                 ("fixed_empty".into(), Value::FixedSizeList(Vec::new().into())),
             ]))),
             Expr::DurationLiteral((i64::MAX, 999).try_into().unwrap()),
+            Expr::Literal(Value::Time { value: i64::MIN, unit: TimeUnit::Millisecond, bit_width: 32 }),
+            Expr::Literal(Value::Decimal(DecimalValue {
+                unscaled: vec![0x80, 0x00, 0xff], precision: 999, scale: -200, bit_width: 24,
+            })),
+            Expr::Literal(Value::Uri("bad uri".into())),
             Expr::call(rtdb_plan::ScalarId::RegexpReplace, vec![text, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))]).unwrap(),
         ]);
         let memory = MemoryBudget::new(4 << 20);
-        let (mut wire, bytes) = original.for_wire(&memory).unwrap();
-        for predicate in &wire.scan.predicates {
-            predicate.visit(&mut |expr| assert!(!matches!(expr, Expr::Literal(_) | Expr::DurationLiteral(_))));
-        }
-        let header = serde_json::to_string(&wire).unwrap();
-        assert!(!header.contains("2026-01-01"));
-        let read = rtdb_format::ipc::OwnedStream::read(bytes.as_slice(), &memory).unwrap();
-        let page = read.pages()[0].batch();
-        assert_eq!(page.column(1).data_type(), &arrow_schema::DataType::Utf8);
-        assert_eq!(page.column(2).data_type(), &arrow_schema::DataType::Boolean);
-        let record = page.column(3).as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
-        let vector = record.column(0).as_any().downcast_ref::<ListArray>().unwrap();
-        let components = vector.values().as_any().downcast_ref::<UnionArray>().unwrap();
-        let position = components.value_offset(2);
-        let wide = components.child(components.type_id(2)).as_any().downcast_ref::<Float64Array>().unwrap();
-        assert_eq!(wide.value(position).to_bits(), nan.to_bits());
-        let charge = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
-        assert_eq!(serde_json::to_vec(&wire).unwrap(), serde_json::to_vec(&original).unwrap());
-        let Expr::Literal(value) = &wire.scan.predicates[2] else { panic!("record literal") };
-        assert!(value.field("embedding").unwrap().list_view().unwrap().is_float());
-        drop((wire, bytes, charge, read));
+        let bytes = original.encode_wire(&memory).unwrap();
+        let decoded = ScanFragment::decode_wire(bytes.as_slice()).unwrap();
+        assert_eq!(decoded.prefix, original.prefix);
+        assert_eq!(decoded.basis, original.basis);
+        assert_eq!(decoded.bounds, original.bounds);
+        assert_eq!(decoded.timezone, original.timezone);
+        assert_eq!(decoded.scan.predicates.len(), original.scan.predicates.len());
+        let Expr::Literal(value) = &decoded.scan.predicates[2] else { panic!("record literal") };
+        let embedding = value.field("embedding").unwrap().list_view().unwrap();
+        assert!(embedding.is_float());
+        let Value::F32(neg_zero) = embedding.get(0) else { panic!("f32") };
+        assert_eq!(neg_zero.to_bits(), (-0.0f32).to_bits());
+        assert_eq!(embedding.get(1), Value::Null);
+        let Value::F64(decoded_nan) = embedding.get(2) else { panic!("f64") };
+        assert_eq!(decoded_nan.to_bits(), nan.to_bits());
+        assert_eq!(decoded.scan.predicates[4], original.scan.predicates[4]);
+        assert_eq!(decoded.scan.predicates[5], original.scan.predicates[5]);
+        assert_eq!(decoded.scan.predicates[6], original.scan.predicates[6]);
+        drop(bytes);
         assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
-    fn wide_scalar_literals_keep_their_original_bits_and_type_in_typed_columns() {
-        use arrow_array::{Array, BinaryArray, Int64Array, StringArray, StructArray, UInt16Array};
-        use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
-
-        let original = fragment(vec![
-            rtdb_plan::Expr::Literal(Value::Time { value: i64::MIN, unit: TimeUnit::Millisecond, bit_width: 32 }),
-            rtdb_plan::Expr::Literal(Value::Decimal(DecimalValue {
-                unscaled: vec![0x80, 0x00, 0xff], precision: 999, scale: -200, bit_width: 24,
-            })),
-            rtdb_plan::Expr::Literal(Value::Uri("bad uri".into())),
-        ]);
-        let memory = MemoryBudget::new(4 << 20);
-        let (mut wire, bytes) = original.for_wire(&memory).unwrap();
-        let read = rtdb_format::ipc::OwnedStream::read(bytes.as_slice(), &memory).unwrap();
-        let page = read.pages()[0].batch();
-        let time = page.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-        let value = time.column_by_name("value").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
-        assert_eq!(value.value(0), i64::MIN);
-        let decimal = page.column(1).as_any().downcast_ref::<StructArray>().unwrap();
-        let width = decimal.column_by_name("bit_width").unwrap().as_any().downcast_ref::<UInt16Array>().unwrap();
-        let coefficient = decimal.column_by_name("unscaled").unwrap().as_any().downcast_ref::<BinaryArray>().unwrap();
-        assert_eq!(width.value(0), 24);
-        assert_eq!(coefficient.value(0), &[0x80, 0x00, 0xff]);
-        let uri = page.column(2).as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(uri.value(0), "bad uri");
-        let _reservation = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
-        assert_eq!(wire, original);
+    fn fragment_wire_codec_refuses_non_portable_predicates() {
+        let mut invalid_fragment = fragment(Vec::new());
+        invalid_fragment.scan.predicates.push(rtdb_plan::Expr::Parameter {
+            index: 0,
+            data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),
+        });
+        let memory = MemoryBudget::new(1 << 20);
+        let err = invalid_fragment.encode_wire(&memory).unwrap_err();
+        assert_eq!(err.code, "rtdb.query/fragment-predicate");
+        let mut raw = Vec::new();
+        ciborium::into_writer(&invalid_fragment, &mut raw).unwrap();
+        let err = ScanFragment::decode_wire(&raw).unwrap_err();
+        assert_eq!(err.code, "rtdb.query/fragment-predicate");
     }
 }
 

@@ -8,32 +8,35 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, pack_evaluated_column, poll_nested_batch};
 use rtdb_lang::{BuiltinEffect, EffectDispatch, EffectHandle, EffectId};
 use rtdb_plan::{Expr, Schema};
-use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, AnomalyCategory, Result},
     numeric::number,
     value::Value,
 };
 
-use crate::{context::Execution, invalid};
+use crate::{
+    expression_execution::{ExpressionContext, ExpressionExecution},
+    invalid,
+};
 
-pub(crate) struct BatchEffect {
+pub struct BatchEffect {
     input: BoxBatchCursor,
     schema: Schema,
     dispatch: EffectDispatch,
     args: Vec<Expr>,
-    execution: Execution,
+    execution: ExpressionExecution,
 }
 
 impl BatchEffect {
-    pub(crate) fn new(
+    pub fn new(
         input: BoxBatchCursor,
         schema: Schema,
         dispatch: EffectDispatch,
         args: Vec<Expr>,
-        execution: Execution,
+        execution: ExpressionExecution,
     ) -> Self {
         Self { input, schema, dispatch, args, execution }
     }
@@ -44,12 +47,11 @@ impl BatchCursor for BatchEffect {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let context = &self.execution.context;
         context.check_cancelled()?;
-        let Some(mut batch) = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await? else {
+        let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
             return Ok(None);
         };
         let len = batch.len;
         let scope = self.execution.scope()?;
-        let eval_ctx = self.execution.expressions();
         let mut results = Vec::with_capacity(len);
         for row in 0..len {
             context.check_cancelled()?;
@@ -59,18 +61,15 @@ impl BatchCursor for BatchEffect {
             }
             let mut evaluated_args = Vec::with_capacity(self.args.len());
             for arg in &self.args {
-                evaluated_args.push(eval_ctx.evaluate(&scope, arg, &self.schema, &row_values).await?);
+                evaluated_args.push(self.execution.evaluate(&scope, arg, &self.schema, &row_values).await?);
             }
             let handle = select_effect_handle(&self.dispatch, &evaluated_args)?;
-            let out = execute_effect(handle, &evaluated_args, context).await?;
+            let out = execute_effect(handle, &evaluated_args, context.as_ref()).await?;
             results.push(out);
         }
-        let charge_bytes = len
-            .checked_mul(std::mem::size_of::<Value>())
-            .and_then(|b| b.checked_add(256))
-            .ok_or_else(|| invalid("effect-size", "Effect result column exceeds addressable memory"))?;
-        let reservation = context.memory.reserve(charge_bytes)?;
-        batch.append_column(Column::Values(results), reservation, &context.memory)?;
+        let memory = context.memory();
+        let (column, reservation) = pack_evaluated_column(&results, memory)?;
+        batch.append_column(column, reservation, memory)?;
         Ok(Some(batch))
     }
 }
@@ -100,7 +99,7 @@ fn select_effect_handle(dispatch: &EffectDispatch, args: &[Value]) -> Result<Eff
 async fn execute_effect(
     handle: EffectHandle,
     args: &[Value],
-    context: &crate::QueryContext,
+    context: &dyn ExpressionContext,
 ) -> Result<Value> {
     match handle.effect {
         EffectId::Builtin(BuiltinEffect::Sleep) => {
@@ -138,21 +137,21 @@ async fn execute_effect(
                 let monotonic = context.monotonic().ok_or_else(|| {
                     Anomaly::fault(
                         "rtdb.query/missing-monotonic",
-                        "Effect sleep requires a monotonic clock on QueryContext",
+                        "Effect sleep requires a monotonic clock on ExpressionContext",
                     )
                 })?;
-                let cancel = context.cancellation.cancelled();
                 let sleep = monotonic.sleep(duration);
-                futures::pin_mut!(cancel, sleep);
-                match futures::future::select(cancel, sleep).await {
-                    futures::future::Either::Left(_) => {
-                        return Err(Anomaly::new(
-                            rtdb_value::error::AnomalyCategory::Interrupted,
-                            "xtdb/query-cancelled",
-                            "Query cancelled during sleep",
-                        ));
-                    }
-                    futures::future::Either::Right(_) => {}
+                let completed = context
+                    .owner_cancellation()
+                    .run_until_cancelled(context.cancellation().run_until_cancelled(sleep))
+                    .await
+                    .flatten();
+                if completed.is_none() {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Interrupted,
+                        "xtdb/query-cancelled",
+                        "Query cancelled during sleep",
+                    ));
                 }
             }
             Ok(Value::Null)

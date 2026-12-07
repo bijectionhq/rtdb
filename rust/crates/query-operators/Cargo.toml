@@ -12,6 +12,7 @@ rtdb-effects.workspace = true
 rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-observe.workspace = true
+async-lock = "3.5"
 async-trait.workspace = true
 tokio-util.workspace = true
 rtdb-scratch.workspace = true

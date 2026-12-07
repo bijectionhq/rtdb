@@ -1,13 +1,14 @@
-use super::*;
-use std::{collections::{BTreeMap,VecDeque},sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}}};
+use std::{collections::{BTreeMap, VecDeque}, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}};
+use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::Field;
+use rtdb_columnar::{BatchCursor, ColumnBatch};
+use rtdb_plan::{ColumnId, Field, PatchEndpoint, Schema};
+use rtdb_query_operators::{expression_execution::OuterRows, patch::BatchPatchGaps};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
+use rtdb_value::{error::Result, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
-use rtdb_query_operators::expression_execution::OuterRows;
+use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution};
 
 fn timestamp(value: Timestamp, upper: bool) -> Value {
     if upper && value == Timestamp::MAX { Value::Null }
@@ -47,7 +48,7 @@ async fn cursor_with_extra(context: &Arc<QueryContext>, pages: Vec<Vec<InputRow>
     if extra { fields.push(Field { id: ColumnId(4),name: "extra".into(),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Scalar(ScalarType::Utf8) }); }
     let schema = Schema::new(fields).unwrap();
     let execution = Execution { context: Arc::clone(context),parameters: Arc::new(rtdb_eval::parameters::BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),bindings: None,analysis: None };
-    (BatchPatchGaps::new(input,&schema,[ColumnId(0),ColumnId(1),ColumnId(2),ColumnId(3)],PatchEndpoint::at_timestamp(Timestamp(from)),PatchEndpoint::at_timestamp(Timestamp(to)),execution).unwrap(),polls,dropped)
+    (BatchPatchGaps::new(input,&schema,[ColumnId(0),ColumnId(1),ColumnId(2),ColumnId(3)],PatchEndpoint::at_timestamp(Timestamp(from)),PatchEndpoint::at_timestamp(Timestamp(to)),execution.expressions()).unwrap(),polls,dropped)
 }
 
 #[tokio::test]

@@ -13,6 +13,17 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, sync::Arc};
 use tokio_util::sync::CancellationToken;
 
+async fn open_columns(execution: &Execution, expression: Expr) -> Result<BoxBatchCursor> {
+    let expressions = execution.expressions();
+    if let Expr::Parameter { index, .. } = expression
+        && let Some(input) = rtdb_query_operators::column_table::open_arrow(&expressions, index)?
+    {
+        return Ok(input);
+    }
+    let input = Box::new(execution.open_list(expression, None).await?);
+    rtdb_query_operators::column_table::collect_list_pages(input, Arc::clone(&execution.context)).await
+}
+
 fn execution(batch_rows: usize, arguments: Vec<Value>) -> Execution {
     execution_with_budget(batch_rows, arguments, MemoryBudget::new(1 << 27))
 }
@@ -111,7 +122,7 @@ async fn captured_arrow_list_lends_one_semantic_page_and_retains_the_source_char
     let schema = RuntimeSchema::fixed(&schema, &execution.context.memory).unwrap();
     let arguments = ApplyArguments::new(schema, vec![(0, outer.expression())]);
     let bound = arguments.bind(&execution, source, 1).await.unwrap();
-    let mut cursor = crate::column_table::open_arrow(&bound, 0).unwrap().unwrap();
+    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     drop(bound);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -159,7 +170,7 @@ async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() 
     let schema = RuntimeSchema::fixed(&schema, &execution.context.memory).unwrap();
     let arguments = ApplyArguments::new(schema, vec![(0, expression)]);
     let bound = arguments.bind(&execution, source, 0).await.unwrap();
-    let mut cursor = crate::column_table::open_arrow(&bound, 0).unwrap().unwrap();
+    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     drop(bound);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -219,7 +230,7 @@ async fn computed_capture_lends_nested_list_children_with_their_parent_validity(
     let arguments = ApplyArguments::new(schema, vec![(0, expression)]);
     let bound = arguments.bind(&execution, source, 1).await.unwrap();
     assert!(bound.parameters.captured_arrow_cell(0).is_some());
-    let mut cursor = crate::column_table::open_arrow(&bound, 0).unwrap().unwrap();
+    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     drop(bound);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -263,7 +274,7 @@ async fn computed_column_table_lends_an_arrow_parameter_through_the_list_reader(
         branches: vec![(Expr::Literal(Value::Bool(true)), Expr::Parameter { index: 0, data_type: ty })],
         otherwise: Box::new(Expr::Literal(Value::Null)),
     };
-    let mut cursor = crate::column_table::open_columns(&execution, expr).await.unwrap();
+    let mut cursor = open_columns(&execution, expr).await.unwrap();
     drop(execution);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -302,7 +313,7 @@ async fn binary_list_cast_keeps_null_elements_and_one_column_table_page() {
         Expr::Parameter { index: 0, data_type: ty },
         rtdb_plan::CastTarget::fixed(LogicalType::list(LogicalType::Scalar(ScalarType::Binary))),
     );
-    let mut cursor = crate::column_table::open_columns(&execution, expr).await.unwrap();
+    let mut cursor = open_columns(&execution, expr).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
     assert_eq!(page.len, items.len());
@@ -342,7 +353,7 @@ async fn captured_fixed_list_keeps_its_numeric_union_tags_and_real_null() {
     let arguments = ApplyArguments::new(schema, vec![(0, field.expression())]);
     let bound = arguments.bind(&execution, source, 1).await.unwrap();
 
-    let mut cursor = crate::column_table::open_arrow(&bound, 0).unwrap().unwrap();
+    let mut cursor = rtdb_query_operators::column_table::open_arrow(&bound.expressions(), 0).unwrap().unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     let [Column::Arrow { array, logical: Some(logical), .. }] = page.columns.as_slice() else {
         panic!("Expected a typed union child");
@@ -654,7 +665,7 @@ async fn computed_column_table_moves_one_span_and_assembles_multiple_float_spans
         let array = Float32Array::from(cells[..count].to_vec());
         let source = array.values().inner().data_ptr().as_ptr() as usize;
         let expression = Expr::Literal(Value::List(rtdb_value::list_value::ListValue::from_f32(array)));
-        let mut cursor = crate::column_table::open_columns(&execution, expression).await.unwrap();
+        let mut cursor = open_columns(&execution, expression).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, count);
         let Column::Arrow { array, logical: Some(logical), .. } = &page.columns[0] else { panic!("expected a typed float vector"); };
@@ -687,7 +698,7 @@ async fn computed_column_table_keeps_mixed_float_widths_and_null_legs_in_order()
         let execution = execution(1, vec![]);
         let memory = &execution.context.memory;
         let baseline = memory.used_bytes();
-        let mut cursor = crate::column_table::open_columns(&execution, expression).await.unwrap();
+        let mut cursor = open_columns(&execution, expression).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, 6);
         assert!(matches!(page.columns[0].value(0).unwrap(), Value::F32(value) if value.to_bits() == f32_bits));
@@ -710,7 +721,7 @@ async fn computed_column_table_keeps_mixed_float_widths_and_null_legs_in_order()
 async fn computed_column_table_cancellation_during_assembly_releases_all_pages() {
     let execution = execution(1, vec![]);
     let baseline = execution.context.memory.used_bytes();
-    let mut opening = Box::pin(crate::column_table::open_columns(&execution, series(8)));
+    let mut opening = Box::pin(open_columns(&execution, series(8)));
     for _ in 0..4 {
         assert!(matches!(futures::poll!(&mut opening), std::task::Poll::Pending));
     }

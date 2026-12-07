@@ -1,7 +1,5 @@
-use {
-    crate::{QueryContext, invalid, context::Execution},
-    rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans}, rtdb_query_operators::single_batch,
-};
+use std::sync::Arc;
+
 use arrow_array::{
     Array, ArrayRef, NullArray,
     builder::{
@@ -13,13 +11,18 @@ use arrow_array::{
 };
 use arrow_buffer::ArrowNativeType;
 use arrow_schema::DataType;
-use rtdb_budget::memory::MemoryReservation;
-use rtdb_plan::Expr;
-use rtdb_value::{logical::LogicalType, error::Result};
-use std::sync::Arc;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{
+    BatchWork, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages,
+    retain_list_spans,
+};
+use rtdb_value::{error::Result, logical::LogicalType};
 
-pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Option<BoxBatchCursor>> {
+use crate::{expression_execution::ExpressionExecution, invalid, single_batch};
+
+pub fn open_arrow(execution: &ExpressionExecution, position: usize) -> Result<Option<BoxBatchCursor>> {
     let Some(parameter_type) = execution.parameters.types().get(position) else { return Ok(None); };
+    let memory = execution.context.memory();
     let cell = if let Some((input, row)) = execution.parameters.arrow_input(position) {
         FundedArrowCell {
             field: &input.batch().schema_ref().fields()[position],
@@ -30,34 +33,40 @@ pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Optio
         }
     } else if let Some(cell) = execution.parameters.captured_arrow_cell(position) {
         let (DataType::List(child) | DataType::FixedSizeList(child, _)) = cell.field.data_type() else { return Ok(None); };
-        if !cell.field.metadata().is_empty() || !rtdb_columnar::captured_list_child(child)
-        {
+        if !cell.field.metadata().is_empty() || !rtdb_columnar::captured_list_child(child) {
             return Ok(None);
         }
         let Ok(actual) = rtdb_columnar::from_field(cell.field) else { return Ok(None); };
         if cell.logical.is_some_and(|logical| *logical != actual) || parameter_type.join(&actual) != *parameter_type {
             return Ok(None);
         }
-        let output = list_parameter_batch(cell, &actual, &execution.context.memory)?;
+        let output = list_parameter_batch(cell, &actual, memory)?;
         return Ok(output.map(|output| single_batch(Some(output), Arc::clone(&execution.context))));
     } else {
         return Ok(None);
     };
-    let output = list_parameter_batch(cell, parameter_type, &execution.context.memory)?;
+    let output = list_parameter_batch(cell, parameter_type, memory)?;
     Ok(output.map(|output| single_batch(Some(output), Arc::clone(&execution.context))))
 }
 
 fn list_parameter_batch(
     cell: FundedArrowCell<'_>,
-    parameter_type: &LogicalType, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    parameter_type: &LogicalType,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
     let FundedArrowCell { array, field, owner, row, .. } = cell;
-    let mut reservation = memory.reserve(field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(rtdb_columnar::size_error)?)?;
+    let mut reservation = memory.reserve(
+        field
+            .size()
+            .checked_mul(8)
+            .and_then(|bytes| bytes.checked_add(512))
+            .ok_or_else(rtdb_columnar::size_error)?,
+    )?;
     if !rtdb_columnar::stable_read_layout(parameter_type, field) || !rtdb_columnar::readable_list_type(parameter_type, field, true) {
         return Ok(None);
     }
     if array.is_null(row) || *parameter_type == LogicalType::Null {
-        return ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, memory.reserve(256)?).map(Some);
+        return ColumnBatch::empty_with_width(1, memory).map(Some);
     }
     let (DataType::List(child) | DataType::FixedSizeList(child, _)) = field.data_type() else { return Ok(None); };
     let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row };
@@ -65,7 +74,7 @@ fn list_parameter_batch(
     let array = values.slice(rows.start, rows.len());
     let len = array.len();
     if len == 0 {
-        return ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, reservation).map(Some);
+        return ColumnBatch::empty_with_width(1, memory).map(Some);
     }
     let logical = rtdb_columnar::from_field(child)?;
     let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(rtdb_columnar::size_error)?;
@@ -84,15 +93,11 @@ fn list_parameter_batch(
     Ok(Some(ColumnBatch::from_funded_parts(columns, len, reservation, vec![custody])))
 }
 
-pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Result<BoxBatchCursor> {
-    if let Expr::Parameter { index, .. } = expression
-        && let Some(input) = open_arrow(execution, index)?
-    {
-        return Ok(input);
-    }
-    let mut input = execution.open_list(expression, None).await?;
-    let context = &execution.context;
-    let memory = &context.memory;
+pub async fn collect_list_pages<W: BatchWork + Send + 'static>(
+    mut input: BoxBatchCursor,
+    context: Arc<W>,
+) -> Result<BoxBatchCursor> {
+    let memory = context.memory();
     let mut pages = Vec::new();
     let mut rows = 0usize;
     let mut inventory = memory.reserve(0)?;
@@ -110,15 +115,15 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
     } else if pages.len() == 1 {
         pages.pop().expect("One complete list page")
     } else {
-        let (column, charge) = if let Some(output) = assemble_flat_pages(&pages, rows, context).await? {
+        let (column, charge) = if let Some(output) = assemble_flat_pages(&pages, rows, context.as_ref()).await? {
             output
-        } else if let Some(output) = retain_list_spans(&pages, &context.memory, || async {
+        } else if let Some(output) = retain_list_spans(&pages, memory, || async {
             rtdb_effects::yield_now().await;
             context.check_cancelled()
         }).await? {
             output
         } else {
-            gather_list_pages(&pages, rows, context)?
+            gather_list_pages(&pages, rows, context.as_ref())?
         };
         drop(pages);
         drop(inventory);
@@ -127,7 +132,7 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
         result
     };
     context.check_cancelled()?;
-    Ok(single_batch(Some(result), Arc::clone(context)))
+    Ok(single_batch(Some(result), context))
 }
 
 fn size_error() -> rtdb_value::error::Anomaly {
@@ -135,7 +140,9 @@ fn size_error() -> rtdb_value::error::Anomaly {
 }
 
 async fn assemble_flat_pages(
-    pages: &[ColumnBatch], rows: usize, context: &QueryContext,
+    pages: &[ColumnBatch],
+    rows: usize,
+    context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let [Column::Arrow { field, logical, .. }] = pages[0].columns.as_slice() else { return Ok(None); };
     let ty = field.data_type();
@@ -177,14 +184,16 @@ async fn assemble_flat_pages(
         return Ok(None);
     }
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-    let bound = rows.checked_add(1).and_then(|slots| slots.checked_mul(width))
+    let bound = rows
+        .checked_add(1)
+        .and_then(|slots| slots.checked_mul(width))
         .and_then(|bytes| bytes.checked_add(payload))
         .and_then(|bytes| bytes.checked_add(rows.div_ceil(8).checked_mul(2)?))
         .and_then(|bytes| bytes.checked_add(field.size()))
         .and_then(|bytes| bytes.checked_add(logical_bytes))
         .and_then(|bytes| bytes.checked_add(4096))
         .ok_or_else(size_error)?;
-    let reservation = context.memory.reserve(bound)?;
+    let reservation = context.memory().reserve(bound)?;
     let arrow_error = |error| invalid("column-gather", error);
     macro_rules! bytes {
         ($ty:ty) => {
@@ -223,7 +232,9 @@ fn byte_span<T: ByteArrayType>(array: &dyn Array) -> usize {
 }
 
 async fn build_spans<B: ArrayBuilder>(
-    pages: &[ColumnBatch], context: &QueryContext, mut output: B,
+    pages: &[ColumnBatch],
+    context: &dyn BatchWork,
+    mut output: B,
     mut append: impl FnMut(&mut B, &dyn Array) -> Result<()>,
 ) -> Result<ArrayRef> {
     let mut remaining = 1024;

@@ -7,12 +7,6 @@ use rtdb_plan::Field;
 use rtdb_value::value::Value;
 use crate::aggregate::fixtures::{TestExecution, TestOptions};
 
-impl WindowPlan for EmittedRelation {
-    fn physical(&self) -> &rtdb_plan::PhysicalNode { self.physical() }
-    fn schema(&self) -> &Schema { self.schema() }
-    fn child(&self, index: usize) -> Result<Arc<Self>> { self.child(index) }
-}
-
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,memory: Arc<MemoryBudget> }
 #[async_trait]
 impl BatchCursor for Input {
@@ -327,7 +321,8 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
         input: source, order_by: vec![sort_key(partition.expression()), order_by[0].clone()],
     }).unwrap());
     let runtime = EmittedRelation::derive(plan, execution.expressions.parameters.types(), &execution.context.memory).unwrap();
-    let proof = InputOrder::bind(&runtime, &partition_by, &order_by, &execution.context.memory).unwrap();
+    let planned = rtdb_plan::WindowInputOrder::plan(runtime.physical(), &partition_by, &order_by).unwrap();
+    let proof = InputOrder::from_plan(&planned, &execution.context.memory).unwrap();
     let pages = vec![vec![row(1, 10)], vec![vec![Value::I64(1), Value::I32(2)]], vec![row(2, 3)]];
     let mut cursor = BatchWindow::with_input_order(
         input(pages, &execution), schema, &partition_by, order_by, &expressions(&[WindowFunction::RowNumber]),
@@ -370,7 +365,8 @@ async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
         input: source, order_by: vec![SortExpr { expr: partition.expression(), descending: false, nulls_first: false }],
     }).unwrap());
     let runtime = EmittedRelation::derive(sorted, execution.expressions.parameters.types(), &execution.context.memory).unwrap();
-    let proof = InputOrder::bind(&runtime, &partition_by, &[], &execution.context.memory).unwrap();
+    let planned = rtdb_plan::WindowInputOrder::plan(runtime.physical(), &partition_by, &[]).unwrap();
+    let proof = InputOrder::from_plan(&planned, &execution.context.memory).unwrap();
     let mut cursor = BatchWindow::with_input_order(
         input(pages, &execution), schema, &partition_by, vec![], &expressions(&[WindowFunction::RowNumber]),
         false, execution.clone(), false, Some(proof),

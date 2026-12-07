@@ -1,12 +1,19 @@
-use async_trait::async_trait;
 use std::sync::Arc;
+
+use async_trait::async_trait;
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times};
 use rtdb_plan::{ColumnId, PatchEndpoint, Schema};
-use rtdb_value::instant_text::Instant;
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, value::Value};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::Iid,
+    instant_text::Instant,
+    timestamp::Timestamp,
+    value::Value,
+};
 
-use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::{context::Execution, invalid}};
+use crate::{expression_execution::ExpressionExecution, invalid};
 
-pub(crate) struct BatchPatchGaps {
+pub struct BatchPatchGaps {
     input: BoxBatchCursor,
     layout: PatchLayout,
 }
@@ -16,7 +23,7 @@ struct PatchLayout {
     width: usize,
     from: Timestamp,
     to: Timestamp,
-    execution: Execution,
+    execution: ExpressionExecution,
 }
 
 fn read_iid(value: &Value) -> Result<Iid> {
@@ -27,20 +34,38 @@ fn read_iid(value: &Value) -> Result<Iid> {
 }
 
 impl PatchLayout {
-    fn new(schema: &Schema, columns: [ColumnId; 4], from: PatchEndpoint, to: PatchEndpoint, execution: Execution) -> Result<Self> {
+    fn new(
+        schema: &Schema,
+        columns: [ColumnId; 4],
+        from: PatchEndpoint,
+        to: PatchEndpoint,
+        execution: ExpressionExecution,
+    ) -> Result<Self> {
         let scope = execution.scope()?;
-        fn bound(endpoint: PatchEndpoint, lower: bool, execution: &Execution, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Timestamp> {
+        fn bound(
+            endpoint: PatchEndpoint,
+            lower: bool,
+            execution: &ExpressionExecution,
+            scope: &rtdb_budget::allocation::AllocationScope,
+        ) -> Result<Timestamp> {
             match endpoint {
                 PatchEndpoint::Default if !lower => Ok(Timestamp::MAX),
-                PatchEndpoint::Default | PatchEndpoint::CurrentTime => execution.context.current_time.as_micros(),
+                PatchEndpoint::Default | PatchEndpoint::CurrentTime => execution.context.current_time().as_micros(),
                 PatchEndpoint::At(dt) => {
-                    let zone = rtdb_value::zone::ZoneId::parse(&execution.context.timezone)?;
+                    let zone = rtdb_value::zone::ZoneId::parse(execution.context.timezone())?;
                     dt.resolve(zone)?.as_micros()
                 }
                 PatchEndpoint::Parameter(index) => {
                     let value = execution.parameters.get(index.0)?.ok_or_else(|| invalid("patch-parameter", "Patch endpoint parameter is absent"))?;
-                    scope.reserve(value.retained_bytes()?.checked_add(execution.context.timezone.len()).and_then(|bytes|bytes.checked_mul(8)).and_then(|bytes|bytes.checked_add(16_384)).ok_or_else(||invalid("patch-endpoint-size", "Patch endpoint conversion exceeds addressable memory"))?)?;
-                    rtdb_lang::query_clock_instant(value, &execution.context.timezone)?.as_micros()
+                    scope.reserve(
+                        value
+                            .retained_bytes()?
+                            .checked_add(execution.context.timezone().len())
+                            .and_then(|bytes| bytes.checked_mul(8))
+                            .and_then(|bytes| bytes.checked_add(16_384))
+                            .ok_or_else(|| invalid("patch-endpoint-size", "Patch endpoint conversion exceeds addressable memory"))?,
+                    )?;
+                    rtdb_lang::query_clock_instant(value, execution.context.timezone())?.as_micros()
                 }
             }
         }
@@ -56,7 +81,6 @@ impl PatchLayout {
         let [iid, vf, vt, doc] = columns;
         Ok(Self { columns: [iid?, vf?, vt?, doc?], width: schema.len(), from, to, execution })
     }
-
 }
 
 #[derive(Clone, Copy)]
@@ -104,12 +128,19 @@ impl PatchLayout {
 
     fn read_time(&self, value: &Value, upper: bool) -> Result<Timestamp> {
         if upper && matches!(value, Value::Null | Value::Undefined) { return Ok(Timestamp::MAX); }
-        rtdb_lang::timestamp_micros(value, &self.execution.context.timezone)
+        rtdb_lang::timestamp_micros(value, self.execution.context.timezone())
     }
 }
 
 impl BatchPatchGaps {
-    pub fn new(input: BoxBatchCursor, schema: &Schema, columns: [ColumnId; 4], from: PatchEndpoint, to: PatchEndpoint, execution: Execution) -> Result<Self> {
+    pub fn new(
+        input: BoxBatchCursor,
+        schema: &Schema,
+        columns: [ColumnId; 4],
+        from: PatchEndpoint,
+        to: PatchEndpoint,
+        execution: ExpressionExecution,
+    ) -> Result<Self> {
         Ok(Self { input, layout: PatchLayout::new(schema, columns, from, to, execution)? })
     }
 }
@@ -122,12 +153,13 @@ impl BatchCursor for BatchPatchGaps {
 
         let layout = &self.layout;
         let context = &layout.execution.context;
+        let memory = context.memory();
         context.check_cancelled()?;
         let Some(batch) = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
         let [iid, valid_from, valid_to, document] = layout.columns;
         let capacity = batch.len.checked_mul(3).ok_or_else(size_error)?;
         let span_bytes = capacity.checked_mul(size_of::<PatchSpan>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
-        let _spans = context.memory.reserve(span_bytes)?;
+        let _spans = memory.reserve(span_bytes)?;
         let mut spans = Vec::with_capacity(capacity);
         let mut timeline = layout.timeline();
         let read_time = |position, row, upper| -> Result<Timestamp> {
@@ -159,7 +191,7 @@ impl BatchCursor for BatchPatchGaps {
         let output_bound = layout.width.checked_mul(size_of::<Column>() + 512)
             .and_then(|bytes| bytes.checked_add(timestamp_bytes))
             .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?;
-        let mut reservation = context.memory.reserve(output_bound)?;
+        let mut reservation = memory.reserve(output_bound)?;
         let mut output = Vec::with_capacity(layout.width);
         for position in 0..layout.width {
             context.check_cancelled()?;
@@ -168,16 +200,18 @@ impl BatchCursor for BatchPatchGaps {
                     let rows = spans.iter().map(|span| {
                         (index == iid || span.copy_document).then_some((0, span.source))
                     });
-                    let (column, mut charge) = gather_nullable_column_iter(|_| &batch, rows, position, &context.memory)?;
+                    let (column, mut charge) = gather_nullable_column_iter(|_| &batch, rows, position, memory)?;
                     let lease = Arc::get_mut(&mut reservation).expect("Patch output owns its reservation");
                     lease.absorb(Arc::get_mut(&mut charge).expect("A gap gather owns its reservation"))?;
                     column
                 }
                 index if index == valid_from => times("_valid_from", spans.iter().map(|span| span.from), false),
                 index if index == valid_to => times("_valid_to", spans.iter().map(|span| span.to), true),
-                _ => Column::Arrow { array: Arc::new(arrow_array::NullArray::new(spans.len())),
+                _ => Column::Arrow {
+                    array: Arc::new(arrow_array::NullArray::new(spans.len())),
                     field: Arc::new(arrow_schema::Field::new("null", arrow_schema::DataType::Null, true)),
-                    logical: Some(LogicalType::Null) },
+                    logical: Some(LogicalType::Null),
+                },
             };
             output.push(column);
         }
@@ -187,7 +221,3 @@ impl BatchCursor for BatchPatchGaps {
 }
 
 fn size_error() -> Anomaly { invalid("patch-size", "Patch page allocation exceeds addressable memory") }
-
-#[cfg(test)]
-#[path = "patch_tests.rs"]
-mod tests;

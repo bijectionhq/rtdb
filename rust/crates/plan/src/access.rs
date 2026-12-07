@@ -228,7 +228,7 @@ impl ScanKeys {
 }
 
 /// The maximum number of keys or places materialized by one table selection.
-const SELECTION_LIMIT: usize = 4096;
+pub(crate) const SELECTION_LIMIT: usize = 4096;
 
 /// The ids a predicate on the column `name` restricts it to: `name = v`, or an OR of such, with every `v` a literal or
 /// parameter of an ID type.

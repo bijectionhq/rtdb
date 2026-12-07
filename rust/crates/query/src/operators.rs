@@ -109,14 +109,24 @@ async fn build_batches_at(
             Ok(Some((batches, false)))
         }
         Op::ColumnTable { expr, .. } => {
-            Ok(Some((crate::column_table::open_columns(&execution, expr.clone()).await?, false)))
+            let expressions = execution.expressions();
+            let cursor = if let Expr::Parameter { index, .. } = expr
+                && let Some(input) = rtdb_query_operators::column_table::open_arrow(&expressions, *index)?
+            {
+                input
+            } else {
+                let input = Box::new(execution.open_list(expr.clone(), None).await?);
+                rtdb_query_operators::column_table::collect_list_pages(input, Arc::clone(&execution.context)).await?
+            };
+            Ok(Some((cursor, false)))
         }
-        Op::Filter { predicate,.. } => {
+        Op::Filter { predicate, row_number_limit } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Filter { single, stacked } = template.as_ref() else { return Err(template_mismatch()); };
             let mut input = runtime.child(0)?;
             let mut input_execution = execution.child(0);
-            let row_number_limit = RowNumberLimit::bind(input.as_ref(), predicate, crate::sort::sort_options(&execution.context.options))?;
+            let row_number_limit = row_number_limit
+                .and_then(|limit| RowNumberLimit::from_plan(limit, crate::sort::sort_options(&execution.context.options)));
             let mut state = execution.context.memory.reserve(0)?;
             // Each stage below the first is measured as the filter it was fused from.
             let mut stage_analysis = vec![None];
@@ -226,17 +236,17 @@ async fn build_batches_at(
         Op::Ordinality { scope, field, .. } => {
             let child = runtime.child(0)?;
             let Some((input, projected)) = build_batch_input(child, execution.child(0), None).await? else { return Ok(None); };
-            let ordinal = crate::list::BatchOrdinality::new(input, field.name.clone(), scope, execution.context);
+            let ordinal = rtdb_query_operators::list::BatchOrdinality::new(input, field.name.clone(), scope, execution.context);
             Ok(Some((Box::new(ordinal), projected)))
         }
         Op::Effect { dispatch, args, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let Some((input, projected)) = build_batch_input(child, execution.child(0), None).await? else { return Ok(None); };
-            let effect = crate::effect::BatchEffect::new(input, schema, dispatch.clone(), args.clone(), execution);
+            let effect = rtdb_query_operators::effect::BatchEffect::new(input, schema, dispatch.clone(), args.clone(), execution.expressions());
             Ok(Some((Box::new(effect), projected)))
         }
-        Op::Window { partition_by, order_by, expressions, .. } => {
+        Op::Window { partition_by, order_by, expressions, input_order } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let computed = !order_by.is_empty() && !BatchSort::supports(&schema, order_by);
@@ -253,7 +263,7 @@ async fn build_batches_at(
                 let window = rtdb_query_operators::BatchProject::new(Box::new(window), positions, memory);
                 return Ok(Some((Box::new(window), true)));
             }
-            let input_order = InputOrder::bind(&child, partition_by, order_by, &execution.context.memory);
+            let input_order = input_order.and_then(|plan| InputOrder::from_plan(plan, &execution.context.memory));
             if input_order.is_none() && let Some(limit) = row_number_limit {
                 let window_execution = execution.clone();
                 let reopen = Box::new(move || {
@@ -345,22 +355,29 @@ async fn build_batches_at(
             let probe = runtime.child(0)?;
             let Some(probe_projected) = batch_shape(&probe)? else { return Ok(None); };
             if batch_shape(&build)?.is_none() { return Ok(None); }
-            let keys = condition.is_none().then(|| crate::mark::batch_membership_keys(probe.schema(), build.schema(), comparison)).flatten();
+            let keys = condition.is_none().then(|| rtdb_query_operators::mark::batch_membership_keys(probe.schema(), build.schema(), comparison)).flatten();
             let schema = probe.schema().concat(build.schema())?;
             let dependent = Arc::clone(build.relation());
             let build = probe_input(build, execution.child(1), None);
             let probe = probe_input(probe, execution.child(0), None);
+            let observes = crate::trace::operator_evidence_enabled(&execution.context);
+            let observation = execution.operator_observation();
             let mark: BoxBatchCursor = if let Some(keys) = keys {
-                let bounded = crate::mark::bounded_membership_input(&dependent)
+                let bounded = rtdb_query_operators::mark::bounded_membership_input(&dependent)
                     && crate::join::rows_at_most(&dependent, &execution)? <= execution.context.options.join_build_rows;
-                Box::new(crate::mark::BatchMembership::new(build, probe, keys, !bounded, execution))
+                Box::new(rtdb_query_operators::mark::BatchMembership::new(
+                    build, probe, keys, !bounded, Arc::clone(&execution.context), observation, observes,
+                ))
             } else {
                 let comparison = match condition {
                     Some(condition) => Expr::Case { branches: vec![(condition.clone(), comparison.clone())],
                         otherwise: Box::new(Expr::Literal(Value::Bool(false))) },
                     None => comparison.clone(),
                 };
-                Box::new(crate::mark::SharedBatchMark::new(build, probe, schema, comparison, execution))
+                let expressions = execution.expressions();
+                Box::new(rtdb_query_operators::mark::SharedBatchMark::new(
+                    build, probe, schema, comparison, Arc::clone(&execution.context), expressions, observation, observes,
+                ))
             };
             Ok(Some((mark, probe_projected)))
         }
@@ -427,8 +444,8 @@ async fn build_batches_at(
             let sorted = runtime.child(0)?;
             let Op::Sort { order_by } = sorted.physical().operator() else {
                 let Some((batches, projected)) = build_batch_input(Arc::clone(&sorted), execution.child(0), None).await? else { return Ok(None); };
-                let gaps = crate::patch::BatchPatchGaps::new(batches, sorted.schema(),
-                    [iid, valid_from, valid_to, document], from, to, execution)?;
+                let gaps = rtdb_query_operators::patch::BatchPatchGaps::new(batches, sorted.schema(),
+                    [iid, valid_from, valid_to, document], from, to, execution.expressions())?;
                 return Ok(Some((Box::new(gaps), projected)));
             };
             let child = sorted.child(0)?;
@@ -450,8 +467,8 @@ async fn build_batches_at(
             let sort_analysis = sort_execution.analysis.clone();
             let batches = crate::analysis::wrap_batches(batches, sort_analysis.clone(), &sort_execution.context);
             let batches = crate::trace::wrap_batches(batches, sort_analysis, sorted.physical(), &sort_execution.context);
-            let gaps = crate::patch::BatchPatchGaps::new(batches, sorted.schema(),
-                [iid, valid_from, valid_to, document], from, to, execution)?;
+            let gaps = rtdb_query_operators::patch::BatchPatchGaps::new(batches, sorted.schema(),
+                [iid, valid_from, valid_to, document], from, to, execution.expressions())?;
             Ok(Some((Box::new(gaps), projected)))
         }
         Op::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
@@ -515,12 +532,12 @@ async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Ar
     let schema = bound.schema().clone();
     let Some((input, _)) = build_batch_input(bound, execution.child(0), None).await? else { return Ok(None); };
     let context = &execution.context;
-    let scope = crate::materialized::BindingScope::columns(Arc::clone(binding), input, schema, execution.bindings.clone(), Arc::clone(context))?;
+    let scope = rtdb_query_operators::materialized::BindingScope::columns(Arc::clone(binding), input, schema, execution.bindings.clone(), Arc::clone(context))?;
     let mut body_execution = execution.child(1);
     body_execution.bindings = Some(Arc::clone(&scope));
     let (body, projected) = build_batch_input(body, body_execution, None).await?
         .ok_or_else(|| invalid("materialized-binding", "Materialized body cannot open as Arrow"))?;
-    let cursor = Box::new(crate::materialized::ColumnLetCursor { body, _binding: scope });
+    let cursor = Box::new(rtdb_query_operators::materialized::ColumnLetCursor { body, _binding: scope });
     let cursor = rtdb_query_operators::expressions::retain_batch_state(cursor, reservation);
     Ok(Some((cursor, projected)))
 }
@@ -1072,7 +1089,7 @@ impl rtdb_columnar::BatchCursor for BatchApply {
                 if let Some((comparison, schema)) = &plan.comparison {
                     let execution = plan.bind(&batch, position).await?;
                     let dependent = plan.open_dependent(execution.clone()).await?;
-                    let mark = crate::mark::correlated_batch_mark(&batch, position, dependent, comparison, schema, &execution).await?;
+                    let mark = rtdb_query_operators::mark::correlated_batch_mark(&batch, position, dependent, comparison, schema, &execution.expressions()).await?;
                     marks.push(mark);
                     continue;
                 }

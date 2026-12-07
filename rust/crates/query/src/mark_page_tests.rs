@@ -592,3 +592,138 @@ async fn plain_list_marks_keep_unknown_and_later_true_across_candidate_pages() {
         assert_eq!(execution.context.spill_bytes(), 0);
     }
 }
+
+mod facts_tests {
+    use std::{collections::BTreeMap, sync::Arc};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_columnar::{Column, ColumnBatch};
+    use rtdb_query_operators::{
+        keys::hash_values,
+        mark::{compare_page, mark_keys, membership_hash},
+    };
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::{logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
+    use tokio_util::sync::CancellationToken;
+
+    fn hash_context() -> Arc<crate::QueryContext> {
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), crate::open_source);
+        let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        crate::QueryContext::new(catalog, MemoryBudget::new(64 * 1024), Timestamp(0), "UTC",
+            crate::QueryOptions::default(), &CancellationToken::new()).unwrap()
+    }
+
+    #[test]
+    fn membership_hash_reads_timestamp_vectors_without_scalar_scratch() {
+        let context = hash_context();
+        let source = MemoryBudget::new(1 << 20);
+        let _full = context.memory.reserve(context.memory.available_bytes()).unwrap();
+        for unit in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond] {
+            for zone in [None, Some("America/New_York")] {
+                let timestamp = |value| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+                let logical = timestamp(0).logical_type().maybe();
+                let values = [timestamp(i64::MIN), timestamp(0), Value::Null, timestamp(i64::MAX)];
+                let field = Arc::new(rtdb_columnar::to_field("t", &logical).unwrap());
+                let array = rtdb_columnar::build_array(&logical, &values).unwrap();
+                let charge = source.reserve(array.get_array_memory_size() + 1024).unwrap();
+                let column = Column::Arrow { array, field, logical: Some(logical) };
+                let batch = ColumnBatch::settled(vec![column], values.len(), charge).unwrap();
+                for (row, value) in values.iter().enumerate() {
+                    assert_eq!(membership_hash(&batch, row, 0, context.as_ref()).unwrap(), hash_values([value]).unwrap());
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn mark_compares_funded_text_and_binary_cells_below_the_decode_budget() {
+        use arrow_array::{ArrayRef, BinaryArray, StringArray};
+        use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
+        use rtdb_value::logical::ScalarType;
+        use rtdb_eval::parameters::BoundParameters;
+        use crate::context::Execution;
+        use rtdb_query_operators::expressions::BatchRow;
+        use rtdb_query_operators::expression_execution::OuterRows;
+
+        let context = hash_context();
+        let execution = Execution {
+            parameters: Arc::new(BoundParameters::infer(vec![], &context.memory).unwrap()),
+            outer: OuterRows::empty(&context.memory).unwrap(),
+            context: Arc::clone(&context), bindings: None, analysis: None,
+        };
+        let expressions = execution.expressions();
+        let field = |id, scalar| Field {
+            id: ColumnId(id), name: format!("k{id}"), qualifier: None,
+            qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(scalar).maybe(),
+        };
+        let left = field(0, ScalarType::Utf8);
+        let right = field(1, ScalarType::Binary);
+        let comparison = Expr::binary(BinaryOp::Eq, right.expression(), left.expression());
+        let schema = Schema::new(vec![left.clone(), right.clone()]).unwrap();
+        let keys = mark_keys(&schema, &comparison, 1);
+        assert_eq!(keys, Some((0, 0)));
+
+        let source = MemoryBudget::new(1 << 20);
+        let batch = |field: &Field, array: ArrayRef| {
+            let len = array.len();
+            let arrow = Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap());
+            ColumnBatch::settled(vec![Column::Arrow { array, field: arrow, logical: Some(field.data_type.clone()) }],
+                len, source.reserve(1 << 18).unwrap()).unwrap()
+        };
+        let spelling = "été".repeat(16_384);
+        let probe = batch(&left, Arc::new(StringArray::from(vec![spelling.as_str()])));
+        let unequal = batch(&right, Arc::new(BinaryArray::from(vec![b"other".as_slice()])));
+        let unknown = batch(&right, Arc::new(BinaryArray::from(vec![None::<&[u8]>])));
+        let matched = batch(&right, Arc::new(BinaryArray::from(vec![Some(spelling.as_bytes())])));
+        assert!(probe.columns[0].bound(0).unwrap() > context.memory.limit_bytes());
+        assert!(matched.columns[0].bound(0).unwrap() > context.memory.limit_bytes());
+        let probe = BatchRow { batch: &probe, row: 0, admit_dates: true };
+        let metadata = expressions.scope().unwrap();
+        let invocation = expressions.prepare_expression(&comparison, &schema, &metadata).unwrap();
+        for short_circuit in [true, false] {
+            let mut mark = Some(false);
+            compare_page(&probe, &unequal, &invocation, &mut mark, short_circuit, keys, &expressions).await.unwrap();
+            assert_eq!(mark, Some(false));
+            compare_page(&probe, &unknown, &invocation, &mut mark, short_circuit, keys, &expressions).await.unwrap();
+            assert_eq!(mark, None);
+            compare_page(&probe, &matched, &invocation, &mut mark, short_circuit, keys, &expressions).await.unwrap();
+            assert_eq!(mark, Some(true));
+        }
+
+        let small = batch(&left, Arc::new(StringArray::from(vec!["match"])));
+        let probe = BatchRow { batch: &small, row: 0, admit_dates: true };
+        let missing = ColumnBatch::settled(vec![Column::Values(vec![Value::Binary(b"match".to_vec())])],
+            2, source.reserve(4096).unwrap()).unwrap();
+        let mut mark = Some(false);
+        compare_page(&probe, &missing, &invocation, &mut mark, true, keys, &expressions).await.unwrap();
+        assert_eq!(mark, Some(true));
+        let mut mark = Some(false);
+        let error = compare_page(&probe, &missing, &invocation, &mut mark, false, keys, &expressions).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.query/column-row");
+    }
+
+    #[test]
+    fn membership_hash_reads_decorated_float_lists_under_the_cell_decode_budget() {
+        use std::collections::HashMap;
+        use arrow_array::{Array, Float32Array, ListArray};
+        use arrow_buffer::OffsetBuffer;
+        use arrow_schema::{DataType, Field};
+
+        let context = hash_context();
+        let values = Float32Array::from((0..8192).map(|row| (row % 2 == 0).then_some(-(row as f32))).collect::<Vec<_>>());
+        let items = Arc::new(Field::new("item", DataType::Float32, true).with_metadata(HashMap::from([("source".into(), "test".into())])));
+        let array = Arc::new(ListArray::new(items, OffsetBuffer::new(vec![0, 8192].into()), Arc::new(values.clone()), None));
+        let field = Arc::new(Field::new("v", array.data_type().clone(), false));
+        let column = Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
+        assert!(column.bound(0).unwrap() > context.memory.limit_bytes());
+        let charge = MemoryBudget::new(1 << 20).reserve(column.retained_bytes().unwrap() + 512).unwrap();
+        let batch = ColumnBatch::settled(vec![column], 1, charge).unwrap();
+        let value = Value::List(rtdb_value::list_value::ListValue::from_f32(values));
+
+        assert_eq!(membership_hash(&batch, 0, 0, context.as_ref()).unwrap(), hash_values([&value]).unwrap());
+        let seed = rtdb_testkit::keys::stats_seed();
+        let rtdb_query_operators::keys::BloomKey { hashes: actual, scalar, .. } = rtdb_query_operators::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
+        assert_eq!(actual, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
+        assert!(scalar.is_none());
+    }
+}

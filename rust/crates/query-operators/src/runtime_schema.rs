@@ -191,7 +191,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         }
         Op::Let { .. } => { child()?; child()? }
         Op::Reference { binding } => relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
-        Op::Filter { predicate } => {
+        Op::Filter { predicate, .. } => {
             let input = child()?;
             type_of(predicate, &input)?;
             input
@@ -463,10 +463,4 @@ mod parameter_tests {
 impl crate::aggregate::AggregateSchema for EmittedRelation {
     fn schema(&self) -> &Schema { self.schema() }
     fn aggregates(&self) -> Result<&[crate::AggregateTypes]> { self.aggregates() }
-}
-
-impl crate::window::WindowPlan for EmittedRelation {
-    fn physical(&self) -> &rtdb_plan::PhysicalNode { self.physical() }
-    fn schema(&self) -> &Schema { self.schema() }
-    fn child(&self, index: usize) -> Result<Arc<Self>> { self.child(index) }
 }

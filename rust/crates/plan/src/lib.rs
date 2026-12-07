@@ -24,7 +24,10 @@ pub use rtdb_lang::{
 };
 pub use rtdb_text::Analyzer;
 pub use relation::*;
-pub use physical::{EmissionMode, PhysicalNode, PhysicalOperator, ScanPath};
+pub use physical::{
+    EmissionMode, PhysicalNode, PhysicalOperator, ScanPath, WindowInputOrder, WindowKeyLayout,
+    WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit,
+};
 pub use statement::*;
 pub use control::*;
 pub use inspection::*;

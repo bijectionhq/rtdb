@@ -2,9 +2,13 @@ use std::{mem::size_of, sync::Arc};
 
 use arrow_array::ArrayRef;
 use arrow_schema::Field as ArrowField;
+use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_columnar::{Column, ColumnBatch, size_error};
-use rtdb_value::{logical::LogicalType, error::Result};
+use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, ordinal_column, pack_evaluated_column, poll_nested_batch, size_error};
+use rtdb_plan::OrdinalityScope;
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
+
+use crate::invalid;
 
 pub fn batch_from_packed_list(
     array: ArrayRef, field: Arc<ArrowField>, mut reservation: Arc<MemoryReservation>,
@@ -41,4 +45,110 @@ pub fn batch_from_packed_list(
     };
     let len = array.len();
     Ok(ColumnBatch::sharing(vec![Column::Arrow { array, field, logical }], len, reservation))
+}
+
+pub struct ListCursor<W> {
+    values: Vec<Value>,
+    offset: usize,
+    page_rows: usize,
+    context: Arc<W>,
+}
+
+impl<W: BatchWork + Send + 'static> ListCursor<W> {
+    pub fn from_values(values: Vec<Value>, page_rows: usize, context: Arc<W>) -> Self {
+        Self {
+            values,
+            offset: 0,
+            page_rows: page_rows.max(1),
+            context,
+        }
+    }
+}
+
+#[async_trait]
+impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        self.context.check_cancelled()?;
+        if self.offset >= self.values.len() {
+            return Ok(None);
+        }
+        let end = (self.offset + self.page_rows).min(self.values.len());
+        let slice = &self.values[self.offset..end];
+        self.offset = end;
+        let memory = self.context.memory();
+        let mut output = ColumnBatch::settled(
+            Vec::new(),
+            slice.len(),
+            memory.reserve(256)?,
+        )?;
+        let (column, charge) = pack_evaluated_column(slice, memory)?;
+        output.append_column(column, charge, memory)?;
+        Ok(Some(output))
+    }
+
+    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
+        self.context.check_cancelled()?;
+        let remaining = self.values.len().saturating_sub(self.offset);
+        let complete_pages = (rows as usize / self.page_rows).min(remaining / self.page_rows);
+        let skipped = complete_pages * self.page_rows;
+        self.offset += skipped;
+        Ok(skipped as u64)
+    }
+}
+
+fn ordinality_overflow() -> Anomaly {
+    invalid("ordinality-overflow", "Row ordinality exceeds the signed 64-bit range")
+}
+
+pub struct BatchOrdinality<W> {
+    input: BoxBatchCursor,
+    context: Arc<W>,
+    name: String,
+    relation_rows: Option<i64>,
+}
+
+impl<W: BatchWork + Send + 'static> BatchOrdinality<W> {
+    pub fn new(
+        input: BoxBatchCursor,
+        name: String,
+        scope: OrdinalityScope,
+        context: Arc<W>,
+    ) -> Self {
+        Self {
+            input,
+            context,
+            name,
+            relation_rows: (scope == OrdinalityScope::Relation).then_some(0),
+        }
+    }
+}
+
+#[async_trait]
+impl<W: BatchWork + Send + 'static> BatchCursor for BatchOrdinality<W> {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        self.context.check_cancelled()?;
+        let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
+            return Ok(None);
+        };
+        let length = i64::try_from(batch.len).map_err(|_| ordinality_overflow())?;
+        let previous = self.relation_rows.unwrap_or(0);
+        let end = previous.checked_add(length).ok_or_else(ordinality_overflow)?;
+        let start = if length == 0 { end } else { previous + 1 };
+        let (column, reservation) =
+            ordinal_column(batch.len, start, &self.name, self.context.as_ref())?;
+        batch.append_column(column, reservation, self.context.memory())?;
+        if let Some(rows) = &mut self.relation_rows {
+            *rows = end;
+        }
+        Ok(Some(batch))
+    }
+
+    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
+        let skipped = self.input.skip_complete_pages(rows)?;
+        if let Some(rows) = &mut self.relation_rows {
+            let skipped = i64::try_from(skipped).map_err(|_| ordinality_overflow())?;
+            *rows = rows.checked_add(skipped).ok_or_else(ordinality_overflow)?;
+        }
+        Ok(skipped)
+    }
 }

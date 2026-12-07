@@ -212,6 +212,44 @@ pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragme
     Ok(Box::new(BatchFilter::admitted(Box::new(scan), &predicates, execution.expressions())))
 }
 
+/// Evaluates a delegated scan at the coordinator's exact captured transaction head.
+pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<Vec<u8>> {
+    Ok(evaluate_fragment_retained(context, fragment).await?.into_bytes())
+}
+
+/// Evaluates a fragment and keeps the wire allocation charged while the caller sends it.
+pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<rtdb_format::FragmentBytes> {
+    let cancellation = context.cancellation.clone();
+    let owner = context.owner_cancellation.clone();
+    let work = async {
+        let database = context.catalog.database(fragment.database())?.clone();
+        let [snapshot] = database.partitions() else {
+            return Err(crate::invalid("fragment-partitions", "A fragment reads a database of one partition"));
+        };
+        let memory = Arc::clone(&context.memory);
+        let mut arguments = rtdb_eval::parameters::BoundParameters::new(Vec::new(), Vec::new(), &memory)?;
+        arguments.use_execution_budget(&memory);
+        let execution = Execution {
+            parameters: Arc::new(arguments),
+            outer: rtdb_query_operators::expression_execution::OuterRows::empty(&memory)?,
+            context: Arc::clone(&context),
+            bindings: None,
+            analysis: None,
+        };
+        rtdb_query_scan::evaluate_fragment_batches(
+            snapshot,
+            &database.storage,
+            fragment,
+            &memory,
+            &context.cancellation,
+            || open_fragment(snapshot.clone(), Arc::clone(&database.storage), fragment, execution),
+        )
+        .await
+    };
+    let work = owner.run_until_cancelled(cancellation.run_until_cancelled(work));
+    context.reading(async { work.await.flatten().ok_or_else(crate::context::cancelled)? }).await
+}
+
 impl ScanCursor {
     pub(crate) fn filtered(mut self, predicates: &Predicates, execution: Execution) -> Result<BoxBatchCursor> {
         if let ([predicate], [compiled]) = (predicates.stages.as_ref(), predicates.compiled.as_ref())

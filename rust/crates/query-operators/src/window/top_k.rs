@@ -9,10 +9,10 @@ use std::{
 use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, Schema, SortExpr, WindowExpr, WindowFunction};
-use rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_plan::{Schema, WindowExpr, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit};
+use rtdb_value::error::{AnomalyKind, Result};
 
-use super::{WindowPartitions, WindowPlan, window_size};
+use super::{WindowPartitions, window_size};
 use crate::keys::KeyWork;
 use crate::{invalid, sort::SortOptions};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
@@ -20,104 +20,52 @@ use crate::{ScalarColumn, ScalarKey};
 
 pub struct RowNumberLimit {
     count: usize,
-    order: NumericOrder,
+    order: WindowNumericOrder,
 }
 
 impl RowNumberLimit {
-    pub fn bind(window: &impl WindowPlan, predicate: &Expr, options: SortOptions) -> Result<Option<Self>> {
-        let PhysicalOperator::Window { partition_by, order_by, expressions, .. } = window.physical().operator() else {
-            return Ok(None);
-        };
-        let [WindowExpr { field, function: WindowFunction::RowNumber }] = expressions.as_slice() else { return Ok(None); };
-        let Expr::Binary { op, left, right } = predicate else { return Ok(None); };
-        let bound = match (op, left.as_ref(), right.as_ref()) {
-            (BinaryOp::LtEq, Expr::Column { id, .. }, Expr::Literal(Value::I64(count)))
-            | (BinaryOp::GtEq, Expr::Literal(Value::I64(count)), Expr::Column { id, .. }) if *id == field.id => Some(*count),
-            (BinaryOp::Lt, Expr::Column { id, .. }, Expr::Literal(Value::I64(count)))
-            | (BinaryOp::Gt, Expr::Literal(Value::I64(count)), Expr::Column { id, .. }) if *id == field.id => count.checked_sub(1),
-            _ => None,
-        };
-        let Some(bound) = bound else { return Ok(None); };
-        let Ok(count) = usize::try_from(bound) else { return Ok(None); };
-        if partition_by.is_empty() || count == 0 || count > options.top_k_rows
-            || options.memory_bytes < 256
-        {
-            return Ok(None);
+    /// Applies runtime memory and top-k threshold options to a planner-decided [`WindowRowNumberLimit`].
+    pub fn from_plan(plan: &WindowRowNumberLimit, options: SortOptions) -> Option<Self> {
+        if plan.count == 0 || plan.count > options.top_k_rows || options.memory_bytes < 256 {
+            return None;
         }
-        let input = window.child(0)?;
-        let Some(order) = NumericOrder::bind(input.schema(), order_by) else { return Ok(None); };
-        Ok(replayable(input.physical()).then_some(Self { count, order }))
+        Some(Self {
+            count: plan.count,
+            order: plan.order,
+        })
     }
-}
-
-#[derive(Clone, Copy)]
-enum NumericOrder {
-    Single([NumericOrderColumn; 1]),
-    Pair([NumericOrderColumn; 2]),
-}
-
-impl NumericOrder {
-    fn bind(schema: &Schema, order: &[SortExpr]) -> Option<Self> {
-        let bind = |key| NumericOrderColumn::bind(schema, key);
-        match order {
-            [first] => Some(Self::Single([bind(first)?])),
-            [first, second] => Some(Self::Pair([bind(first)?, bind(second)?])),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct NumericOrderColumn {
-    position: usize,
-    float: bool,
-    descending: bool,
-    nulls_first: bool,
 }
 
 type NumericKey = (bool, u64);
 
-impl NumericOrderColumn {
-    fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
-        let Expr::Column { id, .. } = &order.expr else { return None; };
-        let position = schema.position(*id)?;
-        let float = match rtdb_columnar::nonnull(&schema.fields()[position].data_type) {
-            LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => true,
-            LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => false,
-            _ => return None,
-        };
-        Some(Self { position, float, descending: order.descending, nulls_first: order.nulls_first })
-    }
+fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatch) -> NumericKeyReader<'a> {
+    let column = &batch.columns[order.position];
+    let flat = match column {
+        Column::Arrow { array, field, logical } => {
+            let inferred = logical.is_none().then(|| rtdb_columnar::from_field(field).ok()).flatten();
+            ScalarColumn::bind(array.as_ref(), field, logical.as_ref().or(inferred.as_ref()))
+        }
+        _ => None,
+    };
+    NumericKeyReader { order, column, flat }
+}
 
-    fn bind_batch(self, batch: &ColumnBatch) -> NumericKeyReader<'_> {
-        let column = &batch.columns[self.position];
-        let flat = match column {
-            Column::Arrow { array, field, logical } => {
-                let inferred = logical.is_none().then(|| rtdb_columnar::from_field(field).ok()).flatten();
-                ScalarColumn::bind(array.as_ref(), field, logical.as_ref().or(inferred.as_ref()))
-            }
-            _ => None,
-        };
-        NumericKeyReader { order: self, column, flat }
-    }
-
-    fn key(self, value: ScalarKey<'_>) -> Option<NumericKey> {
-        const SIGN: u64 = 1 << 63;
-        let value = match value {
-            ScalarKey::Null => return Some((!self.nulls_first, 0)),
-            ScalarKey::Signed(value) if !self.float => (value as u64) ^ SIGN,
-            ScalarKey::Float(value) if self.float => {
-                let bits = value.to_bits();
-                if value.is_nan() { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }
-            }
-            _ => return None,
-        };
-        Some((self.nulls_first, if self.descending { !value } else { value }))
-    }
+fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> Option<NumericKey> {
+    const SIGN: u64 = 1 << 63;
+    let value = match value {
+        ScalarKey::Null => return Some((!order.nulls_first, 0)),
+        ScalarKey::Signed(value) if !order.float => (value as u64) ^ SIGN,
+        ScalarKey::Float(value) if order.float => {
+            let bits = value.to_bits();
+            if value.is_nan() { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }
+        }
+        _ => return None,
+    };
+    Some((order.nulls_first, if order.descending { !value } else { value }))
 }
 
 struct NumericKeyReader<'a> {
-    order: NumericOrderColumn,
+    order: WindowNumericOrderColumn,
     column: &'a Column,
     flat: Option<ScalarColumn<'a>>,
 }
@@ -129,7 +77,7 @@ impl NumericKeyReader<'_> {
             (_, Column::Values(values)) => ScalarKey::from_value(&values[row])?,
             (_, column) => column.arrow_cell(row).and_then(ScalarKey::read)?,
         };
-        self.order.key(value)
+        encode_numeric_key(self.order, value)
     }
 }
 
@@ -139,31 +87,6 @@ fn row_key<const N: usize>(readers: &[NumericKeyReader<'_>; N], row: usize) -> O
         *key = reader.key(row)?;
     }
     Some(keys)
-}
-
-fn replayable(mut input: &PhysicalNode) -> bool {
-    loop {
-        match input.operator() {
-            PhysicalOperator::Rename { expressions, .. }
-            | PhysicalOperator::Project { expressions }
-            | PhysicalOperator::Extend { expressions }
-                if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => input = &input.children()[0],
-            PhysicalOperator::Scan {
-                scan,
-                source, ..
-            } => return source.is_stored() && scan.access.is_plain() && scan.predicates.is_empty()
-                && scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions())
-                    .all(|expr| matches!(expr, Expr::Literal(_))),
-            PhysicalOperator::Values { rows } => return literal_rows(rows.iter().flatten()),
-            PhysicalOperator::LiteralPages { pages } => return literal_rows(pages.iter().flatten().flatten()),
-            PhysicalOperator::ArrowLiteralPages { .. } => return true,
-            _ => return false,
-        }
-    }
-}
-
-fn literal_rows<'a>(mut cells: impl Iterator<Item = &'a Expr>) -> bool {
-    cells.all(|expr| matches!(expr, Expr::Literal(_)))
 }
 
 type ReopenWindow = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<BoxBatchCursor>> + Send>> + Send>;
@@ -202,7 +125,7 @@ impl TopKWindow {
     }
 
     async fn select<const N: usize>(
-        &mut self, mut input: BoxBatchCursor, mut partitions: WindowPartitions, order: [NumericOrderColumn; N],
+        &mut self, mut input: BoxBatchCursor, mut partitions: WindowPartitions, order: [WindowNumericOrderColumn; N],
     ) -> Result<Option<State>> {
         let context = self.context.as_ref();
         let mut groups: Vec<BinaryHeap<Candidate<N>>> = Vec::new();
@@ -215,7 +138,7 @@ impl TopKWindow {
             let next = seen.checked_add(batch.len).filter(|&total| i64::try_from(total).is_ok())
                 .ok_or_else(|| invalid("window-count", "Window row number overflow"))?;
             let batch = Arc::new(batch);
-            let readers = order.map(|column| column.bind_batch(&batch));
+            let readers = order.map(|column| bind_numeric_batch(column, &batch));
             let mut compatible = true;
             partitions.identify(&batch, self.projected, context, |row, group, first| {
                 if !compatible { return Ok(()); }
@@ -313,8 +236,8 @@ impl BatchCursor for TopKWindow {
         if matches!(self.state, State::Pending { .. }) {
             let State::Pending { input, partitions, reopen } = std::mem::replace(&mut self.state, State::Finished) else { unreachable!() };
             let selected = match self.limit.order {
-                NumericOrder::Single(order) => self.select(input, partitions, order).await,
-                NumericOrder::Pair(order) => self.select(input, partitions, order).await,
+                WindowNumericOrder::Single(order) => self.select(input, partitions, order).await,
+                WindowNumericOrder::Pair(order) => self.select(input, partitions, order).await,
             };
             self.state = match selected {
                 Ok(Some(output)) => {

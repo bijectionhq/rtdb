@@ -1322,7 +1322,7 @@ def main():
         "rust/crates/fold-persisted/src/partition.rs",
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
         "rust/crates/query/src/cursor.rs",
-        "rust/crates/query/src/fragment.rs",
+        "rust/crates/query-scan/src/fragment.rs",
         "rust/crates/query/src/scan.rs",
         "rust/crates/query-scan/src/partition.rs",
         "rust/crates/query/tests/scan.rs",

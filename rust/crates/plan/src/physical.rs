@@ -1,9 +1,15 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use rtdb_value::{
+    logical::{LogicalType, ScalarType, TimeUnit},
+    value::Value,
+};
+
 use crate::{
-    AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinKind, LiteralArrowPages, MaterializedBinding, NamedExpr,
+    AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinKind, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
+    WindowFunction,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +27,217 @@ impl EmissionMode {
     }
 }
 
+/// Planned physical key layout for window input-order reuse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowKeyLayout {
+    Null,
+    I8,
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Bool,
+    Utf8,
+    Timestamp(TimeUnit, bool),
+}
+
+impl WindowKeyLayout {
+    pub fn bind(logical: &LogicalType) -> Option<Self> {
+        Some(match logical {
+            LogicalType::Maybe(value) => return Self::bind(value),
+            LogicalType::Null => Self::Null,
+            LogicalType::Scalar(ScalarType::I8) => Self::I8,
+            LogicalType::Scalar(ScalarType::I16) => Self::I16,
+            LogicalType::Scalar(ScalarType::I32) => Self::I32,
+            LogicalType::Scalar(ScalarType::I64) => Self::I64,
+            LogicalType::Scalar(ScalarType::F32) => Self::F32,
+            LogicalType::Scalar(ScalarType::F64) => Self::F64,
+            LogicalType::Scalar(ScalarType::Bool) => Self::Bool,
+            LogicalType::Scalar(ScalarType::Utf8) => Self::Utf8,
+            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => Self::Timestamp(*unit, timezone.is_some()),
+            _ => return None,
+        })
+    }
+}
+
+/// Physical planner proof that a window's input is already sorted by its `(partition_by, order_by)` prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowInputOrder {
+    pub keys: Vec<(usize, WindowKeyLayout)>,
+}
+
+impl WindowInputOrder {
+    pub fn plan(input: &PhysicalNode, partition_by: &[ColumnId], order_by: &[SortExpr]) -> Option<Self> {
+        let width = partition_by.len().checked_add(order_by.len())?;
+        if width == 0 {
+            return None;
+        }
+        let mut columns = Vec::with_capacity(width);
+        columns.extend_from_slice(partition_by);
+        for order in order_by {
+            columns.push(column_id(&order.expr)?);
+        }
+        let mut keys = Vec::with_capacity(width);
+        for (index, &id) in columns.iter().enumerate() {
+            let position = input.schema().position(id)?;
+            let layout = WindowKeyLayout::bind(&input.schema().fields()[position].data_type)?;
+            if index < partition_by.len() && matches!(layout, WindowKeyLayout::F32 | WindowKeyLayout::F64) {
+                return None;
+            }
+            keys.push((position, layout));
+        }
+
+        let mut source = input;
+        loop {
+            let (projections, extends) = match source.operator() {
+                PhysicalOperator::Project { expressions } | PhysicalOperator::Rename { expressions, .. } => (expressions, false),
+                PhysicalOperator::Extend { expressions } => (expressions, true),
+                PhysicalOperator::Sort { order_by: provided }
+                | PhysicalOperator::SortLimit { order_by: provided, offset: None, fetch: None } => {
+                    let prefix = provided.get(..width)?;
+                    for (provided, id) in prefix.iter().zip(columns) {
+                        if column_id(&provided.expr)? != id {
+                            return None;
+                        }
+                    }
+                    if !prefix[partition_by.len()..].iter().zip(order_by).all(|(provided, required)| {
+                        provided.descending == required.descending && provided.nulls_first == required.nulls_first
+                    }) {
+                        return None;
+                    }
+                    return Some(Self { keys });
+                }
+                _ => return None,
+            };
+            let child = source.children().first()?;
+            for id in &mut columns {
+                if !extends || child.schema().get(*id).is_none() {
+                    *id = projection_source(projections, *id)?;
+                }
+            }
+            source = child;
+        }
+    }
+}
+
+/// Planned numeric column specification for a top-k `ROW_NUMBER()` window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowNumericOrderColumn {
+    pub position: usize,
+    pub float: bool,
+    pub descending: bool,
+    pub nulls_first: bool,
+}
+
+impl WindowNumericOrderColumn {
+    fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
+        let Expr::Column { id, .. } = &order.expr else { return None; };
+        let position = schema.position(*id)?;
+        let float = match rtdb_columnar::nonnull(&schema.fields()[position].data_type) {
+            LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => true,
+            LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => false,
+            _ => return None,
+        };
+        Some(Self { position, float, descending: order.descending, nulls_first: order.nulls_first })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowNumericOrder {
+    Single([WindowNumericOrderColumn; 1]),
+    Pair([WindowNumericOrderColumn; 2]),
+}
+
+impl WindowNumericOrder {
+    fn bind(schema: &Schema, order: &[SortExpr]) -> Option<Self> {
+        let bind = |key| WindowNumericOrderColumn::bind(schema, key);
+        match order {
+            [first] => Some(Self::Single([bind(first)?])),
+            [first, second] => Some(Self::Pair([bind(first)?, bind(second)?])),
+            _ => None,
+        }
+    }
+}
+
+/// Physical planner decision to answer `Filter(Window(ROW_NUMBER()), rn <= k)` with bounded top-k selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowRowNumberLimit {
+    pub count: usize,
+    pub order: WindowNumericOrder,
+}
+
+impl WindowRowNumberLimit {
+    pub fn plan(window: &PhysicalNode, predicate: &Expr) -> Option<Self> {
+        let PhysicalOperator::Window { partition_by, order_by, expressions, .. } = window.operator() else {
+            return None;
+        };
+        let [WindowExpr { field, function: WindowFunction::RowNumber }] = expressions.as_slice() else {
+            return None;
+        };
+        let Expr::Binary { op, left, right } = predicate else { return None; };
+        let bound = match (op, left.as_ref(), right.as_ref()) {
+            (BinaryOp::LtEq, Expr::Column { id, .. }, Expr::Literal(Value::I64(count)))
+            | (BinaryOp::GtEq, Expr::Literal(Value::I64(count)), Expr::Column { id, .. })
+                if *id == field.id => Some(*count),
+            (BinaryOp::Lt, Expr::Column { id, .. }, Expr::Literal(Value::I64(count)))
+            | (BinaryOp::Gt, Expr::Literal(Value::I64(count)), Expr::Column { id, .. })
+                if *id == field.id => count.checked_sub(1),
+            _ => None,
+        }?;
+        let count = usize::try_from(bound).ok()?;
+        if partition_by.is_empty() || count == 0 {
+            return None;
+        }
+        let input = window.children().first()?;
+        let order = WindowNumericOrder::bind(input.schema(), order_by)?;
+        replayable(input).then_some(Self { count, order })
+    }
+}
+
+fn column_id(expr: &Expr) -> Option<ColumnId> {
+    match expr {
+        Expr::Column { id, .. } => Some(*id),
+        _ => None,
+    }
+}
+
+fn projection_source(projections: &[NamedExpr], id: ColumnId) -> Option<ColumnId> {
+    column_id(&projections.iter().find(|projection| projection.field.id == id)?.expr)
+}
+
+fn replayable(mut input: &PhysicalNode) -> bool {
+    loop {
+        match input.operator() {
+            PhysicalOperator::Rename { expressions, .. }
+            | PhysicalOperator::Project { expressions }
+            | PhysicalOperator::Extend { expressions }
+                if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => {
+                input = &input.children()[0];
+            }
+            PhysicalOperator::Scan { scan, source, .. } => {
+                return source.is_stored()
+                    && scan.access.is_plain()
+                    && scan.predicates.is_empty()
+                    && scan
+                        .valid_time
+                        .expressions()
+                        .into_iter()
+                        .chain(scan.system_time.expressions())
+                        .all(|expr| matches!(expr, Expr::Literal(_)));
+            }
+            PhysicalOperator::Values { rows } => {
+                return rows.iter().flatten().all(|expr| matches!(expr, Expr::Literal(_)));
+            }
+            PhysicalOperator::LiteralPages { pages } => {
+                return pages.iter().flatten().flatten().all(|expr| matches!(expr, Expr::Literal(_)));
+            }
+            PhysicalOperator::ArrowLiteralPages { .. } => return true,
+            _ => return false,
+        }
+    }
+}
+
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
 #[derive(Debug)]
 pub struct PhysicalNode {
@@ -31,6 +248,14 @@ pub struct PhysicalNode {
 #[derive(Debug)]
 enum Shape {
     Scan(ScanPath),
+    Filter {
+        input: [Arc<PhysicalNode>; 1],
+        row_number_limit: Option<WindowRowNumberLimit>,
+    },
+    Window {
+        input: [Arc<PhysicalNode>; 1],
+        input_order: Option<WindowInputOrder>,
+    },
     Leaf,
     Unary([Arc<PhysicalNode>; 1]),
     Binary([Arc<PhysicalNode>; 2]),
@@ -78,12 +303,12 @@ pub enum PhysicalOperator<'a> {
     Rename { prefix: &'a str, expressions: &'a Vec<NamedExpr> },
     Let { binding: &'a Arc<MaterializedBinding> },
     Reference { binding: &'a Arc<MaterializedBinding> },
-    Filter { predicate: &'a Expr },
+    Filter { predicate: &'a Expr, row_number_limit: Option<&'a WindowRowNumberLimit> },
     Join { kind: JoinKind, condition: &'a Option<Expr> },
     Apply { arguments: &'a Vec<(usize, Expr)>, kind: ApplyKind, output: &'a Option<Field> },
     Mark { arguments: &'a Vec<(usize, Expr)>, condition: &'a Option<Expr>, comparison: &'a Expr, output: &'a Field },
     Aggregate { groups: &'a Vec<NamedExpr>, aggregates: &'a Vec<AggregateExpr> },
-    Window { partition_by: &'a Vec<ColumnId>, order_by: &'a Vec<SortExpr>, expressions: &'a Vec<WindowExpr> },
+    Window { partition_by: &'a Vec<ColumnId>, order_by: &'a Vec<SortExpr>, expressions: &'a Vec<WindowExpr>, input_order: Option<&'a WindowInputOrder> },
     Sort { order_by: &'a Vec<SortExpr> },
     SortLimit { order_by: &'a Vec<SortExpr>, offset: &'a Option<Expr>, fetch: &'a Option<Expr> },
     Limit { offset: &'a Option<Expr>, fetch: &'a Option<Expr> },
@@ -104,6 +329,16 @@ impl PhysicalNode {
             let lower = |input: &Arc<Relation>| Self::lower_with_scan_paths(Arc::clone(input), select);
             let shape = match relation.node() {
                 RelationNode::Scan(scan) => Shape::Scan(select(scan)),
+                RelationNode::Filter { input, predicate } => {
+                    let child = lower(input);
+                    let row_number_limit = WindowRowNumberLimit::plan(&child, predicate);
+                    Shape::Filter { input: [child], row_number_limit }
+                }
+                RelationNode::Window { input, partition_by, order_by, .. } => {
+                    let child = lower(input);
+                    let input_order = WindowInputOrder::plan(&child, partition_by, order_by);
+                    Shape::Window { input: [child], input_order }
+                }
                 _ => match relation.children().as_slice() {
                     [] => Shape::Leaf,
                     [input] => Shape::Unary([lower(input)]),
@@ -121,7 +356,7 @@ impl PhysicalNode {
     pub fn children(&self) -> &[Arc<Self>] {
         match &self.shape {
             Shape::Leaf | Shape::Scan(_) => &[],
-            Shape::Unary(children) => children,
+            Shape::Unary(children) | Shape::Filter { input: children, .. } | Shape::Window { input: children, .. } => children,
             Shape::Binary(children) => children,
         }
     }
@@ -145,12 +380,18 @@ impl PhysicalNode {
             RelationNode::Rename { prefix, expressions, .. } => Op::Rename { prefix, expressions },
             RelationNode::Let { binding, .. } => Op::Let { binding },
             RelationNode::Reference { binding } => Op::Reference { binding },
-            RelationNode::Filter { predicate, .. } => Op::Filter { predicate },
+            RelationNode::Filter { predicate, .. } => {
+                let Shape::Filter { row_number_limit, .. } = &self.shape else { unreachable!("a filter carries its planned strategy") };
+                Op::Filter { predicate, row_number_limit: row_number_limit.as_ref() }
+            }
             RelationNode::Join { kind, condition, .. } => Op::Join { kind: *kind, condition },
             RelationNode::Apply { arguments, kind, output, .. } => Op::Apply { arguments, kind: *kind, output },
             RelationNode::Mark { arguments, condition, comparison, output, .. } => Op::Mark { arguments, condition, comparison, output },
             RelationNode::Aggregate { groups, aggregates, .. } => Op::Aggregate { groups, aggregates },
-            RelationNode::Window { partition_by, order_by, expressions, .. } => Op::Window { partition_by, order_by, expressions },
+            RelationNode::Window { partition_by, order_by, expressions, .. } => {
+                let Shape::Window { input_order, .. } = &self.shape else { unreachable!("a window carries its planned input order") };
+                Op::Window { partition_by, order_by, expressions, input_order: input_order.as_ref() }
+            }
             RelationNode::Sort { order_by, .. } => Op::Sort { order_by },
             RelationNode::SortLimit { order_by, offset, fetch, .. } => Op::SortLimit { order_by, offset, fetch },
             RelationNode::Limit { offset, fetch, .. } => Op::Limit { offset, fetch },
@@ -212,5 +453,81 @@ impl PhysicalOperator<'_> {
             Self::PatchGaps { .. } => "patch-gaps",
             Self::Effect { .. } => "effect",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Field, QualifiedTable, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
+    use rtdb_value::{id::TableRef, logical::{LogicalType, ScalarType}, value::Value};
+
+    fn i64_field(id: u32, name: &str) -> Field {
+        Field {
+            id: ColumnId(id),
+            name: name.into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        }
+    }
+
+    #[test]
+    fn physical_lowering_plans_window_row_number_limit_and_presorted_input() {
+        let part = i64_field(0, "p");
+        let ord = i64_field(1, "o");
+        let rn = i64_field(2, "rn");
+        let scan = Arc::new(Relation::new(
+            Schema::new(vec![part.clone(), ord.clone()]).unwrap(),
+            RelationNode::Scan(Scan {
+                table: TableBinding::new(
+                    QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") },
+                    None,
+                    Default::default(),
+                ),
+                columns: Vec::new(),
+                valid_time: TemporalFilter::Default,
+                system_time: TemporalFilter::Default,
+                clamp_valid_time: false,
+                access: ScanAccess::default(),
+                predicates: Vec::new(),
+                nullness: Default::default(),
+            }),
+        ).unwrap());
+        let order_by = vec![SortExpr { expr: ord.expression(), descending: false, nulls_first: false }];
+        let sorted = Arc::new(Relation::new(
+            scan.schema().clone(),
+            RelationNode::Sort {
+                input: scan,
+                order_by: vec![
+                    SortExpr { expr: part.expression(), descending: false, nulls_first: false },
+                    order_by[0].clone(),
+                ],
+            },
+        ).unwrap());
+        let window_schema = sorted.schema().concat(&Schema::new(vec![rn.clone()]).unwrap()).unwrap();
+        let window = Arc::new(Relation::new(
+            window_schema,
+            RelationNode::Window {
+                input: sorted,
+                partition_by: vec![part.id],
+                order_by: order_by.clone(),
+                expressions: vec![WindowExpr { field: rn.clone(), function: WindowFunction::RowNumber }],
+            },
+        ).unwrap());
+        let filtered = Arc::new(window.filter(Expr::binary(BinaryOp::Le, rn.expression(), Expr::Literal(Value::I64(5)))).unwrap());
+        let lowered = PhysicalNode::lower(filtered);
+        let PhysicalOperator::Filter { row_number_limit, .. } = lowered.operator() else {
+            panic!("expected filter root");
+        };
+        let limit = row_number_limit.expect("physical planner selects window row_number top-k strategy");
+        assert_eq!(limit.limit, 5);
+        assert_eq!(limit.partition_by, vec![part.id]);
+        let PhysicalOperator::Window { input_order, .. } = lowered.children()[0].operator() else {
+            panic!("expected window child");
+        };
+        let input_order = input_order.expect("physical planner recognises presorted window input");
+        assert_eq!(input_order.partition_keys, vec![0]);
     }
 }

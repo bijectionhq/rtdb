@@ -1078,7 +1078,7 @@ pub(crate) struct Execution {
     pub context: Arc<QueryContext>,
     pub parameters: Arc<rtdb_eval::parameters::BoundParameters>,
     pub outer: Arc<OuterRows>,
-    pub bindings: Option<Arc<crate::materialized::BindingScope>>,
+    pub bindings: Option<Arc<rtdb_query_operators::materialized::BindingScope>>,
     pub analysis: Option<Arc<crate::analysis::AnalysisNode>>,
 }
 
@@ -1214,13 +1214,13 @@ impl Execution {
     pub async fn evaluate_list_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program, row: rtdb_eval::ExpressionRow<'_>) -> Result<Vec<Value>> {
         self.expressions().evaluate_list_invocation(scope, invocation, row).await
     }
-    pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<crate::list::ListCursor> {
+    pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<rtdb_query_operators::list::ListCursor<QueryContext>> {
         let scope = self.scope()?;
         let schema = rtdb_plan::Schema::default();
         let program = self.prepare_expression(&expression, &schema, &scope)?;
         let values = self.evaluate_list_invocation(&scope, &program, rtdb_eval::ExpressionRow::Values(&[])).await?;
         let page_rows = page_rows.map_or(self.context.options.list_batch_rows, std::num::NonZeroUsize::get);
-        Ok(crate::list::ListCursor::from_values(values, page_rows, Arc::clone(&self.context)))
+        Ok(rtdb_query_operators::list::ListCursor::from_values(values, page_rows, Arc::clone(&self.context)))
     }
 }
 
@@ -1556,6 +1556,13 @@ impl rtdb_columnar::BatchWork for Execution {
 
 impl rtdb_query_operators::batch_join::JoinWork for QueryContext {
     fn join_build_rows(&self) -> i64 { self.options.join_build_rows }
+    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create() }
+    fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
+}
+
+impl rtdb_query_operators::materialized::MaterializedWork for QueryContext {
+    fn materialized_spill_rows(&self) -> usize { self.options.materialized_spill_rows }
+    fn materialized_memory_bytes(&self) -> usize { self.options.materialized_memory_bytes }
     fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create() }
     fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
 }

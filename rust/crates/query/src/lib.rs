@@ -7,27 +7,23 @@ pub use rtdb_query_scan::ReaderScope;
 mod cursor;
 mod operators;
 mod limit_bounds;
-mod list;
-mod column_table;
 #[cfg(test)]
 mod column_table_tests;
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod patch_tests;
+#[cfg(test)]
+mod materialized_tests;
 mod join;
 mod sort;
 mod scan;
-#[doc(hidden)]
-mod fragment;
-mod patch;
-mod effect;
 pub mod catalog_relation;
 pub use catalog_relation::VirtualProviders;
 mod trace;
 mod analysis;
 mod join_statistics;
-mod materialized;
 mod query_cpu;
-mod mark;
 
 pub use accelerate::{CandidateVerifier, ResolvedSearchRow, IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, RowNarrowing, ScanRequest, SearchRowLocation};
 pub use side_index::{
@@ -39,7 +35,7 @@ pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};
 pub use context::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryDeliveryGuard, QueryOptions, StatementPartitions, StatementResidency};
-pub use fragment::{evaluate_fragment, evaluate_fragment_retained};
+pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;
 

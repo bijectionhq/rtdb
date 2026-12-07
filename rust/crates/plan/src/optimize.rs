@@ -652,6 +652,19 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             };
             Ok(Arc::new(Relation::new(input.schema().clone(), node)?))
         }
+        RelationNode::Mark { input: child, dependent, arguments, condition: None, comparison, output }
+            if matches!(&predicate, Expr::Column { id, .. } if *id == output.id)
+                && arguments.is_empty() =>
+        {
+            if let Some(disjunction) = id_in_mark_disjunction(child, dependent, comparison) {
+                let filtered = select(Arc::clone(child), disjunction)?;
+                return Ok(Arc::new(filtered.extend(vec![NamedExpr {
+                    field: output.clone(),
+                    expr: Expr::Literal(Value::Bool(true)),
+                }])?));
+            }
+            filter(input, predicate)
+        }
         RelationNode::Scan(scan) if columns.len() == 1 => {
             let mut scan = scan.clone();
             if let Some(existing) = scan.predicates.iter_mut().find(|existing| existing.referenced_columns() == columns) {
@@ -667,6 +680,92 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
 fn reorderable_join(relation: &Relation) -> bool {
     matches!(relation.node(), RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, condition, .. }
         if !condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IdDomain {
+    Integer,
+    String,
+    Keyword,
+    Uuid,
+}
+
+fn id_domain(data_type: &LogicalType) -> Option<IdDomain> {
+    let inner = match data_type {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        other => other,
+    };
+    match inner {
+        LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Some(IdDomain::Integer),
+        LogicalType::Scalar(ScalarType::Utf8) => Some(IdDomain::String),
+        LogicalType::Scalar(ScalarType::Keyword) => Some(IdDomain::Keyword),
+        LogicalType::Scalar(ScalarType::Uuid) => Some(IdDomain::Uuid),
+        _ => None,
+    }
+}
+
+fn balanced_disjunction(clauses: &mut Vec<Expr>) -> Expr {
+    fn build(clauses: &mut std::vec::Drain<'_, Expr>, count: usize) -> Expr {
+        if count == 1 {
+            return clauses.next().expect("count matches drained clauses");
+        }
+        let left = build(clauses, count / 2);
+        Expr::binary(BinaryOp::Or, left, build(clauses, count - count / 2))
+    }
+    let count = clauses.len();
+    build(&mut clauses.drain(..), count)
+}
+
+/// Planner strategy for `_id IN (...)` point access (Pass J §3.4, §3.6): rewrites a positive `Mark` filter over
+/// a literal/parameter single-column `Values` list (within `SELECTION_LIMIT`) into a balanced equality disjunction
+/// that pushes directly into `Scan` and `ScanKeys`.
+fn id_in_mark_disjunction(child: &Relation, dependent: &Relation, comparison: &Expr) -> Option<Expr> {
+    let RelationNode::Values { rows } = dependent.node() else { return None };
+    if rows.is_empty() || rows.len() > crate::access::SELECTION_LIMIT {
+        return None;
+    }
+    let [candidate_field] = dependent.schema().fields() else { return None };
+    let Expr::Binary { op: BinaryOp::Eq, left, right } = comparison else { return None };
+    let needle = match (left.as_ref(), right.as_ref()) {
+        (Expr::Column { id: a, data_type: a_ty }, Expr::Column { id: b, .. }) if *b == candidate_field.id => {
+            (*a, a_ty)
+        }
+        (Expr::Column { id: a, .. }, Expr::Column { id: b, data_type: b_ty }) if *a == candidate_field.id => {
+            (*b, b_ty)
+        }
+        _ => return None,
+    };
+    let needle_id = needle.0;
+    let needle_ty = needle.1;
+    let is_id_column = child.schema().get(needle_id).is_some_and(|field| field.name == "_id")
+        || matches!(
+            child.node(),
+            RelationNode::Extend { input: base, expressions }
+                if expressions.iter().any(|named| {
+                    named.field.id == needle_id
+                        && matches!(named.expr, Expr::Column { id: src, .. } if base.schema().get(src).is_some_and(|field| field.name == "_id"))
+                })
+        );
+    if !is_id_column {
+        return None;
+    }
+    let domain = id_domain(needle_ty)?;
+    let mut equalities = Vec::with_capacity(rows.len());
+    for row in rows {
+        let [value] = row.as_slice() else { return None };
+        if !matches!(value, Expr::Literal(_) | Expr::Parameter { .. }) {
+            return None;
+        }
+        if id_domain(&value.data_type()) != Some(domain) {
+            return None;
+        }
+        equalities.push(Expr::binary(
+            BinaryOp::Eq,
+            Expr::column(needle_id, needle_ty.clone()),
+            value.clone(),
+        ));
+    }
+    Some(balanced_disjunction(&mut equalities))
 }
 
 /// Prunes a join's inputs to the columns its parent and condition read; the outermost of a run of inner and cross joins
@@ -1387,5 +1486,41 @@ mod tests {
         let prepared = prepare(Arc::new(repeated)).unwrap();
         let RelationNode::Project { input, .. } = prepared.node() else { panic!("Expected a projection"); };
         assert!(matches!(input.node(), RelationNode::Project { .. }), "a column selected twice keeps both projections");
+    }
+
+    #[test]
+    fn id_in_mark_rewrites_into_scan_equality_disjunction_within_selection_limit() {
+        let id_field = Field { name: "_id".into(), ..field(0) };
+        let candidate = field(1);
+        let mark_out = Field { data_type: LogicalType::Scalar(ScalarType::Bool).maybe(), ..field(2) };
+        let scan = Arc::new(base_scan(vec![id_field.clone()]));
+        let values = Arc::new(Relation::new(
+            Schema::new(vec![candidate.clone()]).unwrap(),
+            RelationNode::Values {
+                rows: vec![
+                    vec![Expr::Literal(Value::I64(1))],
+                    vec![Expr::Literal(Value::I64(2))],
+                ],
+            },
+        ).unwrap());
+        let schema = scan.schema().concat(&Schema::new(vec![mark_out.clone()]).unwrap()).unwrap();
+        let marked = Arc::new(Relation::new(schema, RelationNode::Mark {
+            input: scan,
+            dependent: values,
+            arguments: Vec::new(),
+            condition: None,
+            comparison: Expr::binary(BinaryOp::Eq, id_field.expression(), candidate.expression()),
+            output: mark_out.clone(),
+        }).unwrap());
+        let filtered = Arc::new(marked.filter(mark_out.expression()).unwrap());
+        let prepared = prepare(filtered).unwrap();
+        let RelationNode::Extend { input, .. } = prepared.node() else {
+            panic!("Expected id_in mark rewrite to eliminate Mark: {prepared:?}");
+        };
+        let RelationNode::Scan(scan) = input.node() else {
+            panic!("Expected rewritten disjunction to push into Scan: {input:?}");
+        };
+        assert_eq!(scan.predicates.len(), 1);
+        assert!(matches!(scan.predicates[0], Expr::Binary { op: BinaryOp::Or, .. }));
     }
 }

@@ -10,7 +10,7 @@ use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use crate::ScalarKey;
 
 mod order;
-pub use order::{InputOrder, WindowPlan};
+pub use order::InputOrder;
 mod top_k;
 pub use top_k::{RowNumberLimit, TopKWindow};
 
