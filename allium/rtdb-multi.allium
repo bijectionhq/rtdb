@@ -822,6 +822,8 @@ contract HostedMulti {
         -- Its dedicated database grant permits read and exact writer handoff commands.
         -- The configured policy grants Read and HandoffWriter independently of Write.
         -- An exact database entry, including an empty right set, takes precedence over the account default.
+        -- A matching Trust rule names the local account whose configured rights govern the database request.
+        -- A password and a Trust rule naming the same local account resolve the same configured database policy.
         -- The application log orders the next Store writer epoch against that predecessor and retains its exact close receipt.
         -- A vacant decision admits no writer claim.
         -- A reserved decision admits only the named successor at the returned Store epoch.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use prost::Message;
 use rtdb_store::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_session::node_runtime::Database;
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{AccountIdentity, DatabaseAccess, SessionIdentity};
 use rtdb_store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
 use sha2::{Digest, Sha256};
@@ -16,8 +16,11 @@ use rtdb_store_api::{StoreRelease, database_id};
 
 pub(super) fn reader_account(call: &Call) -> Result<(Option<&str>, &str), Status> {
     let caller = &call.session.caller;
-    if caller.verified_credential && let Some(account) = caller.principal.unscoped_account() {
-        return Ok(account);
+    if caller.verified_credential && let Some(account) = caller.principal.configured_account() {
+        return Ok(match account {
+            AccountIdentity::Local(name) => (None, name.as_str()),
+            AccountIdentity::Oidc { issuer, sub } => (Some(issuer.as_str()), sub.as_str()),
+        });
     }
     Err(Status::permission_denied("Store Version holds require verified database reader authority"))
 }

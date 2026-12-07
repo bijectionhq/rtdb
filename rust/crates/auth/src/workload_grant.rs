@@ -1040,15 +1040,19 @@ mod tests {
         fn now(&self) -> Timestamp { self.0 }
     }
 
-    fn serving_principal(provisioning: bool, ops: &[&str]) -> Principal {
-        Principal {
-            user: Some("worker".into()),
-            credentials: crate::Credentials::Scoped(crate::Scope::Workload(
-                verify_serving(&serving_claim(provisioning, ops), &serving_config()).unwrap(),
-            )),
-            static_grants: None,
-            _reservation: rtdb_budget::memory::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
-        }
+    fn serving_principal(provisioning: bool, ops: &[&str]) -> Arc<Principal> {
+        Principal::admit(
+            crate::Authority::Scoped {
+                bearer: crate::ScopedBearer::Account(crate::AccountIdentity::Oidc {
+                    issuer: "https://issuer.example".parse().unwrap(),
+                    sub: crate::OidcSub::new("worker").unwrap(),
+                }),
+                scope: crate::Scope::Workload(
+                    verify_serving(&serving_claim(provisioning, ops), &serving_config()).unwrap(),
+                ),
+            },
+            &rtdb_budget::memory::MemoryBudget::new(1 << 20),
+        ).unwrap()
     }
 
     #[tokio::test]
@@ -1066,7 +1070,7 @@ mod tests {
         let direct = authenticate(&raw, Some([7; 32])).unwrap();
         let subject = format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode([7; 32]));
         assert_eq!(direct.user_id(), Some(subject.as_str()));
-        assert!(direct.unscoped_account().is_none());
+        assert!(direct.configured_account().is_none());
         assert!(authenticate(&raw, Some([8; 32])).is_err());
         assert!(authenticate(&raw, None).is_err());
         let mut oversized = raw.clone();
@@ -1074,7 +1078,7 @@ mod tests {
         assert!(authenticate(&oversized, Some([7; 32])).is_err());
 
         let oidc = serving_principal(false, &["read"]);
-        for principal in [direct.as_ref(), &oidc] {
+        for principal in [direct.as_ref(), oidc.as_ref()] {
             let admit = |epoch| VerifiedWorkloadGrant::admit_serving(
                 principal, Some(&current), "exact", epoch, ServingGrantRoute::AdapterRead, &now,
             );

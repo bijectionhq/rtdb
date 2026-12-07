@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use base64::Engine;
-use rtdb_auth::{Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, Principal};
+use rtdb_auth::{AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
 use rtdb_auth::SessionIdentity;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 use subtle::ConstantTimeEq;
@@ -85,12 +85,21 @@ impl Authentication {
         let principal = self.authenticator.authenticate_capability_chain(raw, certificate, now).map_err(auth_error)?;
         Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None, verified_credential: true }))
     }
+    fn trust(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Principal>, Status> {
+        let account = match self.authenticator.trust_outcome(user, peer).map_err(auth_error)? {
+            MethodOutcome::Named(name) => AccountIdentity::Local(name),
+            MethodOutcome::Proved(account) => account,
+            MethodOutcome::NoRule => return Err(unauthenticated("authentication required")),
+        };
+        self.authenticator.configured(account).map_err(auth_error)
+    }
+
     pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let (principal, verified_credential) = match credentials {
-            Credentials::None => { if self.authenticator.method_for(None, peer) != Some(Method::Trust) { return Err(unauthenticated("authentication required")); } (self.authenticator.unauthenticated().map_err(auth_error)?, false) }
+            Credentials::None => (self.trust(None, peer)?, false),
             Credentials::Bearer(_) => return Err(unauthenticated("unknown session")),
             Credentials::Basic { user, secret, .. } => match self.authenticator.method_for(Some(user), peer) {
-                Some(Method::Trust) => (self.authenticator.authenticate_trusted(user).map_err(auth_error)?, false),
+                Some(Method::Trust) => (self.trust(Some(user), peer)?, false),
                 Some(Method::Password) => (self.authenticator.verify_password(user, secret).await.map_err(auth_error)?, true),
                 Some(Method::ClientCredentials) => return Err(unauthenticated("send client credentials as `authorization: Client <base64(client-id:client-secret)>`")),
                 Some(Method::DeviceAuth) => return Err(Status::unimplemented("device authorisation isn't supported over Flight SQL")),
@@ -108,10 +117,7 @@ impl Authentication {
     pub fn authenticate_resumed(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let (principal, owner) = match user {
             None => {
-                if self.authenticator.method_for(None, peer) != Some(Method::Trust) {
-                    return Err(unauthenticated("authentication required"));
-                }
-                (self.authenticator.unauthenticated().map_err(auth_error)?, CallerOwner::Anonymous)
+                (self.trust(None, peer)?, CallerOwner::Anonymous)
             }
             Some(user) => {
                 if !matches!(self.authenticator.method_for(Some(user), peer), Some(Method::Trust | Method::Password)) {

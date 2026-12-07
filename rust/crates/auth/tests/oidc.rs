@@ -66,6 +66,11 @@ async fn simultaneous_revalidations_refresh_once_and_exact_expiry_is_still_valid
     ], true).await;
     let principal = auth.verify_password("login", "secret").await.unwrap();
     assert_eq!(principal.user_id(), Some("subject"));
+    assert!(matches!(
+        principal.configured_account(),
+        Some(rtdb_auth::AccountIdentity::Oidc { issuer, sub })
+            if issuer.as_str() == "https://issuer.example/" && sub.as_str() == "subject"
+    ));
     principal.revalidate(Timestamp(1_000_000)).await.unwrap();
     assert_eq!(script.refreshes.load(Ordering::SeqCst), 0);
     clock.0.store(2_000_000, Ordering::SeqCst);

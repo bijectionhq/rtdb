@@ -11,7 +11,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::{AccessPolicy, Credentials as PrincipalCredentials, HttpRequest, HttpResponse, HttpTransport, MethodRule, Principal, Scope, Secret, VerifiedLabelScope, VerifiedWorkloadGrant, WorkloadGrantConfig, forbidden, visibility_scope, workload_grant};
+use crate::{AccessPolicy, AccountIdentity, Authority, OidcSub, ScopedBearer, HttpRequest, HttpResponse, HttpTransport, MethodRule, Principal, Scope, Secret, VerifiedLabelScope, VerifiedWorkloadGrant, WorkloadGrantConfig, forbidden, visibility_scope, workload_grant};
 
 #[derive(Clone, Debug)]
 pub struct OidcConfig {
@@ -67,8 +67,6 @@ pub(crate) struct Credentials {
     token: Mutex<Token>,
 }
 impl Credentials {
-    pub(crate) fn issuer(&self) -> &str { self.provider.issuer.as_str() }
-
     pub async fn revalidate(&self, now: Timestamp, subject: &str) -> Result<()> {
         let mut token = self.token.lock().await;
         if !token.expired(now) { return Ok(()); }
@@ -214,15 +212,16 @@ impl Provider {
                 return Err(visibility_scope::invalid_scope()),
             (None, None, None) => None,
         };
-        let bytes = user.len().checked_add(std::mem::size_of::<Principal>())
-            .and_then(|bytes| bytes.checked_add(scope.as_ref().map_or(0, Scope::memory_bytes)))
-            .ok_or_else(|| invalid("Principal identity is too large"))?;
-        let reservation = self.memory.reserve(bytes)?;
-        let credentials = match scope {
-            Some(scope) => PrincipalCredentials::Scoped(scope),
-            None => PrincipalCredentials::Oidc(Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) }),
+        let account = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub: OidcSub::new(user)? };
+        let authority = match scope {
+            Some(scope) => Authority::Scoped { bearer: ScopedBearer::Account(account), scope },
+            None => Authority::Configured {
+                account,
+                policy: AccessPolicy::from_config(None),
+                refresh: Some(Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) }),
+            },
         };
-        Ok(Arc::new(Principal { user: Some(user.to_owned()), credentials, policy: AccessPolicy::from_config(None), _reservation: reservation }))
+        Principal::admit(authority, &self.memory)
     }
     pub async fn password(self: &Arc<Self>, user: &str, password: &str) -> Result<Arc<Principal>> {
         if self.service_client.is_none() || self.workload_config(user).is_some()

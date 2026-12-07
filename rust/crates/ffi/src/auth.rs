@@ -52,7 +52,7 @@ pub(crate) unsafe fn authenticate(
 ) -> Result<Arc<Principal>> {
     let authenticator = region.server.authenticator();
     match mode {
-        0 => { blocking_caller()?; authenticator.unauthenticated() }
+        0 => { blocking_caller()?; authenticator.authenticate_default_trust() }
         1 => { blocking_caller()?; authenticator.authenticate_trusted(unsafe { text(user, user_length)? }) }
         2 | 3 => {
             let user = unsafe { text(user, user_length)? };

@@ -73,7 +73,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), Arc::new(SystemClock),
         std::time::Duration::from_secs(1), 1024).await.unwrap();
     let caller = Caller {
-        owner: CallerOwner::Anonymous, principal: auth.unauthenticated().unwrap(), mac: None, verified_credential: false,
+        owner: CallerOwner::Anonymous, principal: auth.authenticate_default_trust().unwrap(), mac: None, verified_credential: false,
     };
     let cancellation = CancellationToken::new();
     let admitted = admit(&caller, &database, Verb::Query, &node, &cancellation).unwrap();

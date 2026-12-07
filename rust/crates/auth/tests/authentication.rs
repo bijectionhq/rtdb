@@ -86,7 +86,13 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     let trust = open(AuthConfig::SingleRootUser { password: None }).await;
     assert_eq!(trust.method_for(None, None), Some(Method::Trust));
     assert!(trust.verify_password("xtdb", "").await.is_err());
-    assert_eq!(trust.unauthenticated().unwrap().user_id(), None);
+    let MethodOutcome::Named(name) = trust.trust_outcome(None, None).unwrap() else {
+        panic!("trust must name the configured root account");
+    };
+    let named = trust.configured(AccountIdentity::Local(name)).unwrap();
+    assert_eq!(named.configured_account(), principal.configured_account());
+    assert_eq!(named.rights_on("xtdb"), principal.rights_on("xtdb"));
+    assert!(auth.authenticate_default_trust().is_err());
 }
 
 #[test]
@@ -132,4 +138,20 @@ async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts(
     assert_eq!(auth.authenticate_trusted("other").unwrap().user_id(), Some("other"));
     assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code, "verifyClientCredentials");
     assert_eq!(auth.start_device_auth("alice").await.err().unwrap().code, "startDeviceAuth");
+}
+
+#[tokio::test]
+async fn trust_names_only_when_a_rule_matches() {
+    let rules = vec![MethodRule {
+        method: Method::Trust,
+        user: Some("reader".into()),
+        remote_address: Some(AddressBlock::parse("127.0.0.1").unwrap()),
+    }];
+    let auth = open(AuthConfig::UserList { users: BTreeMap::new(), rules, grants: Grants::new() }).await;
+    assert_eq!(auth.trust_outcome(Some("reader"), Some("127.0.0.2")).unwrap(), MethodOutcome::NoRule);
+    assert_eq!(
+        auth.trust_outcome(Some("reader"), Some("127.0.0.1")).unwrap(),
+        MethodOutcome::Named(UserName::new("reader").unwrap()),
+    );
+    assert_eq!(auth.trust_outcome(None, Some("127.0.0.1")).unwrap(), MethodOutcome::NoRule);
 }

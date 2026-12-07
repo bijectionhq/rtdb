@@ -19,10 +19,12 @@ Root authentication requires the username `xtdb` when a password is configured.
 Absent a password, its network rule selects trust.
 The user-list authenticator retains tagged Argon2id and bcrypt encodings and applies the first matching rule.
 An unknown remote address rejects a matching address-constrained rule before later rules are considered.
+A trust rule names an account and confers that account's configured database rights.
+Use an account with narrower configured rights to grant an address less access.
 A rule's remote address is an IP address or CIDR block, parsed at configuration load; a malformed one fails the load.
 A caller matches it under the prefix mask, with IPv4-mapped IPv6 compared as IPv4, and a caller address that is not an IP literal counts as unknown.
 Trusted embedded callers may construct principals independently of network rules, as in the pinned public API.
-Unauthenticated embedded connections retain a null user.
+A login without a user can select the default root account only when the root authenticator is configured for trust.
 
 GRANT and REVOKE require the primary database and a principal recognized as a superuser by the configured authenticator.
 Other database reads and writes have no database-specific role gate in the pinned implementation.
@@ -38,7 +40,7 @@ Flight routes without scoped serving support refuse credentials with this claim.
 An unrestricted session refresh checks the replacement token's UserInfo and requires a new session if it carries a scope.
 The optional managed workload configuration reserves a client ID prefix for exact issuer-authenticated grants.
 See link:../../../dev/doc/rtdb-managed-workload-grants.adoc[the managed workload grant contract] for configuration, lifetime, and operation admission.
-The user identity comes from the provider's userinfo subject.
+The OIDC account identity combines the configured issuer URL with the provider's userinfo subject.
 Expiry uses the provider clock and is strict: a token expires after its expiry instant.
 A missing refresh token in a successful refresh retains the previous token.
 Client-credentials refresh uses that principal's client credentials.

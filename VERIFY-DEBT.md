@@ -2295,3 +2295,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(jvm): remove bindings/jvm` (hx-exit, Pass H D3). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh` and `cargo metadata --offline --no-deps` from `rust/`.
 - Per commit: `refactor(history): define entry sections and passive register contracts` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-history entry::tests` in the final pass.
 - Per commit: `refactor(jvm): remove api/` (hx-exit, Pass H §3.1). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh` and `cargo metadata --offline --no-deps` from `rust/`.
+
+- Per commit: `refactor(auth): name configured principals by account identity` (mx-trust, M §3.1 and N-7c). Built: no. From `rust/`, run `cargo test --locked -p rtdb-auth --test authentication trust` and `cargo test --locked -p rtdb-auth --test oidc simultaneous_revalidations_refresh_once_and_exact_expiry_is_still_valid`.

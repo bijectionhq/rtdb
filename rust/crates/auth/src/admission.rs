@@ -1,6 +1,6 @@
 use rtdb_value::{error::Result, rights::{Right, RightSet}, timestamp::Timestamp};
 
-use super::{Credentials, DatabaseAccess, GrantKind, Principal, Scope, VerifiedLabelScope, VerifiedWorkloadGrant, forbidden};
+use super::{Authority, DatabaseAccess, GrantKind, Principal, Scope, VerifiedLabelScope, VerifiedWorkloadGrant, forbidden};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
@@ -50,9 +50,9 @@ impl<'a> GrantView<'a> {
 
 impl Principal {
     pub fn rights_on(&self, database: &str) -> RightSet {
-        match &self.credentials {
-            Credentials::Static | Credentials::Oidc(_) => self.policy.rights_on(database),
-            Credentials::Scoped(_) => RightSet::NONE,
+        match &self.authority {
+            Authority::Configured { policy, .. } => policy.rights_on(database),
+            Authority::Scoped { .. } => RightSet::NONE,
         }
     }
 
@@ -60,7 +60,7 @@ impl Principal {
         self.rights_on(database).contains(Right::HandoffWriter)
     }
 
-    pub(super) fn authorize_unscoped(&self, database: &str, access: DatabaseAccess) -> Result<()> {
+    fn authorize_configured(&self, user: &str, database: &str, access: DatabaseAccess) -> Result<()> {
         let rights = self.rights_on(database);
         let needed = match access {
             DatabaseAccess::Read => Right::Read,
@@ -69,7 +69,6 @@ impl Principal {
         if rights.contains(needed) {
             return Ok(());
         }
-        let user = self.user.as_deref().unwrap_or_default();
         if rights.contains(Right::Read) {
             Err(forbidden("xtdb.authz/read-only-grant", format!("{user} may only read database '{database}'")))
         } else {
@@ -78,14 +77,14 @@ impl Principal {
     }
 
     pub fn permits(&self, verb: Verb, database: Option<&str>) -> Result<Permit<'_>> {
-        match &self.credentials {
-            Credentials::Static | Credentials::Oidc(_) => {
+        match &self.authority {
+            Authority::Configured { account, .. } => {
                 if let Some((database, access)) = database.zip(verb.database_access()) {
-                    self.authorize_unscoped(database, access)?;
+                    self.authorize_configured(account.subject(), database, access)?;
                 }
                 Ok(Permit::Unscoped)
             }
-            Credentials::Scoped(Scope::Labels(scope)) => {
+            Authority::Scoped { scope: Scope::Labels(scope), .. } => {
                 if !verb.allows_labels() {
                     return Err(forbidden("rtdb.auth/scoped-route", "The credential requires the scoped RTDB v1 route"));
                 }
@@ -94,7 +93,7 @@ impl Principal {
                 }
                 Ok(Permit::Labelled(scope))
             }
-            Credentials::Scoped(Scope::Workload(grant)) => {
+            Authority::Scoped { scope: Scope::Workload(grant), .. } => {
                 if matches!(verb, Verb::Sql(_)) {
                     return Err(forbidden("rtdb.auth/scoped-route", "The credential requires a scoped database route"));
                 }
@@ -150,7 +149,7 @@ mod tests {
     #[test]
     fn exact_database_denial_takes_precedence_over_a_static_default() {
         let grants = [("*".to_owned(), RightSet::only(Right::Read).with(Right::Write)), ("closed".to_owned(), RightSet::NONE)].into();
-        let caller = Principal::static_user(Some("reader"), Some(grants), &MemoryBudget::new(1 << 20)).unwrap();
+        let caller = Principal::configured(crate::AccountIdentity::Local(crate::UserName::new("reader").unwrap()), crate::AccessPolicy::from_config(Some(grants)), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(matches!(caller.permits(Verb::Query, Some("open")), Ok(Permit::Unscoped)));
         assert!(caller.permits(Verb::Query, Some("closed")).is_err());
     }

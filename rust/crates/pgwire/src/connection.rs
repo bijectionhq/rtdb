@@ -5,7 +5,7 @@ use rtdb_auth::{Authenticator, Method};
 use rtdb_observe::storage_trace::{PgwirePoint, trace};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{connection::{NativeSessionBackend, NativeSessionHost}};
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{AccountIdentity, DatabaseAccess, MethodOutcome, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, pg::PgType};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -162,7 +162,11 @@ async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stre
                     if user.is_some_and(|user| user != granted.principal) { return Err(Anomaly::new(AnomalyCategory::Forbidden, "xtdb.authn/capability-principal", "The capability was granted to another user").with_context("sql-state", "28000".into())); }
                     Arc::new(CapabilityIdentity { principal: auth.authenticate_trusted(&granted.principal)?, read_only: granted.read_only })
                 } else { match method {
-                    Method::Trust => match user { Some(user) => auth.authenticate_trusted(user)?, None => auth.unauthenticated()? },
+                    Method::Trust => match auth.trust_outcome(user, Some(&remote))? {
+                        MethodOutcome::Named(name) => auth.configured(AccountIdentity::Local(name))?,
+                        MethodOutcome::Proved(account) => auth.configured(account)?,
+                        MethodOutcome::NoRule => return Err(Anomaly::new(AnomalyCategory::Forbidden, "xtdb.authn/no-matching-rule", "Authentication is required")),
+                    },
                     Method::Password | Method::ClientCredentials => {
                         Writer::new(&mut **stream, Arc::clone(node.memory())).auth(3).await?;
                         let password = Reader::new(&mut **stream, Arc::clone(node.memory())).read(STARTUP_LIMIT).await?.ok_or_else(|| protocol("Connection closed during authentication"))?;

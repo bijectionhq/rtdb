@@ -228,22 +228,49 @@ impl Authenticator {
         user == "xtdb" && !matches!(self.authentication, Authentication::OpenIdConnect(_) | Authentication::ManagedWorkloadOidc(_))
     }
 
-    /// Trusted embedded callers may construct a principal regardless of network authentication rules.
-    pub fn authenticate_trusted(&self, user: &str) -> Result<Arc<Principal>> { self.principal(Some(user)) }
-
-    pub fn authenticate_capability_chain(&self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_value::timestamp::Timestamp) -> Result<Arc<Principal>> {
-        let grant = VerifiedWorkloadGrant::from_capability_chain(raw, certificate, now)?;
-        let user = grant.client_certificate().map(|cert| format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode(cert)));
-        let scope = Scope::Workload(grant);
-        let reservation = self.memory.reserve(std::mem::size_of::<Principal>() + scope.memory_bytes() + user.as_ref().map_or(0, String::capacity))?;
-        Ok(Arc::new(Principal { user, credentials: Credentials::Scoped(scope), policy: AccessPolicy::from_config(None), _reservation: reservation }))
+    pub fn trust_outcome(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
+        match self.method_for(user, remote_address) {
+            Some(Method::Trust) => {
+                let name = match (user, &self.authentication) {
+                    (Some(user), _) => user,
+                    (None, Authentication::SingleRootUser { password: None }) => "xtdb",
+                    (None, _) => return Err(authentication_required()),
+                };
+                Ok(MethodOutcome::Named(UserName::new(name)?))
+            }
+            None => Ok(MethodOutcome::NoRule),
+            Some(_) => Err(authentication_required()),
+        }
     }
-    pub fn unauthenticated(&self) -> Result<Arc<Principal>> { self.principal(None) }
 
-    /// The principal for `user`, bound by whatever databases the configuration grants it.
-    fn principal(&self, user: Option<&str>) -> Result<Arc<Principal>> {
-        let grants = match (&self.authentication, user) { (Authentication::UserList { grants, .. }, Some(user)) => grants.get(user).cloned(), _ => None };
-        Principal::static_user(user, grants, &self.memory)
+    pub fn authenticate_default_trust(&self) -> Result<Arc<Principal>> {
+        match self.trust_outcome(None, None)? {
+            MethodOutcome::Named(name) => self.configured(AccountIdentity::Local(name)),
+            MethodOutcome::Proved(account) => self.configured(account),
+            MethodOutcome::NoRule => Err(authentication_required()),
+        }
+    }
+
+    pub fn authenticate_trusted(&self, user: &str) -> Result<Arc<Principal>> {
+        self.configured(AccountIdentity::Local(UserName::new(user)?))
+    }
+
+    pub fn configured(&self, account: AccountIdentity) -> Result<Arc<Principal>> {
+        let grants = match (&self.authentication, &account) {
+            (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => grants.get(user.as_str()).cloned(),
+            _ => None,
+        };
+        Principal::configured(account, AccessPolicy::from_config(grants), &self.memory)
+    }
+
+    pub fn authenticate_capability_chain(&self, raw: &[u8], certificate: Option<[u8; 32]>, now: Timestamp) -> Result<Arc<Principal>> {
+        let grant = VerifiedWorkloadGrant::from_capability_chain(raw, certificate, now)?;
+        let certificate = grant.client_certificate().ok_or_else(workload_grant::invalid_grant)?;
+        let certificate_name = format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode(certificate));
+        Principal::admit(Authority::Scoped {
+            bearer: ScopedBearer::Certificate(certificate_name),
+            scope: Scope::Workload(grant),
+        }, &self.memory)
     }
 
     pub async fn verify_password(&self, user: &str, password: &str) -> Result<Arc<Principal>> {
@@ -254,11 +281,11 @@ impl Authenticator {
                     let right = Sha256::digest(password.as_bytes());
                     bool::from(left.as_slice().ct_eq(right.as_slice())) && user == "xtdb"
                 });
-                if matches { self.principal(Some(user)) } else { Err(password_failed(user)) }
+                if matches { self.authenticate_trusted(user) } else { Err(password_failed(user)) }
             }
             Authentication::UserList { users, passwords, .. } => {
                 if let Some(hash) = users.get(user) {
-                    if passwords.verify(hash, password).await? { return self.principal(Some(user)); }
+                    if passwords.verify(hash, password).await? { return self.authenticate_trusted(user); }
                 }
                 Err(password_failed(user))
             }
@@ -302,7 +329,76 @@ impl rtdb_plan::CatalogUsers for Authenticator {
     }
 }
 
-enum Credentials { Static, Oidc(oidc::Credentials), Scoped(Scope) }
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub struct UserName(String);
+
+impl UserName {
+    pub fn new(name: &str) -> Result<Self> {
+        if name.is_empty() || name.contains('\0') {
+            return Err(Anomaly::incorrect("rtdb.auth/user-name", "A user name must be nonempty and contain no NUL"));
+        }
+        Ok(Self(name.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub struct OidcSub(String);
+
+impl OidcSub {
+    pub fn new(subject: &str) -> Result<Self> {
+        if subject.is_empty() {
+            return Err(Anomaly::incorrect("rtdb.auth/oidc-subject", "The OIDC subject must be nonempty"));
+        }
+        Ok(Self(subject.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub enum AccountIdentity {
+    Oidc { issuer: url::Url, sub: OidcSub },
+    Local(UserName),
+}
+
+impl AccountIdentity {
+    pub fn subject(&self) -> &str {
+        match self {
+            Self::Oidc { sub, .. } => sub.as_str(),
+            Self::Local(name) => name.as_str(),
+        }
+    }
+
+    fn memory_bytes(&self) -> usize {
+        match self {
+            Self::Oidc { issuer, sub } => issuer.as_str().len().saturating_add(sub.0.capacity()),
+            Self::Local(name) => name.0.capacity(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MethodOutcome {
+    Proved(AccountIdentity),
+    Named(UserName),
+    NoRule,
+}
+
+enum Authority {
+    Configured { account: AccountIdentity, policy: AccessPolicy, refresh: Option<oidc::Credentials> },
+    Scoped { bearer: ScopedBearer, scope: Scope },
+}
+
+enum ScopedBearer {
+    Account(AccountIdentity),
+    Certificate(String),
+}
 
 enum Scope {
     Labels(VerifiedLabelScope),
@@ -319,54 +415,86 @@ impl Scope {
 }
 
 pub struct Principal {
-    user: Option<String>,
-    credentials: Credentials,
-    policy: AccessPolicy,
+    authority: Authority,
     _reservation: Arc<MemoryReservation>,
 }
+
 impl Principal {
-    fn static_user(user: Option<&str>, grants: Option<BTreeMap<String, RightSet>>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let granted = grants.iter().flatten().try_fold(0usize, |bytes, (database, _)| bytes.checked_add(database.len() + 64));
-        let bytes = granted.and_then(|granted| user.map_or(0, str::len).checked_add(granted)?.checked_add(std::mem::size_of::<Self>())).ok_or_else(|| Anomaly::incorrect("rtdb.auth/principal-allocation", "Principal allocation exceeds addressable memory"))?;
-        let reservation = memory.reserve(bytes)?;
-        Ok(Arc::new(Self { user: user.map(str::to_owned), credentials: Credentials::Static, policy: AccessPolicy::from_config(grants), _reservation: reservation }))
+    pub fn configured(account: AccountIdentity, policy: AccessPolicy, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Self::admit(Authority::Configured { account, policy, refresh: None }, memory)
     }
-    pub fn user_id(&self) -> Option<&str> { self.user.as_deref() }
-    /// The configured authentication namespace and subject of an unscoped account.
-    /// The caller must separately establish that the account was authenticated.
-    pub fn unscoped_account(&self) -> Option<(Option<&str>, &str)> {
-        let subject = self.user_id().filter(|subject| !subject.is_empty())?;
-        match &self.credentials {
-            Credentials::Static => Some((None, subject)),
-            Credentials::Oidc(credentials) => Some((Some(credentials.issuer()), subject)),
-            Credentials::Scoped(_) => None,
+
+    fn admit(authority: Authority, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let heap = match &authority {
+            Authority::Configured { account, policy, .. } => policy.overrides.keys().fold(
+                account.memory_bytes(), |bytes, name| bytes.saturating_add(name.capacity()).saturating_add(64),
+            ),
+            Authority::Scoped { bearer, scope } => {
+                let bearer = match bearer {
+                    ScopedBearer::Account(account) => account.memory_bytes(),
+                    ScopedBearer::Certificate(name) => name.capacity(),
+                };
+                bearer.saturating_add(scope.memory_bytes())
+            }
+        };
+        let bytes = heap.checked_add(std::mem::size_of::<Self>())
+            .ok_or_else(|| Anomaly::incorrect("rtdb.auth/principal-allocation", "Principal allocation exceeds addressable memory"))?;
+        let reservation = memory.reserve(bytes)?;
+        Ok(Arc::new(Self { authority, _reservation: reservation }))
+    }
+
+    pub fn user_id(&self) -> Option<&str> {
+        Some(match &self.authority {
+            Authority::Configured { account, .. } | Authority::Scoped { bearer: ScopedBearer::Account(account), .. } => account.subject(),
+            Authority::Scoped { bearer: ScopedBearer::Certificate(name), .. } => name,
+        })
+    }
+
+    pub fn configured_account(&self) -> Option<&AccountIdentity> {
+        match &self.authority {
+            Authority::Configured { account, .. } => Some(account),
+            Authority::Scoped { .. } => None,
         }
     }
 
     pub fn label_scope(&self) -> Option<&VerifiedLabelScope> {
-        match &self.credentials { Credentials::Scoped(Scope::Labels(scope)) => Some(scope), _ => None }
-    }
-    pub fn workload_grant(&self) -> Option<&VerifiedWorkloadGrant> {
-        match &self.credentials { Credentials::Scoped(Scope::Workload(grant)) => Some(grant), _ => None }
-    }
-}
-#[async_trait]
-impl SessionIdentity for Principal {
-    fn user(&self) -> Option<&str> { self.user.as_deref() }
-    async fn revalidate(&self, now: Timestamp) -> Result<()> {
-        match &self.credentials {
-            Credentials::Static => Ok(()),
-            Credentials::Oidc(credentials) => credentials.revalidate(now, self.user.as_deref().unwrap_or_default()).await,
-            Credentials::Scoped(Scope::Labels(scope)) => scope.revalidate(now),
-            Credentials::Scoped(Scope::Workload(grant)) => grant.revalidate(now),
+        match &self.authority {
+            Authority::Scoped { scope: Scope::Labels(scope), .. } => Some(scope),
+            _ => None,
         }
     }
-    fn delegable(&self) -> bool { matches!(self.credentials, Credentials::Static) }
+
+    pub fn workload_grant(&self) -> Option<&VerifiedWorkloadGrant> {
+        match &self.authority {
+            Authority::Scoped { scope: Scope::Workload(grant), .. } => Some(grant),
+            _ => None,
+        }
+    }
+}
+
+#[async_trait]
+impl SessionIdentity for Principal {
+    fn user(&self) -> Option<&str> {
+        self.user_id()
+    }
+
+    async fn revalidate(&self, now: Timestamp) -> Result<()> {
+        match &self.authority {
+            Authority::Configured { refresh: None, .. } => Ok(()),
+            Authority::Configured { account, refresh: Some(credentials), .. } => credentials.revalidate(now, account.subject()).await,
+            Authority::Scoped { scope: Scope::Labels(scope), .. } => scope.revalidate(now),
+            Authority::Scoped { scope: Scope::Workload(grant), .. } => grant.revalidate(now),
+        }
+    }
+
+    fn delegable(&self) -> bool {
+        matches!(self.authority, Authority::Configured { account: AccountIdentity::Local(_), .. })
+    }
+
     fn authorize_database(&self, database: &str, access: DatabaseAccess) -> Result<()> {
         self.permits(Verb::Sql(access), Some(database)).map(drop)
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -379,7 +507,7 @@ mod tests {
             ("catalog".to_owned(), RightSet::NONE),
             ("read-only".to_owned(), RightSet::only(Right::Read)),
         ]);
-        let principal = Principal::static_user(Some("writer-owner"), Some(grants), &MemoryBudget::new(1 << 20)).unwrap();
+        let principal = Principal::configured(AccountIdentity::Local(UserName::new("writer-owner").unwrap()), AccessPolicy::from_config(Some(grants)), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(principal.may_handoff_writer("tenant"));
         assert!(principal.authorize_database("tenant", DatabaseAccess::Read).is_ok());
         assert!(principal.authorize_database("tenant", DatabaseAccess::Write).is_err());
@@ -388,5 +516,6 @@ mod tests {
     }
 }
 
+fn authentication_required() -> Anomaly { forbidden("xtdb.authn/no-matching-rule", "Authentication is required") }
 fn password_failed(user: &str) -> Anomaly { forbidden("xtdb.authn/failed", format!("password authentication failed for user: {user}")) }
 fn forbidden(code: &str, message: impl Into<String>) -> Anomaly { Anomaly::new(AnomalyCategory::Forbidden, code, message) }
