@@ -2,7 +2,6 @@
 use std::{future::Future, io, sync::Arc};
 
 use tokio::{
-    runtime::Builder,
     sync::{Notify, mpsc, oneshot},
     time::Instant,
 };
@@ -85,10 +84,16 @@ pub struct Scheduler {
 pub struct Quiescence(Arc<Notify>);
 
 impl Quiescence {
-    /// Call before building the paused, current-thread Tokio runtime.
-    pub fn install(&self, builder: &mut Builder) {
+    /// Builds the sole paused deterministic runtime wired to signal this quiescence barrier on park.
+    pub fn runtime(&self, seed: u64) -> io::Result<rtdb_effects::deterministic::DeterministicEffects> {
         let parked = self.0.clone();
-        builder.on_thread_park(move || parked.notify_waiters());
+        rtdb_effects::deterministic::DeterministicEffects::with_on_park(
+            rtdb_effects::deterministic::Seed(seed),
+            rtdb_effects::deterministic::DEFAULT_EPOCH,
+            rtdb_effects::deterministic::FaultPlan::empty(),
+            move || parked.notify_waiters(),
+        )
+        .map_err(io::Error::other)
     }
 }
 
@@ -285,12 +290,8 @@ mod tests {
     fn replays_all_owners_and_detects_a_missing_ready_effect() {
         let run = |replay: Option<&[Decision]>| {
             let quiescence = Quiescence::default();
-            let mut runtime = Builder::new_current_thread();
-            quiescence.install(&mut runtime);
-            runtime
-                .enable_time()
-                .start_paused(true)
-                .build()
+            quiescence
+                .runtime(9)
                 .unwrap()
                 .block_on(async {
                     let (mut scheduler, io) = Scheduler::new(9, quiescence);

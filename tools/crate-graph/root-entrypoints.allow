@@ -303,12 +303,6 @@ rtdb-host	rust/crates/multi/src/worker.rs	fn run_worker	Configures or starts the
 rtdb-host	rust/crates/multi/src/worker.rs	struct WorkerSettings	Configures or starts the Multi compaction worker process.
 
 # rtdb-simulation
-rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn new	Supplies deterministic time to the simulation harness.
-rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn query_at	Supplies deterministic time to the simulation harness.
-rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn sample	Supplies deterministic time to the simulation harness.
-rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn sample_at	Supplies deterministic time to the simulation harness.
-rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	struct ClockReading	Supplies deterministic time to the simulation harness.
-rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	struct VirtualClock	Supplies deterministic time to the simulation harness.
 rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	enum FaultTransition	Selects and records deterministic simulated faults.
 rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl ArmedFault > fn arm	Selects and records deterministic simulated faults.
 rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	impl ArmedFault > fn observe_firing	Selects and records deterministic simulated faults.
@@ -344,8 +338,8 @@ rtdb-simulation	rust/crates/simulation/src/cell/registers.rs	struct ScheduledReg
 rtdb-simulation	rust/crates/simulation/src/cell/replay.rs	fn reduce_failure	Replays the harness’s recorded simulated effects.
 rtdb-simulation	rust/crates/simulation/src/cell/replay.rs	struct Failure	Replays the harness’s recorded simulated effects.
 rtdb-simulation	rust/crates/simulation/src/cell/sched.rs	fn run_seed	Controls the deterministic effect schedule.
+rtdb-simulation	rust/crates/simulation/src/cell/sched.rs	fn run_seed_with_effects	Controls the deterministic effect schedule.
 rtdb-simulation	rust/crates/simulation/src/cell/sched.rs	struct SeedRun	Controls the deterministic effect schedule.
-rtdb-simulation	rust/crates/simulation/src/cell.rs	mod clock	Exposes deterministic cell simulation ports and schedules.
 rtdb-simulation	rust/crates/simulation/src/cell.rs	mod fault	Exposes deterministic cell simulation ports and schedules.
 rtdb-simulation	rust/crates/simulation/src/cell.rs	mod keepers	Exposes deterministic cell simulation ports and schedules.
 rtdb-simulation	rust/crates/simulation/src/cell.rs	mod plan	Exposes deterministic cell simulation ports and schedules.
@@ -358,7 +352,7 @@ rtdb-simulation	rust/crates/simulation/src/scheduler.rs	enum Owner	Drives and ob
 rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Effect > fn new	Drives and observes the deterministic simulation scheduler.
 rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Io > fn complete	Drives and observes the deterministic simulation scheduler.
 rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Io > fn wait	Drives and observes the deterministic simulation scheduler.
-rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Quiescence > fn install	Drives and observes the deterministic simulation scheduler.
+rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Quiescence > fn runtime	Drives and observes the deterministic simulation scheduler.
 rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Scheduler > fn drive	Drives and observes the deterministic simulation scheduler.
 rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Scheduler > fn drive_with	Drives and observes the deterministic simulation scheduler.
 rtdb-simulation	rust/crates/simulation/src/scheduler.rs	impl Scheduler > fn new	Drives and observes the deterministic simulation scheduler.

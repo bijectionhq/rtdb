@@ -16,11 +16,10 @@ use logkeeper_contract::{
 use logkeeper_keeper::{SegmentStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
+use rtdb_effects::{Skew, Skewed, WallClock};
 use rtdb_log::log_address::{db_ref, successor_ref};
 use rtdb_log::keeper::LogTier;
-use rtdb_simulation::{clock::VirtualClock, keepers::{KeeperCopy, KeeperMedia, RecordCopies, acknowledged_copies}, registers::ScheduledRegisters, sched::run_seed, scheduler::{Effect, Io, Outcome, Owner}};
-use rtdb_value::timestamp::Timestamp;
-use tokio::time::Instant;
+use rtdb_simulation::{keepers::{KeeperCopy, KeeperMedia, RecordCopies, acknowledged_copies}, registers::ScheduledRegisters, sched::run_seed_with_effects, scheduler::{Effect, Io, Outcome, Owner}};
 
 const QUIET_MS: u64 = 1_000;
 
@@ -93,24 +92,27 @@ impl ScheduledKeepers {
         identities: &Arc<TestIdentities>,
         caller: Caller,
         io: Io,
+        wall: &Arc<dyn WallClock>,
     ) -> Self {
         let mut keepers = HashMap::with_capacity(members.len());
+        let base_micros = wall.now().as_micros();
         for member in members {
             let keeper = member.keeper;
             let identity = logkeeper_keeper::KeeperIdentity::signed(
                 member.zone.clone(), Some(caller.scope.cell.clone()), Arc::new(identities.issue(keeper)), identities.clone(),
             );
             let settings = StoreSettings::new(identity, QUIET_MS);
-            let clock = VirtualClock::new(
-                Instant::now(),
-                Timestamp(boot_wall(keeper)),
-                NonZeroU32::new(1_000_000).unwrap(),
-                0,
+            let clock = Skewed::new(
+                Arc::clone(wall),
+                Skew {
+                    offset_micros: boot_wall(keeper).saturating_sub(base_micros),
+                    rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
+                },
             );
             let store = SegmentStore::open_with_clock(
                 &root.join(keeper.0.to_string()),
                 settings,
-                Arc::new(move || clock.sample().wall.0),
+                Arc::new(move || clock.now().as_micros()),
             )
             .unwrap();
             keepers.insert(
@@ -239,17 +241,18 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
         Record::plain(Bytes::from_static(b"plain"), [0; 32]),
         Record::masking(Bytes::from_static(b"masking"), [0; 32]),
     ];
-    let open =
-        |io| ScheduledKeepers::open(media_dir.path(), &members, &identities, caller.clone(), io);
+    let open = |io, wall: &Arc<dyn WallClock>| {
+        ScheduledKeepers::open(media_dir.path(), &members, &identities, caller.clone(), io, wall)
+    };
     let mut lost = false;
-    let run = run_seed(
+    let run = run_seed_with_effects(
         41,
         None,
-        |io| {
+        |io, effects| {
             let (caller, identities, members, submitted, keys) =
                 (&caller, &identities, &members, &submitted, &keys);
             async move {
-                let keepers = Arc::new(open(io.clone()));
+                let keepers = Arc::new(open(io.clone(), effects.wall()));
                 let tier = LogTier::new(
                     keepers.clone(),
                     Arc::new(ScheduledRegisters::new(
@@ -385,11 +388,11 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
             .all(|operation| matches!(operation, "keeper.witness" | "keeper.witness.reply"))
     );
 
-    run_seed(
+    run_seed_with_effects(
         41,
         None,
-        |io| async move {
-            let reopened = open(io);
+        |io, effects| async move {
+            let reopened = open(io, effects.wall());
             let expected: Vec<_> = [Lsn(1), Lsn(2)].into_iter().zip(ciphertext).collect();
             for mounted in reopened.keepers.values() {
                 assert_eq!(
@@ -421,16 +424,17 @@ fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
         node: NodeId(1),
         scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
     };
-    let run = run_seed(
+    let run = run_seed_with_effects(
         41,
         None,
-        |io| async {
+        |io, effects| async move {
             let keepers = Arc::new(ScheduledKeepers::open(
                 media_dir.path(),
                 &members,
                 &identities,
                 caller.clone(),
                 io.clone(),
+                effects.wall(),
             ));
             let log = LogTier::new(
                 keepers,

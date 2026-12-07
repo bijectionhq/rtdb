@@ -1,7 +1,5 @@
 //! Deterministic inputs and effect delivery for RTDB cell tests.
 
-#[path = "cell/clock.rs"]
-pub mod clock;
 #[path = "cell/fault.rs"]
 pub mod fault;
 #[path = "cell/keepers.rs"]

@@ -956,66 +956,76 @@ mod writer_scope {
         running.stop().await;
     }
 
-    #[tokio::test]
-    async fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let delay = Arc::new(DelayedRead::default());
-        let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-        writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-        let pending = tokio::spawn(async move {
-            scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
+    #[test]
+    fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let registers = Registers::new(Arc::new(MemoryStore::default()));
+            let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+            let delay = Arc::new(DelayedRead::default());
+            let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
+            let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let pending = tokio::spawn(async move {
+                scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
+            });
+            delay.ready.notified().await;
+            monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
+            let successor = cell.writer(DATABASE, 2).await;
+            let successor_epoch = log.head().await.unwrap().version.0;
+            let db = Db(DATABASE);
+            let cut = TerminalCut { position: 0, time_micros: None };
+            let suspension = Suspension {
+                scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
+                fence: cut, fence_head_version: epoch, frame_digest: None, sealed: None,
+            };
+            let resumed = SuspensionRecord::Resumed {
+                resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
+                successor_epoch, retired_through: epoch,
+            };
+            assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
+            delay.release.notify_one();
+            let reply = read_outcome(pending.await.unwrap());
+            let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
+            assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
+            drop(successor);
+            running.stop().await;
         });
-        delay.ready.notified().await;
-        tokio::time::pause();
-        tokio::time::advance(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
-        tokio::time::resume();
-        let successor = cell.writer(DATABASE, 2).await;
-        let successor_epoch = log.head().await.unwrap().version.0;
-        let db = Db(DATABASE);
-        let cut = TerminalCut { position: 0, time_micros: None };
-        let suspension = Suspension {
-            scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
-            fence: cut, fence_head_version: epoch, frame_digest: None, sealed: None,
-        };
-        let resumed = SuspensionRecord::Resumed {
-            resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
-            successor_epoch, retired_through: epoch,
-        };
-        assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
-        delay.release.notify_one();
-        let reply = read_outcome(pending.await.unwrap());
-        let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
-        assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
-        drop(successor);
-        running.stop().await;
     }
 
-    #[tokio::test]
-    async fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let delay = Arc::new(DelayedGrant::default());
-        let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-        writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-        let pending = tokio::spawn(async move {
-            scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
+    #[test]
+    fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let registers = Registers::new(Arc::new(MemoryStore::default()));
+            let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+            let delay = Arc::new(DelayedGrant::default());
+            let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
+            let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let pending = tokio::spawn(async move {
+                scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
+            });
+            delay.ready.notified().await;
+            monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
+            let successor = cell.writer(DATABASE, 2).await;
+            assert!(log.head().await.unwrap().version.0 > epoch);
+            assert!(writer.handle().adapter_scope(epoch, None).await.is_err());
+            delay.release.notify_one();
+            assert!(matches!(read_outcome(pending.await.unwrap()), read_reply::Outcome::Page(_)));
+            drop(successor);
+            running.stop().await;
         });
-        delay.ready.notified().await;
-        tokio::time::pause();
-        tokio::time::advance(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
-        tokio::time::resume();
-        let successor = cell.writer(DATABASE, 2).await;
-        assert!(log.head().await.unwrap().version.0 > epoch);
-        assert!(writer.handle().adapter_scope(epoch, None).await.is_err());
-        delay.release.notify_one();
-        assert!(matches!(read_outcome(pending.await.unwrap()), read_reply::Outcome::Page(_)));
-        drop(successor);
-        running.stop().await;
     }
 
     #[tokio::test]

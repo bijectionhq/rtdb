@@ -562,12 +562,8 @@ mod tests {
     #[test]
     fn scheduled_flight_loses_requests_before_and_replies_after_service() {
         let quiescence = Quiescence::default();
-        let mut runtime = tokio::runtime::Builder::new_current_thread();
-        quiescence.install(&mut runtime);
-        runtime
-            .enable_time()
-            .start_paused(true)
-            .build()
+        quiescence
+            .runtime(0)
             .unwrap()
             .block_on(async {
                 let (mut scheduler, io) = Scheduler::new(0, quiescence);

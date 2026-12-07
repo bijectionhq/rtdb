@@ -211,16 +211,38 @@ impl DeterministicEffects {
     }
 
     pub fn with_epoch(seed: Seed, epoch: WallTime, faults: FaultPlan) -> Result<Self> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        Self::build(seed, epoch, faults, None)
+    }
+
+    pub fn with_on_park(
+        seed: Seed,
+        epoch: WallTime,
+        faults: FaultPlan,
+        on_park: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
+        Self::build(seed, epoch, faults, Some(Box::new(on_park)))
+    }
+
+    fn build(
+        seed: Seed,
+        epoch: WallTime,
+        faults: FaultPlan,
+        on_park: Option<Box<dyn Fn() + Send + Sync + 'static>>,
+    ) -> Result<Self> {
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        builder
             .enable_all()
             .start_paused(true)
-            .build()
-            .map_err(|error| {
-                Anomaly::fault(
-                    "rtdb.effects/deterministic-runtime",
-                    format!("Could not build paused deterministic runtime: {error}"),
-                )
-            })?;
+            .rng_seed(tokio::runtime::RngSeed::from_bytes(&seed.0.to_le_bytes()));
+        if let Some(on_park) = on_park {
+            builder.on_thread_park(on_park);
+        }
+        let runtime = builder.build().map_err(|error| {
+            Anomaly::fault(
+                "rtdb.effects/deterministic-runtime",
+                format!("Could not build paused deterministic runtime: {error}"),
+            )
+        })?;
         let origin = runtime.block_on(async { tokio::time::Instant::now() });
         let time = Arc::new(VirtualTime { origin, epoch });
         let entropy: Arc<dyn Entropy> = Arc::new(SeededEntropy::new(seed));
@@ -301,5 +323,35 @@ mod tests {
             consultation.consult(&ProcessIdentity::new("node-a"), &wrap_site),
             FaultDecision::Proceed
         );
+    }
+
+    #[test]
+    fn with_on_park_signals_park_and_advances_virtual_time() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let parks = Arc::new(AtomicUsize::new(0));
+        let det = DeterministicEffects::with_on_park(
+            Seed(9),
+            DEFAULT_EPOCH,
+            FaultPlan::empty(),
+            {
+                let parks = Arc::clone(&parks);
+                move || {
+                    parks.fetch_add(1, Ordering::Relaxed);
+                }
+            },
+        )
+        .unwrap();
+        let effects = det.effects();
+        det.block_on(async move {
+            let start = effects.wall().now();
+            effects.monotonic().sleep(Duration::from_millis(25)).await;
+            assert_eq!(
+                effects.wall().now().as_micros(),
+                start.as_micros() + 25_000
+            );
+        });
+        assert!(parks.load(Ordering::Relaxed) >= 1);
     }
 }

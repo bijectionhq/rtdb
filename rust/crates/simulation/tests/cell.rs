@@ -1,16 +1,18 @@
 use std::{
     num::{NonZeroU32, NonZeroU64},
+    sync::Arc,
     time::Duration,
 };
 
+use rtdb_effects::{
+    Skew, Skewed, WallClock, WallTime,
+    deterministic::{DeterministicEffects, FaultPlan, Seed},
+};
 use rtdb_simulation::{
-    clock::{ClockReading, VirtualClock},
     fault::{ArmedFault, EffectOccurrence, FaultInstance, FaultTransition, PhaseMarker},
     plan::{FaultClasses, PlanTargets, TargetError, component_seed},
     replay::{Failure, reduce_failure},
 };
-use rtdb_value::timestamp::Timestamp;
-use tokio::time::Instant;
 
 #[path = "cell/tape.rs"]
 mod tape;
@@ -149,32 +151,50 @@ fn cell_plan_component_seeds_are_independent_of_component_order() {
 
 #[test]
 fn cell_clock_wall_steps_preserve_monotonic_time() {
-    let boot = Instant::now();
+    let det = DeterministicEffects::with_epoch(
+        Seed(0),
+        WallTime::from_micros(90_000),
+        FaultPlan::empty(),
+    )
+    .unwrap();
+    let effects = det.effects();
     let rate = NonZeroU32::new(1_001_000).unwrap();
-    let clock = VirtualClock::new(boot, Timestamp(90_000), rate, 13);
-    let elapsed = boot + Duration::from_secs(2);
+    det.block_on(async move {
+        let clock = Skewed::new(
+            Arc::clone(effects.wall()),
+            Skew {
+                offset_micros: 13,
+                rate_ppm: rate,
+            },
+        );
+        effects.monotonic().sleep(Duration::from_secs(2)).await;
+        assert_eq!(clock.now(), WallTime::from_micros(2_092_013));
 
-    assert_eq!(
-        clock.sample_at(elapsed),
-        ClockReading {
-            wall: Timestamp(2_092_013),
-            monotonic_micros: 2_002_000,
-        }
-    );
-    let restarted = VirtualClock::new(elapsed, Timestamp(2_090_000), rate, -17);
-    assert_eq!(restarted.sample_at(elapsed).wall, Timestamp(2_089_983));
-    assert_eq!(restarted.sample_at(elapsed).monotonic_micros, 0);
+        let restarted = Skewed::new(
+            Arc::clone(effects.wall()),
+            Skew {
+                offset_micros: -17,
+                rate_ppm: rate,
+            },
+        );
+        assert_eq!(restarted.now(), WallTime::from_micros(2_089_983));
+    });
 }
 
 #[test]
-fn cell_clock_keeps_submicrosecond_query_time_before_the_unix_epoch() {
-    let boot = Instant::now();
-    let clock = VirtualClock::new(boot, Timestamp(-1), NonZeroU32::new(1_000_000).unwrap(), 0);
-    let sampled = boot + Duration::from_nanos(500);
-
-    assert_eq!(clock.sample_at(sampled).wall, Timestamp(-1));
-    assert_eq!(clock.query_at(sampled).seconds(), -1);
-    assert_eq!(clock.query_at(sampled).nanos(), 999_999_500);
+fn cell_clock_keeps_pre_epoch_wall_readings_under_skew() {
+    let det = DeterministicEffects::with_epoch(
+        Seed(0),
+        WallTime::from_micros(-1),
+        FaultPlan::empty(),
+    )
+    .unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let clock = Skewed::new(Arc::clone(effects.wall()), Skew::NONE);
+        effects.monotonic().sleep(Duration::from_nanos(500)).await;
+        assert_eq!(clock.now(), WallTime::from_micros(-1));
+    });
 }
 
 #[test]

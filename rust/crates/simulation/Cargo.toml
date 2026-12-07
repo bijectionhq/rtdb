@@ -11,6 +11,7 @@ description = "Deterministic inputs and effect delivery for RTDB cell tests"
 path = "src/cell.rs"
 
 [dependencies]
+rtdb-effects.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true
 serde_json.workspace = true

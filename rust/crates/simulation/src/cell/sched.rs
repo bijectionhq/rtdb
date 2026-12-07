@@ -1,7 +1,6 @@
 use std::{future::Future, io};
 
 use crate::scheduler::{Decision, Effect, Io, Outcome, Quiescence, Scheduler};
-use tokio::runtime::{Builder, RngSeed};
 
 use super::plan::component_seed;
 
@@ -17,19 +16,23 @@ pub fn run_seed<T, Work: Future<Output = T>>(
     choose: impl FnMut(&[Effect], usize) -> (usize, Outcome),
     observed: impl FnMut(&Effect, Outcome),
 ) -> io::Result<SeedRun<T>> {
-    let quiescence = Quiescence::default();
-    let mut builder = Builder::new_current_thread();
-    builder
-        .enable_time()
-        .start_paused(true)
-        .rng_seed(RngSeed::from_bytes(&component_seed(seed, 0).to_le_bytes()));
-    quiescence.install(&mut builder);
+    run_seed_with_effects(seed, tape, |io, _| make_work(io), choose, observed)
+}
 
-    let runtime = builder.build()?;
+pub fn run_seed_with_effects<T, Work: Future<Output = T>>(
+    seed: u64,
+    tape: Option<&[Decision]>,
+    make_work: impl FnOnce(Io, rtdb_effects::Effects) -> Work,
+    choose: impl FnMut(&[Effect], usize) -> (usize, Outcome),
+    observed: impl FnMut(&Effect, Outcome),
+) -> io::Result<SeedRun<T>> {
+    let quiescence = Quiescence::default();
+    let runtime = quiescence.runtime(component_seed(seed, 0))?;
+    let effects = runtime.effects();
     Ok(runtime.block_on(async move {
         let (mut scheduler, io) = Scheduler::new(seed, quiescence);
         let result = scheduler
-            .drive_with(make_work(io), tape, choose, observed)
+            .drive_with(make_work(io, effects), tape, choose, observed)
             .await;
         SeedRun {
             result,

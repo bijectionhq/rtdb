@@ -38,10 +38,7 @@ fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_transact_thr
 
     fn run(replay: Option<&[Decision]>) -> Vec<Decision> {
         let quiescence = Quiescence::default();
-        let mut builder = tokio::runtime::Builder::new_current_thread();
-        builder.enable_all().start_paused(true);
-        quiescence.install(&mut builder);
-        builder.build().unwrap().block_on(async {
+        quiescence.runtime(29).unwrap().block_on(async {
             let (mut scheduler, io) = Scheduler::new(29, quiescence);
             scheduler.drive(async {
                 for seed in 29..32 {
@@ -87,10 +84,7 @@ where
 
     let run = move |replay: Option<&[Decision]>| -> Vec<Decision> {
         let quiescence = Quiescence::default();
-        let mut builder = tokio::runtime::Builder::new_current_thread();
-        builder.enable_all().start_paused(true);
-        quiescence.install(&mut builder);
-        builder.build().unwrap().block_on(async {
+        quiescence.runtime(seed).unwrap().block_on(async {
             let (mut scheduler, io) = Scheduler::new(seed, quiescence);
             scheduler.drive(scenario(io), replay, |_| Outcome::Complete).await.unwrap();
             scheduler.trace().to_vec()
