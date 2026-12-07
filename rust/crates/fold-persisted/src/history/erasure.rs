@@ -35,15 +35,19 @@ impl FoldMeta {
     /// fold's head and logical census.
     pub fn record_lineage_masks(&self, erases: &[([u8; 16], u64)]) -> Self {
         let mut next = self.clone();
-        for &(database, position) in erases {
-            next.erasure.applied_lineage_erases = next.erasure.applied_lineage_erases.clone()
-                .update_with(database, position, std::cmp::max);
-        }
+        next.erasure.record_lineage_masks(erases);
         next
     }
 }
 
 impl Erasure {
+    /// Records each ancestor's erase ledger position as applied, never lowering one already recorded.
+    pub(crate) fn record_lineage_masks(&mut self, erases: &[([u8; 16], u64)]) {
+        for &(database, position) in erases {
+            self.applied_lineage_erases = self.applied_lineage_erases.clone().update_with(database, position, std::cmp::max);
+        }
+    }
+
     fn record(&mut self, head: Cut) {
         let (position, now) = (head.basis.position(), head.system_time);
         if self.deadlines.contains_key(&position) { return; }

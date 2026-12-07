@@ -41,8 +41,8 @@ pub fn scoped_publication_version<'e, P>(
 /// A folded scoped hold, with the history floor when it was decided.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HeldScope {
-    hold: ScopedHold,
-    floor: Timestamp,
+    pub(crate) hold: ScopedHold,
+    pub(crate) floor: Timestamp,
 }
 
 impl FoldMeta {

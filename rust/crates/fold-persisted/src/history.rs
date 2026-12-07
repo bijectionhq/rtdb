@@ -16,6 +16,7 @@ mod retention;
 mod schema;
 mod scoped_hold;
 mod shard_placement;
+mod snapshots;
 mod source;
 
 pub(crate) use {
@@ -29,6 +30,7 @@ pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
+pub use snapshots::{CatalogHead, HeadWitness};
 pub use shard_placement::{
     OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease, lease_effect, place_effect, prepare_effect,
     stream_effect,
@@ -36,16 +38,13 @@ pub use shard_placement::{
 
 use std::sync::Arc;
 
-use prost::Message;
-use rtdb_format::schema::{Framed, Schema, SchemaId};
+use rtdb_format::schema::{Framed, Schema};
 use rtdb_history::{
     Entry, Register, RegisterSet, Section,
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
     lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::{ForkPins, PinnedRoot}},
 };
 use crate::{
-    proto,
-    schemas::{INDEX_HEAD_SNAPSHOT_ID, INDEX_HEAD_SNAPSHOT_NAME},
     sections::{
         CatalogPublish, CensusHostSnapshot, CensusRegisterEdit, CensusSnapshot, FlushCut,
         HistoryPin, HistoryPinReleased, HistoryWindow, IdleMarker, LineageMask, PersistedCensus,
@@ -53,26 +52,27 @@ use crate::{
     },
 };
 use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut, Version},
+    coord::{Cut, TimedCut},
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
 use event_listener::Event;
 use parking_lot::RwLock;
 
+/// The read-relevant registers of a database's head, folded first in every entry (Pass B §3.4): the head cut and
+/// witness, lineage, definitions, retention, admitted schemas, erasure and catalog. Each register is the one the
+/// writer's fold installs, folded by the same register operations, and snapshots as its own protobuf section.
 #[derive(Clone, Debug)]
 pub struct IndexHead {
     cut: TimedCut,
+    witness: HeadWitness,
+    lineage: Lineage,
+    definitions: Definitions,
+    retention: Retention,
     admitted: AdmittedSchemas,
-    fork_pins: ForkPins,
-    materialized_through: Option<rtdb_value::coord::Version>,
-    history_window_micros: u64,
-    history_pins: imbl::OrdMap<String, HeldPin>,
-    punctured: Vec<Punctured>,
-    applied_lineage_erases: imbl::OrdMap<[u8; 16], u64>,
-    last_restore_marker: Option<u64>,
-    pending_flush_cut: Option<FlushCut>,
-    last_root_publish: Option<rtdb_budget::kernel::RootPublish>,
+    erasure: Erasure,
+    catalog: CatalogHead,
+    limits: crate::meta::FoldMetaLimits,
 }
 
 #[derive(Clone, Debug)]
@@ -148,269 +148,165 @@ impl IndexHead {
     ];
     const SNAPSHOTS: &[&str] = &[
         <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT,
-        IndexHeadSnapshot::NAME,
+        HeadWitness::NAME,
+        Lineage::NAME,
+        Definitions::NAME,
+        Retention::NAME,
+        Erasure::NAME,
+        CatalogHead::NAME,
     ];
+
+    fn genesis(cut: TimedCut) -> Self {
+        Self {
+            cut,
+            witness: HeadWitness::default(),
+            lineage: Lineage::genesis(cut.basis.database_id()),
+            definitions: Definitions::default(),
+            retention: Retention::default(),
+            admitted: AdmittedSchemas::default(),
+            erasure: Erasure::default(),
+            catalog: CatalogHead::default(),
+            limits: crate::meta::FoldMetaLimits::default(),
+        }
+    }
 
     pub fn cut(&self) -> TimedCut { self.cut }
 
+    /// The newest keeper-witnessed lower bound on now this head has folded.
+    pub fn witnessed_lo(&self) -> Option<Timestamp> { self.witness.0 }
+
     pub fn admitted(&self) -> &AdmittedSchemas { &self.admitted }
 
-    pub fn fork_pins(&self) -> &ForkPins { &self.fork_pins }
+    pub fn fork_pins(&self) -> &ForkPins { &self.lineage.fork_pins }
 
-    pub fn materialized_through(&self) -> Option<rtdb_value::coord::Version> { self.materialized_through }
+    pub fn fork_caps(&self) -> &[crate::meta::ForkCap] { self.lineage.fork_caps() }
 
-    pub fn last_restore_marker(&self) -> Option<u64> { self.last_restore_marker }
+    pub fn fork_depth(&self) -> u32 { self.lineage.fork_depth() }
 
-    pub fn history_window(&self) -> std::time::Duration { std::time::Duration::from_micros(self.history_window_micros) }
+    pub fn restores(&self) -> &[Restore] { self.lineage.restores() }
 
-    pub fn history_pin(&self, name: &str) -> Option<HeldPin> { self.history_pins.get(name).copied() }
+    pub fn last_restore_marker(&self) -> Option<u64> { self.lineage.last_restore_marker() }
 
-    pub fn punctured(&self) -> &[Punctured] { &self.punctured }
+    pub fn history_window(&self) -> std::time::Duration { self.retention.history_window() }
 
-    pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
-        self.applied_lineage_erases.get(&ancestor).copied()
+    pub fn history_pin(&self, name: &str) -> Option<HeldPin> { self.retention.pins.get(name).copied() }
+
+    pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
+
+    pub fn catalog(&self) -> &CatalogHead { &self.catalog }
+
+    /// The live definition of `table` as of `basis`.
+    pub fn definition(&self, table: &rtdb_value::id::TableRef, basis: Cut) -> Option<&crate::meta::BranchTable> {
+        self.definitions.definition(table, basis)
     }
 
-    pub fn pending_flush_cut(&self) -> Option<FlushCut> { self.pending_flush_cut }
+    /// Folds the keeper witness of the entry's header: the bound never falls, and the pins it passes expire.
+    fn witness(&mut self, lo: Timestamp) {
+        self.witness.witness(lo);
+        self.retention.expire_pins(self.witness.0);
+    }
 
-    pub fn last_root_publish(&self) -> Option<&rtdb_budget::kernel::RootPublish> { self.last_root_publish.as_ref() }
-
-    fn fold(&mut self, record: IndexFamily, inventory: &SchemaInventory) -> Result<()> {
+    /// Routes one read-relevant section to the register that owns it. `previous` is the cut the entry folds over, at
+    /// which a restore's lineage check and definition rollback are judged.
+    fn fold(&mut self, record: IndexFamily, previous: TimedCut, inventory: &SchemaInventory) -> Result<()> {
         match record {
             IndexFamily::SchemaAdmitted(record) => self.admitted = self.admitted.apply(record, inventory)?,
             IndexFamily::ForkPinned(record) => {
-                self.fork_pins.pin_fork(record.child.0, PinnedRoot { at: record.at.0, root: record.root })?;
+                self.lineage.fork_pins.pin_fork(record.child.0, PinnedRoot { at: record.at.0, root: record.root })?;
             }
-            IndexFamily::ForkReleased(record) => {
-                self.fork_pins.release_fork(&record.child.0);
-            }
-            IndexFamily::ForkMaterialized(record) => {
-                self.materialized_through = Some(self.materialized_through.map_or(record.at, |prev| prev.max(record.at)));
-            }
-            IndexFamily::Restored(record) => {
-                if record.previous_marker.map(|m| m.0) != self.last_restore_marker {
-                    return Err(invalid("The restore section's predecessor marker disagrees with the head"));
-                }
-                if let Some(kept) = record.kept {
-                    self.fork_pins.pin_fork(kept.child.0, PinnedRoot { at: record.at.0, root: record.root })?;
-                }
-                self.last_restore_marker = Some(self.cut.basis.position());
-            }
+            IndexFamily::ForkReleased(record) => self.lineage.fork_pins.release_fork(&record.child.0),
+            IndexFamily::ForkMaterialized(record) => self.lineage.materialize(record.at.0),
+            IndexFamily::Restored(record) => self.restore(record, previous)?,
             IndexFamily::HistoryPin(record) => {
-                let most = i64::try_from(crate::meta::MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
-                if record.expires <= record.time || record.expires.saturating_sub(record.time) > most {
-                    return Err(Anomaly::incorrect(
-                        rtdb_value::error::PIN_OUT_OF_WINDOW,
-                        "A pin expires after its time and within the maximum history window of it",
-                    ));
+                let position = self.cut.basis.position();
+                let (after, original_at) = (record.after.map(|after| after.0), record.original_at.map(|at| at.0));
+                if original_at.is_some_and(|at| at >= position || after.is_some_and(|cursor| at <= cursor)) {
+                    return Err(invalid("A history pin renewal names an invalid original position"));
                 }
                 let pin = HeldPin {
                     time: Timestamp(record.time),
                     expires: Timestamp(record.expires),
-                    at: Some(record.original_at.map_or(self.cut.basis.position(), |at| at.0)),
-                    after: record.after.map(|after| after.0),
+                    at: Some(original_at.unwrap_or(position)),
+                    after,
                 };
-                match self.history_pins.get(&record.name) {
-                    Some(held) if held.time == pin.time && held.after == pin.after => {
-                        self.history_pins.insert(record.name, HeldPin {
-                            expires: held.expires.max(pin.expires),
-                            at: held.at.or(pin.at),
-                            ..pin
-                        });
-                    }
-                    Some(_) => return Err(Anomaly::incorrect(
-                        rtdb_value::error::PIN_CONFLICT,
-                        "A pin of that name holds another time",
-                    )),
-                    None => { self.history_pins.insert(record.name, pin); }
-                }
+                self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;
             }
-            IndexFamily::HistoryPinReleased(record) => {
-                self.history_pins.remove(&record.name);
-            }
-            IndexFamily::HistoryWindow(record) => {
-                if u128::from(record.micros) > crate::meta::MAX_HISTORY_WINDOW.as_micros() {
-                    return Err(Anomaly::incorrect("rtdb.multi/history-window", "History window exceeds the maximum"));
-                }
-                self.history_window_micros = record.micros;
-            }
-            IndexFamily::Punctured(record) => {
-                self.punctured.push(record);
-            }
+            IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witness.0),
+            IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
+            IndexFamily::Punctured(record) => self.catalog.puncture(record),
             IndexFamily::LineageMask(record) => {
-                for (ancestor, position) in record.erases {
-                    let current = self.applied_lineage_erases.get(&ancestor.0).copied().unwrap_or(0);
-                    if position.0 > current {
-                        self.applied_lineage_erases.insert(ancestor.0, position.0);
-                    }
-                }
+                let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
+                self.erasure.record_lineage_masks(&erases);
             }
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
             | IndexFamily::TxBatch(_) | IndexFamily::IdleMarker(_) => {}
-            IndexFamily::FlushCut(cut) => {
-                self.pending_flush_cut = Some(cut);
-            }
-            IndexFamily::RootPublish(root) => {
-                self.pending_flush_cut = None;
-                self.last_root_publish = Some(root.0);
-            }
+            IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
+            IndexFamily::RootPublish(root) => self.catalog.root_published(root),
         }
         Ok(())
     }
 
-    fn snapshots(&self) -> Result<Vec<Section>> {
-        let state = IndexHeadSnapshot {
-            fork_pins: self.fork_pins.fork_pins().collect(),
-            materialized_through: self.materialized_through,
-            last_restore_marker: self.last_restore_marker,
-            history_window_micros: self.history_window_micros,
-            history_pins: self.history_pins.iter().map(|(name, pin)| (name.clone(), *pin)).collect(),
-            punctured: self.punctured.clone(),
-            applied_lineage_erases: self.applied_lineage_erases.iter().map(|(id, pos)| (DatabaseId(*id), Version(*pos))).collect(),
-            pending_flush_cut: self.pending_flush_cut,
-            last_root_publish: self.last_root_publish.clone(),
+    /// Home's restore folded into the index registers as [`crate::meta::FoldMeta::restored`] folds it: the lineage
+    /// records it and caps what it undid, and the definitions go back to those set by its cap.
+    fn restore(&mut self, record: Restored, previous: TimedCut) -> Result<()> {
+        let Restored { cap, position, at, root, kept, scope_change, previous_marker } = record;
+        let restore = RestoreRecord {
+            position: position.0,
+            cap: Timestamp(cap),
+            at: self.cut.basis.position(),
+            through: at.0,
+            root,
+            kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
+            scope_change,
+            previous_marker: previous_marker.map(|marker| marker.0),
         };
+        if restore.at <= previous.basis.position() || restore.position > previous.basis.position()
+            || restore.cap >= previous.system_time
+        {
+            return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
+        }
+        let cap = restore.cap;
+        self.lineage.restore(restore)?;
+        self.definitions.restore(cap, previous.basis);
+        Ok(())
+    }
+
+    fn require_limits(&self) -> Result<()> {
+        crate::meta::require_limits(&self.limits, &self.definitions, &self.retention)
+    }
+
+    fn snapshots(&self) -> Result<Vec<Section>> {
         Ok(vec![
             self.admitted.snapshot()?,
-            Framed::encode(&state)?.into_untyped(),
+            Framed::encode(&self.witness)?.into_untyped(),
+            Framed::encode(&self.lineage)?.into_untyped(),
+            Framed::encode(&self.definitions)?.into_untyped(),
+            Framed::encode(&self.retention)?.into_untyped(),
+            Framed::encode(&self.erasure)?.into_untyped(),
+            Framed::encode(&self.catalog)?.into_untyped(),
         ])
     }
 
-    fn restore(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+    fn restore_snapshots(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
         let admitted_snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
-        let state: IndexHeadSnapshot = snapshots.decode_section()?
-            .ok_or_else(|| invalid("The index head snapshot is absent"))?;
-        let mut fork_pins = ForkPins::default();
-        for (child, pin) in state.fork_pins {
-            fork_pins.pin_fork(child, pin)?;
-        }
-        let mut history_pins = imbl::OrdMap::new();
-        for (name, pin) in state.history_pins {
-            history_pins.insert(name, pin);
-        }
-        let mut applied_lineage_erases = imbl::OrdMap::new();
-        for (ancestor, pos) in state.applied_lineage_erases {
-            applied_lineage_erases.insert(ancestor.0, pos.0);
-        }
         Ok(Self {
             cut,
+            witness: snapshot(snapshots)?,
+            lineage: snapshot(snapshots)?,
+            definitions: snapshot(snapshots)?,
+            retention: snapshot(snapshots)?,
             admitted: AdmittedSchemas::restore(admitted_snapshot, inventory)?,
-            fork_pins,
-            materialized_through: state.materialized_through,
-            history_window_micros: state.history_window_micros,
-            history_pins,
-            punctured: state.punctured,
-            applied_lineage_erases,
-            last_restore_marker: state.last_restore_marker,
-            pending_flush_cut: state.pending_flush_cut,
-            last_root_publish: state.last_root_publish,
+            erasure: snapshot(snapshots)?,
+            catalog: snapshot(snapshots)?,
+            limits: crate::meta::FoldMetaLimits::default(),
         })
     }
 }
 
-/// Protobuf snapshot of [`IndexHead`]'s lineage, retention, erase-mask, and flush-cut registers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IndexHeadSnapshot {
-    pub fork_pins: Vec<([u8; 16], PinnedRoot)>,
-    pub materialized_through: Option<Version>,
-    pub last_restore_marker: Option<u64>,
-    pub history_window_micros: u64,
-    pub history_pins: Vec<(String, HeldPin)>,
-    pub punctured: Vec<Punctured>,
-    pub applied_lineage_erases: Vec<(DatabaseId, Version)>,
-    pub pending_flush_cut: Option<FlushCut>,
-    pub last_root_publish: Option<rtdb_budget::kernel::RootPublish>,
-}
-
-impl Schema for IndexHeadSnapshot {
-    const NAME: &'static str = INDEX_HEAD_SNAPSHOT_NAME;
-    const ID: SchemaId = INDEX_HEAD_SNAPSHOT_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        let last_root_publish = self.last_root_publish.as_ref()
-            .map(|root| RootPublish(root.clone()).to_proto())
-            .transpose()?;
-        Ok(proto::IndexHeadSnapshot {
-            fork_pins: self.fork_pins.iter().map(|(child, pin)| proto::ForkPinEntry {
-                child: Some(child.to_vec()),
-                at: Some(pin.at),
-                root: Some(pin.root.to_vec()),
-            }).collect(),
-            materialized_through: self.materialized_through.map(|v| v.0),
-            last_restore_marker: self.last_restore_marker,
-            history_window_micros: Some(self.history_window_micros),
-            history_pins: self.history_pins.iter().map(|(name, pin)| proto::HistoryPin {
-                name: Some(name.clone()),
-                time: Some(pin.time.0),
-                expires: Some(pin.expires.0),
-                after: pin.after,
-                original_at: pin.at,
-            }).collect(),
-            punctured: self.punctured.iter().map(|entry| proto::Punctured {
-                issuer: Some(entry.issuer.0.to_vec()),
-                erase: Some(entry.erase.0),
-            }).collect(),
-            applied_lineage_erases: self.applied_lineage_erases.iter().map(|(ancestor, position)| proto::AncestorEraseMask {
-                database_id: Some(ancestor.0.to_vec()),
-                position: Some(position.0),
-            }).collect(),
-            pending_flush_cut: self.pending_flush_cut.as_ref().map(FlushCut::to_proto),
-            last_root_publish,
-        }.encode_to_vec())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::IndexHeadSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::IndexHeadSnapshot> for IndexHeadSnapshot {
-    type Error = Anomaly;
-
-    fn try_from(snapshot: proto::IndexHeadSnapshot) -> Result<Self> {
-        let fork_pins = snapshot.fork_pins.into_iter().map(|entry| {
-            let child: [u8; 16] = entry.child.and_then(|bytes| bytes.try_into().ok())
-                .ok_or_else(|| invalid("A fork pin snapshot entry requires a 16-byte child id"))?;
-            let at = entry.at.ok_or_else(|| invalid("A fork pin snapshot entry requires its position"))?;
-            let root: [u8; 32] = entry.root.and_then(|bytes| bytes.try_into().ok())
-                .ok_or_else(|| invalid("A fork pin snapshot entry requires a 32-byte root digest"))?;
-            Ok((child, PinnedRoot { at, root }))
-        }).collect::<Result<Vec<_>>>()?;
-        let history_window_micros = snapshot.history_window_micros
-            .ok_or_else(|| invalid("An index head snapshot requires its history window"))?;
-        let history_pins = snapshot.history_pins.into_iter().map(|pin| {
-            let decoded = HistoryPin::try_from(pin)?;
-            Ok((decoded.name, HeldPin {
-                time: Timestamp(decoded.time),
-                expires: Timestamp(decoded.expires),
-                at: decoded.original_at.map(|v| v.0),
-                after: decoded.after.map(|v| v.0),
-            }))
-        }).collect::<Result<Vec<_>>>()?;
-        let punctured = snapshot.punctured.into_iter()
-            .map(Punctured::try_from)
-            .collect::<Result<Vec<_>>>()?;
-        let applied_lineage_erases = snapshot.applied_lineage_erases.into_iter().map(|entry| {
-            let id: [u8; 16] = entry.database_id.and_then(|bytes| bytes.try_into().ok())
-                .ok_or_else(|| invalid("An erase mask snapshot entry requires a 16-byte database id"))?;
-            let pos = entry.position.ok_or_else(|| invalid("An erase mask snapshot entry requires its position"))?;
-            Ok((DatabaseId(id), Version(pos)))
-        }).collect::<Result<Vec<_>>>()?;
-        let pending_flush_cut = snapshot.pending_flush_cut.map(FlushCut::try_from).transpose()?;
-        let last_root_publish = snapshot.last_root_publish.map(|root| Ok(RootPublish::try_from(root)?.0)).transpose()?;
-        Ok(Self {
-            fork_pins,
-            materialized_through: snapshot.materialized_through.map(Version),
-            last_restore_marker: snapshot.last_restore_marker,
-            history_window_micros,
-            history_pins,
-            punctured,
-            applied_lineage_erases,
-            pending_flush_cut,
-            last_root_publish,
-        })
-    }
+/// One register's snapshot section, which a restored head requires.
+fn snapshot<T: Schema>(snapshots: &Entry) -> Result<T> {
+    snapshots.decode_section()?.ok_or_else(|| invalid(format!("The {} snapshot is absent", T::NAME)))
 }
 
 /// Host-composed source register implementing [`Register<IndexHead>`] over [`rtdb_source_state::SourceRegister`].
@@ -503,27 +399,25 @@ pub type DbHeadReader = HeadReader<HostRegisters>;
 impl<R: RegisterSet<IndexHead>> Head<R> {
     pub fn new(cut: TimedCut, rest: R) -> Result<Self> {
         Self::validate_claims()?;
-        let index = Arc::new(IndexHead {
-            cut,
-            admitted: AdmittedSchemas::default(),
-            fork_pins: ForkPins::default(),
-            materialized_through: None,
-            history_window_micros: 0,
-            history_pins: imbl::OrdMap::new(),
-            punctured: Vec::new(),
-            applied_lineage_erases: imbl::OrdMap::new(),
-            last_restore_marker: None,
-            pending_flush_cut: None,
-            last_root_publish: None,
-        });
-        Ok(Self { index, rest })
+        Ok(Self { index: Arc::new(IndexHead::genesis(cut)), rest })
+    }
+
+    /// This head with the register caps `limits` (G20), which a host sets from its configuration.
+    pub fn with_limits(mut self, limits: crate::meta::FoldMetaLimits) -> Self {
+        Arc::make_mut(&mut self.index).limits = limits;
+        self
     }
 
     pub fn index(&self) -> &Arc<IndexHead> { &self.index }
 
     pub fn rest(&self) -> &R { &self.rest }
 
-    pub fn fold(&self, cut: Cut, system_time: Option<Timestamp>, entry: &Entry, inventory: &SchemaInventory) -> Result<Self>
+    /// Folds one entry at `cut`: its header's committed `system_time` and keeper `witness` first, then every
+    /// read-relevant section into the index registers, then every other section into `rest`, which reads the entry's
+    /// index fold as context. A refusal anywhere, a register cap exceeded included, leaves this head standing.
+    pub fn fold(
+        &self, cut: Cut, system_time: Option<Timestamp>, witness: Option<Timestamp>, entry: &Entry, inventory: &SchemaInventory,
+    ) -> Result<Self>
     where R: Clone {
         let current = self.index.cut;
         if current.basis.database != cut.database || current.basis.version >= cut.version {
@@ -538,13 +432,17 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         }
         let mut index = (*self.index).clone();
         index.cut = TimedCut { basis: cut, system_time };
+        if let Some(lo) = witness {
+            index.witness(lo);
+        }
         let mut remaining = Vec::new();
         for section in entry.sections() {
             match IndexFamily::decode(section)? {
-                Some(record) => index.fold(record, inventory)?,
+                Some(record) => index.fold(record, current, inventory)?,
                 None => remaining.push(section),
             }
         }
+        index.require_limits()?;
         let mut rest = self.rest.clone();
         for section in remaining {
             rest = rest.fold(section, &index)?.ok_or_else(|| invalid(format!(
@@ -568,7 +466,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
                 return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
             }
         }
-        let index = Arc::new(IndexHead::restore(cut, snapshots, inventory)?);
+        let index = Arc::new(IndexHead::restore_snapshots(cut, snapshots, inventory)?);
         let rest = R::restore(snapshots, &index)?;
         Ok(Self { index, rest })
     }
@@ -676,6 +574,7 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_format::schema::{Framed, SchemaId};
+    use rtdb_value::coord::DatabaseId;
 
     fn initial<R: RegisterSet<IndexHead>>(rest: R) -> Head<R> {
         Head::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rest).unwrap()
@@ -691,7 +590,7 @@ mod tests {
             Framed::encode(&admission).unwrap().into_untyped(),
             Section::from_parts("rtdb.test.Unclaimed".into(), SchemaId([1; 32]), Vec::new()),
         ]).unwrap();
-        assert_eq!(head.fold(Cut::new([1; 16], 1), None, &entry, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert_eq!(head.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
         assert!(head.index.admitted().schemas().next().is_none());
         assert_eq!(head.index.cut().basis, Cut::new([1; 16], 0));
     }
@@ -730,7 +629,7 @@ mod tests {
             Framed::encode(&Entry::default()).unwrap().into_untyped(),
             Framed::encode(&admission).unwrap().into_untyped(),
         ]).unwrap();
-        let folded = head.fold(Cut::new([1; 16], 1), None, &entry, &inventory).unwrap();
+        let folded = head.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.rest(), &(SeesAdmission(true),));
         assert_eq!(head.rest(), &(SeesAdmission(false),));
         let snapshots = folded.snapshots().unwrap();
@@ -743,7 +642,7 @@ mod tests {
         let mut watch = HeadWatch::new(initial(()));
         let reader = watch.reader();
         let cut = Cut::new([1; 16], 1);
-        let folded = watch.head().fold(cut, None, &Entry::default(), &SchemaInventory::default()).unwrap();
+        let folded = watch.head().fold(cut, None, None, &Entry::default(), &SchemaInventory::default()).unwrap();
         let waiting = reader.wait_for_cut(cut);
         futures::pin_mut!(waiting);
         assert!(futures::poll!(&mut waiting).is_pending());
@@ -761,16 +660,16 @@ mod tests {
         let pinned = Entry::new(vec![
             Framed::encode(&ForkPinned { child, at: rtdb_value::coord::Lsn(5), root: [3; 32] }).unwrap().into_untyped(),
         ]).unwrap();
-        let after_pin = head.fold(Cut::new([1; 16], 1), None, &pinned, &inventory).unwrap();
+        let after_pin = head.fold(Cut::new([1; 16], 1), None, None, &pinned, &inventory).unwrap();
         assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: 5, root: [3; 32] }));
 
         let released = Entry::new(vec![
             Framed::encode(&ForkReleased { child }).unwrap().into_untyped(),
             Framed::encode(&ForkMaterialized { at: rtdb_value::coord::Version(5) }).unwrap().into_untyped(),
         ]).unwrap();
-        let after_release = after_pin.fold(Cut::new([1; 16], 2), None, &released, &inventory).unwrap();
+        let after_release = after_pin.fold(Cut::new([1; 16], 2), None, None, &released, &inventory).unwrap();
         assert_eq!(after_release.index().fork_pins().fork_pin(&child.0), None);
-        assert_eq!(after_release.index().materialized_through(), Some(rtdb_value::coord::Version(5)));
+        assert!(after_release.index().fork_caps().is_empty());
 
         let retention = Entry::new(vec![
             Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap().into_untyped(),
@@ -781,15 +680,15 @@ mod tests {
                 issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
             }).unwrap().into_untyped(),
         ]).unwrap();
-        let after_retention = after_release.fold(Cut::new([1; 16], 3), None, &retention, &inventory).unwrap();
+        let after_retention = after_release.fold(Cut::new([1; 16], 3), None, None, &retention, &inventory).unwrap();
         assert_eq!(after_retention.index().history_window(), std::time::Duration::from_micros(60_000_000));
         assert_eq!(after_retention.index().history_pin("nightly").map(|pin| pin.time), Some(Timestamp(10)));
-        assert_eq!(after_retention.index().punctured().len(), 1);
+        assert_eq!(after_retention.index().catalog().punctured().len(), 1);
 
         let drop_pin = Entry::new(vec![
             Framed::encode(&HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped(),
         ]).unwrap();
-        let after_drop = after_retention.fold(Cut::new([1; 16], 4), None, &drop_pin, &inventory).unwrap();
+        let after_drop = after_retention.fold(Cut::new([1; 16], 4), None, None, &drop_pin, &inventory).unwrap();
         assert!(after_drop.index().history_pin("nightly").is_none());
     }
 
@@ -815,7 +714,7 @@ mod tests {
             Framed::encode(&edit).unwrap().into_untyped(),
             Framed::encode(&census).unwrap().into_untyped(),
         ]).unwrap();
-        let folded = initial.fold(Cut::new([1; 16], 1), None, &entry, &inventory).unwrap();
+        let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
         assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
         assert_eq!(folded.rest().1.register(), Some(&edit));
@@ -829,8 +728,69 @@ mod tests {
 
         // TB-6: a TxBatch section on an untimed entry is refused, while a timed entry advances system time.
         let tx = Entry::single(&TxBatch { payload: vec![1, 2, 3], objects: Vec::new() }).unwrap();
-        assert_eq!(restored.fold(Cut::new([1; 16], 2), None, &tx, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
-        let committed = restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), &tx, &inventory).unwrap();
+        assert_eq!(restored.fold(Cut::new([1; 16], 2), None, None, &tx, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        let committed = restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &tx, &inventory).unwrap();
         assert_eq!(committed.index().cut(), TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(25) });
+    }
+
+    #[test]
+    fn index_head_folds_a_restore_as_the_installed_fold_does_and_snapshots_every_register() {
+        let inventory = crate::catalog::roots::host_inventory();
+        let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &Entry::default(), &inventory).unwrap();
+        let restored = Entry::single(&Restored {
+            cap: 300,
+            position: rtdb_value::coord::Version(3),
+            at: rtdb_value::coord::Version(9),
+            root: [9; 32],
+            kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
+            scope_change: None,
+            previous_marker: None,
+        }).unwrap();
+        let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
+
+        let installed = crate::meta::FoldMeta::new([1; 16])
+            .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
+            .restored(RestoreRecord {
+                position: 3, cap: Timestamp(300), at: 10, through: 9, root: [9; 32],
+                kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
+            }).unwrap();
+        assert_eq!(folded.index().fork_caps(), installed.fork_caps());
+        assert_eq!(folded.index().restores(), installed.restores());
+        assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), installed.fork_pin(&[2; 16]));
+        assert_eq!(folded.index().last_restore_marker(), Some(10));
+        assert_eq!(folded.index().witnessed_lo(), Some(Timestamp(800)));
+
+        let snapshots = folded.snapshots().unwrap();
+        let restored_head = Head::<()>::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        assert_eq!(restored_head.index().fork_caps(), folded.index().fork_caps());
+        assert_eq!(restored_head.index().restores(), folded.index().restores());
+        assert_eq!(restored_head.index().witnessed_lo(), Some(Timestamp(800)));
+        assert_eq!(restored_head.snapshots().unwrap(), snapshots);
+
+        let replayed = folded.fold(Cut::new([1; 16], 11), None, None, &restored, &inventory).unwrap_err();
+        assert_eq!(replayed.code, "rtdb/restore-chain", "a second restore must name the first as its predecessor");
+    }
+
+    #[test]
+    fn a_restored_head_refuses_a_missing_register_snapshot() {
+        let inventory = crate::catalog::roots::host_inventory();
+        let head = initial(());
+        let snapshots = head.snapshots().unwrap();
+        let without_lineage = Entry::new(snapshots.sections().iter()
+            .filter(|section| section.family() != Lineage::NAME).cloned().collect()).unwrap();
+        assert_eq!(Head::<()>::restore(head.index().cut(), &without_lineage, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+    }
+
+    #[test]
+    fn a_pin_past_the_register_cap_refuses_busy_and_keeps_the_head() {
+        let inventory = crate::catalog::roots::host_inventory();
+        let limits = crate::meta::FoldMetaLimits { pins: 1, ..crate::meta::FoldMetaLimits::default() };
+        let head = initial(()).with_limits(limits);
+        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None })
+            .unwrap().into_untyped();
+        let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
+        let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();
+        assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::Busy);
+        assert!(one.index().history_pin("b").is_none());
     }
 }

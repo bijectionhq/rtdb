@@ -24,6 +24,14 @@ pub struct DeclaredSchema {
     columns: StructFields<LogicalType>,
 }
 
+impl DeclaredSchema {
+    /// A declared schema from its key type and columns, as a register snapshot recorded them.
+    pub(crate) fn from_parts(key: ScalarType, columns: StructFields<LogicalType>) -> Self { Self { key, columns } }
+
+    /// The declared key type and columns, for a register snapshot.
+    pub(crate) fn parts(&self) -> (&ScalarType, &StructFields<LogicalType>) { (&self.key, &self.columns) }
+}
+
 impl TableSchema {
     pub fn is_declared(&self) -> bool { matches!(self, Self::Declared(_)) }
 

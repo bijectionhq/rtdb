@@ -23,10 +23,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("FLUSH_CUT", "catalog.proto", "FlushCut"),
         ("SKETCHES_DROPPED", "catalog.proto", "SketchesDropped"),
         ("TX_BATCH", "rows.proto", "TxBatch"),
-        ("INDEX_HEAD_SNAPSHOT", "index_head.proto", "IndexHeadSnapshot"),
         ("IDLE_MARKER", "marker.proto", "IdleMarker"),
+        ("HEAD_WITNESS_SNAPSHOT", "registers.proto", "HeadWitnessSnapshot"),
+        ("LINEAGE_SNAPSHOT", "registers.proto", "LineageSnapshot"),
+        ("DEFINITIONS_SNAPSHOT", "registers.proto", "DefinitionsSnapshot"),
+        ("RETENTION_SNAPSHOT", "registers.proto", "RetentionSnapshot"),
+        ("ERASURE_SNAPSHOT", "registers.proto", "ErasureSnapshot"),
+        ("CATALOG_HEAD_SNAPSHOT", "registers.proto", "CatalogHeadSnapshot"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "index_head.proto", "marker.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "marker.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto"])?;
     let mut schemas = String::new();

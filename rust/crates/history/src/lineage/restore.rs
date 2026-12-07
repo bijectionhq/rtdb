@@ -132,6 +132,17 @@ impl TryFrom<proto::Restored> for Restored {
     }
 }
 
+impl RestoreScopeChange {
+    /// This scope change as its own `rtdb.history.RestoreScopeChange` message, for a register snapshot that keeps it
+    /// beside the restore it scoped.
+    pub fn encode_message(&self) -> Result<Vec<u8>> { Ok(encode_scope(self)?.encode_to_vec()) }
+
+    /// Decodes [`RestoreScopeChange::encode_message`], refusing a malformed scope as a `Restored` section does.
+    pub fn decode_message(bytes: &[u8]) -> Result<Self> {
+        decode_scope(proto::RestoreScopeChange::decode(bytes).map_err(|error| invalid(error.to_string()))?)
+    }
+}
+
 fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange> {
     use proto::restore_scope_change::Proof as RestoreProof;
     let proof = scope.proof.as_ref().map(|proof| match proof {

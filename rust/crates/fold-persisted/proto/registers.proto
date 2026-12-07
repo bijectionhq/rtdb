@@ -1,0 +1,353 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+import "catalog.proto";
+import "erasure.proto";
+import "retention.proto";
+
+// One snapshot section per installed IndexHead register (Pass B §3.4).
+
+message BasisEntry {
+  optional bytes database_id = 1;
+  optional uint64 version = 2;
+}
+
+// The keeper-witnessed lower bound on now the head has folded.
+message HeadWitnessSnapshot {
+  optional sint64 witnessed_lo = 1;
+}
+
+message ForkEdgeEntry {
+  optional bytes predecessor = 1;
+  optional uint64 through = 2;
+  optional bytes evidence = 3;
+}
+
+message AncestorEntry {
+  optional bytes database_id = 1;
+  optional uint64 forked_at = 2;
+}
+
+message ForkCapEntry {
+  optional uint64 at = 1;
+  optional uint64 position = 2;
+  optional sint64 system_time = 3;
+}
+
+message PinnedForkEntry {
+  optional bytes child = 1;
+  optional uint64 at = 2;
+  optional bytes root = 3;
+}
+
+message RestoreEntry {
+  optional uint64 position = 1;
+  optional sint64 cap = 2;
+  optional uint64 at = 3;
+  optional uint64 through = 4;
+  optional bytes root = 5;
+  optional bytes kept = 6;
+  // The history crate's RestoreScopeChange message, encoded.
+  optional bytes scope_change = 7;
+  optional uint64 previous_marker = 8;
+}
+
+message RestoreMarkEntry {
+  optional uint64 position = 1;
+  optional sint64 cap = 2;
+  optional uint64 at = 3;
+}
+
+message KeptNameEntry {
+  optional bytes child = 1;
+  optional string name = 2;
+}
+
+message LineageSnapshot {
+  optional bytes id = 1;
+  optional ForkEdgeEntry edge = 2;
+  optional uint32 depth = 3;
+  optional bytes succeeds_loss = 4;
+  repeated AncestorEntry ancestors = 5;
+  repeated ForkCapEntry caps = 6;
+  repeated PinnedForkEntry fork_pins = 7;
+  repeated RestoreEntry restores = 8;
+  optional RestoreMarkEntry evicted_restore = 9;
+  repeated KeptNameEntry kept_names = 10;
+}
+
+message PublicationAddressEntry {
+  optional uint32 table = 1;
+  optional bytes iid = 2;
+}
+
+message ScopedHoldEntry {
+  optional bytes id = 1;
+  optional bytes owner = 2;
+  optional BasisEntry basis = 3;
+  optional sint64 valid_at = 4;
+  optional sint64 expires_at = 5;
+  optional PublicationAddressEntry publication = 6;
+  optional BasisEntry publication_written = 7;
+  optional sint64 floor = 8;
+}
+
+message RetentionSnapshot {
+  repeated ScopedHoldEntry scoped = 1;
+  repeated HistoryPin pins = 2;
+  optional uint64 window_micros = 3;
+}
+
+message EraseDeadlineEntry {
+  optional uint64 at = 1;
+  optional sint64 deadline = 2;
+}
+
+message ErasureSnapshot {
+  repeated EraseDeadlineEntry deadlines = 1;
+  optional uint64 closed_through = 2;
+  repeated LineageMaskEntry applied_lineage_erases = 3;
+}
+
+// The catalog register's pending flush and last root, and the erase punctures it has folded.
+message CatalogHeadSnapshot {
+  repeated Punctured punctured = 1;
+  optional FlushCut pending_flush_cut = 2;
+  optional RootPublish last_root_publish = 3;
+}
+
+enum TimeUnitKind {
+  TIME_UNIT_UNSPECIFIED = 0;
+  TIME_UNIT_SECOND = 1;
+  TIME_UNIT_MILLISECOND = 2;
+  TIME_UNIT_MICROSECOND = 3;
+  TIME_UNIT_NANOSECOND = 4;
+}
+
+enum IntervalUnitKind {
+  INTERVAL_UNIT_UNSPECIFIED = 0;
+  INTERVAL_UNIT_YEAR_MONTH = 1;
+  INTERVAL_UNIT_DAY_TIME = 2;
+  INTERVAL_UNIT_MONTH_DAY_NANO = 3;
+}
+
+enum RunEndWidthKind {
+  RUN_END_WIDTH_UNSPECIFIED = 0;
+  RUN_END_WIDTH_I16 = 1;
+  RUN_END_WIDTH_I32 = 2;
+  RUN_END_WIDTH_I64 = 3;
+}
+
+message EmptyType {}
+
+message DecimalType {
+  optional int32 precision = 1;
+  optional int32 scale = 2;
+  optional uint32 bit_width = 3;
+}
+
+message TimeType {
+  optional TimeUnitKind unit = 1;
+  optional uint32 bit_width = 2;
+}
+
+message TimestampType {
+  optional TimeUnitKind unit = 1;
+  optional string timezone = 2;
+}
+
+message ScalarTypeEntry {
+  oneof kind {
+    EmptyType bool = 1;
+    EmptyType i8 = 2;
+    EmptyType i16 = 3;
+    EmptyType i32 = 4;
+    EmptyType i64 = 5;
+    EmptyType u8 = 6;
+    EmptyType u16 = 7;
+    EmptyType u32 = 8;
+    EmptyType u64 = 9;
+    EmptyType f16 = 10;
+    EmptyType f32 = 11;
+    EmptyType f64 = 12;
+    EmptyType utf8 = 13;
+    EmptyType binary = 14;
+    int32 fixed_size_binary = 15;
+    DecimalType decimal = 16;
+    EmptyType date_day = 17;
+    EmptyType date_milli = 18;
+    TimeType time = 19;
+    TimestampType timestamp = 20;
+    TimeUnitKind duration = 21;
+    IntervalUnitKind interval = 22;
+    EmptyType interval_month_day_micro = 23;
+    EmptyType keyword = 24;
+    EmptyType uuid = 25;
+    EmptyType uri = 26;
+    EmptyType oid = 27;
+    EmptyType reg_class = 28;
+    EmptyType reg_proc = 29;
+  }
+}
+
+message ListKindEntry {
+  oneof kind {
+    EmptyType list = 1;
+    EmptyType set = 2;
+    bool map_sorted = 3;
+    int32 fixed_size_list = 4;
+    EmptyType timestamp_tz_range = 5;
+  }
+}
+
+message LogicalField {
+  optional string name = 1;
+  optional LogicalTypeEntry type = 2;
+}
+
+message LogicalFields {
+  repeated LogicalField fields = 1;
+}
+
+message ListType {
+  optional ListKindEntry kind = 1;
+  optional LogicalTypeEntry element = 2;
+}
+
+message UnionType {
+  repeated LogicalTypeEntry legs = 1;
+}
+
+message RunEndEncodedType {
+  optional RunEndWidthKind width = 1;
+  optional LogicalTypeEntry value = 2;
+}
+
+message LogicalTypeEntry {
+  oneof kind {
+    EmptyType nothing = 1;
+    EmptyType null = 2;
+    ScalarTypeEntry scalar = 3;
+    ListType list = 4;
+    LogicalFields struct = 5;
+    LogicalTypeEntry maybe = 6;
+    UnionType union = 7;
+    RunEndEncodedType run_end_encoded = 8;
+  }
+}
+
+message DeclaredSchemaEntry {
+  optional ScalarTypeEntry key = 1;
+  optional LogicalFields columns = 2;
+}
+
+message TableSchemaEntry {
+  oneof kind {
+    LogicalFields open = 1;
+    DeclaredSchemaEntry declared = 2;
+  }
+}
+
+message IndexDefinitionEntry {
+  optional string key = 1;
+  optional string name = 2;
+  optional string column = 3;
+  repeated string additional_columns = 4;
+}
+
+message SearchIndexKind {
+  optional string analyzer = 1;
+  optional bool history = 2;
+}
+
+message IvfIndexKind {
+  optional uint32 dimensions = 1;
+  optional uint64 recall_bits = 2;
+}
+
+message RankedIndexEntry {
+  optional string key = 1;
+  repeated string columns = 2;
+  oneof kind {
+    SearchIndexKind search = 3;
+    EmptyType spatial = 4;
+    IvfIndexKind ivf = 5;
+  }
+  optional uint64 position = 6;
+}
+
+message CountRangeEntry {
+  optional string key = 1;
+  optional string table_schema = 2;
+  optional string table_name = 3;
+  optional string index = 4;
+  optional bytes lower = 5;
+  optional bytes upper = 6;
+  optional sint64 valid_at = 7;
+  optional uint64 n = 8;
+}
+
+message GroupEqualsEntry {
+  optional string column = 1;
+  optional bytes value = 2;
+}
+
+message GroupedCountEntry {
+  optional string key = 1;
+  optional string column = 2;
+  optional uint32 prefix_bytes = 3;
+  repeated GroupEqualsEntry equals = 4;
+  optional sint64 valid_at = 5;
+  optional uint64 n = 6;
+}
+
+enum HistoryAccessKind {
+  HISTORY_ACCESS_UNSPECIFIED = 0;
+  HISTORY_ACCESS_CURRENT = 1;
+  HISTORY_ACCESS_ARCHIVE = 2;
+}
+
+message BranchTableEntry {
+  optional TableSchemaEntry schema = 1;
+  repeated IndexDefinitionEntry indexes = 2;
+  repeated RankedIndexEntry ranked_indexes = 3;
+  optional uint64 ttl_micros = 4;
+  repeated CountRangeEntry constraints = 5;
+  repeated GroupedCountEntry grouped_constraints = 6;
+  optional uint64 generation = 7;
+  optional bool dropped = 8;
+  optional string visibility_column = 9;
+  optional bool single_label_per_tx = 10;
+  optional bool erasable = 11;
+  optional HistoryAccessKind history = 12;
+}
+
+message IndexSinceEntry {
+  optional string index = 1;
+  optional BasisEntry since = 2;
+}
+
+message CountEpochEntry {
+  optional string constraint = 1;
+  optional uint64 position = 2;
+}
+
+message DefinedEntry {
+  optional BasisEntry basis = 1;
+  optional sint64 system_time = 2;
+  optional BranchTableEntry definition = 3;
+  repeated IndexSinceEntry index_since = 4;
+  repeated CountEpochEntry count_epochs = 5;
+}
+
+message TableDefinitionsEntry {
+  optional string table_schema = 1;
+  optional string table_name = 2;
+  repeated DefinedEntry history = 3;
+}
+
+message DefinitionsSnapshot {
+  repeated TableDefinitionsEntry tables = 1;
+  optional BasisEntry changed = 2;
+}

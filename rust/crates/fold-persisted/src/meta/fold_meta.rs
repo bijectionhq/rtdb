@@ -820,19 +820,7 @@ impl FoldMeta {
         Ok(())
     }
 
-    fn require_limits(&self) -> Result<()> {
-        let limits = &self.limits;
-        let full = [
-            ("tables", self.definitions.tables.len() > limits.tables),
-            ("scoped-holds", self.retention.scoped.len() > limits.scoped_holds),
-            ("pins", self.retention.pins.len() > limits.pins),
-        ];
-        match full.into_iter().find(|(_, full)| *full) {
-            Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))
-                .with_context("map", map.into())),
-            None => Ok(()),
-        }
-    }
+    fn require_limits(&self) -> Result<()> { require_limits(&self.limits, &self.definitions, &self.retention) }
 
     pub(crate) fn require_database_id(&self, basis: Basis) -> Result<()> {
         if basis.database_id() != self.head.cut.basis.database_id() {
@@ -977,6 +965,21 @@ impl FoldMeta {
 
     pub fn source_final_lease_release(&self) -> Option<PendingRelease> {
         self.source.final_lease_release()
+    }
+}
+
+/// Refuses `Busy` once a register holds more than its cap allows (G20): every fold of a control record checks it
+/// after the record's effect, so a refusal leaves the previous head standing.
+pub(crate) fn require_limits(limits: &FoldMetaLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
+    let full = [
+        ("tables", definitions.tables.len() > limits.tables),
+        ("scoped-holds", retention.scoped.len() > limits.scoped_holds),
+        ("pins", retention.pins.len() > limits.pins),
+    ];
+    match full.into_iter().find(|(_, full)| *full) {
+        Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))
+            .with_context("map", map.into())),
+        None => Ok(()),
     }
 }
 
