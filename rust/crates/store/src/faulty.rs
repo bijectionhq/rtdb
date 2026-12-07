@@ -1,7 +1,7 @@
 //! Passive deterministic fault decorator over any [`ObjectStore`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)).
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -238,5 +238,18 @@ impl<S: ObjectStore + Send + Sync> ObjectStore for Faulty<S> {
             return Err(Self::lost_ack("copy", detail));
         }
         Ok(())
+    }
+
+    fn bind_read_context(
+        &self,
+        source: &rtdb_blob::ReadContextSource,
+    ) -> Option<Arc<dyn ObjectStore>> {
+        self.inner.bind_read_context(source).map(|bound| {
+            Arc::new(Faulty::new(
+                bound,
+                self.consultation.clone(),
+                self.process.clone(),
+            )) as Arc<dyn ObjectStore>
+        })
     }
 }

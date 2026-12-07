@@ -83,16 +83,16 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
         (**self).delete_tagged(key, tag).await
     }
 
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
-        (**self).read(key, range).await
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+        (**self).read(key, range, ctx).await
     }
 
-    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
-        (**self).head(key).await
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        (**self).head(key, ctx).await
     }
 
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
-        (**self).get_tagged(key).await
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        (**self).get_tagged(key, ctx).await
     }
 
     async fn list_page(
@@ -100,8 +100,9 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
         prefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
-        (**self).list_page(prefix, continuation, limit).await
+        (**self).list_page(prefix, continuation, limit, ctx).await
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {

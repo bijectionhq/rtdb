@@ -9,6 +9,7 @@ use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 
 use crate::{
     error::{Error, Result},
+    io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
     object::{
@@ -86,27 +87,27 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         Ok(out)
     }
 
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
         let lose_ack = self.before("read", key.to_string()).await?;
-        let out = self.inner.read(key, range).await?;
+        let out = self.inner.read(key, range, ctx).await?;
         if lose_ack {
             return Err(Self::lost_ack("read", key.to_string()));
         }
         Ok(out)
     }
 
-    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
         let lose_ack = self.before("head", key.to_string()).await?;
-        let out = self.inner.head(key).await?;
+        let out = self.inner.head(key, ctx).await?;
         if lose_ack {
             return Err(Self::lost_ack("head", key.to_string()));
         }
         Ok(out)
     }
 
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
         let lose_ack = self.before("get_tagged", key.to_string()).await?;
-        let out = self.inner.get_tagged(key).await?;
+        let out = self.inner.get_tagged(key, ctx).await?;
         if lose_ack {
             return Err(Self::lost_ack("get_tagged", key.to_string()));
         }
@@ -118,10 +119,11 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         prefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
         let detail = prefix.map_or_else(|| "/".into(), ToString::to_string);
         let lose_ack = self.before("list_page", detail.clone()).await?;
-        let out = self.inner.list_page(prefix, continuation, limit).await?;
+        let out = self.inner.list_page(prefix, continuation, limit, ctx).await?;
         if lose_ack {
             return Err(Self::lost_ack("list_page", detail));
         }

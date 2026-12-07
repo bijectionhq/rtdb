@@ -806,6 +806,7 @@
    "rtdb.query/min-max-setter",
    "rtdb.query/missing-monotonic",
    "rtdb.query/no-delivery-lease",
+   "rtdb.query/no-delivery-scope",
    "rtdb.query/no-partition",
    "rtdb.query/partition-table-oid",
    "rtdb.query/percentile-rank",

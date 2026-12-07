@@ -5,6 +5,7 @@ use bytes::Bytes;
 
 use crate::{
     error::Error,
+    io_region::ReadContext,
     key::ObjectKey,
     object::{CreateOutcome, ReplaceOutcome, StagePayload},
     store::{BlobStore, list_all},
@@ -13,13 +14,14 @@ use crate::{
 /// Exercises create/occupied, replace/conflict, read/range, head, get_tagged, list_page,
 /// staged upload + complete/abort, and tagged delete over any [`BlobStore`].
 pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
+    let ctx = ReadContext::foreground();
     let k1 = ObjectKey::new(format!("{prefix}/alpha")).unwrap();
     let k2 = ObjectKey::new(format!("{prefix}/beta")).unwrap();
     let missing = ObjectKey::new(format!("{prefix}/missing")).unwrap();
 
-    assert!(matches!(store.read(&missing, None).await, Err(Error::MissingObject(_))));
-    assert!(matches!(store.head(&missing).await, Err(Error::MissingObject(_))));
-    assert_eq!(store.get_tagged(&missing).await.unwrap(), None);
+    assert!(matches!(store.read(&missing, None, &ctx).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.head(&missing, &ctx).await, Err(Error::MissingObject(_))));
+    assert_eq!(store.get_tagged(&missing, &ctx).await.unwrap(), None);
 
     let CreateOutcome::Created(t1) = store.create(&k1, Bytes::from_static(b"hello world")).await.unwrap() else {
         panic!("expected Created");
@@ -29,10 +31,10 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
         CreateOutcome::Occupied
     );
 
-    assert_eq!(store.read(&k1, None).await.unwrap(), Bytes::from_static(b"hello world"));
-    assert_eq!(store.read(&k1, Some(6..11)).await.unwrap(), Bytes::from_static(b"world"));
-    assert_eq!(store.head(&k1).await.unwrap().size, 11);
-    let (body, observed_tag) = store.get_tagged(&k1).await.unwrap().unwrap();
+    assert_eq!(store.read(&k1, None, &ctx).await.unwrap(), Bytes::from_static(b"hello world"));
+    assert_eq!(store.read(&k1, Some(6..11), &ctx).await.unwrap(), Bytes::from_static(b"world"));
+    assert_eq!(store.head(&k1, &ctx).await.unwrap().size, 11);
+    let (body, observed_tag) = store.get_tagged(&k1, &ctx).await.unwrap().unwrap();
     assert_eq!(body, Bytes::from_static(b"hello world"));
     assert_eq!(observed_tag, t1);
 
@@ -46,7 +48,7 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
 
     // Staged upload: invisible until complete; aborted stage cannot complete.
     let aborted = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
-    assert!(matches!(store.read(&k2, None).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read(&k2, None, &ctx).await, Err(Error::MissingObject(_))));
     store.abort(&aborted).await.unwrap();
     assert!(store.complete(&aborted).await.is_err());
 
@@ -54,12 +56,12 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
     assert!(matches!(store.complete(&staged).await.unwrap(), CreateOutcome::Created(_)));
     assert!(store.completed(&staged).await.unwrap().is_some());
 
-    let listed = list_all(store, Some(&ObjectKey::new(prefix).unwrap()), 1).await.unwrap();
+    let listed = list_all(store, Some(&ObjectKey::new(prefix).unwrap()), 1, &ctx).await.unwrap();
     assert_eq!(listed.len(), 2);
 
     assert!(!store.delete_tagged(&k1, &t1).await.unwrap());
     assert!(store.delete_tagged(&k1, &t2).await.unwrap());
-    assert!(matches!(store.read(&k1, None).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.read(&k1, None, &ctx).await, Err(Error::MissingObject(_))));
 }
 
 #[cfg(test)]
@@ -117,11 +119,12 @@ mod tests {
             let mem = MemoryBlobStore::new("fault-ns");
             let faulty = Faulty::new(Arc::clone(&mem), consultation, ProcessIdentity::new("n1"));
             let key = ObjectKey::new("k/1").unwrap();
+            let ctx = ReadContext::foreground();
             // LoseAck: error returned to caller, yet object landed on inner store.
             assert!(faulty.create(&key, Bytes::from_static(b"val")).await.is_err());
-            assert_eq!(mem.read(&key, None).await.unwrap(), Bytes::from_static(b"val"));
+            assert_eq!(mem.read(&key, None, &ctx).await.unwrap(), Bytes::from_static(b"val"));
             // Refuse: head fails before hitting store.
-            assert!(faulty.head(&key).await.is_err());
+            assert!(faulty.head(&key, &ctx).await.is_err());
         });
 
         let trace = det.trace();

@@ -122,6 +122,7 @@ impl<S: ObjectStore + ?Sized> ObjectStore for std::sync::Arc<S> {
     async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> { (**self).list_page(directory, after, limit).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { (**self).delete(key).await }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { (**self).copy(source, destination).await }
+    fn bind_read_context(&self, source: &rtdb_blob::ReadContextSource) -> Option<std::sync::Arc<dyn ObjectStore>> { (**self).bind_read_context(source) }
 }
 
 /// [`ObjectRead::Expecting`] for a store whose tiers check no digest: a whole read, checked here.
