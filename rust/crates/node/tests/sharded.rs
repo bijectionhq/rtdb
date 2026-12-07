@@ -161,6 +161,8 @@ async fn a_full_query_at_two_shards_through_the_session() {
         let files = QueryFiles::from(follower.handle().files());
         assert!(view.cut.basis.position() >= fresh.position());
         assert_eq!(view_notes(view, &files, &placed).await, [note("far"), note("near"), note("far again")]);
+        // Delivery of the writer's version, shard 1's write above home's head, is checked across every shard.
+        assigned.check_delivery(fresh, node.now(), &cancellation).await.unwrap();
 
         // A follower read bounded to shard 1 is complete through shard 1's head, and reads its later row.
         let bounded = Reads::Sql { database: "xtdb".into(), sql: format!("SELECT note FROM orders WHERE customer = {far}") };

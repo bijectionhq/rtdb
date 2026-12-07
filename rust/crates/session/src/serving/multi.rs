@@ -224,10 +224,18 @@ impl MultiFollower {
         Ok((head, Selection::Head(selected)))
     }
 
+    /// Whether the follower can read exactly at `basis`. Across shards (SHARD-v1 §4) a basis is a version of the
+    /// shared order, which may be another shard's write above home's head, so it is delivered once every shard is
+    /// complete through it (V5, [`sharded_read::complete_cuts`]) and refused `rtdb.shard/incomplete` until then.
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.follower_head().await?;
+                let placement = head.shard_placement();
+                if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
+                    let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
+                    return sharded_read::complete_cuts(parts, &self.serving.storage, At::Exactly(basis)).await.map(drop);
+                }
                 rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
