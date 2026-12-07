@@ -1633,6 +1633,11 @@ impl MultiDatabase {
 }
 
 impl Writes<'_> {
+    /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
+    pub(super) async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
+        self.database.apply_serial_transaction(request, TransactionOrder::Local).await
+    }
+
     pub async fn managed_appointment_status(&mut self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
         appointment.check_key(key)?;
         self.database.refresh().await?;

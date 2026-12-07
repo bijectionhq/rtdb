@@ -48,7 +48,7 @@ use rtdb_identity::Clock as _;
 
 mod adapter;
 pub use adapter::AdapterLifecycle;
-mod create;
+pub(crate) mod create;
 pub use create::Planned;
 mod drop;
 mod fork;

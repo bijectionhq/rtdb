@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, timestamp::Timestamp};
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_value::position::WireBasis as Basis;
+use rtdb_keys::lineage::OriginalFamilyClaimScope;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Point {

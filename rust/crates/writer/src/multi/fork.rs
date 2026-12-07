@@ -168,7 +168,7 @@ impl Forks<'_> {
         let head = head.with_census(census);
         let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
         let (keys, output) = self.database.options.units.publication(tag);
-        let (root, _) = write_root(&head.image()?, &head.catalog, Lsn(fork.at), &output).await?;
+        let (root, _) = write_root(&head.image()?, &head.catalog, rtdb_value::position::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         fork.shared = Some(CappedFork { owner: child, digest: root.digest, time });
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())

@@ -390,7 +390,7 @@ impl SeatLifecycle<'_> {
         };
         let birth_at = (is_fork || is_created).then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
-        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
+        let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
         self.database.certify_parked_checkpoint(writer_epoch, log, &root).await?;
         if self.database.options.shards.get() > 1 {
             // Home takes the log over, and every shard home's root of roots lists opens from its root (SHARD-v1 §0).

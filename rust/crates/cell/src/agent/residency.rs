@@ -203,8 +203,6 @@ impl Drop for InUse {
     }
 }
 
-/// The reason a client or peer asks this node to serve a database.
-#[derive(Clone, Copy)]
 /// Outcome of preflighting an adapter erase before waking a parked database.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErasePreflight {
@@ -214,6 +212,8 @@ pub enum ErasePreflight {
     Settled(rtdb_tx::adapter_erase::ErasedRows),
 }
 
+/// The reason a client or peer asks this node to serve a database.
+#[derive(Clone, Copy)]
 pub enum WakeKind {
     Demand,
     Takeover,
@@ -224,8 +224,7 @@ impl WakeKind {
     async fn activation(self, writer_silent: impl Future<Output = bool>) -> Activation {
         match self {
             Self::Takeover => Activation::Failover,
-            Self::Demand | Self::Erasure if writer_silent.await => Activation::Failover,
-            Self::Demand | Self::Erasure => Activation::Wake,
+            Self::Demand | Self::Erasure => if writer_silent.await { Activation::Failover } else { Activation::Wake },
         }
     }
 }

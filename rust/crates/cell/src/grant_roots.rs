@@ -3,6 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_budget::runtime::HostClock;
+use rtdb_identity::Clock as _;
 use rtdb_log::head_feed::HeadFeed;
 use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers};
 use rtdb_store::{ObjectStore};

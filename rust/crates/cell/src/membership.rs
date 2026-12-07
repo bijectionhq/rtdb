@@ -369,8 +369,9 @@ pub async fn run_cell(membership: &Membership, registers: &Registers, client: &M
                     }
                 }
                 _ = ticks.tick() => {
-                    stream::iter(&pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async {
-                        if let Err(error) = membership.follow(registers, client, pool, &reader, clock).await {
+                    let reader = reader.as_str();
+                    stream::iter(&pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
+                        if let Err(error) = membership.follow(registers, client, pool, reader, clock).await {
                             tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
                         }
                     }).await;

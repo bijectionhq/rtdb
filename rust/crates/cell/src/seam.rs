@@ -369,7 +369,7 @@ pub trait ParkedStorage: Send + Sync {
 }
 
 pub trait ForkStorage: Send + Sync {
-    fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging>;
+    fn staging(&self, child: Db) -> rtdb_value::error::Result<rtdb_store::directory::registers::fork_staging::ForkStaging>;
 
     fn drain_staging(&self, child: Db, attempt: uuid::Uuid) -> Fut<'_, ()>;
 

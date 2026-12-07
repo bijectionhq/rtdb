@@ -43,13 +43,13 @@ pub struct DecodedRangePage {
 
 pub struct RangeReadBatch {
     pub remaining: usize,
-    pub pages: BoxStream<'static, store::Result<CacheLease>>,
+    pub pages: BoxStream<'static, store::error::Result<CacheLease>>,
 }
 
 #[async_trait::async_trait]
 pub trait RangeFile: Send + Sync {
-    fn key(&self) -> &store::ObjectKey;
-    fn view_key(&self) -> &store::ObjectKey;
+    fn key(&self) -> &store::key::ObjectKey;
+    fn view_key(&self) -> &store::key::ObjectKey;
     fn record_cached_read(&self);
     fn can_read_projected(&self, page: usize) -> bool;
     fn can_group_reads(&self) -> bool;

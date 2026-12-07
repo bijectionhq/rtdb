@@ -1,8 +1,8 @@
+//! Column-at-a-time pages: a scan gathers the cells its visible rows resolve to into one column per output field,
+//! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
 #[cfg(test)]
 use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use crate::unnest::FilteredUnnestCounts;
-//! Column-at-a-time pages: a scan gathers the cells its visible rows resolve to into one column per output field,
-//! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
 #[cfg(test)]
 mod calendar_tests;
 pub mod lists;

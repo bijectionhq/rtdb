@@ -175,7 +175,7 @@ impl super::MultiDatabase {
                 "A database of shards runs no scoped funded transaction in stage 1"));
         }
         let limits = self.db_log.cell_limits()?;
-        let clock: Arc<dyn DecisionClock> = Arc::clone(&self.write_state.decision_clock);
+        let clock: Arc<dyn DecisionClock> = self.write_state.decision_clock.clone();
         if command.is_appointment() && !self.write_view().supports_funded_appointment() {
             return Err(rtdb_tx::transact::appointment_unavailable());
         }

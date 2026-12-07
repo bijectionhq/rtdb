@@ -110,7 +110,7 @@ impl EmittedRelation {
 
 impl EmittedRelation {
     pub fn derive(relation: Arc<Relation>, parameters: &[L], memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::emit(crate::lower(relation), parameters, memory, EmissionMode::Execution)
+        Self::emit(PhysicalNode::lower(relation), parameters, memory, EmissionMode::Execution)
     }
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
@@ -193,7 +193,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             } else { Schema::new(fields)? }
         }
         Op::Let { .. } => { child()?; child()? }
-        Op::Reference { binding } => relation_types(&crate::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
+        Op::Reference { binding } => relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
         Op::Filter { predicate } => {
             let input = child()?;
             type_of(predicate, &input)?;

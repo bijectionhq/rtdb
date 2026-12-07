@@ -32,7 +32,7 @@ impl DatabaseHandle {
     }
 
     pub async fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
-        self.writes.require_store_basis_retained(basis)
+        self.writes.require_store_basis_retained(basis).await
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {

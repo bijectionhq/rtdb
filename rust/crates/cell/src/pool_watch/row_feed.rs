@@ -287,7 +287,7 @@ pub async fn snapshot_head_rows(
     read_capture::require_erasures_masked(head.fold(), current, tables.iter().cloned()).await?;
     let masks = rtdb_fold_persisted::read::masks(head.fold());
 
-    let mut rows = Vec::new();
+    let mut rows: Vec<RowDelta> = Vec::new();
     let mut used_bytes = 0usize;
     let mut ordinal = 0u32;
     for table in tables {

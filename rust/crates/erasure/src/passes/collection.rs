@@ -1,4 +1,3 @@
-use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
 //! Collection (IDEAL §5): one database at a time, driven by the events that retire its files, never by a pass over
 //! the domain. Several collectors may run for one database at once; no clock and no grace decide a deletion, and a
 //! history pin stops protecting root objects once a keeper witness the collector fetched passes its expiry.
@@ -19,6 +18,7 @@ use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
 //!   it from the lineage.
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
+use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
 
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;

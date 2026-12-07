@@ -46,49 +46,49 @@ impl EraseRows {
     pub fn selector_digest(&self) -> [u8; 32] {
         use sha2::{Digest as _, Sha256};
         let mut hash = Sha256::new();
-        let mut field = |bytes: &[u8]| {
+        fn field(hash: &mut Sha256, bytes: &[u8]) {
             hash.update((bytes.len() as u64).to_be_bytes());
             hash.update(bytes);
-        };
-        field(self.table.to_string().as_bytes());
+        }
+        field(&mut hash, self.table.to_string().as_bytes());
         match &self.selector {
             EraseSelector::Keys(keys) => {
-                field(b"keys");
+                field(&mut hash, b"keys");
                 for key in keys {
                     match key {
-                        EraseKey::Bytes(key) => field(key),
+                        EraseKey::Bytes(key) => field(&mut hash, key),
                         EraseKey::Id(id) => {
                             let mut encoded = Vec::new();
                             ciborium::into_writer(id, &mut encoded).expect("an entity id encodes");
-                            field(b"id");
-                            field(&encoded);
+                            field(&mut hash, b"id");
+                            field(&mut hash, &encoded);
                         }
                     }
                 }
             }
             EraseSelector::Predicate(predicate) => {
-                field(b"predicate");
+                field(&mut hash, b"predicate");
                 for range in predicate.ranges() {
-                    field(range.start());
+                    field(&mut hash, range.start());
                     match range.end() {
-                        Some(end) => { field(b"to"); field(end); }
-                        None => field(b"open"),
+                        Some(end) => { field(&mut hash, b"to"); field(&mut hash, end); }
+                        None => field(&mut hash, b"open"),
                     }
                 }
             }
         }
-        field(b"expected-head");
+        field(&mut hash, b"expected-head");
         match self.expected_head {
-            None => field(b"none"),
+            None => field(&mut hash, b"none"),
             Some(cut) => {
-                field(b"some");
+                field(&mut hash, b"some");
                 hash.update(cut.position.to_be_bytes());
                 match cut.time_micros {
                     Some(time) => {
-                        field(b"time");
+                        field(&mut hash, b"time");
                         hash.update(time.to_be_bytes());
                     }
-                    None => field(b"untimed"),
+                    None => field(&mut hash, b"untimed"),
                 }
             }
         }

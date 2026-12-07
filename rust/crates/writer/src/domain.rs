@@ -229,7 +229,7 @@ impl DomainStorage {
         collection: Arc<dyn Collection>,
     ) -> Result<Self> {
         let lease_clock = Arc::clone(keyrings.clock());
-        let reclaim_registers = Registers::new(Arc::clone(&store));
+        let reclaim_registers = Registers::new(Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>);
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
         let units = UnitStore::new(Arc::clone(&store), keyrings);
         let units = match &options.read_cache {
