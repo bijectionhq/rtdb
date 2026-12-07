@@ -1728,7 +1728,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C — control-plane models and retirement (I13-78, I13-79, I13-80, I13-91)
 
-- status: blocked: spec missing (Pass P-format, RECONCILED.md, DEVIATIONS.md amendments not in repo)
+- status: blocked: spec missing (Pass P-format, RECONCILED.md, DEVIATIONS.md amendments not in repo). RECONCILED.md and DEVIATIONS.md live at ~/code/tension-redesign/holistic-rtdb/passes/C-control-plane/RECONCILED.md and ~/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md. Still blocked: 'Pass P-format models' awaits rtdb-ae's confirmation.
 - files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`, `suspend`, `resume`), `rust/crates/cell/src/due_runner.rs` (`DueRunner::apply_report`, `fire_purpose`, `sample_source_entry`, `record_failure`), `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`), `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - retire (Pass P / proof lanes): delete `RTDBTakeover` (and its composition into `RTDB.tla`), `RTDBTakeoverReceipts`, `ActiveLogletReadIndex`, `ForkPublication`, `HostedForkStage`, lease parts of `RTDBDeletion`, and `RTDBGatewayPaths`.
 - obligation: replace the retired TLA models with Pass P-format models proving:
