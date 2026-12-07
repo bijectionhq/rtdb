@@ -1253,6 +1253,8 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: SHARD-v1 §4 (exact read at a past `v`), §8 (root of roots) and §11 F6.
 - mutation-controls: select a shard root whose `frontier > v` (must read a version above `v`); judge a shard's completeness against its `through` under a nonzero offset (must fail); drop one listed shard from the union (must miss its places' versions).
 - note (RT-A): `BoundedCatalog::shard_roots_at` is not the read path; `plan_exact` (`writer/src/multi/shard/exact.rs`) selects each shard's root with `exact_read_root` and adds `StreamIndex::frames_in(frontier, v)`, so the proof binds those. Each shard's per-root completeness is a premise of the union theorem: no source path checks `image_complete` on a non-home shard's root (`flush_shard` flushes through the writer's last frame without judging it), so it rests on F1's flush laws per shard.
+- ruling: flush_shard must judge image_complete on its root as home's flush does; routed to the SHARD session.
+- F6-shard-flush-judge: blocked: source
 
 ## SHARD-v1 F3: a frame's payload opens only at its version-line address
 
@@ -1262,7 +1264,8 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: SHARD-v1 §3 step 4 and §11 F3; engine audit A54; CONVERGENCE M-R6.
 - mutation-controls: name the unit by `at.0` again (must fail the address law); drop the stream or the ordinal from the name (two frames at one version share a unit, must fail injectivity); open at an address that ignores the offset under `offset > 0` (must refuse).
 - note (RT-A): restated by address: `frame-commitment` "the same address names the unit the read and the puncture use", "sealing assigns the frame's address its own unit", "puncture names the unit at the frame's address"; `fork-filter-opening` "staging seals the canonical filter at the birth record's address". The laws that still say "position" ("the public opening must verify under the signed root at its original position", "filter opening selects the ciphertext of the original signed position", "custody verifies the singleton birth at the genesis position") are about the Logkeeper signature, which signs log positions, and stay.
-- question: (RT-A) the fork-birth law holds for a genesis frame at offset 0: the filter is staged at `FrameAddress::birth(at)` (offset 0), while the birth record is sealed at `stream.require_aligned()`'s address, which admits any offset `d >= 0`. `append_genesis` pins the offset to 0 for `Birth::Created` (`coordinates.version(lsn) == 1` at `lsn == 1`) but checks no offset for `Birth::Forked`. Should a forked genesis also refuse a nonzero offset, or stage its filter at the genesis coordinates' address? The proof states the law at the home coordinates (`a_fork_birth_s_filter_and_record_share_a_unit`).
+- ruling: defect. Stage the fork filter at the genesis frame's own coordinates' address (the one the record is sealed under), so they share a unit at any offset; nonzero offsets stay allowed. Routed to the SHARD session.
+- F3-forked-offset: blocked: source
 
 ## A placed row is erased at its place
 
