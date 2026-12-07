@@ -37,7 +37,7 @@ pub fn admit_receipt_step<O: Clone>(
     if issued_at_millis <= watermark_millis {
         return ReceiptAdmissionStep::Expired;
     }
-    if issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
+    if issued_at_millis as i128 > now_millis as i128 + max_future_skew_millis as i128 {
         return ReceiptAdmissionStep::FutureSkew;
     }
     if let Some(record) = existing {
@@ -105,5 +105,18 @@ mod tests {
         assert_eq!(finish_receipt_step(7, false, Some(&other)), FinishReceiptStep::Conflict);
         assert_eq!(finish_receipt_step(7, false, Some(&pending)), FinishReceiptStep::Unavailable);
         assert_eq!(finish_receipt_step(7, false, None), FinishReceiptStep::Unavailable);
+    }
+
+    #[test]
+    fn admit_receipt_step_i64_min_is_always_expired_and_skew_bounds_handle_extremes() {
+        // `issued_at_millis == i64::MIN` is at or below every i64 watermark, so it is always Expired.
+        assert_eq!(admit_receipt_step::<u64>(i64::MIN, i64::MIN, -1, i64::MIN, None), ReceiptAdmissionStep::Expired);
+        assert_eq!(admit_receipt_step::<u64>(i64::MIN, 0, 10, i64::MIN, None), ReceiptAdmissionStep::Expired);
+        assert_eq!(admit_receipt_step::<u64>(i64::MIN, i64::MAX, i64::MAX, i64::MIN, None), ReceiptAdmissionStep::Expired);
+
+        // Positive sum overflow above i64::MAX never spuriously rejects i64::MAX.
+        assert_eq!(admit_receipt_step::<u64>(i64::MAX, i64::MAX, 100, 0, None), ReceiptAdmissionStep::Dispatch);
+        // Negative sum below i64::MIN rejects any issued_at above watermark.
+        assert_eq!(admit_receipt_step::<u64>(i64::MIN + 1, i64::MIN, -1, i64::MIN, None), ReceiptAdmissionStep::FutureSkew);
     }
 }

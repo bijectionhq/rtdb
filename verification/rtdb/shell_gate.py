@@ -848,8 +848,8 @@ class ShellTests(unittest.TestCase):
 
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
-        writer = "pub fn lookup_by_writer_key<N, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return LookupStatus::Unknown;"
-        node = "pub fn lookup_by_node<N: PartialEq, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    max_staleness_millis: i64,\n    node: &N,\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return LookupStatus::Unknown;"
+        writer = "pub fn lookup_by_writer_key<N, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let snap = match snapshot {\n        Some(s) => {\n            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;"
+        node = "pub fn lookup_by_node<N: PartialEq, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    max_staleness_millis: i64,\n    node: &N,\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let snap = match snapshot {\n        Some(s) => {\n            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;"
         for law, original, replacement in (
             ("a displaced agent plans no renewal write and active writes expect their own tag",
              "RenewState::Displaced => None,", "RenewState::Displaced => Some((None, None)),"),
@@ -874,7 +874,7 @@ class ShellTests(unittest.TestCase):
              "match reg.cas(&key, None, &record).await {",
              "match reg.cas(&key, last_tag.as_ref(), &record).await {"),
             ("a failed write lapses only an expired advertisement and never displaces",
-             "_ if prior_expiry.is_some_and(|exp| now_millis >= exp) => {", "_ if prior_expiry.is_some() => {"),
+             "_ if matches!(prior_expiry, Some(e) if now_millis >= e) => {", "_ if prior_expiry.is_some() => {"),
             ("both the TTL and the displaced park deadline are non-zero",
              "if ttl.is_zero() || displaced_park_deadline.is_zero() {", "if ttl.is_zero() {"),
             ("a displaced agent drains under its park deadline and exits",
@@ -886,13 +886,16 @@ class ShellTests(unittest.TestCase):
              "if should_install_snapshot(guard.as_ref().map(|cur| cur.version), snapshot.version) {",
              "if true {"),
             ("a snapshot is fresh only within the staleness bound",
-             "now_millis.saturating_sub(updated_at_millis) <= max_staleness_millis", "true"),
+             "age <= max_staleness_millis", "true"),
+            ("a snapshot is fresh only within the staleness bound",
+             "if now_millis >= 0 {\n                i64::MAX\n            } else {\n                i64::MIN\n            }",
+             "i64::MIN"),
             ("a writer-key lookup is unknown without a fresh snapshot and live only for an unexpired match",
              writer, writer.replace("LookupStatus::Unknown", "LookupStatus::Absent")),
             ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
              node, node.replace("LookupStatus::Unknown", "LookupStatus::Absent")),
             ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
-             "m.node == *node && m.expires_at_millis > now_millis", "m.node == *node"),
+             "member.node == *node && member.expires_at_millis > now_millis", "member.node == *node"),
             ("pool lookups delegate writer-key and node queries to snapshot_step",
              "match lookup_by_node(view, self.max_staleness_millis, &node, now_millis)",
              "match LookupStatus::<&MemberRecord>::Absent"),
@@ -912,6 +915,8 @@ class ShellTests(unittest.TestCase):
              "let existing_view = existing.as_ref().map(|record| ExistingReceipt {\n            fingerprint_matches: true,"),
             ("a key reused for another request conflicts and a recorded outcome replays without dispatching (pure step)",
              "if issued_at_millis <= watermark_millis {", "if false {"),
+            ("a key reused for another request conflicts and a recorded outcome replays without dispatching (pure step)",
+             "if issued_at_millis as i128 > now_millis as i128 + max_future_skew_millis as i128 {", "if false {"),
             ("a key reused for another request conflicts and a recorded outcome replays without dispatching (pure step)",
              "if !record.fingerprint_matches {", "if false {"),
             ("a key reused for another request conflicts and a recorded outcome replays without dispatching (pure step)",

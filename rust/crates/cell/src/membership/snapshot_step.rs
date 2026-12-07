@@ -37,7 +37,17 @@ pub const fn should_install_snapshot(current_version: Option<u64>, incoming_vers
 
 /// Pure snapshot freshness predicate (no async, no store types; Pass C4).
 pub const fn is_snapshot_fresh(updated_at_millis: i64, now_millis: i64, max_staleness_millis: i64) -> bool {
-    now_millis.saturating_sub(updated_at_millis) <= max_staleness_millis
+    let age = match now_millis.checked_sub(updated_at_millis) {
+        Some(diff) => diff,
+        None => {
+            if now_millis >= 0 {
+                i64::MAX
+            } else {
+                i64::MIN
+            }
+        }
+    };
+    age <= max_staleness_millis
 }
 
 /// Pure writer-key lookup over a snapshot view (no async, no store types; Pass C4).
@@ -47,17 +57,26 @@ pub fn lookup_by_writer_key<N, M: Clone>(
     writer_key: [u8; 32],
     now_millis: i64,
 ) -> LookupStatus<M> {
-    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {
-        return LookupStatus::Unknown;
+    let snap = match snapshot {
+        Some(s) => {
+            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {
+                return LookupStatus::Unknown;
+            }
+            s
+        }
+        None => return LookupStatus::Unknown,
     };
-    match snap
-        .members
-        .iter()
-        .find(|m| m.writer_key == Some(writer_key) && m.expires_at_millis > now_millis)
-    {
-        Some(member) => LookupStatus::Live(member.record.clone()),
-        None => LookupStatus::Absent,
+    let mut i: usize = 0;
+    while i < snap.members.len() {
+        let member = &snap.members[i];
+        if let Some(key) = &member.writer_key {
+            if key.as_slice() == writer_key.as_slice() && member.expires_at_millis > now_millis {
+                return LookupStatus::Live(member.record.clone());
+            }
+        }
+        i += 1;
     }
+    LookupStatus::Absent
 }
 
 /// Pure node-id lookup over a snapshot view (no async, no store types; Pass C4).
@@ -67,17 +86,24 @@ pub fn lookup_by_node<N: PartialEq, M: Clone>(
     node: &N,
     now_millis: i64,
 ) -> LookupStatus<M> {
-    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {
-        return LookupStatus::Unknown;
+    let snap = match snapshot {
+        Some(s) => {
+            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {
+                return LookupStatus::Unknown;
+            }
+            s
+        }
+        None => return LookupStatus::Unknown,
     };
-    match snap
-        .members
-        .iter()
-        .find(|m| m.node == *node && m.expires_at_millis > now_millis)
-    {
-        Some(member) => LookupStatus::Live(member.record.clone()),
-        None => LookupStatus::Absent,
+    let mut i: usize = 0;
+    while i < snap.members.len() {
+        let member = &snap.members[i];
+        if member.node == *node && member.expires_at_millis > now_millis {
+            return LookupStatus::Live(member.record.clone());
+        }
+        i += 1;
     }
+    LookupStatus::Absent
 }
 
 #[cfg(test)]
@@ -93,6 +119,12 @@ mod tests {
 
         assert!(is_snapshot_fresh(100, 150, 50));
         assert!(!is_snapshot_fresh(100, 151, 50));
+        assert!(is_snapshot_fresh(-1, i64::MAX, i64::MAX));
+        assert!(!is_snapshot_fresh(-1, i64::MAX, i64::MAX - 1));
+        assert!(is_snapshot_fresh(i64::MIN, 0, i64::MAX));
+        assert!(!is_snapshot_fresh(i64::MIN, 0, i64::MAX - 1));
+        assert!(is_snapshot_fresh(i64::MAX, i64::MIN, i64::MIN));
+        assert!(is_snapshot_fresh(1, i64::MIN, 0));
 
         let members = [SnapshotMember {
             node: "n1",

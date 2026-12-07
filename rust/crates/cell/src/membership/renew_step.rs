@@ -81,7 +81,7 @@ pub fn renew_step<T: Clone>(
             RenewState::Lapsed { since_millis, last_tag } => {
                 RenewState::Lapsed { since_millis: *since_millis, last_tag: last_tag.clone() }
             }
-            _ if prior_expiry.is_some_and(|exp| now_millis >= exp) => {
+            _ if matches!(prior_expiry, Some(e) if now_millis >= e) => {
                 let last_tag = match current {
                     RenewState::Active { tag, .. } => Some(tag.clone()),
                     _ => None,
