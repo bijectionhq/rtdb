@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::{Array, ListArray, RecordBatch, UnionArray};
 use arrow_schema::{DataType, Field, Schema, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
-use rtdb_columnar::{EXTENSION_NAME_KEY, OwnedBatch, conform_batch, copy_array, from_field, read_value, to_field};
+use rtdb_columnar::{EXTENSION_NAME_KEY, FundedBatch, conform_batch, copy_array, from_field, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
@@ -24,7 +24,7 @@ fn set_children_keep_declared_struct_order_names_and_metadata() {
         .with_metadata(HashMap::from([("child-origin".into(), "declared".into())]));
     let target = Schema::new(vec![extension("v", DataType::List(Arc::new(child)), "rtdb.set")]);
     assert_eq!(from_field(target.field(0)).unwrap(), value.logical_type());
-    let page = conform_batch(OwnedBatch::new(source(&value), &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source(&value), &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema().as_ref(), &target);
     assert_eq!(read_value(target.field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
     let retained = Arc::clone(page.batch().column(0));
@@ -42,7 +42,7 @@ fn set_children_keep_declared_union_ids() {
     let legs = UnionFields::try_new([23, 11], [Field::new("utf8", DataType::Utf8, false), Field::new("i64", DataType::Int64, false)]).unwrap();
     let target = Schema::new(vec![extension("v", DataType::List(Arc::new(Field::new("members", DataType::Union(legs, UnionMode::Dense), false))), "rtdb.set")]);
     assert_eq!(from_field(target.field(0)).unwrap(), value.logical_type());
-    let page = conform_batch(OwnedBatch::new(source(&value), &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source(&value), &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema().as_ref(), &target);
     let list = page.batch().column(0).as_any().downcast_ref::<ListArray>().unwrap();
     let union = list.values().as_any().downcast_ref::<UnionArray>().unwrap();
@@ -60,7 +60,7 @@ fn timestamp_range_children_keep_declared_names_and_metadata() {
         .with_metadata(HashMap::from([("child-origin".into(), "declared".into())]));
     let target = Schema::new(vec![extension("v", DataType::FixedSizeList(Arc::new(child), 2), "rtdb.tstz-range")]);
     assert_eq!(from_field(target.field(0)).unwrap(), value.logical_type());
-    let page = conform_batch(OwnedBatch::new(source(&value), &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source(&value), &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema().as_ref(), &target);
     assert_eq!(read_value(target.field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
     drop(page);

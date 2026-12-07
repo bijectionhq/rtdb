@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use bytes::{BufMut, Bytes};
 use prost::{Message, encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len}};
 use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
-use rtdb_columnar::{ArrowCell, BatchBuilder, OwnedBatch, build_array, copy_array_refs, estimate_builder_bytes, estimate_builder_bytes_refs, estimate_read_value_bytes, from_field, read_value, struct_field_cell, to_field};
+use rtdb_columnar::{ArrowCell, FundedBatch, build_funded_column, copy_funded_column_refs, estimate_read_value_bytes, from_field, read_value, struct_field_cell, to_field};
 use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{SourceBody, SourceMessage}};
@@ -141,7 +141,7 @@ impl SourceTransaction {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         let batch = self.operation_batch(SourcePurpose::Receipt)?;
-        rtdb_format::ipc::funded::hash_batch(batch.batch(), &self.memory, &mut hash)?;
+        rtdb_format::ipc::funded::hash_batch(batch.as_record_batch(), &self.memory, &mut hash)?;
         let timezone = self.options.default_tz.as_bytes();
         hash.update((timezone.len() as u64).to_be_bytes());
         hash.update(timezone);
@@ -154,7 +154,7 @@ impl SourceTransaction {
             rest.remove("idempotency_key");
             let metadata = UserMetadata::new(Value::Struct(rest), &self.memory)?;
             let batch = metadata_batch(&metadata, &self.memory)?;
-            rtdb_format::ipc::funded::hash_batch(batch.batch(), &self.memory, &mut hash)?;
+            rtdb_format::ipc::funded::hash_batch(batch.as_record_batch(), &self.memory, &mut hash)?;
         }
         Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
     }
@@ -206,7 +206,7 @@ impl SourceTransaction {
     fn encode_for(&self, purpose: SourcePurpose) -> Result<RetainedBytes> {
         let batch = self.operation_batch(purpose)?;
         let mut output = rtdb_format::ipc::funded::Output::new(&self.memory, SOURCE_PREFIX_SPACE)?;
-        output.write_stream(batch.batch().schema_ref(), [batch.batch()])?;
+        output.write_stream(batch.schema(), [batch.as_record_batch()])?;
         let ops_len = output.len() - SOURCE_PREFIX_SPACE;
         let metadata = self.options.user_metadata.as_ref().map(|metadata| encode_metadata(metadata, &self.memory)).transpose()?;
         let _body_reservation = self.memory.reserve(self.source_envelope_bound()?)?;
@@ -244,7 +244,7 @@ impl SourceTransaction {
         RetainedBytes::with_reserved_suffix(encoded, start, reservation)
     }
 
-    fn operation_batch(&self, purpose: SourcePurpose) -> Result<OwnedBatch> {
+    fn operation_batch(&self, purpose: SourcePurpose) -> Result<FundedBatch> {
         let scratch = self.operations.iter().try_fold(65_536usize, |bytes, operation| {
             let extra = match operation {
                 Operation::Public(TxOp::InsertDocs { documents, .. } | TxOp::PutDocs { documents, .. } | TxOp::PatchDocs { documents, .. }) =>
@@ -286,29 +286,30 @@ impl SourceTransaction {
                 bytes.checked_add(size).ok_or_else(overflow)
             })
         })?;
-        let mut arrays = BatchBuilder::new(metadata_bound, &self.memory)?;
+        let metadata = self.memory.reserve(metadata_bound)?;
         let union = named_union(entries, |tag, leg| {
             let canonical_documents = purpose == SourcePurpose::Receipt && matches!(tag, "insert-docs" | "put-docs" | "patch-docs");
-            operation_leg(leg, &mut arrays, &self.memory, &mut argument_values, canonical_documents)
+            operation_leg(leg, &self.memory, &mut argument_values, canonical_documents)
         })?;
         let schema = Arc::new(Schema::new(vec![Field::new("tx-ops", union.data_type().clone(), false)]));
         let batch = RecordBatch::try_new(schema, vec![union]).map_err(|error| invalid(error.to_string()))?;
-        arrays.finish(batch)
+        // Each leg column already owns its funded buffers; the metadata draw funds the union's own descriptors.
+        FundedBatch::admit_transport(batch, metadata, None)
     }
 }
 
 
 
 fn decode_operation_pages(
-    pages: &[OwnedBatch], memory: &Arc<MemoryBudget>, parsed_fields: &mut MemoryReservation,
+    pages: &[FundedBatch], memory: &Arc<MemoryBudget>, parsed_fields: &mut MemoryReservation,
 ) -> Result<Vec<Operation>> {
     let mut reader = SourceOperationReader { memory, parsed_fields, layouts: BTreeMap::new() };
     let mut operations = Vec::new();
     for page in pages {
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         let column = batch.column(batch.schema().index_of("tx-ops").map_err(|error| invalid(error.to_string()))?);
         let union = column.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Transaction operations are not a union"))?;
-        let source_bytes = page.reservation().bytes();
+        let source_bytes = page.retained_bytes();
         for row in 0..union.len() { operations.push(reader.operation(union, row, source_bytes)?); }
     }
     Ok(operations)
@@ -468,7 +469,7 @@ fn named_union<T>(
 }
 
 fn operation_leg(
-    values: Vec<SourceOperation<'_>>, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>,
+    values: Vec<SourceOperation<'_>>, memory: &Arc<MemoryBudget>,
     argument_values: &mut Option<rtdb_format::ipc::funded::Output>, canonical_documents: bool,
 ) -> Result<ArrayRef> {
     let mut bodies = Vec::with_capacity(values.len());
@@ -501,7 +502,7 @@ fn operation_leg(
         if name == "documents" {
             let documents = documents.take().ok_or_else(|| invalid("Document operation has no documents"))?;
             let documents = named_union(documents.into_iter().flatten(), |_, leg| {
-                document_leg(leg, arrays, memory, canonical_documents)
+                document_leg(leg, memory, canonical_documents)
             })?;
             fields.push(Arc::new(Field::new("documents", documents.data_type().clone(), false)));
             columns.push(documents);
@@ -509,11 +510,10 @@ fn operation_leg(
         }
         let field = Arc::new(to_field(&name, &ty)?);
         let column = if name == "args" {
-            argument_column(&arguments, argument_values.take(), arrays)?
+            argument_column(&arguments, argument_values.take(), memory)?
         } else {
-            let cells = || values.iter().map(|fields| struct_field_cell(fields, &name, &ty));
-            let bound = estimate_builder_bytes_refs(&ty, cells())?;
-            arrays.column(bound, || copy_array_refs(&ty, &cells().collect::<Vec<_>>()))?
+            let cells = values.iter().map(|fields| struct_field_cell(fields, &name, &ty)).collect::<Vec<_>>();
+            Arc::clone(copy_funded_column_refs(&ty, &cells, memory)?.array())
         };
         columns.push(column);
         fields.push(field);
@@ -524,19 +524,19 @@ fn operation_leg(
 
 
 fn document_leg(
-    lists: Vec<SourceDocuments<'_>>, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>, canonical_receipt: bool,
+    lists: Vec<SourceDocuments<'_>>, memory: &Arc<MemoryBudget>, canonical_receipt: bool,
 ) -> Result<ArrayRef> {
     let offsets = document_offsets(lists.iter().map(SourceDocuments::len))?;
     let length = *offsets.last().expect("document origin") as usize;
     let structs = if canonical_receipt {
-        canonical_document_struct(&lists, length, arrays, memory, true)?
+        canonical_document_struct(&lists, length, memory, true)?
     } else {
-        document_struct(lists, length, arrays, memory)?
+        document_struct(lists, length, memory)?
     };
     document_list(structs, offsets)
 }
 
-fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
+fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     let all_submitted = lists.len() > 1 && lists.iter().all(|list| {
         matches!(list, SourceDocuments::Arrow(documents) if documents.submitted_rows().is_some())
     });
@@ -554,20 +554,20 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
             SourceDocuments::Rows(_) => None,
         }).collect::<Option<Vec<_>>>();
         if let Some(pages) = arrow
-            && let Some(structs) = arrow_document_struct(&pages, length, arrays)? {
+            && let Some(structs) = arrow_document_struct(&pages, length, memory)? {
             return Ok(structs);
         }
         if lists.iter().any(|list| matches!(list, SourceDocuments::Arrow(_)))
-            && let Some(structs) = mixed_document_struct(&lists, length, arrays)? {
+            && let Some(structs) = mixed_document_struct(&lists, length, memory)? {
             return Ok(structs);
         }
     }
-    canonical_document_struct(&lists, length, arrays, memory, false)
+    canonical_document_struct(&lists, length, memory, false)
 }
 
 
 
-fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &mut BatchBuilder) -> Result<Option<ArrayRef>> {
+fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
     let names = lists.iter().flat_map(SourceDocuments::columns).collect::<OrderedSet<_>>();
     let mut layout = Vec::with_capacity(names.len());
     for name in names {
@@ -599,7 +599,7 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
         let depth = struct_backfill_depth(&ty);
         if depth != 0 {
             let scratch = length.checked_mul(depth + 1).and_then(|cells| cells.checked_mul(std::mem::size_of::<WriterCell<'_>>())).ok_or_else(overflow)?;
-            let _cells = arrays.reserve_scratch(scratch)?;
+            let _cells = memory.reserve(scratch)?;
             let mut cells = Vec::with_capacity(length);
             cells.extend(lists.iter().flat_map(|list| {
                 let column = match list {
@@ -621,19 +621,17 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
     for (field, ty) in layout {
         let bound = lists.iter().try_fold(4096usize, |bytes, list| {
             let size = match list {
-                SourceDocuments::Rows(documents) => {
-                    let values = documents.rows().iter().map(|row| struct_field_cell(row, field.name(), &ty));
-                    estimate_builder_bytes_refs(&ty, values)?
-                }
-                SourceDocuments::Arrow(documents) => document_column_bound(documents.array(), &field, &ty)?,
+                // Row cells are copied into funded columns that draw their own exact charge.
+                SourceDocuments::Rows(_) => 0,
+                SourceDocuments::Arrow(documents) => document_column_bound(documents.array(), &field)?,
             };
             bytes.checked_add(size).ok_or_else(overflow)
         })?;
-        columns.push(write_document_column(arrays, &field, bound, |selection, scratch| {
+        columns.push(write_document_column(memory, &field, bound, |selection, scratch| {
             lists.iter().map(|list| match list {
                 SourceDocuments::Rows(documents) => {
                     let values = documents.rows().iter().map(|row| struct_field_cell(row, field.name(), &ty)).collect::<Vec<_>>();
-                    copy_array_refs(&ty, &values)
+                    copy_funded_column_refs(&ty, &values, memory).map(|column| Arc::clone(column.array()))
                 }
                 SourceDocuments::Arrow(documents) => align_document_column(documents.array(), &field, selection, scratch),
             }).collect()
@@ -659,11 +657,11 @@ fn canonical_union_layouts(field: &Field) -> bool {
     }
 }
 
-fn arrow_document_struct(pages: &[&StructArray], length: usize, arrays: &mut BatchBuilder) -> Result<Option<ArrayRef>> {
+fn arrow_document_struct(pages: &[&StructArray], length: usize, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
     let Some(first) = pages.first() else { return Ok(None); };
     if pages.len() == 1 {
         let bound = first.get_array_memory_size().checked_add(4096).ok_or_else(overflow)?;
-        return arrays.column(bound, || Ok(Arc::new((*first).clone()))).map(Some);
+        return bounded_column(memory, bound, || Ok(Arc::new((*first).clone()))).map(Some);
     }
 
     let mut layout = StructFields::<Field>::new();
@@ -706,11 +704,11 @@ fn arrow_document_struct(pages: &[&StructArray], length: usize, arrays: &mut Bat
     let mut fields = Vec::with_capacity(output_layout.len());
     let mut columns = Vec::with_capacity(output_layout.len());
     for field in output_layout {
-        let logical = from_field(&field)?;
+        from_field(&field)?;
         let bound = pages.iter().try_fold(4096usize, |bytes, page| {
-            bytes.checked_add(document_column_bound(page, &field, &logical)?).ok_or_else(overflow)
+            bytes.checked_add(document_column_bound(page, &field)?).ok_or_else(overflow)
         })?;
-        columns.push(write_document_column(arrays, &field, bound, |selection, scratch| {
+        columns.push(write_document_column(memory, &field, bound, |selection, scratch| {
             pages.iter().map(|page| align_document_column(page, &field, selection, scratch)).collect()
         })?);
         fields.push(Arc::new(field));
@@ -722,7 +720,7 @@ fn document_column<'a>(page: &'a StructArray, name: &str) -> Option<(&'a Field, 
     page.fields().iter().zip(page.columns()).find(|(field, _)| field.name() == name).map(|(field, array)| (field.as_ref(), array))
 }
 
-fn align_document_column(page: &StructArray, field: &Field, selection: Option<&BatchBuilder>, scratch: &mut Vec<Arc<MemoryReservation>>) -> Result<ArrayRef> {
+fn align_document_column(page: &StructArray, field: &Field, selection: Option<&Arc<MemoryBudget>>, scratch: &mut Vec<Arc<MemoryReservation>>) -> Result<ArrayRef> {
     let union = matches!(field.data_type(), DataType::Union(..));
     match document_column(page, field.name()) {
         Some((source, column)) if source.data_type() == field.data_type() => Ok(Arc::clone(column)),
@@ -733,10 +731,10 @@ fn align_document_column(page: &StructArray, field: &Field, selection: Option<&B
                 rtdb_columnar::estimate_copy_cell_bytes(source, column.as_ref(), row)?.checked_mul(2)
                     .and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
             })?;
-            scratch.push(selection.reserve_scratch(bound)?);
+            scratch.push(selection.reserve(bound)?);
             let rows = (0..column.len()).map(|row| (0, row)).collect::<Vec<_>>();
             let column = rtdb_columnar::copy_selected_cells(&[column.as_ref()], &rows)?;
-            scratch.push(selection.reserve_scratch(rtdb_columnar::arrow_relayout_bound(column.as_ref(), source, field)?)?);
+            scratch.push(selection.reserve(rtdb_columnar::arrow_relayout_bound(column.as_ref(), source, field)?)?);
             rtdb_columnar::relayout_arrow_column(column, source, field).map(|(_, column)| column)
         }
         Some((source, column)) if source.data_type() != &DataType::Null || union => {
@@ -751,7 +749,7 @@ fn align_document_column(page: &StructArray, field: &Field, selection: Option<&B
     }
 }
 
-fn document_column_bound(page: &StructArray, field: &Field, ty: &LogicalType) -> Result<usize> {
+fn document_column_bound(page: &StructArray, field: &Field) -> Result<usize> {
     let selected = contains_fixed_size_list(field.data_type());
     let bytes = match document_column(page, field.name()) {
         Some((source, _)) if selected && (source.data_type() != &DataType::Null || source.data_type() == field.data_type()) => 0,
@@ -760,27 +758,26 @@ fn document_column_bound(page: &StructArray, field: &Field, ty: &LogicalType) ->
             column.get_array_memory_size()
                 .checked_add(rtdb_columnar::arrow_relayout_bound(column.as_ref(), source, field)?).ok_or_else(overflow)?
         }
-        _ => estimate_builder_bytes_refs(ty, std::iter::repeat_n(&Value::Null, page.len()))?,
+        _ => rtdb_columnar::estimate_null_copy_cell_bytes(field)?.checked_mul(page.len()).ok_or_else(overflow)?,
     };
     bytes.checked_mul(4).ok_or_else(overflow)
 }
 
 fn write_document_column(
-    arrays: &mut BatchBuilder, field: &Field, alignment_bound: usize,
-    prepare: impl FnOnce(Option<&BatchBuilder>, &mut Vec<Arc<MemoryReservation>>) -> Result<Vec<ArrayRef>>,
+    memory: &Arc<MemoryBudget>, field: &Field, alignment_bound: usize,
+    prepare: impl FnOnce(Option<&Arc<MemoryBudget>>, &mut Vec<Arc<MemoryReservation>>) -> Result<Vec<ArrayRef>>,
 ) -> Result<ArrayRef> {
     if !contains_fixed_size_list(field.data_type()) {
-        let alignment = arrays.reserve_scratch(alignment_bound)?;
+        let alignment = memory.reserve(alignment_bound)?;
         let columns = prepare(None, &mut Vec::new())?;
         let inputs = columns.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
-        let combined = rtdb_columnar::kernel::concat_from_arrays(&inputs, alignment.budget())?;
+        let combined = rtdb_columnar::kernel::concat_from_arrays(&inputs, memory)?;
         drop((inputs, columns, alignment));
-        let array = Arc::clone(combined.array());
-        return arrays.column(array.get_array_memory_size(), || Ok(array));
+        return Ok(Arc::clone(combined.array()));
     }
-    let _aligned = arrays.reserve_scratch(alignment_bound)?;
+    let _aligned = memory.reserve(alignment_bound)?;
     let mut scratch = Vec::new();
-    let columns = prepare(Some(arrays), &mut scratch)?;
+    let columns = prepare(Some(memory), &mut scratch)?;
     let rows = columns.iter().try_fold(0usize, |count, array| count.checked_add(array.len()).ok_or_else(overflow))?;
     let bound = columns.iter().try_fold(4096usize, |bytes, array| {
         (0..array.len()).try_fold(bytes, |bytes, row| {
@@ -788,7 +785,7 @@ fn write_document_column(
                 .and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
         })
     })?;
-    arrays.column(bound, || {
+    bounded_column(memory, bound, || {
         let inputs = columns.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
         let mut cells = Vec::with_capacity(rows);
         cells.extend(inputs.iter().enumerate().flat_map(|(source, array)| (0..array.len()).map(move |row| Some((source, row)))));
@@ -821,29 +818,30 @@ fn document_relayout_type(field: &Field) -> Result<Option<LogicalType>> {
 }
 
 pub fn owned_row_documents(documents: &Documents, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
-    let mut builder = BatchBuilder::new(4096, memory)?;
-    let array = canonical_document_struct(&[SourceDocuments::Rows(documents)], documents.rows().len(), &mut builder, memory, false)?;
-    own_documents(array, builder, memory)
+    let metadata = memory.reserve(4096)?;
+    let array = canonical_document_struct(&[SourceDocuments::Rows(documents)], documents.rows().len(), memory, false)?;
+    own_documents(array, metadata, memory)
 }
 
 pub fn coalesce_arrow_documents(mut pages: Vec<ArrowDocuments>, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
     if pages.len() == 1 { return Ok(pages.pop().expect("The document group has one page")); }
-    let mut builder = BatchBuilder::new(4096, memory)?;
+    let metadata = memory.reserve(4096)?;
     let length = pages.iter().map(ArrowDocuments::row_count).try_fold(0, next_document_offset)? as usize;
     let documents = pages.iter().map(ArrowDocuments::array).collect::<Vec<_>>();
-    let array = if let Some(array) = arrow_document_struct(&documents, length, &mut builder)? {
+    let array = if let Some(array) = arrow_document_struct(&documents, length, memory)? {
         array
     } else {
-        document_struct(pages.iter().map(SourceDocuments::Arrow).collect(), length, &mut builder, memory)?
+        document_struct(pages.iter().map(SourceDocuments::Arrow).collect(), length, memory)?
     };
-    own_documents(array, builder, memory)
+    own_documents(array, metadata, memory)
 }
 
-fn own_documents(array: ArrayRef, builder: BatchBuilder, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
-    let batch = builder.finish(RecordBatch::from(array.as_struct().clone()))?;
-    let array = StructArray::from(batch.batch().clone());
+/// Its columns already own their funded buffers; `metadata` funds the document struct's own descriptors.
+fn own_documents(array: ArrayRef, metadata: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
+    let batch = FundedBatch::admit_transport(RecordBatch::from(array.as_struct().clone()), metadata, None)?;
+    let array = StructArray::from(batch.as_record_batch().clone());
     let layout = DecodedDocumentLayout::new(array.fields(), memory)?;
-    ArrowDocuments::from_source(&array, layout, batch.batch().get_array_memory_size(), memory)?
+    ArrowDocuments::from_source(&array, layout, batch.retained_bytes(), memory)?
         .ok_or_else(|| invalid("Document array contains a null row"))
 }
 
@@ -906,7 +904,7 @@ impl DocumentCell<'_> {
 pub fn owned_projected_documents(
     names: &[String], rows: &[Vec<DocumentCell<'_>>], memory: &Arc<MemoryBudget>,
 ) -> Result<ArrowDocuments> {
-    let mut arrays = BatchBuilder::new(4096, memory)?;
+    let metadata = memory.reserve(4096)?;
     let _inventory = memory.reserve(canonical_cells_bound(rows.len())?)?;
     let mut schema = Vec::with_capacity(names.len());
     let mut columns = Vec::with_capacity(names.len());
@@ -917,12 +915,12 @@ pub fn owned_projected_documents(
             let actual = cell.observed_type(memory)?;
             if ty != actual { ty = ty.join(&actual); }
         }
-        let (field, column) = canonical_cells(name, ty, &cells, &mut arrays, memory, false)?;
+        let (field, column) = canonical_cells(name, ty, &cells, memory, false)?;
         schema.push(field);
         columns.push(column);
     }
     let array = rtdb_columnar::build_struct_array(schema.into(), &columns, rows.len(), None)?;
-    own_documents(array, arrays, memory)
+    own_documents(array, metadata, memory)
 }
 
 fn canonical_cells_bound(rows: usize) -> Result<usize> {
@@ -932,7 +930,7 @@ fn canonical_cells_bound(rows: usize) -> Result<usize> {
 
 fn canonical_cells(
     name: &str, mut ty: LogicalType, cells: &[Option<&DocumentCell<'_>>],
-    arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>, canonical_receipt: bool,
+    memory: &Arc<MemoryBudget>, canonical_receipt: bool,
 ) -> Result<(Arc<Field>, ArrayRef)> {
     if struct_backfill_depth(&ty) != 0 {
         let writers = cells.iter().map(|cell| cell.map_or(WriterCell::Null, DocumentCell::writer)).collect::<Vec<_>>();
@@ -959,12 +957,12 @@ fn canonical_cells(
             let bytes = rtdb_columnar::estimate_copy_cell_bytes(&target, array.as_ref(), row)?;
             bound.checked_add(bytes.checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
         })?;
-        arrays.column(bound, || {
+        bounded_column(memory, bound, || {
             let positions = (0..array.len()).map(|row| (0, row)).collect::<Vec<_>>();
             rtdb_columnar::copy_selected_cells(&[array.as_ref()], &positions)
         })?
     } else {
-        arrays.column(array.get_array_memory_size(), || Ok(array))?
+        bounded_column(memory, array.get_array_memory_size(), || Ok(array))?
     };
     Ok((Arc::new(target), column))
 }
@@ -1001,7 +999,7 @@ fn copy_document_floats(
 }
 
 fn canonical_document_struct(
-    lists: &[SourceDocuments<'_>], length: usize, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>,
+    lists: &[SourceDocuments<'_>], length: usize, memory: &Arc<MemoryBudget>,
     canonical_receipt: bool,
 ) -> Result<ArrayRef> {
     let names = lists.iter().flat_map(SourceDocuments::columns).collect::<OrderedSet<_>>();
@@ -1051,13 +1049,13 @@ fn canonical_document_struct(
         if !canonical_receipt && struct_backfill_depth(&ty) == 0
             && let Ok(field) = to_field(name, &ty)
             && let Ok(Some((array, _writer))) = coalesce_submitted_numeric_lists(lists, &field, memory)
-            && let Ok(column) = arrays.column(array.get_array_memory_size(), || Ok(array)) {
+            && let Ok(column) = bounded_column(memory, array.get_array_memory_size(), || Ok(array)) {
             columns.push(column);
             schema.push(Arc::new(field));
             continue;
         }
         let cells = cells.iter().map(Option::as_ref).collect::<Vec<_>>();
-        let (field, column) = canonical_cells(name, ty, &cells, arrays, memory, canonical_receipt)?;
+        let (field, column) = canonical_cells(name, ty, &cells, memory, canonical_receipt)?;
         schema.push(field);
         columns.push(column);
     }
@@ -1104,10 +1102,9 @@ fn gather_document_column(
     let packed_null_bytes = cells.len() <= 128;
     let row_values = || cells.iter().flatten().filter_map(|cell| match cell { DocumentCell::Value(value) => Some(value.as_ref()), _ => None });
     if row_values().next().is_some() {
-        let reserve = memory.reserve(estimate_builder_bytes_refs(ty, row_values())?)?;
         let mut values = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
         values.extend(row_values());
-        let array = rtdb_columnar::copy_array_refs(ty, &values)?;
+        let array = Arc::clone(copy_funded_column_refs(ty, &values, memory)?.array());
         if !(0..array.len()).all(|row| canonical::selectable_cell(ArrowCell { field, array: array.as_ref(), row }, packed_null_bytes)) {
             return Ok(None);
         }
@@ -1172,9 +1169,9 @@ fn coalesce_submitted_numeric_lists(
         }
     }
     let Some(pages) = lists.iter().map(submitted_page).collect::<Option<Vec<_>>>() else { return Ok(None); };
-    let ty = from_field(field)?;
+    from_field(field)?;
     let bound = pages.iter().try_fold(4096usize, |bytes, page| {
-        bytes.checked_add(document_column_bound(page, field, &ty)?).ok_or_else(overflow)
+        bytes.checked_add(document_column_bound(page, field)?).ok_or_else(overflow)
     })?;
     let mut reservation = memory.reserve(bound)?;
     let columns = pages.iter().map(|page| align_document_column(page, field, None, &mut Vec::new()))
@@ -1380,13 +1377,18 @@ impl SourceOperationReader<'_> {
     }
 }
 
+/// Builds a column through the kernel boundary: `bound` is drawn before `build` runs, and the new buffers are frozen under it.
+fn bounded_column(memory: &Arc<MemoryBudget>, bound: usize, build: impl FnOnce() -> Result<ArrayRef>) -> Result<ArrayRef> {
+    rtdb_columnar::kernel::run_bounded_array(&[], bound, memory, build).map(|column| Arc::clone(column.array()))
+}
+
 fn argument_column(
-    arguments: &[Option<i32>], values: Option<rtdb_format::ipc::funded::Output>, arrays: &mut BatchBuilder,
+    arguments: &[Option<i32>], values: Option<rtdb_format::ipc::funded::Output>, memory: &Arc<MemoryBudget>,
 ) -> Result<ArrayRef> {
     let bound = arguments.len().checked_mul(16)
         .and_then(|size| size.checked_add(values.as_ref().map_or(0, rtdb_format::ipc::funded::Output::len).checked_mul(2)?))
         .and_then(|size| size.checked_add(4096)).ok_or_else(overflow)?;
-    arrays.column(bound, || {
+    bounded_column(memory, bound, || {
         let mut offsets = Vec::with_capacity(arguments.len() + 1);
         let mut nulls = NullBufferBuilder::new(arguments.len());
         offsets.push(0);
@@ -1479,7 +1481,7 @@ fn write_arguments(
         return output.write_stream(&schema, [&page]);
     }
     let batch = arguments.source_columnar_batch(memory)?;
-    output.write_stream(batch.batch().schema_ref(), [batch.batch()])
+    output.write_stream(batch.schema(), [batch.as_record_batch()])
 }
 
 fn sql_argument_buffer(body: &StructArray, row: usize) -> Option<Buffer> {
@@ -1523,10 +1525,10 @@ pub fn decode_arguments(bytes: impl Into<Buffer>, memory: &Arc<MemoryBudget>) ->
         let types = schema.fields().iter().map(|field| from_field(field)).collect::<Result<Vec<_>>>()?;
         return SqlArguments::new(types, Vec::new(), memory);
     };
-    if first.batch().schema() != schema { return Err(invalid("SQL argument stream changes schema")); }
+    if first.schema() != &schema { return Err(invalid("SQL argument stream changes schema")); }
     let mut arguments = SqlArguments::from_arrow(first.clone(), memory)?;
     for page in pages {
-        if page.batch().schema() != schema { return Err(invalid("SQL argument stream changes schema")); }
+        if page.schema() != &schema { return Err(invalid("SQL argument stream changes schema")); }
         arguments.append_page(SqlArguments::from_arrow(page.clone(), memory)?)?;
     }
     Ok(arguments)
@@ -1534,19 +1536,18 @@ pub fn decode_arguments(bytes: impl Into<Buffer>, memory: &Arc<MemoryBudget>) ->
 
 fn encode_metadata(metadata: &UserMetadata, memory: &Arc<MemoryBudget>) -> Result<RetainedBytes> {
     let owned = metadata_batch(metadata, memory)?;
-    rtdb_format::ipc::funded::encode(owned.batch().schema_ref(), [owned.batch()], memory)
+    rtdb_format::ipc::funded::encode(owned.schema(), [owned.as_record_batch()], memory)
 }
 
-fn metadata_batch(metadata: &UserMetadata, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+fn metadata_batch(metadata: &UserMetadata, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let ty = metadata.value().logical_type().maybe();
-    let reservation = memory.reserve(estimate_builder_bytes(&ty, std::slice::from_ref(metadata.value()))?)?;
-    let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("user-metadata", &ty)?])), vec![build_array(&ty, std::slice::from_ref(metadata.value()))?]).map_err(|error| invalid(error.to_string()))?;
-    OwnedBatch::with_reservation(batch, reservation)
+    let column = build_funded_column(&ty, std::slice::from_ref(metadata.value()), memory)?;
+    FundedBatch::from_columns(Arc::new(Schema::new(vec![to_field("user-metadata", &ty)?])), vec![column], 1)
 }
 fn decode_metadata(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<UserMetadata> {
     let pages = rtdb_format::ipc::funded::decode(bytes, memory)?;
-    if pages.len() != 1 || pages[0].batch().num_rows() != 1 { return Err(invalid("User metadata must contain one row")); }
-    UserMetadata::new(cell(pages[0].batch(), "user-metadata", 0)?, memory)
+    if pages.len() != 1 || pages[0].num_rows() != 1 { return Err(invalid("User metadata must contain one row")); }
+    UserMetadata::new(cell(pages[0].as_record_batch(), "user-metadata", 0)?, memory)
 }
 fn source_document_rows(body: &StructArray, row: usize) -> Result<(String, ArrayRef)> {
     let documents = body.column_by_name("documents").ok_or_else(|| invalid("Document operation has no documents"))?;
@@ -1611,7 +1612,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use rtdb_columnar::copy_array;
+    use rtdb_columnar::{build_array, copy_array, copy_array_refs};
     use rtdb_value::logical::ListKind;
 
     fn budget() -> Arc<MemoryBudget> { MemoryBudget::new(128 * 1024 * 1024) }
@@ -1669,7 +1670,7 @@ mod tests {
         let flags = BooleanArray::new(BooleanBuffer::new(Buffer::from_vec(vec![0xff_u8]), 0, 3), None);
         let label = StringArray::from(vec!["prefix", "left", "right"]);
         let batch = RecordBatch::try_new(schema, vec![Arc::new(numbers), Arc::new(flags), Arc::new(label)]).unwrap().slice(1, 2);
-        let bindings = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let bindings = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let rows = bindings.rows().map(|row| row.unwrap().to_vec()).collect();
         let reference = SqlArguments::new(bindings.types().to_vec(), rows, &memory).unwrap();
         assert_eq!(encode_arguments(&bindings, &memory).unwrap().as_slice(), encode_arguments(&reference, &memory).unwrap().as_slice());
@@ -1683,7 +1684,7 @@ mod tests {
             let column = Arc::new(arrow_array::UInt64Array::from(values));
             let batch = RecordBatch::try_new(Arc::clone(&schema), vec![column]).unwrap();
             let data = batch.column(0).to_data();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             let arguments = SqlArguments::from_arrow(batch, &memory).unwrap();
             let pages = arguments.uniform_arrow_pages().unwrap();
             assert_eq!(pages[0].column(0).to_data().buffers()[0].as_ptr(), data.buffers()[0].as_ptr());
@@ -1691,7 +1692,7 @@ mod tests {
         };
         let mut arguments = arguments(vec![Some(u64::MAX), None]);
         let other = RecordBatch::try_new(schema, vec![Arc::new(arrow_array::UInt64Array::from(vec![5]))]).unwrap();
-        arguments.append(SqlArguments::from_arrow(OwnedBatch::new(other, &memory).unwrap(), &memory).unwrap()).unwrap();
+        arguments.append(SqlArguments::from_arrow(FundedBatch::admit_raw(other, &memory).unwrap(), &memory).unwrap()).unwrap();
         let source = SourceTransaction::new(
             vec![TxOp::Sql { sql: "UPDATE docs SET v = ?".into(), args: Some(arguments) }],
             SubmitOptions::default(),
@@ -1738,7 +1739,7 @@ mod tests {
             ("?_1", Arc::new(Int64Array::from(vec![1, 2, 3]))),
         ]).unwrap();
         let old_ipc = rtdb_format::ipc::funded::encode(page.schema_ref(), [&page], &memory).unwrap();
-        let arguments = SqlArguments::from_arrow(OwnedBatch::new(page, &memory).unwrap(), &memory).unwrap();
+        let arguments = SqlArguments::from_arrow(FundedBatch::admit_raw(page, &memory).unwrap(), &memory).unwrap();
         assert_eq!(encode_arguments(&arguments, &memory).unwrap().as_slice(), old_ipc.as_slice());
 
         let sql = "UPDATE docs SET v = ? WHERE _id = ?";
@@ -1761,7 +1762,7 @@ mod tests {
             let Operation::Public(TxOp::Sql { args: Some(arguments), .. }) = &replayed.operations[1] else {
                 panic!("expected replayed SQL arguments");
             };
-            let page = arguments.single_arrow_page().unwrap().batch();
+            let page = arguments.single_arrow_page().unwrap().as_record_batch();
             assert_eq!(page.schema_ref().field(0).name(), "?_0");
             assert_eq!(page.schema_ref().field(1).name(), "?_1");
             let items = page.column(0).as_list::<i32>().values().as_union();
@@ -1835,7 +1836,7 @@ mod tests {
         let schema = Arc::new(Schema::new(vec![Field::new("client_value", DataType::Float64, true)]));
         let values = arrow_array::Float64Array::from(vec![1.0, -0.0, f64::from_bits(0x7ff8_0000_0000_0007), 3.0]);
         let page = RecordBatch::try_new(schema, vec![Arc::new(values)]).unwrap().slice(1, 2);
-        let upload = |page| SqlArguments::from_arrow(OwnedBatch::new(page, &memory).unwrap(), &memory).unwrap();
+        let upload = |page| SqlArguments::from_arrow(FundedBatch::admit_raw(page, &memory).unwrap(), &memory).unwrap();
         let mut arguments = upload(page.slice(0, 0));
         arguments.append(upload(page.clone())).unwrap();
         arguments.append(upload(page.slice(2, 0))).unwrap();
@@ -1859,7 +1860,7 @@ mod tests {
         let Operation::Public(TxOp::Sql { args: Some(arguments), .. }) = &replayed.operations[1] else {
             panic!("Expected SQL arguments");
         };
-        assert_eq!(arguments.single_arrow_page().unwrap().batch().num_rows(), 2);
+        assert_eq!(arguments.single_arrow_page().unwrap().as_record_batch().num_rows(), 2);
         assert_eq!(arguments.indexed_rows().map(|row| row.unwrap().0).collect::<Vec<_>>(), [0, 1]);
     }
 
@@ -1874,7 +1875,7 @@ mod tests {
         let upload = |column: ArrayRef| {
             let fields = vec![Field::new("_id", DataType::Int64, false), Field::new("v", column.data_type().clone(), false)];
             let page = RecordBatch::try_new(Arc::new(Schema::new(fields)), vec![Arc::new(Int64Array::from(vec![1, 2, 3])), column]).unwrap();
-            OwnedBatch::new(page, &memory).unwrap()
+            FundedBatch::admit_raw(page, &memory).unwrap()
         };
         for column in [
             Arc::new(DictionaryArray::<Int32Type>::try_new(Int32Array::from(vec![0, 0, 1]), Arc::new(StringArray::from(vec!["a", "b"]))).unwrap()) as ArrayRef,
@@ -1906,7 +1907,7 @@ mod tests {
         let Operation::Public(TxOp::Sql { args: Some(arguments), .. }) = &replayed.operations[1] else {
             panic!("Expected SQL arguments");
         };
-        let schema = arguments.first_arrow_page().unwrap().batch().schema();
+        let schema = arguments.first_arrow_page().unwrap().as_record_batch().schema();
         assert_eq!(schema.field(1).data_type(), &DataType::Int64);
         let values = arguments.rows().map(|row| row.unwrap().get(1).cloned()).collect::<Vec<_>>();
         assert_eq!(values, [Some(Value::I64(7)), Some(Value::I64(7)), Some(Value::I64(8))]);
@@ -1952,7 +1953,7 @@ mod tests {
             let fields = names.into_iter().zip(&types).map(|(name, ty)| to_field(name, ty).unwrap()).collect::<Vec<_>>();
             let columns = row.iter().zip(&types).map(|(value, ty)| build_array(ty, std::slice::from_ref(value)).unwrap()).collect();
             let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
-            SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+            SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
         };
         let a = Value::list(vec![Value::I64(7)]);
         let b = Value::Bool(true);
@@ -1963,10 +1964,10 @@ mod tests {
         assert!(arguments.uniform_arrow_pages().is_none());
 
         let batch = arguments.source_columnar_batch(&memory).unwrap();
-        let schema = batch.batch().schema();
+        let schema = batch.as_record_batch().schema();
         assert_eq!(schema.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(), ["?_0", "?_1"]);
-        assert!(batch.batch().column(0).as_any().is::<UnionArray>());
-        assert!(batch.batch().column(1).as_any().is::<StructArray>());
+        assert!(batch.as_record_batch().column(0).as_any().is::<UnionArray>());
+        assert!(batch.as_record_batch().column(1).as_any().is::<StructArray>());
         let bytes = encode_arguments(&arguments, &memory).unwrap();
         let replayed = decode_arguments(bytes.into_bytes(), &memory).unwrap();
 
@@ -1990,14 +1991,14 @@ mod tests {
             let fields = names.into_iter().zip(&types).map(|(name, ty)| to_field(name, ty).unwrap()).collect::<Vec<_>>();
             let arrays = values.iter().zip(&types).map(|(value, ty)| build_array(ty, std::slice::from_ref(value)).unwrap()).collect();
             let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).unwrap();
-            SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+            SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
         };
         let first = [Value::list(vec![Value::I64(4), Value::Null]), Value::FixedSizeList(vec![Value::Null, Value::Utf8("x".into())].into())];
         let second = [Value::list(vec![Value::Null]), Value::FixedSizeList(vec![Value::I64(5), Value::Null].into())];
         let mut arguments = chunk(["left_list", "left_pair"], &first);
         arguments.append(chunk(["right_list", "right_pair"], &second)).unwrap();
         assert!(arguments.uniform_arrow_pages().is_none());
-        assert_eq!(arguments.source_columnar_batch(&memory).unwrap().batch().num_rows(), 2);
+        assert_eq!(arguments.source_columnar_batch(&memory).unwrap().as_record_batch().num_rows(), 2);
 
         let bytes = encode_arguments(&arguments, &memory).unwrap();
         let replayed = decode_arguments(bytes.into_bytes(), &memory).unwrap();
@@ -2018,13 +2019,13 @@ mod tests {
             let fields = [records.data_type(), lists.data_type()].into_iter().zip(names)
                 .map(|(ty, name)| Field::new(name, ty.clone(), true)).collect::<Vec<_>>();
             let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), vec![records.slice(row, 1), lists.slice(row, 1)]).unwrap();
-            SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+            SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
         };
         let mut arguments = chunk(["record", "list"], 0);
         arguments.append(chunk(["document", "items"], 1)).unwrap();
         let batch = arguments.source_columnar_batch(&memory).unwrap();
-        let records = batch.batch().column(0).as_struct();
-        let lists = batch.batch().column(1).as_list::<i32>();
+        let records = batch.as_record_batch().column(0).as_struct();
+        let lists = batch.as_record_batch().column(1).as_list::<i32>();
         assert_eq!(records.column(0).as_binary::<i32>().value_data(), b"keep");
         assert_eq!(lists.values().as_binary::<i32>().value_data(), b"keep");
         assert_eq!(lists.value_offsets(), &[0, 0, 1]);
@@ -2048,7 +2049,7 @@ mod tests {
                 Arc::new(arrow_array::StringArray::from(Vec::<&str>::new())),
             ]).unwrap();
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(array)]).unwrap();
-            SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+            SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
         };
         let mut arguments = chunk("a", None);
         arguments.append(chunk("b", Some(7))).unwrap();
@@ -2075,8 +2076,7 @@ mod tests {
         let submitted_second = ArrowDocuments::from_submitted_rows(&second, &memory).unwrap();
         let layouts = [SourceDocuments::Arrow(&submitted_first), SourceDocuments::Arrow(&submitted_second)];
         let rows = [SourceDocuments::Rows(&first), SourceDocuments::Rows(&second)];
-        let mut arrays = BatchBuilder::new(4096, &memory).unwrap();
-        let expected = canonical_document_struct(&rows, 4, &mut arrays, &memory, false).unwrap();
+        let expected = canonical_document_struct(&rows, 4, &memory, false).unwrap();
         let (field, expected) = document_column(expected.as_struct(), "vec").unwrap();
         let (actual, _lease) = coalesce_submitted_numeric_lists(&layouts, field, &memory).unwrap().expect("typed coalescing");
         assert_eq!(actual.to_data(), expected.to_data());
@@ -2129,7 +2129,7 @@ mod tests {
             table: table.clone(), documents: Documents::new(rows, &memory).unwrap(),
             valid_from: None, valid_to: None,
         }], SubmitOptions::default(), &memory).unwrap();
-        let batch = OwnedBatch::new(batch, &memory).unwrap();
+        let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
         let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
         let arrow_put = SourceTransaction::new(vec![TxOp::PutArrowDocs { table, documents }], SubmitOptions::default(), &memory).unwrap();
 
@@ -2153,7 +2153,7 @@ mod tests {
             let batch = RecordBatch::try_new(schema, vec![
                 Arc::new(arrow_array::Int64Array::from(vec![id])), rtdb_columnar::copy_array(logical, &[value]).unwrap(),
             ]).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             TxOp::PutArrowDocs { table: table.clone(), documents }
         };
@@ -2177,7 +2177,7 @@ mod tests {
         let uuid = LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid).maybe();
         let schema = Arc::new(Schema::new(vec![to_field("_id", &uuid).unwrap()]));
         let batch = RecordBatch::try_new(schema, vec![rtdb_columnar::copy_array(&uuid, &[Value::Null]).unwrap()]).unwrap();
-        let batch = OwnedBatch::new(batch, &memory).unwrap();
+        let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
         let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
         let table = TableRef::new("public", "docs");
         let transaction = SourceTransaction::new(vec![TxOp::PutArrowDocs { table, documents }], SubmitOptions::default(), &memory).unwrap();
@@ -2265,7 +2265,7 @@ mod tests {
             let bytes = Buffer::from_vec(vec![3_u8; 32]);
             let column = FixedSizeBinaryArray::new(16, bytes, Some(NullBuffer::from(validity)));
             let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(column)]).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             ArrowDocuments::from_batch(&batch, &memory).unwrap()
         };
         let table = TableRef::new("public", "docs");
@@ -2297,9 +2297,8 @@ mod tests {
             let layout = DecodedDocumentLayout::new(page.fields(), &memory).unwrap();
             ArrowDocuments::from_source(page, layout, page.get_array_memory_size(), &memory).unwrap().unwrap()
         });
-        let mut arrays = BatchBuilder::new(4096, &memory).unwrap();
 
-        let result = document_leg(pages.iter().map(SourceDocuments::Arrow).collect(), &mut arrays, &memory, false).unwrap();
+        let result = document_leg(pages.iter().map(SourceDocuments::Arrow).collect(), &memory, false).unwrap();
 
         let lists = result.as_any().downcast_ref::<ListArray>().unwrap();
         assert_eq!(lists.value_offsets(), &[0, 1, 3]);
@@ -2320,7 +2319,7 @@ mod tests {
                 Field::new("v", value.data_type().clone(), false),
             ]));
             let batch = RecordBatch::try_new(schema, vec![Arc::new(arrow_array::Int64Array::from(vec![id])), value]).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             TxOp::PutArrowDocs { table: TableRef::new("public", "docs"), documents }
         };
@@ -2355,7 +2354,7 @@ mod tests {
                 columns.push(column);
             }
             let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             TxOp::PutArrowDocs { table: table.clone(), documents }
         };
@@ -2395,7 +2394,7 @@ mod tests {
                 build_array(&logical, &values).unwrap(),
             ];
             let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             TxOp::PutArrowDocs { table: TableRef::new("public", "docs"), documents }
         };
@@ -2431,13 +2430,12 @@ mod tests {
         let memory = MemoryBudget::new(512 * 1024);
         let schema = Arc::new(Schema::new(vec![Field::new("flag", DataType::Boolean, false)]));
         let flag = Arc::new(arrow_array::BooleanArray::from(vec![true; 8192]));
-        let batch = OwnedBatch::new(RecordBatch::try_new(schema, vec![flag]).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![flag]).unwrap(), &memory).unwrap();
         let arrow = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
         let rows = Documents::new(vec![StructFields::from([("flag".into(), Value::Bool(false))])], &memory).unwrap();
         assert!(arrow.to_rows(false, &memory).is_err());
-        let mut arrays = BatchBuilder::new(4096, &memory).unwrap();
 
-        let documents = document_leg(vec![SourceDocuments::Arrow(&arrow), SourceDocuments::Rows(&rows)], &mut arrays, &memory, false).unwrap();
+        let documents = document_leg(vec![SourceDocuments::Arrow(&arrow), SourceDocuments::Rows(&rows)], &memory, false).unwrap();
 
         let documents = documents.as_any().downcast_ref::<ListArray>().unwrap();
         let values = documents.values().as_any().downcast_ref::<StructArray>().unwrap();
@@ -2464,7 +2462,7 @@ mod tests {
             let fields = vec![Field::new("_id", DataType::Int64, false), to_field("v", &logical).unwrap(), Field::new("arrow_field", DataType::Utf8, false)];
             let columns = vec![Arc::new(arrow_array::Int64Array::from(vec![3])) as ArrayRef,
                 build_array(&logical, &values[1]).unwrap(), Arc::new(arrow_array::StringArray::from(vec!["arrow"]))];
-            let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap(), &memory).unwrap();
+            let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap(), &memory).unwrap();
             let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             TxOp::PutArrowDocs { table: table.clone(), documents }
         };
@@ -2514,7 +2512,7 @@ mod tests {
             let column = UnionArray::try_new(legs, selected.into(), Some(vec![0i32, 0].into()), children).unwrap();
             let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), Field::new("v", column.data_type().clone(), false)]));
             let batch = RecordBatch::try_new(schema, vec![Arc::new(arrow_array::Int64Array::from(vec![1, 2])), Arc::new(column)]).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             let arrow = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             drop(batch);
             let (_, column) = document_column(arrow.array(), "v").unwrap();
@@ -2560,7 +2558,7 @@ mod tests {
             let item = Arc::new(Field::new("$data$", items.data_type().clone(), nullable));
             let list = ListArray::try_new(item, OffsetBuffer::new(vec![0i32, 3].into()), Arc::new(items), None).unwrap();
             let schema = Arc::new(Schema::new(vec![Field::new("v", list.data_type().clone(), false)]));
-            let batch = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(list)]).unwrap(), &memory).unwrap();
+            let batch = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![Arc::new(list)]).unwrap(), &memory).unwrap();
             let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             drop(batch);
 
@@ -2587,7 +2585,7 @@ mod tests {
         let batch = RecordBatch::try_new(schema, vec![Arc::new(arrow_array::Int64Array::from(vec![1, 2])), Arc::new(array)]).unwrap();
         let encode = |limit: usize| -> Result<Vec<u8>> {
             let memory = MemoryBudget::new(limit);
-            let owned = OwnedBatch::new(batch.clone(), &memory)?;
+            let owned = FundedBatch::admit_raw(batch.clone(), &memory)?;
             let documents = ArrowDocuments::from_batch(&owned, &memory)?.expect("a binary union is an Arrow document");
             let (_, column) = document_column(documents.array(), "v").unwrap();
             assert_eq!(column.data_type(), &DataType::Binary, "duplicate tags of one layout always normalize to that layout");
@@ -2614,12 +2612,12 @@ mod tests {
         let legs = UnionFields::try_new([3, 8], children.iter().zip(["a", "b"]).map(|(child, name)| Field::new(name, child.data_type().clone(), false))).unwrap();
         let array = UnionArray::try_new(legs, vec![3i8, 8].into(), Some(vec![0i32, 0].into()), Vec::from(children)).unwrap();
         let schema = Arc::new(Schema::new(vec![Field::new("v", array.data_type().clone(), false)]));
-        let batch = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(array)]).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![Arc::new(array)]).unwrap(), &memory).unwrap();
 
         let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
 
         let (field, array) = document_column(documents.array(), "v").unwrap();
-        assert!(Arc::ptr_eq(array, batch.batch().column(0)));
+        assert!(Arc::ptr_eq(array, batch.as_record_batch().column(0)));
         assert_eq!(read_value(field, array.as_ref(), 0).unwrap(), a);
         assert_eq!(read_value(field, array.as_ref(), 1).unwrap(), b);
     }
@@ -2637,13 +2635,12 @@ mod tests {
                 build_array(&ty, std::slice::from_ref(value)).unwrap(),
             ];
             let batch = RecordBatch::try_new(schema, columns).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap()
         };
         let first_docs = put(1, &first);
         let second_docs = put(2, &second);
-        let mut builder = BatchBuilder::new(4096, &memory).unwrap();
-        assert!(arrow_document_struct(&[first_docs.array(), second_docs.array()], 2, &mut builder).unwrap().is_some());
+        assert!(arrow_document_struct(&[first_docs.array(), second_docs.array()], 2, &memory).unwrap().is_some());
         let operations = [first_docs, second_docs].into_iter().map(|documents| TxOp::PutArrowDocs {
             table: TableRef::new("public", "docs"), documents,
         }).collect();
@@ -2671,9 +2668,8 @@ mod tests {
         };
         let (first, second) = (page(5), page(7));
         let memory = MemoryBudget::new(1 << 18);
-        let mut builder = BatchBuilder::new(4096, &memory).unwrap();
 
-        let result = arrow_document_struct(&[&first, &second], 2, &mut builder).unwrap().unwrap();
+        let result = arrow_document_struct(&[&first, &second], 2, &memory).unwrap().unwrap();
 
         let docs = result.as_struct();
         let (field, array) = document_column(docs, "items").unwrap();
@@ -2704,9 +2700,8 @@ mod tests {
         };
         let (first, second) = (page(Arc::new(left), true), page(right, false));
         let memory = MemoryBudget::new(2 << 20);
-        let mut builder = BatchBuilder::new(4096, &memory).unwrap();
 
-        let result = arrow_document_struct(&[&first, &second], first.len() + second.len(), &mut builder).unwrap().unwrap();
+        let result = arrow_document_struct(&[&first, &second], first.len() + second.len(), &memory).unwrap().unwrap();
 
         let docs = result.as_struct();
         let (field, array) = document_column(docs, "items").unwrap();
@@ -2734,7 +2729,7 @@ mod tests {
         ]).unwrap();
         let schema = Arc::new(Schema::new(vec![Field::new("v", array.data_type().clone(), false)]));
         let memory = MemoryBudget::new(1 << 18);
-        let batch = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(array)]).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![Arc::new(array)]).unwrap(), &memory).unwrap();
 
         let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
 
@@ -2756,8 +2751,8 @@ mod tests {
             RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![arrow_array::make_array(array)]).unwrap()
         };
         let memory = budget();
-        let visible = OwnedBatch::new(batch(None), &memory).unwrap();
-        let masked = OwnedBatch::new(batch(Some(NullBuffer::from(vec![false]))), &memory).unwrap();
+        let visible = FundedBatch::admit_raw(batch(None), &memory).unwrap();
+        let masked = FundedBatch::admit_raw(batch(Some(NullBuffer::from(vec![false]))), &memory).unwrap();
 
         let error = ArrowDocuments::from_batch(&visible, &memory).unwrap_err();
         assert_eq!(error.code, "xtdb/zero-leg-read");
@@ -2796,7 +2791,7 @@ mod tests {
                 build_array(&logical, &[list]).unwrap(),
             ];
             let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
-            let batch = OwnedBatch::new(batch, &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
             let documents = ArrowDocuments::from_batch(&batch, &memory).unwrap().unwrap();
             TxOp::PutArrowDocs { table: TableRef::new("public", "docs"), documents }
         };
@@ -3236,7 +3231,7 @@ mod tests {
         }, &memory).unwrap();
 
         let batch = source.operation_batch(SourcePurpose::Receipt).unwrap();
-        let ops = rtdb_format::ipc::funded::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap();
+        let ops = rtdb_format::ipc::funded::encode(batch.schema(), [batch.as_record_batch()], &memory).unwrap();
         let metadata = UserMetadata::new(Value::Struct(business_metadata), &memory).unwrap();
         let metadata = encode_metadata(&metadata, &memory).unwrap();
         let mut expected = Sha256::new();
@@ -3307,7 +3302,7 @@ mod tests {
             })], SubmitOptions::default(), &memory).unwrap();
             let receipt_ipc = |source: &SourceTransaction| {
                 let batch = source.operation_batch(SourcePurpose::Receipt).unwrap();
-                rtdb_format::ipc::funded::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap()
+                rtdb_format::ipc::funded::encode(batch.schema(), [batch.as_record_batch()], &memory).unwrap()
             };
             assert_eq!(receipt_ipc(&actual).as_slice(), receipt_ipc(&expected).as_slice());
             assert_eq!(actual.body_digest().unwrap(), expected.body_digest().unwrap());
@@ -3349,10 +3344,9 @@ mod tests {
         let documents = ArrowDocuments::from_source(&array, layout, array.get_array_memory_size(), &memory).unwrap().unwrap();
         let legacy = documents.to_rows(false, &memory).unwrap();
         let row = SourceDocuments::Rows(&legacy);
-        let mut builder = BatchBuilder::new(4096, &memory).unwrap();
-        assert!(mixed_document_struct(&[SourceDocuments::Arrow(&documents), SourceDocuments::Rows(&legacy)], 2, &mut builder).unwrap().is_none());
-        let actual = document_leg(vec![SourceDocuments::Arrow(&documents), row], &mut builder, &memory, false).unwrap();
-        let expected = document_leg(vec![SourceDocuments::Rows(&legacy), SourceDocuments::Rows(&legacy)], &mut builder, &memory, false).unwrap();
+        assert!(mixed_document_struct(&[SourceDocuments::Arrow(&documents), SourceDocuments::Rows(&legacy)], 2, &memory).unwrap().is_none());
+        let actual = document_leg(vec![SourceDocuments::Arrow(&documents), row], &memory, false).unwrap();
+        let expected = document_leg(vec![SourceDocuments::Rows(&legacy), SourceDocuments::Rows(&legacy)], &memory, false).unwrap();
         let ipc = |array: ArrayRef| {
             let field = Field::new("docs", array.data_type().clone(), false);
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![array]).unwrap();
@@ -3435,13 +3429,13 @@ mod tests {
         let fields = UnionFields::try_new([0], [Field::new("sql", body.data_type().clone(), false)]).unwrap();
         let operations = Arc::new(UnionArray::try_new(fields, vec![0_i8; 5].into(), Some(vec![0_i32, 1, 2, 3, 4].into()), vec![body]).unwrap());
         let schema = Arc::new(Schema::new(vec![Field::new("tx-ops", operations.data_type().clone(), false)]));
-        let pages = OwnedBatch::new(RecordBatch::try_new(schema, vec![operations]).unwrap(), &source_memory).unwrap();
+        let pages = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![operations]).unwrap(), &source_memory).unwrap();
         let mut charge = memory.reserve(0).unwrap();
         let mut reader = SourceOperationReader { memory: &memory, parsed_fields: Arc::get_mut(&mut charge).unwrap(), layouts: BTreeMap::new() };
-        let union = pages.batch().column(0).as_union();
-        let replayed = [0, 1, 2, 4].into_iter().map(|row| reader.operation(union, row, pages.reservation().bytes())).collect::<Result<Vec<_>>>().unwrap();
+        let union = pages.as_record_batch().column(0).as_union();
+        let replayed = [0, 1, 2, 4].into_iter().map(|row| reader.operation(union, row, pages.retained_bytes())).collect::<Result<Vec<_>>>().unwrap();
         let expected_error = decode_arguments(Buffer::from_vec(b"x".to_vec()), &memory).unwrap_err();
-        let replay_error = reader.operation(union, 3, pages.reservation().bytes()).unwrap_err();
+        let replay_error = reader.operation(union, 3, pages.retained_bytes()).unwrap_err();
         assert_eq!((replay_error.code, replay_error.message), (expected_error.code, expected_error.message));
         drop(pages);
         assert!(source_memory.used_bytes() > 0);
@@ -3486,7 +3480,7 @@ mod tests {
             let fields = UnionFields::try_new([0], [Field::new("sql", body.data_type().clone(), false)]).unwrap();
             let operations = UnionArray::try_new(fields, vec![0].into(), Some(vec![0].into()), vec![Arc::new(body)]).unwrap();
             let page = RecordBatch::try_from_iter([("tx-ops", Arc::new(operations) as ArrayRef)]).unwrap();
-            let page = OwnedBatch::new(page, &memory).unwrap();
+            let page = FundedBatch::admit_raw(page, &memory).unwrap();
             let mut parsed = memory.reserve(0).unwrap();
 
             let operations = decode_operation_pages(&[page], &memory, Arc::get_mut(&mut parsed).unwrap()).unwrap();

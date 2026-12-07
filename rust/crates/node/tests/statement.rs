@@ -28,15 +28,15 @@ fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<Qu
 async fn prepared_parameter_projection_keeps_the_bound_arrow_buffers() {
     use arrow_array::{Int64Array, RecordBatch, StringArray, cast::AsArray, types::Int64Type};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
     let schema = Arc::new(Schema::new(vec![Field::new("client-int", DataType::Int64, false), Field::new("client-text", DataType::Utf8, false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![42])), Arc::new(StringArray::from(vec!["bound"]))]).unwrap();
-    let bound = OwnedBatch::new(batch, &memory).unwrap();
+    let bound = FundedBatch::admit_raw(batch, &memory).unwrap();
     let types = [LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8)];
-    let pointer = bound.batch().column(0).as_primitive::<Int64Type>().values().as_ptr();
+    let pointer = bound.as_record_batch().column(0).as_primitive::<Int64Type>().values().as_ptr();
     let query = PreparedSql::prepare("SELECT $2 AS label, $1 AS n", &context, PrepareOptions::default()).unwrap();
     let advertised = query.result_schema(&context, &types).unwrap();
 
@@ -60,7 +60,7 @@ async fn prepared_parameter_projection_keeps_the_bound_arrow_buffers() {
 async fn prepared_query_reads_an_arrow_parameter_only_when_reached() {
     use arrow_array::{Int64Array, RecordBatch, StringArray, cast::AsArray, types::Int64Type};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(1 << 20);
     let source = MemoryBudget::new(1 << 24);
@@ -68,7 +68,7 @@ async fn prepared_query_reads_an_arrow_parameter_only_when_reached() {
     let schema = Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, false), Field::new("text", DataType::Utf8, false)]));
     let text = "x".repeat(1 << 21);
     let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![3])), Arc::new(StringArray::from(vec![text]))]).unwrap();
-    let bound = OwnedBatch::new(batch, &source).unwrap();
+    let bound = FundedBatch::admit_raw(batch, &source).unwrap();
     let types = [LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8)];
     let query = PreparedSql::prepare(
         "SELECT CASE WHEN v < 0 THEN CAST(CHAR_LENGTH($2) AS BIGINT) ELSE v + $1 END AS n FROM (VALUES (10), (20)) AS t(v)",
@@ -87,7 +87,7 @@ async fn prepared_query_reads_an_arrow_parameter_only_when_reached() {
 async fn vector_query_does_not_decode_an_unreached_case_arm() {
     use arrow_array::{RecordBatch, StringArray, cast::AsArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(1 << 24);
     let source = MemoryBudget::new(1 << 24);
@@ -98,7 +98,7 @@ async fn vector_query_does_not_decode_an_unreached_case_arm() {
     let text = "x".repeat(1 << 21);
     let array = |values: Vec<&str>| Arc::new(StringArray::from(values));
     let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array(vec!["small"]), array(vec![text.as_str()])]).unwrap();
-    let bound = OwnedBatch::new(batch, &source).unwrap();
+    let bound = FundedBatch::admit_raw(batch, &source).unwrap();
     let types = [LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(ScalarType::Utf8)];
     let query = PreparedSql::prepare(
         "SELECT CASE WHEN v < 0 THEN $2 ELSE $1 END AS label FROM docs",
@@ -113,7 +113,7 @@ async fn vector_query_does_not_decode_an_unreached_case_arm() {
     assert_eq!(source.used_bytes(), 0);
 
     let batch = RecordBatch::try_new(schema, vec![array(vec!["first", text.as_str()]), array(vec!["other", text.as_str()])]).unwrap();
-    let bound = OwnedBatch::new(batch, &source).unwrap();
+    let bound = FundedBatch::admit_raw(batch, &source).unwrap();
     let mut cursor = query.try_open_query_arrow(context, &bound, &types).await.unwrap().unwrap();
     drop(bound);
     assert!(source.used_bytes() < 1 << 16);
@@ -126,7 +126,7 @@ async fn prepared_parameter_projection_canonicalizes_masked_and_boolean_buffers(
     use arrow_array::{Array, BooleanArray, Int64Array, NullArray, RecordBatch, cast::AsArray, types::Int64Type};
     use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
@@ -138,7 +138,7 @@ async fn prepared_parameter_projection_canonicalizes_masked_and_boolean_buffers(
     let masked = Int64Array::new(ScalarBuffer::from(vec![99]), Some(NullBuffer::new_null(1)));
     let padded = BooleanArray::new(BooleanBuffer::new(Buffer::from(vec![0xff]), 0, 1), None);
     let batch = RecordBatch::try_new(schema, vec![Arc::new(masked), Arc::new(padded), Arc::new(NullArray::new(1))]).unwrap();
-    let bound = OwnedBatch::new(batch, &memory).unwrap();
+    let bound = FundedBatch::admit_raw(batch, &memory).unwrap();
     let types = [LogicalType::Scalar(ScalarType::I64).maybe(), LogicalType::Scalar(ScalarType::Bool), LogicalType::Null];
     let query = PreparedSql::prepare("SELECT $2 AS b, $1 AS n, $3 AS empty", &context, PrepareOptions::default()).unwrap();
     let mut projected = query.try_open_parameter_projection(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
@@ -159,14 +159,14 @@ async fn prepared_parameter_projection_canonicalizes_masked_and_boolean_buffers(
 async fn prepared_parameter_projection_selects_the_first_row_and_releases_the_batch() {
     use arrow_array::{RecordBatch, StringArray, cast::AsArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
     let schema = Arc::new(Schema::new(vec![Field::new("input", DataType::Utf8, false)]));
     let unused = "x".repeat(1 << 20);
     let batch = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec!["first", unused.as_str()]))]).unwrap();
-    let bound = OwnedBatch::new(batch, &memory).unwrap();
+    let bound = FundedBatch::admit_raw(batch, &memory).unwrap();
     let upload = Arc::downgrade(bound.reservation());
     let types = [LogicalType::Scalar(ScalarType::Utf8)];
     let query = PreparedSql::prepare("SELECT $1 AS label", &context, PrepareOptions::default()).unwrap();
@@ -183,7 +183,7 @@ async fn prepared_parameter_projection_selects_the_first_row_and_releases_the_ba
 async fn computed_parameter_projection_uses_arrow_arithmetic_and_preserves_nested_payloads() {
     use arrow_array::{Array, Int64Array, RecordBatch, cast::AsArray, types::Int64Type};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::{OwnedBatch, copy_array, to_field};
+    use rtdb_columnar::{FundedBatch, copy_array, to_field};
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
@@ -198,7 +198,7 @@ async fn computed_parameter_projection_uses_arrow_arithmetic_and_preserves_neste
             Arc::new(Int64Array::from(vec![3])),
             copy_array(&payload_type, std::slice::from_ref(&payload)).unwrap(),
         ]).unwrap();
-        OwnedBatch::new(batch, &memory).unwrap()
+        FundedBatch::admit_raw(batch, &memory).unwrap()
     };
     let query = PreparedSql::prepare("SELECT ($1 + $2) * $2 AS total, $3 AS payload", &context, PrepareOptions::default()).unwrap();
     let mut projected = query.try_open_parameter_projection(Arc::clone(&context), &bound(11), &types).await.unwrap().unwrap();
@@ -219,7 +219,7 @@ async fn computed_parameter_projection_uses_arrow_arithmetic_and_preserves_neste
 async fn prepared_vector_projection_reads_arrow_operands_for_division_comparison_and_text() {
     use arrow_array::{Int64Array, RecordBatch, StringArray, cast::AsArray, types::Int64Type};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
@@ -234,7 +234,7 @@ async fn prepared_vector_projection_reads_arrow_operands_for_division_comparison
             Arc::new(Int64Array::from(vec![divisor])),
             Arc::new(StringArray::from(vec!["Straße"])),
         ]).unwrap();
-        OwnedBatch::new(batch, &memory).unwrap()
+        FundedBatch::admit_raw(batch, &memory).unwrap()
     };
     let numeric = LogicalType::Scalar(ScalarType::I64);
     let types = [numeric.clone(), numeric, LogicalType::Scalar(ScalarType::Utf8)];
@@ -255,14 +255,14 @@ async fn prepared_vector_projection_reads_arrow_operands_for_division_comparison
 async fn prepared_vector_projection_propagates_memory_exhaustion_instead_of_declining() {
     use arrow_array::{Int64Array, RecordBatch};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let prepare_memory = MemoryBudget::new(1 << 20);
     let prepare_context = context(None, &prepare_memory);
     let query = PreparedSql::prepare("SELECT $1 + 1 AS next", &prepare_context, PrepareOptions::default()).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("a", DataType::Int64, false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![41]))]).unwrap();
-    let arguments = OwnedBatch::new(batch, &prepare_memory).unwrap();
+    let arguments = FundedBatch::admit_raw(batch, &prepare_memory).unwrap();
     let types = [LogicalType::Scalar(ScalarType::I64)];
 
     let exhausted = MemoryBudget::new(1);
@@ -277,7 +277,7 @@ async fn prepared_vector_projection_never_reads_a_masked_utf8_span() {
     use arrow_array::{RecordBatch, StringArray};
     use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer, ScalarBuffer};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(1 << 20);
     let context = context(None, &memory);
@@ -289,7 +289,7 @@ async fn prepared_vector_projection_never_reads_a_masked_utf8_span() {
             Some(NullBuffer::new_null(1)),
         ).unwrap();
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(strings)]).unwrap();
-        OwnedBatch::new(batch, &memory).unwrap()
+        FundedBatch::admit_raw(batch, &memory).unwrap()
     };
     let types = [LogicalType::Scalar(ScalarType::Utf8).maybe()];
     let query = PreparedSql::prepare("SELECT CHAR_LENGTH(UPPER($1)) AS size", &context, PrepareOptions::default()).unwrap();
@@ -309,7 +309,7 @@ async fn prepared_vector_projection_never_reads_a_masked_utf8_span() {
 async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates() {
     use arrow_array::{RecordBatch, TimestampMicrosecondArray};
     use arrow_schema::Schema;
-    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_columnar::{FundedBatch, to_field};
     use rtdb_value::logical::TimeUnit;
 
     let memory = MemoryBudget::new(1 << 24);
@@ -327,7 +327,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
         for (value, date) in [(Some(0), Value::DateDay(input_day)), (None, Value::Null)] {
             let input = TimestampMicrosecondArray::from(vec![value, Some(86_400_000_000)]).with_timezone("UTC");
             let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(input)]).unwrap();
-            let bound = OwnedBatch::new(batch, &memory).unwrap();
+            let bound = FundedBatch::admit_raw(batch, &memory).unwrap();
             let mut cursor = query.try_open_parameter_projection(Arc::clone(&reached), &bound, std::slice::from_ref(&ty)).await.unwrap().unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
             let batch = page.as_record_batch();
@@ -348,7 +348,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
 async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
     use arrow_array::{RecordBatch, TimestampMicrosecondArray};
     use arrow_schema::Schema;
-    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_columnar::{FundedBatch, to_field};
     use rtdb_value::logical::TimeUnit;
 
     let memory = MemoryBudget::new(1 << 24);
@@ -365,7 +365,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
     let bind = |first, second| {
         let timestamps = TimestampMicrosecondArray::from(vec![first, second]).with_timezone(timezone);
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(timestamps)]).unwrap();
-        OwnedBatch::new(batch, &memory).unwrap()
+        FundedBatch::admit_raw(batch, &memory).unwrap()
     };
 
     let at = 1_730_611_800_000_000;
@@ -392,7 +392,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
 async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
     use arrow_array::{RecordBatch, cast::AsArray};
     use arrow_schema::Schema;
-    use rtdb_columnar::{OwnedBatch, copy_array, to_field};
+    use rtdb_columnar::{FundedBatch, copy_array, to_field};
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
@@ -401,7 +401,7 @@ async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
     let ty = first.logical_type();
     let schema = Arc::new(Schema::new(vec![to_field("input", &ty).unwrap()]));
     let batch = RecordBatch::try_new(schema, vec![copy_array(&ty, &[first.clone(), second]).unwrap()]).unwrap();
-    let bound = OwnedBatch::new(batch, &memory).unwrap();
+    let bound = FundedBatch::admit_raw(batch, &memory).unwrap();
     let upload = Arc::downgrade(bound.reservation());
     let query = PreparedSql::prepare("SELECT $1 AS fixed", &context, PrepareOptions::default()).unwrap();
     let mut cursor = query.try_open_parameter_projection(context, &bound, &[ty]).await.unwrap().unwrap();
@@ -1434,7 +1434,7 @@ async fn an_inner_join_whose_left_input_exceeds_the_build_limit_builds_its_right
 async fn declared_preparation_casts_a_bound_fixed_float_list_column() {
     use arrow_array::{Array, FixedSizeListArray, Float32Array, RecordBatch, cast::AsArray, types::Float64Type};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let memory = MemoryBudget::new(16 << 20);
     let context = context(None, &memory);
@@ -1443,7 +1443,7 @@ async fn declared_preparation_casts_a_bound_fixed_float_list_column() {
     let field = Field::new("vector", vector.data_type().clone(), false);
     let ty = rtdb_columnar::from_field(&field).unwrap();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(vector)]).unwrap();
-    let batch = OwnedBatch::new(batch, &memory).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
     let options = PrepareOptions {
         parameter_types: BTreeMap::from([(0, LogicalType::list(LogicalType::Scalar(ScalarType::F64)))]),
         ..Default::default()

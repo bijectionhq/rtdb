@@ -185,14 +185,14 @@ async fn prepared_projection_reuses_compatible_first_cells_and_funds_each_copy()
         Arc::new(Int32Array::from(vec![7, 33])),
         Arc::new(Int64Array::try_new(vec![91, 42].into(), Some(NullBuffer::from(vec![false, true]))).unwrap()),
     ]).unwrap();
-    let arguments = OwnedBatch::new(batch, &context.memory)?;
-    let argument_charge = Arc::downgrade(arguments.reservation());
+    let arguments = FundedBatch::admit_raw(batch, &context.memory)?;
+    let argument_charge = Arc::downgrade(&arguments.columns()[2].owners()[0]);
     let narrow_buffer = |array: &ArrayRef| array.as_any().downcast_ref::<Int32Array>().unwrap().values().as_ptr();
-    let source = narrow_buffer(arguments.batch().column(2));
+    let source = narrow_buffer(arguments.as_record_batch().column(2));
 
     let mut cursor = prepared.execute_parameter_projection(Arc::clone(&context), &arguments, &types, None).await?.unwrap();
     let page = cursor.next_batch().await?.unwrap();
-    let row_charge = Arc::downgrade(page.reservation());
+    let row_charge = Arc::downgrade(page.schema_reservation().unwrap());
     let batch = page.as_record_batch();
     assert!(page.owns_schema());
     assert_eq!(batch.num_rows(), 1);
@@ -227,7 +227,7 @@ async fn prepared_projection_reuses_compatible_first_cells_and_funds_each_copy()
 #[tokio::test]
 async fn prepared_projection_detaches_a_tiny_view_of_an_oversized_argument() -> Result<()> {
     use arrow_array::{ArrayRef, RecordBatch, StringArray};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
 
     let ty = scalar(ScalarType::Utf8);
     let schema = Schema::new(vec![field(0, "v", ty.clone())])?;
@@ -238,8 +238,8 @@ async fn prepared_projection_detaches_a_tiny_view_of_an_oversized_argument() -> 
     let context = query_context(Default::default());
     let large = "x".repeat(64 * 1024);
     let batch = RecordBatch::try_from_iter([("input", Arc::new(StringArray::from(vec!["first", large.as_str()])) as ArrayRef)]).unwrap();
-    let arguments = OwnedBatch::new(batch, &context.memory)?.slice(0, 1)?;
-    let source = Arc::downgrade(arguments.reservation());
+    let arguments = FundedBatch::admit_raw(batch, &context.memory)?.slice(0, 1)?;
+    let source = Arc::downgrade(&arguments.columns()[0].owners()[0]);
     let mut cursor = prepared.execute_parameter_projection(context, &arguments, &[ty], None).await?.unwrap();
     let output = cursor.next_batch().await?.unwrap();
     let array = Arc::clone(output.as_record_batch().column(0));
@@ -263,12 +263,12 @@ async fn directly_projected_arrow_parameters_emit_an_operator_peak() {
         rows: vec![vec![Expr::Parameter { index: 0, data_type: ty.clone() }]],
     }).unwrap());
     let batch = RecordBatch::try_from_iter([("v", Arc::new(Int64Array::from(vec![7])) as arrow_array::ArrayRef)]).unwrap();
-    let arguments = rtdb_columnar::OwnedBatch::new(batch, &context.memory).unwrap();
+    let arguments = rtdb_columnar::FundedBatch::admit_raw(batch, &context.memory).unwrap();
     let prepared = PreparedQuery::new(plan).unwrap();
     let mut cursor = prepared.execute_parameter_projection(context, &arguments, &[ty], Some("SELECT ? AS v")).await.unwrap().unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(page.as_record_batch().num_rows(), 1);
-    assert!(Arc::ptr_eq(page.as_record_batch().column(0), arguments.batch().column(0)));
+    assert!(Arc::ptr_eq(page.as_record_batch().column(0), arguments.as_record_batch().column(0)));
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);
     tracer.close();

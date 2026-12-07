@@ -7,7 +7,7 @@ use arrow_flight::FlightData;
 use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_columnar::{FundedBatch, FundedColumn, OwnedBatch};
+use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::normalize_stream_slices;
 use rtdb_columnar::arguments::{ParameterTypes, validate_argument_columns};
@@ -157,19 +157,12 @@ pub struct Decoder {
 impl Decoder {
     pub fn new(memory: Arc<MemoryBudget>) -> Self { Self { schema: None, dictionaries: HashMap::new(), memory } }
 
-    pub fn empty_batch(&self) -> Result<Option<OwnedBatch>, Status> {
+    pub fn empty_batch(&self) -> Result<Option<FundedBatch>, Status> {
         let Some(schema) = self.schema.as_ref().filter(|schema| !schema.schema.fields().is_empty()) else { return Ok(None); };
-        let funded = FundedBatch::empty(Arc::clone(&schema.schema));
-        Ok(Some(
-            OwnedBatch::with_funded_columns(
-                funded.as_record_batch().clone(),
-                Arc::new(self.memory.empty_reservation()),
-            )
-            .with_schema_reservation(Arc::clone(&schema.reservation)),
-        ))
+        Ok(Some(FundedBatch::empty(Arc::clone(&schema.schema)).with_schema_reservation(Arc::clone(&schema.reservation))))
     }
 
-    pub fn decode(&mut self, data: FlightData) -> Result<Option<OwnedBatch>, Status> {
+    pub fn decode(&mut self, data: FlightData) -> Result<Option<FundedBatch>, Status> {
         if data.data_header.is_empty() { return Ok(None); }
         let message = arrow_ipc::root_as_message(&data.data_header).map_err(arrow)?;
         let schema = self.schema.as_ref().map(|schema| schema.schema.as_ref());
@@ -258,13 +251,7 @@ impl Decoder {
                 )
                 .map_err(status)?;
                 drop(codec_workspace);
-                Ok(Some(
-                    OwnedBatch::with_funded_columns(
-                        funded.as_record_batch().clone(),
-                        Arc::new(self.memory.empty_reservation()),
-                    )
-                    .with_schema_reservation(Arc::clone(&schema.reservation)),
-                ))
+                Ok(Some(funded.with_schema_reservation(Arc::clone(&schema.reservation))))
             }
             _ => Err(invalid("Unexpected Arrow Flight payload")),
         }
@@ -452,7 +439,7 @@ pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<
     let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), IpcWriteOptions::default()).map_err(status)?;
     Ok(Some(retain(output, charge)))
 }
-pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch, Status> {
+pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
     let stream = rtdb_format::ipc::OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)
         .map_err(status)?;
     let schema = stream.schema();
@@ -460,20 +447,30 @@ pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Owne
         return Ok(page);
     }
     let charge = memory.reserve(schema_bound(&schema)?).map_err(status)?;
-    OwnedBatch::with_reservation(RecordBatch::new_empty(schema), charge).map_err(status)
+    Ok(FundedBatch::empty(schema).with_schema_reservation(charge))
 }
 
 pub struct BoundParameters {
-    batch: OwnedBatch,
+    batch: FundedBatch,
     _schema: Option<Arc<MemoryReservation>>,
     query_types: OnceCell<ParameterTypes>,
 }
 
 impl BoundParameters {
-    pub fn new(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>, Status> {
-        let schema = memory.reserve(schema_bound(batch.batch().schema_ref())?).map_err(status)?;
-        let (batch, schema) = match rtdb_format::ipc::adapt_stream_batch(batch.batch()).map_err(status)? {
-            Some(adapted) => (batch.with_retained_buffers(adapted), Some(schema)),
+    pub fn new(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>, Status> {
+        let schema = memory.reserve(schema_bound(batch.as_record_batch().schema_ref())?).map_err(status)?;
+        let (batch, schema) = match rtdb_format::ipc::adapt_stream_batch(batch.as_record_batch()).map_err(status)? {
+            Some(adapted) => {
+                // The adapted arrays reinterpret the decoded buffers, so each keeps its source column's owners.
+                let columns = batch.columns().iter().zip(adapted.columns())
+                    .map(|(column, array)| column.with_same_owners(Arc::clone(array))).collect();
+                let funded = FundedBatch::from_columns(adapted.schema(), columns, adapted.num_rows()).map_err(status)?;
+                let funded = match batch.schema_reservation() {
+                    Some(reservation) => funded.with_schema_reservation(Arc::clone(reservation)),
+                    None => funded,
+                };
+                (funded, Some(schema))
+            }
             None if batch.owns_schema() => (batch, None),
             None => (batch, Some(schema)),
         };
@@ -485,15 +482,15 @@ impl BoundParameters {
         let bound = schema_bound(schema)?;
         let scratch = memory.reserve(mul(bound, 2)?).map_err(status)?;
         let batch = RecordBatch::new_empty(Arc::clone(schema));
-        let batch = OwnedBatch::new(batch, memory).map_err(status)?;
+        let batch = FundedBatch::admit_raw(batch, memory).map_err(status)?;
         let bound = Self::new(batch, memory)?;
         drop(scratch);
         Ok(bound)
     }
 
-    pub fn batch(&self) -> &RecordBatch { self.batch.batch() }
+    pub fn batch(&self) -> &RecordBatch { self.batch.as_record_batch() }
 
-    pub fn owned_batch(&self) -> &OwnedBatch { &self.batch }
+    pub fn funded_batch(&self) -> &FundedBatch { &self.batch }
 
     pub async fn query_types(&self, memory: &Arc<MemoryBudget>) -> Result<&[LogicalType], Status> {
         let types = self.query_types.get_or_try_init(|| async {
@@ -519,7 +516,7 @@ impl BoundParameters {
     pub fn admit_arguments<T>(
         &self,
         memory: &Arc<MemoryBudget>,
-        bind: impl FnOnce(OwnedBatch, &Arc<MemoryBudget>) -> rtdb_value::error::Result<T>,
+        bind: impl FnOnce(FundedBatch, &Arc<MemoryBudget>) -> rtdb_value::error::Result<T>,
         types: impl FnOnce(&T) -> &[LogicalType],
     ) -> Result<T, Status> {
         admit_arguments(&self.batch, memory, bind, types)
@@ -545,12 +542,12 @@ fn parameter_header<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<
 }
 
 fn admit_arguments<T>(
-    batch: &OwnedBatch,
+    batch: &FundedBatch,
     memory: &Arc<MemoryBudget>,
-    bind: impl FnOnce(OwnedBatch, &Arc<MemoryBudget>) -> rtdb_value::error::Result<T>,
+    bind: impl FnOnce(FundedBatch, &Arc<MemoryBudget>) -> rtdb_value::error::Result<T>,
     types: impl FnOnce(&T) -> &[LogicalType],
 ) -> Result<T, Status> {
-    let record = batch.batch();
+    let record = batch.as_record_batch();
     let _check = memory.reserve(schema_bound(record.schema_ref())?).map_err(status)?;
     let arguments = bind(batch.clone(), memory).map_err(status)?;
     validate_argument_columns(record, types(&arguments), memory).map_err(status)?;
@@ -566,7 +563,7 @@ mod tests {
     use rtdb_tx::SqlArguments;
     use arrow_schema::Field;
 
-    fn arguments(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
+    fn arguments(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
         admit_arguments(batch, memory, SqlArguments::from_arrow, SqlArguments::types)
     }
 
@@ -601,7 +598,7 @@ mod tests {
                 assert_eq!(header.header_as_dictionary_batch().unwrap().id(), id);
                 assert!(decoder.decode(data).unwrap().is_none());
             }
-            assert_eq!(decoder.decode(frames.next().unwrap()).unwrap().unwrap().batch(), batch);
+            assert_eq!(decoder.decode(frames.next().unwrap()).unwrap().unwrap().as_record_batch(), batch);
             assert!(frames.next().is_none());
         }
         drop(decoder);
@@ -642,7 +639,7 @@ mod tests {
         let decoded = decoder.decode(record).unwrap().unwrap();
         drop(decoder);
 
-        let retained = decoded.batch().column(0).clone();
+        let retained = decoded.as_record_batch().column(0).clone();
         drop(decoded);
         let array = retained.as_dictionary::<Int32Type>();
         assert!(record_body.contains(&array.keys().values().as_ptr().cast()));
@@ -696,8 +693,8 @@ mod tests {
             let frame = with_unknown_null_count(record.into());
             let record_body = frame.data_body.as_ptr_range();
             let decoded = decoder.decode(frame).unwrap().unwrap();
-            assert_eq!(decoded.batch(), &batch);
-            let array = decoded.batch().column(0).to_data();
+            assert_eq!(decoded.as_record_batch(), &batch);
+            let array = decoded.as_record_batch().column(0).to_data();
             assert!(record_body.contains(&array.buffers()[0].as_ptr()));
             if let Some(body) = dictionary_body {
                 assert!(body.contains(&array.child_data()[0].buffers()[1].as_ptr()));
@@ -714,9 +711,9 @@ mod tests {
             Field::new("t", DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())), true)]));
         let columns: Vec<ArrayRef> = vec![Arc::new(Int64Array::from(vec![Some(1), None])), Arc::new(arrow_array::StringArray::from(vec!["a", "b"])),
             Arc::new(arrow_array::TimestampMicrosecondArray::from(vec![None, Some(5)]).with_timezone("UTC"))];
-        let batch = OwnedBatch::new(RecordBatch::try_new(Arc::clone(&schema), columns).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::clone(&schema), columns).unwrap(), &memory).unwrap();
         let arguments = arguments(&batch, &memory).unwrap();
-        let expected: Vec<Vec<Value>> = (0..2).map(|row| (0..3).map(|column| read_value(schema.field(column), batch.batch().column(column).as_ref(), row).unwrap()).collect()).collect();
+        let expected: Vec<Vec<Value>> = (0..2).map(|row| (0..3).map(|column| read_value(schema.field(column), batch.as_record_batch().column(column).as_ref(), row).unwrap()).collect()).collect();
         assert_eq!(arguments.rows().map(|row| row.unwrap().to_vec()).collect::<Vec<_>>(), expected);
     }
     #[test]
@@ -745,7 +742,7 @@ mod tests {
         let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(Int64Array::from(vec![Some(42), None]))]).unwrap();
         let mut encoder = Encoder::new(&schema, &memory).unwrap(); let data = encoder.batch(&batch, &memory).unwrap(); drop(batch); drop(encoder); assert!(memory.used_bytes() > 0);
         let mut decoder = Decoder::new(memory.clone()); decoder.decode(schema_data(&schema, &memory).unwrap()).unwrap(); let batch = decoder.decode(data.into_iter().next().unwrap()).unwrap().unwrap();
-        let cloned = batch.batch().column(0).clone(); drop(batch); drop(decoder); assert!(memory.used_bytes() > 0); assert_eq!(cloned.as_any().downcast_ref::<Int64Array>().unwrap().value(0), 42);
+        let cloned = batch.as_record_batch().column(0).clone(); drop(batch); drop(decoder); assert!(memory.used_bytes() > 0); assert_eq!(cloned.as_any().downcast_ref::<Int64Array>().unwrap().value(0), 42);
         drop(cloned); assert_eq!(memory.used_bytes(), 0);
     }
     #[test]
@@ -782,7 +779,7 @@ mod tests {
         let bound = schema_bound(&schema).unwrap();
 
         let batch_memory = MemoryBudget::new(1 << 24);
-        let owned = OwnedBatch::new(batch.clone(), &batch_memory).unwrap();
+        let owned = FundedBatch::admit_raw(batch.clone(), &batch_memory).unwrap();
         let short = MemoryBudget::new(bound - 1);
         for error in [
             ParameterTypes::from_batch(&batch, &short).map_err(status).err().unwrap(),
@@ -806,8 +803,8 @@ mod tests {
         let bytes = parameter_ipc(&batch, &encoded).unwrap().unwrap();
         let decoded = MemoryBudget::new(1 << 24);
         let round_trip = parameter_batch(&bytes, &decoded).unwrap();
-        let decoded_bound = schema_bound(round_trip.batch().schema_ref()).unwrap();
-        let types = ParameterTypes::from_batch(round_trip.batch(), &decoded).unwrap();
+        let decoded_bound = schema_bound(round_trip.as_record_batch().schema_ref()).unwrap();
+        let types = ParameterTypes::from_batch(round_trip.as_record_batch(), &decoded).unwrap();
         drop(round_trip);
         drop(bytes);
         assert_eq!(encoded.used_bytes(), 0);
@@ -834,7 +831,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let schema = Arc::new(Schema::new(vec![Field::new("client-name", DataType::Int64, true)]));
         let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![None, Some(17)]))]).unwrap();
-        let bound = BoundParameters::new(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let bound = BoundParameters::new(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let restore = bound.admit_arguments(&memory, SqlArguments::from_arrow, SqlArguments::types).unwrap();
         drop(bound);
         let obstruction = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
@@ -872,7 +869,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let schema = Arc::new(Schema::new(vec![Field::new("arg", DataType::Int64, true)]));
         let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![None, Some(17)]))]).unwrap();
-        let bound = BoundParameters::new(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let bound = BoundParameters::new(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
 
         let obstruction = memory.reserve(memory.available_bytes()).unwrap();
         assert!(bound.query_types(&memory).await.is_err());
@@ -905,7 +902,7 @@ mod tests {
         let decoded = parameter_batch(&bytes, &memory).unwrap();
         let decode_peak = memory.peak_bytes();
 
-        let column = Arc::clone(decoded.batch().column(0));
+        let column = Arc::clone(decoded.as_record_batch().column(0));
         let values = column.as_any().downcast_ref::<Int64Array>().unwrap().values();
         assert!(values.as_ptr().cast::<u8>() >= input.start);
         assert!(values.as_ptr_range().end.cast::<u8>() <= input.end);
@@ -941,7 +938,7 @@ mod tests {
 
         let decoded = parameter_batch(&bytes.into(), &memory).unwrap();
 
-        assert_eq!(decoded.batch(), &batch);
+        assert_eq!(decoded.as_record_batch(), &batch);
     }
 
     #[test]
@@ -961,7 +958,7 @@ mod tests {
         let decoded = decoder.decode(data).unwrap().unwrap();
 
         assert!(decoded.reservation().bytes() < body * 3);
-        assert_eq!(decoded.batch(), &batch);
+        assert_eq!(decoded.as_record_batch(), &batch);
     }
 
     #[test]
@@ -978,7 +975,7 @@ mod tests {
 
         let decoded = decoder.decode(data).unwrap().unwrap();
 
-        assert_eq!(decoded.batch(), &batch);
+        assert_eq!(decoded.as_record_batch(), &batch);
     }
 
     #[test]
@@ -998,14 +995,14 @@ mod tests {
         let mut frames = encoder.batch(&batch, &encoding).unwrap().into_iter();
         assert!(decoder.decode(frames.next().unwrap()).unwrap().is_none());
         let decoded = decoder.decode(frames.next().unwrap()).unwrap().unwrap();
-        assert_eq!(decoded.batch(), &batch);
+        assert_eq!(decoded.as_record_batch(), &batch);
         assert!(frames.next().is_none());
         drop(decoded);
         drop(decoder);
         assert_eq!(memory.used_bytes(), 0);
 
         let ticket = parameter_ipc(&batch, &encoding).unwrap().unwrap();
-        assert_eq!(parameter_batch(&ticket, &memory).unwrap().batch(), &batch);
+        assert_eq!(parameter_batch(&ticket, &memory).unwrap().as_record_batch(), &batch);
         assert_eq!(memory.used_bytes(), 0);
     }
 
@@ -1027,13 +1024,13 @@ mod tests {
 
         let mut frames = encoder.batch(&batch, &encoding).unwrap().into_iter();
         assert!(decoder.decode(frames.next().unwrap()).unwrap().is_none());
-        assert_eq!(decoder.decode(frames.next().unwrap()).unwrap().unwrap().batch(), &batch);
+        assert_eq!(decoder.decode(frames.next().unwrap()).unwrap().unwrap().as_record_batch(), &batch);
         assert!(frames.next().is_none());
         drop(decoder);
         assert_eq!(memory.used_bytes(), 0);
 
         let ticket = parameter_ipc(&batch, &encoding).unwrap().unwrap();
-        assert_eq!(parameter_batch(&ticket, &memory).unwrap().batch(), &batch);
+        assert_eq!(parameter_batch(&ticket, &memory).unwrap().as_record_batch(), &batch);
         assert_eq!(memory.used_bytes(), 0);
     }
 
@@ -1059,12 +1056,12 @@ mod tests {
 
             let decoded = decoder.decode(data).unwrap().unwrap();
 
-            assert_eq!(decoded.batch(), batch);
-            assert_eq!(decoded.batch().num_rows(), rows);
+            assert_eq!(decoded.as_record_batch(), batch);
+            assert_eq!(decoded.as_record_batch().num_rows(), rows);
         }
         let bytes = parameter_ipc(&nulls, &encoding).unwrap().unwrap();
         let memory = MemoryBudget::new(64 << 10);
-        assert_eq!(parameter_batch(&bytes, &memory).unwrap().batch(), &nulls);
+        assert_eq!(parameter_batch(&bytes, &memory).unwrap().as_record_batch(), &nulls);
     }
 
     #[test]
@@ -1087,12 +1084,12 @@ mod tests {
         decoder.decode(schema_data(batch.schema_ref(), &encoding).unwrap()).unwrap();
         let data = encoder.batch(&batch, &encoding).unwrap().pop().unwrap();
 
-        assert_eq!(decoder.decode(data).unwrap().unwrap().batch(), &batch);
+        assert_eq!(decoder.decode(data).unwrap().unwrap().as_record_batch(), &batch);
         drop(decoder);
         assert_eq!(memory.used_bytes(), 0);
 
         let ticket = parameter_ipc(&batch, &encoding).unwrap().unwrap();
-        assert_eq!(parameter_batch(&ticket, &memory).unwrap().batch(), &batch);
+        assert_eq!(parameter_batch(&ticket, &memory).unwrap().as_record_batch(), &batch);
         assert_eq!(memory.used_bytes(), 0);
     }
 
@@ -1152,7 +1149,7 @@ mod tests {
         let memory = MemoryBudget::new(128 << 20);
         let mut decoder = Decoder::new(Arc::clone(&memory));
         decoder.decode(schema_data(batch.schema_ref(), &memory).unwrap()).unwrap();
-        assert_eq!(decoder.decode(data.clone()).unwrap().unwrap().batch(), &batch);
+        assert_eq!(decoder.decode(data.clone()).unwrap().unwrap().as_record_batch(), &batch);
 
         let message = arrow_ipc::root_as_message(&data.data_header).unwrap();
         let values = message.header_as_record_batch().unwrap().buffers().unwrap().get(2);
@@ -1190,9 +1187,9 @@ mod tests {
         let bytes = parameter_ipc(&batch, &memory).unwrap().unwrap();
         let decoded = parameter_batch(&bytes, &memory).unwrap();
 
-        let retained = BoundParameters::new(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let retained = BoundParameters::new(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
 
-        assert_eq!(retained.batch().schema_ref(), decoded.batch().schema_ref());
+        assert_eq!(retained.batch().schema_ref(), decoded.as_record_batch().schema_ref());
         assert_eq!(pointer(retained.batch()), address);
     }
 
@@ -1234,7 +1231,7 @@ mod tests {
             let mut decoder = Decoder::new(memory.clone()); decoder.decode(header).unwrap();
             let encoded = Encoder::new(&schema, &memory).unwrap().batch(&batch, &memory).unwrap();
             let decoded = decoder.decode(encoded.into_iter().next().unwrap()).unwrap().unwrap();
-            assert_eq!(read_value(decoded.batch().schema().field(0), decoded.batch().column(0).as_ref(), 0).unwrap(), value);
+            assert_eq!(read_value(decoded.as_record_batch().schema().field(0), decoded.as_record_batch().column(0).as_ref(), 0).unwrap(), value);
             let bytes = parameter_ipc(&batch, &memory).unwrap().unwrap(); let parameters = parameter_batch(&bytes, &memory).unwrap();
             let args = arguments(&parameters, &memory).unwrap();
             assert_eq!(args.types(), &[ty]); assert_eq!(&*args.rows().next().unwrap().unwrap(), &[value]);
@@ -1311,12 +1308,12 @@ mod tests {
             assert!(decoder.decode(d.into()).unwrap().is_none());
         }
         let decoded1 = decoder.decode(rec1.into()).unwrap().unwrap();
-        assert_eq!(decoded1.batch(), &first);
+        assert_eq!(decoded1.as_record_batch(), &first);
         for d in dicts2 {
             assert!(decoder.decode(d.into()).unwrap().is_none());
         }
         let decoded2 = decoder.decode(rec2.into()).unwrap().unwrap();
-        assert_eq!(decoded2.batch(), &second);
+        assert_eq!(decoded2.as_record_batch(), &second);
         let credit = rtdb_budget::credit::Credit::new(&memory);
         let mut a = rtdb_columnar::FundedStringBuilder::new(&credit);
         a.append_value("a").unwrap();

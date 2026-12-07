@@ -24,11 +24,12 @@ pub fn open_arrow(execution: &ExpressionExecution, position: usize) -> Result<Op
     let Some(parameter_type) = execution.parameters.types().get(position) else { return Ok(None); };
     let memory = execution.context.memory();
     let cell = if let Some((input, row)) = execution.parameters.arrow_input(position) {
+        let Some(owner) = input.columns()[position].sole_adopted_reservation() else { return Ok(None); };
         FundedArrowCell {
-            field: &input.batch().schema_ref().fields()[position],
-            array: input.batch().column(position),
+            field: &input.schema().fields()[position],
+            array: input.as_record_batch().column(position),
             logical: None,
-            owner: input.reservation(),
+            owner,
             row,
         }
     } else if let Some(cell) = execution.parameters.captured_arrow_cell(position) {

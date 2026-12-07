@@ -368,7 +368,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
         let (_, binding, source_types) = parameters?;
         let input = match binding {
             BoundArgumentRow::Arrow { batch, row, .. } => Some(StaticArrowRow {
-                batch: batch.batch(), row, types: source_types.expect("An Arrow row has source types"),
+                batch: batch.as_record_batch(), row, types: source_types.expect("An Arrow row has source types"),
             }),
             BoundArgumentRow::Values { .. } => None,
         };
@@ -558,7 +558,7 @@ fn selected_argument_column(
     let column = rtdb_columnar::copy_nullable_cells(&sources, cells)?;
     drop(sources);
     Arc::get_mut(&mut reservation).expect("argument selection owns its reservation").shrink_to(column.get_array_memory_size())?;
-    rtdb_columnar::retain_array(column, &reservation)
+    Ok(Arc::clone(rtdb_columnar::FundedColumn::admit_transport(column, reservation, None)?.array()))
 }
 
 fn projected_arrow_documents(input: &Relation, pages: &[&RecordBatch], canonical_row: bool, memory: &Arc<MemoryBudget>) -> Result<Option<ArrowDocuments>> {
@@ -774,7 +774,7 @@ mod tests {
     fn static_insert_keeps_payload_columns_in_arrow_when_row_time_expressions_differ() {
         use arrow_array::{Int64Array, StringArray};
         use arrow_schema::Field;
-        use rtdb_columnar::OwnedBatch;
+        use rtdb_columnar::FundedBatch;
 
         let memory = MemoryBudget::new(1 << 24);
         let schema = Arc::new(arrow_schema::Schema::new(vec![
@@ -790,7 +790,7 @@ mod tests {
                 Arc::new(StringArray::from(from)),
                 Arc::new(StringArray::from(to)),
             ]).unwrap();
-            SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+            SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
         };
         let start = "2020-01-01T00:00:00Z";
         let end = "2021-01-01T00:00:00Z";
@@ -825,7 +825,7 @@ mod tests {
     fn static_insert_projects_arrow_arguments_with_the_same_source_encoding_as_rows() {
         use arrow_array::{StringArray, UInt64Array};
         use arrow_schema::Field;
-        use rtdb_columnar::OwnedBatch;
+        use rtdb_columnar::FundedBatch;
 
         let memory = MemoryBudget::new(1 << 24);
         let labels = Arc::new(StringArray::from(vec!["label", "other"]));
@@ -834,7 +834,7 @@ mod tests {
             Field::new("bound_id", DataType::UInt64, false),
         ]));
         let batch = RecordBatch::try_new(schema, vec![labels, Arc::new(UInt64Array::from(vec![1, u64::MAX]))]).unwrap();
-        let args = SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let args = SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let submit = |arguments| prepare_submission(vec![TxOp::Sql {
             sql: "INSERT INTO docs (_id, label) VALUES ($2, $1)".into(), args: Some(arguments),
         }], SubmitOptions::default(), "xtdb", &memory).unwrap();
@@ -854,7 +854,7 @@ mod tests {
     fn static_insert_under_memory_pressure_refuses_instead_of_expanding_rows() {
         use arrow_array::{StringArray, UInt64Array};
         use arrow_schema::Field;
-        use rtdb_columnar::OwnedBatch;
+        use rtdb_columnar::FundedBatch;
 
         let ample = MemoryBudget::new(1 << 24);
         let schema = Arc::new(arrow_schema::Schema::new(vec![
@@ -862,7 +862,7 @@ mod tests {
             Field::new("bound_id", DataType::UInt64, false),
         ]));
         let batch = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec!["label", "other"])), Arc::new(UInt64Array::from(vec![1, 2]))]).unwrap();
-        let args = SqlArguments::from_arrow(OwnedBatch::new(batch, &ample).unwrap(), &ample).unwrap();
+        let args = SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &ample).unwrap(), &ample).unwrap();
         let labels = args.uniform_arrow_pages().unwrap()[0].column(0).clone();
         let mut refused = false;
         for limit in (1 << 10..=128 << 10).step_by(1 << 10) {
@@ -886,7 +886,7 @@ mod tests {
     fn prepared_static_insert_projects_packed_embeddings_into_source_documents() {
         use arrow_array::{FixedSizeListArray, Float32Array, Int64Array};
         use arrow_schema::Field;
-        use rtdb_columnar::OwnedBatch;
+        use rtdb_columnar::FundedBatch;
 
         let memory = MemoryBudget::new(8 << 20);
         let element = Arc::new(Field::new("$data$", DataType::Float32, true));
@@ -897,7 +897,7 @@ mod tests {
             Field::new("bound", embedding.data_type().clone(), false),
         ]));
         let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![2, 1])), Arc::new(embedding)]).unwrap();
-        let args = SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let args = SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let submission = prepare_submission(vec![TxOp::Sql {
             sql: "INSERT INTO docs (_id, embedding) VALUES ($1, $2)".into(), args: Some(args),
         }], SubmitOptions::default(), "xtdb", &memory).unwrap();
@@ -916,7 +916,7 @@ mod tests {
     fn static_insert_projects_all_uniform_arrow_argument_pages_in_order() {
         use arrow_array::{Int64Array, StringArray};
         use arrow_schema::Field;
-        use rtdb_columnar::OwnedBatch;
+        use rtdb_columnar::FundedBatch;
 
         let memory = MemoryBudget::new(1 << 24);
         let schema = Arc::new(arrow_schema::Schema::new(vec![
@@ -926,7 +926,7 @@ mod tests {
         let upload = |ids: Vec<i64>, labels: Vec<Option<&str>>| {
             let columns: Vec<ArrayRef> = vec![Arc::new(Int64Array::from(ids)), Arc::new(StringArray::from(labels))];
             let batch = RecordBatch::try_new(Arc::clone(&schema), columns).unwrap();
-            SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+            SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
         };
         let mut args = upload(vec![1, 2], vec![Some("first"), None]);
         args.append(upload(vec![], vec![])).unwrap();
@@ -949,7 +949,7 @@ mod tests {
         use arrow_array::{BooleanArray, Int64Array};
         use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
         use arrow_schema::Field;
-        use rtdb_columnar::OwnedBatch;
+        use rtdb_columnar::FundedBatch;
 
         let memory = MemoryBudget::new(1 << 24);
         let schema = Arc::new(arrow_schema::Schema::new(vec![
@@ -963,7 +963,7 @@ mod tests {
         let submit = |id: Int64Array| {
             let columns: Vec<ArrayRef> = vec![Arc::new(id), flags.clone(), numbers.clone()];
             let batch = RecordBatch::try_new(Arc::clone(&schema), columns).unwrap();
-            let args = SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+            let args = SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
             let rows = args.rows().map(|row| row.unwrap().to_vec()).collect();
             let submit = |arguments| prepare_submission(vec![TxOp::Sql {
                 sql: "INSERT INTO docs (_id, flag, n) VALUES (?, ?, ?)".into(), args: Some(arguments),
@@ -1162,7 +1162,7 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
             rtdb_columnar::copy_array(ty, &values).unwrap()
         }).collect::<Vec<_>>();
         let batch = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns).unwrap();
-        SqlArguments::from_arrow(rtdb_columnar::OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+        SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
     };
     let mut mixed = page(&rows[..2]);
     mixed.append(SqlArguments::from_rows(rows[2..].to_vec(), &memory).unwrap()).unwrap();
@@ -1192,11 +1192,11 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
         let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let session = static_session_env("UTC").unwrap();
         let context = StaticEval::new(&session, StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &memory, &scope, args.as_parameters());
-        materialize(&plan.input, Some(StaticArrowRow { batch: batch.batch(), row, types: source_types.unwrap() }), &context, &mut |projected| {
+        materialize(&plan.input, Some(StaticArrowRow { batch: batch.as_record_batch(), row, types: source_types.unwrap() }), &context, &mut |projected| {
             for (name, source) in [("embedding", 1), ("observed_at", 4)] {
                 let index = plan.input.schema().fields().iter().position(|field| field.name == name).unwrap();
                 let DocumentCell::Arrow { cell, .. } = &projected[index] else { panic!("Expected a borrowed cell for {name}"); };
-                assert!(std::ptr::eq(cell.array, batch.batch().column(source).as_ref()));
+                assert!(std::ptr::eq(cell.array, batch.as_record_batch().column(source).as_ref()));
             }
             Ok(())
         }).unwrap();
@@ -1215,7 +1215,7 @@ fn static_patch_records_selects_temporal_and_vector_children_of_a_bound_arrow_re
     let field = rtdb_columnar::to_field("record", &ty).unwrap();
     let array = rtdb_columnar::copy_array(&ty, std::slice::from_ref(&value)).unwrap();
     let batch = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field])), vec![array.clone()]).unwrap();
-    let arguments = SqlArguments::from_arrow(rtdb_columnar::OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let arguments = SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let sql = "PATCH INTO docs RECORDS $1";
     let submission = StaticSubmission {
         database: "xtdb", timezone: "UTC", sql_options: &PrepareOptions::default(), physical_types: arguments.types(),
@@ -1227,8 +1227,8 @@ fn static_patch_records_selects_temporal_and_vector_children_of_a_bound_arrow_re
     let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let session = static_session_env("UTC").unwrap();
     let context = StaticEval::new(&session, StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &memory, &scope, args.as_parameters());
-    let record = batch.batch().column(0).as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
-    materialize(&plan.input, Some(StaticArrowRow { batch: batch.batch(), row, types: source_types.unwrap() }), &context, &mut |cells| {
+    let record = batch.as_record_batch().column(0).as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
+    materialize(&plan.input, Some(StaticArrowRow { batch: batch.as_record_batch(), row, types: source_types.unwrap() }), &context, &mut |cells| {
         for (field, selected) in plan.input.schema().fields().iter().zip(&cells) {
             let DocumentCell::Arrow { cell, .. } = selected else { panic!("Expected an Arrow child"); };
             assert!(std::ptr::eq(cell.array, record.column_by_name(&field.name).unwrap().as_ref()));
@@ -1256,7 +1256,7 @@ fn static_patch_mixed_primitive_bindings_keep_bounds_presence_and_receipt_bytes(
         let fields = row.iter().enumerate().map(|(index, value)| rtdb_columnar::to_field(&index.to_string(), &value.logical_type()).unwrap()).collect::<Vec<_>>();
         let columns = row.iter().map(|value| rtdb_columnar::copy_array(&value.logical_type(), std::slice::from_ref(value)).unwrap()).collect();
         let batch = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns).unwrap();
-        SqlArguments::from_arrow(rtdb_columnar::OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+        SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
     };
     let mut arguments = page(&rows[0]);
     for row in &rows[1..] { arguments.append(page(row)).unwrap(); }
@@ -1286,7 +1286,7 @@ fn canonical_arrow_row_matches_row_sql_receipt_digests() {
         rtdb_columnar::copy_array(&value.logical_type(), std::slice::from_ref(value)).unwrap()
     }).collect::<Vec<_>>();
     let batch = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns).unwrap();
-    let arrow = SqlArguments::from_canonical_arrow_row(rtdb_columnar::OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let arrow = SqlArguments::from_canonical_arrow_row(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let rows = SqlArguments::from_rows(vec![values], &memory).unwrap();
     for sql in ["UPDATE docs SET vector = $2 WHERE _id = $1", "INSERT INTO docs (_id, vector) VALUES ($1, $2)"] {
         let prepare = |args| prepare_submission(

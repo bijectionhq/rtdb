@@ -12,7 +12,7 @@ use arrow_ipc::reader::FileDecoder;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{FundedAllocation, OwnedBatch};
+use rtdb_columnar::{FundedAllocation, FundedBatch};
 use rtdb_value::error::Result;
 
 use super::{
@@ -141,7 +141,10 @@ impl RetainedReader for BufferedReader {
     fn block_slice(&mut self, range: Range<usize>, _record: bool, _alignment: usize) -> Result<Option<Buffer>> {
         Ok((range.end <= self.buffer.len()).then(|| {
             let view = self.buffer.slice_with_length(range.start, range.len());
-            rtdb_columnar::retain_buffer_with_owner(&view, Arc::new(()))
+            let start = std::ptr::NonNull::from(view.as_slice()).cast::<u8>();
+            let length = view.len();
+            // SAFETY: the owner is the view itself, which keeps the immutable file bytes alive at this address.
+            unsafe { Buffer::from_custom_allocation(start, length, Arc::new(view)) }
         }))
     }
 }
@@ -276,7 +279,7 @@ impl ArrowFile {
                 let charge = memory.reserve(end - start)?;
                 // arrow-flow: rtdb.event.projected/wire-read stored-page retained-ipc read event-page required read_block_copy | Read the range when the reader cannot lend it.
                 let buffer = read_block_copy(self.reader.as_mut(), range)?;
-                rtdb_columnar::retain_buffer_with_owner(&buffer, charge)
+                FundedAllocation::adopt_buffer(&buffer, charge, None).0
             }
         };
         // arrow-flow: rtdb.event.projected/selected retained-ipc decoded-page decode event-page required decode_projected_buffer_reserved | Decode an admitted projection when the record supports the requested columns.
@@ -913,16 +916,20 @@ pub fn restore_spill_page_schema(batch: &RecordBatch, schema: &SchemaRef) -> Res
 pub fn adapt_stream_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> { decoded_schema::adapt_batch(batch) }
 
 /// Rebase sliced runs and their enclosing arrays for a native V5 stream layout.
-/// The input batch already owns its value buffers, and the schema charge covers the new descriptors.
-pub fn normalize_native_stream_batch(batch: &OwnedBatch, schema: Arc<MemoryReservation>) -> Result<OwnedBatch> {
-    let normalized = decoded_schema::normalize_native_stream(batch.batch(), schema.budget())?;
-    Ok(OwnedBatch::with_funded_columns(normalized, Arc::clone(&schema)).with_schema_reservation(schema))
+/// Value buffers pass through with their owners; the rebased offsets are funded by the kernel boundary,
+/// whose bound is the input's own size, as a rebased offset buffer is never longer than the one it replaces.
+pub fn normalize_native_stream_batch(batch: &FundedBatch, schema: Arc<MemoryReservation>) -> Result<FundedBatch> {
+    let bound = batch.as_record_batch().get_array_memory_size();
+    let normalized = rtdb_columnar::kernel::run_bounded_batch(&[batch], bound, schema.budget(), || {
+        decoded_schema::normalize_native_stream(batch.as_record_batch())
+    })?;
+    Ok(normalized.with_schema_reservation(schema))
 }
 
 /// Owns a complete IPC stream's decoded schema and independently funded pages.
 pub struct OwnedStream {
     pub(super) schema: SchemaRef,
-    pub(super) pages: Vec<OwnedBatch>,
+    pub(super) pages: Vec<FundedBatch>,
     pub(super) _schema_reservation: Arc<MemoryReservation>,
 }
 
@@ -968,8 +975,8 @@ impl OwnedStream {
 
     /// Borrow the schema under this stream's charge. Owned pages also carry the shared schema charge.
     pub fn schema(&self) -> &SchemaRef { &self.schema }
-    pub fn pages(&self) -> &[OwnedBatch] { &self.pages }
-    pub fn into_pages(self) -> Vec<OwnedBatch> { self.pages }
+    pub fn pages(&self) -> &[FundedBatch] { &self.pages }
+    pub fn into_pages(self) -> Vec<FundedBatch> { self.pages }
 }
 
 #[derive(Clone, Copy)]

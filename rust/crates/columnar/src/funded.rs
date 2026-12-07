@@ -235,7 +235,7 @@ impl FundedAllocation {
 
     /// Underlying explicit [`MemoryReservation`] when this allocation was adopted from a
     /// transport/external reservation (`None` for `FundedVec`-backed allocations).
-    pub(crate) fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
+    pub fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
         match &self._backing {
             AllocationBacking::FundedVec(_) => None,
             AllocationBacking::Adopted { reservation, .. }
@@ -505,6 +505,12 @@ impl FundedColumn {
         }
     }
 
+    /// Wraps `array` whose every non-empty buffer was copied into one of `owners`, each a funded copy
+    /// such as [`crate::ipc::copy_into_funded_ipc_body`] returns.
+    pub fn from_funded_copies(array: ArrayRef, owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> Self {
+        Self::from_parts(array, owners)
+    }
+
     /// Adopts a foreign or transport-admitted Arrow array under `reservation` and optional `custody`.
     pub fn admit_transport(
         array: ArrayRef,
@@ -662,6 +668,14 @@ impl FundedColumn {
 
     pub fn data_type(&self) -> &DataType {
         self.array.data_type()
+    }
+
+    /// The reservation funding this column when one adopted allocation owns all of its buffers.
+    pub fn sole_adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
+        match &*self.owners {
+            [owner] => owner.adopted_reservation(),
+            _ => None,
+        }
     }
 
     /// Exact retained byte charge across distinct [`FundedAllocation`] owners in this column.
@@ -1009,6 +1023,11 @@ impl FundedBatch {
         let mut batch = Self::from_columns(Arc::clone(&self.schema), columns, self.num_rows())?;
         batch.schema_reservation = self.schema_reservation.clone();
         Ok(batch)
+    }
+
+    /// Wraps `array`, a zero-copy view of buffers this batch owns, keeping every owner of this batch.
+    pub fn view_column(&self, array: ArrayRef) -> FundedColumn {
+        FundedColumn::from_parts(array, self.columns.iter().flat_map(|column| column.owners().iter().cloned()))
     }
 
     /// Selects rows through the bounded kernel boundary (`Selection::All` and `Selection::Range` stay zero-copy).

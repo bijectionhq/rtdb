@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
-use rtdb_columnar::{FundedBatch, OwnedBatch};
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
@@ -495,7 +495,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let arguments = if columns.is_empty() { None } else {
                     let batch = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns)
                         .map_err(|error| protocol(error.to_string()))?;
-                    Some(OwnedBatch::new(batch, self.node.memory())?)
+                    Some(FundedBatch::admit_raw(batch, self.node.memory())?)
                 };
                 drop(charges);
                 let arguments = arguments.map(|batch| BoundSqlArguments::from_canonical_row(batch, self.node.memory())).transpose()?;
@@ -791,8 +791,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 else { return Err(protocol("EXECUTE did not produce arguments")); };
                 let inner = Arc::clone(&self.statements.get(&name).ok_or_else(|| protocol("no prepared statement"))?.prepared);
                 if !matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::Dml(_))) { return Err(Anomaly::unsupported("xtdb.pgwire/unsupported-execute", "EXECUTE only supports a prepared query or DML statement")); }
-                if matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_))) && arguments.batch().num_columns() != inner.oids.len() { return Err(protocol("EXECUTE argument count differs from prepared statement")); }
-                let arguments = if arguments.batch().num_columns() == 0 { None } else {
+                if matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_))) && arguments.as_record_batch().num_columns() != inner.oids.len() { return Err(protocol("EXECUTE argument count differs from prepared statement")); }
+                let arguments = if arguments.as_record_batch().num_columns() == 0 { None } else {
                     Some(BoundSqlArguments::from_canonical_row(arguments, self.node.memory())?)
                 };
                 let mut inner = Box::pin(self.bind(inner, arguments, Vec::new(), formats, None)).await?;
@@ -1915,7 +1915,7 @@ mod tests {
 
         frontend.message(&frame, &mut writer).await.unwrap();
         let portal = frontend.portals.get("candidate").unwrap();
-        let arguments = portal.arguments.as_ref().unwrap().page().batch();
+        let arguments = portal.arguments.as_ref().unwrap().page().as_record_batch();
         assert_eq!(arguments.num_columns(), usize::from(count));
         assert!(arguments.columns().iter().all(|argument| argument.data_type() == &arrow_schema::DataType::Null));
         assert!(memory.used_bytes() >= before + usize::from(count) * std::mem::size_of::<Value>());
@@ -2360,7 +2360,7 @@ mod tests {
 #[cfg(test)]
 mod argument_tests {
     use std::sync::Arc;
-    use rtdb_columnar::{FundedBatch, OwnedBatch};
+    use rtdb_columnar::FundedBatch;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_pg_codec::Format;
     use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp};
@@ -2398,7 +2398,7 @@ mod argument_tests {
             arrays.push(array);
         }
         let batch = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), arrays).unwrap();
-        let page = OwnedBatch::new(batch, &memory).unwrap();
+        let page = FundedBatch::admit_raw(batch, &memory).unwrap();
         let bound = super::BoundSqlArguments::from_canonical_row(page, &memory).unwrap();
         let typed = SqlArguments::from_canonical_arrow_row(bound.page().clone(), &memory).unwrap();
         assert_eq!(bound.types(), typed.types());

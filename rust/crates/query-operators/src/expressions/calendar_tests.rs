@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, RecordBatch, TimestampMicrosecondArray,
     TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, types::{IntervalDayTime, IntervalMonthDayNano}};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema};
 use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
@@ -123,7 +123,7 @@ async fn extract_preserves_date_days_timestamp_units_and_stored_zones() {
     let argument = Arc::new(Date64Array::from(vec![0, -1]));
     let record = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![physical])), vec![argument]).unwrap();
     execution.parameters = Arc::new(BoundParameters::from_arrow(
-        OwnedBatch::new(record, memory).unwrap(), 1, vec![date_millis.data_type.clone()], memory,
+        FundedBatch::admit_raw(record, memory).unwrap(), 1, vec![date_millis.data_type.clone()], memory,
     ).unwrap());
     let parameter = Expr::Parameter { index: 0, data_type: date_millis.data_type };
     let bound = call("extract", vec![Expr::Literal(Value::Utf8("YEAR".into())), parameter]);
@@ -510,7 +510,7 @@ async fn age_reads_an_arrow_parameter_and_casts_in_the_session_zone() {
     let argument = Arc::new(TimestampMicrosecondArray::from(vec![1_636_263_000_000_000i64]).with_timezone("Asia/Tokyo"));
     let record = RecordBatch::try_new(Arc::new(physical), vec![argument]).unwrap();
     let memory = execution.context.memory();
-    execution.parameters = Arc::new(BoundParameters::from_arrow(OwnedBatch::new(record, memory).unwrap(),
+    execution.parameters = Arc::new(BoundParameters::from_arrow(FundedBatch::admit_raw(record, memory).unwrap(),
         0, vec![start.data_type.clone()], memory).unwrap());
     let cast = Expr::cast_target(end.expression(), CastTarget::Timestamp {
         timezone: CastTimezone::Explicit("Europe/Paris".into()), unit: TimeUnit::Microsecond, precision: None,

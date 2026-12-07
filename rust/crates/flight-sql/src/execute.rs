@@ -48,7 +48,7 @@ async fn within<T>(deadline: Option<tokio::time::Instant>, work: impl std::futur
 
 async fn open_query(prepared: &PreparedSql, context: StatementRead, params: Option<&wire::BoundParameters>, memory: &Arc<MemoryBudget>) -> Result<ResultCursor, Status> {
     let params = match params {
-        Some(params) => Some((params.owned_batch(), params.query_types(memory).await?)),
+        Some(params) => Some((params.funded_batch(), params.query_types(memory).await?)),
         None => None,
     };
     context.execute_uploaded_query(prepared, params, memory).await.map_err(status)

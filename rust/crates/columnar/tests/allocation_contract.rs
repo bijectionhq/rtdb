@@ -1,23 +1,20 @@
 use rtdb_value::ordered::StructFields;
-use rtdb_columnar::{OwnedBatch, build_array, estimate_builder_bytes, to_field};
+use rtdb_columnar::{FundedBatch, Selection, build_array, build_funded_column, to_field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, value::Value};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use std::sync::Arc;
 
-fn retains_within_bound(logical: LogicalType, values: Vec<Value>) {
-    let bound = estimate_builder_bytes(&logical, &values).unwrap();
-    let budget = MemoryBudget::new(bound);
-    let reservation = budget.reserve(bound).unwrap();
-    let array = build_array(&logical, &values).unwrap();
+fn retains_its_exact_charge(logical: LogicalType, values: Vec<Value>) {
+    let budget = MemoryBudget::new(64 << 20);
+    let column = build_funded_column(&logical, &values, &budget).unwrap();
     let schema = Arc::new(Schema::new(vec![to_field("value", &logical).unwrap()]));
-    let batch = RecordBatch::try_new(schema, vec![array]).unwrap();
-    assert!(batch.get_array_memory_size() <= bound);
-    let batch = OwnedBatch::with_reservation(batch, reservation).unwrap();
-    let retained = batch.batch().clone();
+    let batch = FundedBatch::from_columns(schema, vec![column], values.len()).unwrap();
+    assert_eq!(budget.used_bytes(), batch.retained_bytes());
+    let retained = batch.as_record_batch().clone();
     drop(batch);
-    assert_eq!(budget.used_bytes(), bound);
+    assert!(budget.used_bytes() > 0);
     drop(retained);
     assert_eq!(budget.used_bytes(), 0);
 }
@@ -33,10 +30,9 @@ fn an_arrow_batch_charges_shared_buffer_capacity_once() {
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
     let memory = MemoryBudget::new(1 << 17);
     assert!(batch.get_array_memory_size() > memory.limit_bytes());
-    let error = OwnedBatch::with_reservation(batch.clone(), memory.reserve(1 << 15).unwrap()).unwrap_err();
-    assert_eq!(error.code, "rtdb/undersized-reservation");
-    let batch = OwnedBatch::with_reservation(batch, memory.reserve(1 << 17).unwrap()).unwrap();
-    let column = Arc::clone(batch.batch().column(100));
+    let batch = FundedBatch::admit_transport(batch, memory.reserve(1 << 17).unwrap(), None).unwrap();
+    assert_eq!(batch.retained_bytes(), 1 << 17);
+    let column = Arc::clone(batch.as_record_batch().column(100));
     let slice = column.as_any().downcast_ref::<Int64Array>().unwrap();
     assert_eq!(slice.values().as_ptr(), shared.values()[100..].as_ptr());
     assert_eq!(slice.get_buffer_memory_size(), 32 * std::mem::size_of::<i64>());
@@ -65,26 +61,26 @@ fn scoped_budgets_share_one_limit_and_keep_independent_peaks_until_last_lease() 
 }
 
 #[test]
-fn builder_bounds_cover_variable_data_and_run_end_children() {
+fn funded_columns_cover_variable_data_and_run_end_children() {
     let values = vec![Value::Utf8("x".repeat(65_537)), Value::Null, Value::Utf8("y".repeat(65_538))];
     let logical = LogicalType::Scalar(ScalarType::Utf8).maybe();
-    retains_within_bound(logical.clone(), values.clone());
-    retains_within_bound(LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(logical) }, values);
+    retains_its_exact_charge(logical.clone(), values.clone());
+    retains_its_exact_charge(LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(logical) }, values);
 }
 
 #[test]
-fn builder_bounds_include_fixed_children_hidden_under_null_parents() {
+fn funded_columns_include_fixed_children_hidden_under_null_parents() {
     let fixed = LogicalType::List { kind: ListKind::FixedSizeList(4096), element: Box::new(LogicalType::Scalar(ScalarType::I64)) };
     let logical = LogicalType::Struct(StructFields::from([("items".into(), fixed)])).maybe();
-    retains_within_bound(logical, vec![Value::Null; 3]);
+    retains_its_exact_charge(logical, vec![Value::Null; 3]);
 }
 
 #[test]
-fn builder_bounds_select_the_matching_nested_union_leg() {
+fn funded_columns_select_the_matching_nested_union_leg() {
     let list = Value::list(vec![Value::I64(1), Value::Null]);
     let map = Value::Map { entries: vec![(Value::Utf8("key".into()), Value::Binary(vec![1; 32769]))], sorted: false };
     let logical = list.logical_type().join(&map.logical_type());
-    retains_within_bound(logical, vec![list, map]);
+    retains_its_exact_charge(logical, vec![list, map]);
 }
 
 #[test]
@@ -93,7 +89,9 @@ fn impossible_fixed_width_products_fail_before_allocation() {
     for _ in 0..4 {
         logical = LogicalType::List { kind: ListKind::FixedSizeList(i32::MAX), element: Box::new(logical) };
     }
-    assert!(estimate_builder_bytes(&logical.maybe(), &[Value::Null]).is_err());
+    let budget = MemoryBudget::new(1 << 20);
+    assert!(build_funded_column(&logical.maybe(), &[Value::Null], &budget).is_err());
+    assert_eq!(budget.used_bytes(), 0);
 }
 
 #[test]
@@ -153,9 +151,9 @@ fn columnar_and_foundation_budgets_share_the_same_lease_type_and_charge() {
     let raw = RecordBatch::try_new(schema, vec![array]).unwrap();
     let bytes = raw.get_array_memory_size();
     let reservation: Arc<rtdb_budget::memory::MemoryReservation> = budget.reserve(bytes).unwrap();
-    let batch = OwnedBatch::with_reservation(raw, reservation).unwrap();
-    assert!(Arc::ptr_eq(batch.reservation().budget(), &budget));
-    let retained = batch.batch().clone();
+    assert!(Arc::ptr_eq(reservation.budget(), &budget));
+    let batch = FundedBatch::admit_transport(raw, reservation, None).unwrap();
+    let retained = batch.as_record_batch().clone();
     drop(batch);
     assert_eq!(budget.used_bytes(), bytes);
     drop(retained);
@@ -163,14 +161,12 @@ fn columnar_and_foundation_budgets_share_the_same_lease_type_and_charge() {
 }
 
 #[test]
-fn wide_sparse_nested_documents_estimate_their_builders_once_per_type_node() {
+fn wide_sparse_nested_documents_fund_their_columns_once_per_type_node() {
     let scalar = |seed: usize| match seed % 3 { 0 => Value::I64(seed as i64), 1 => Value::Utf8(format!("v{seed}")), _ => Value::Bool(seed.is_multiple_of(2)) };
     let nested = |seed: usize, depth: usize| (0..depth).fold(scalar(seed), |value, level| Value::Struct(StructFields::from([(format!("n{}_{level}", seed % 7), value)])));
     let values: Vec<_> = (0..40).map(|doc| Value::Struct((0..12).map(|field| (format!("f{}", (doc * 7 + field) % 60), nested(doc + field, 1 + (doc + field) % 5))).collect())).collect();
     let logical = LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>());
-    let bound = estimate_builder_bytes(&logical, &values).unwrap();
-    assert!(bound < 128 << 20, "{bound} bytes estimated for 40 sparse documents");
-    retains_within_bound(logical, values);
+    retains_its_exact_charge(logical, values);
 }
 
 #[test]
@@ -189,21 +185,11 @@ fn a_cell_estimate_charges_the_column_schema_once_not_per_nested_value() {
 }
 
 #[test]
-fn a_builder_estimate_grows_linearly_with_value_nesting() {
-    use rtdb_columnar::estimate_builder_bytes;
-    use rtdb_value::value::Value;
-    let nested = |depth: usize| (0..depth).fold(Value::I64(1), |inner, _| Value::list(vec![inner]));
-    let estimate = |depth: usize| { let value = nested(depth); estimate_builder_bytes(&value.logical_type(), &[value]).unwrap() };
-    let (shallow, deep) = (estimate(8), estimate(16));
-    assert!(deep < shallow * 8, "doubling the depth grew the estimate from {shallow} to {deep}");
-}
-
-#[test]
 fn interleave_distinct_rows_bounds_reservation_by_selected_rows_not_full_sources() {
     use std::sync::Arc;
     use arrow_array::{RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
     use rtdb_budget::memory::MemoryBudget;
 
     let source_budget = MemoryBudget::new(8 << 20);
@@ -211,20 +197,20 @@ fn interleave_distinct_rows_bounds_reservation_by_selected_rows_not_full_sources
     let rows: Vec<String> = (0..1024).map(|i| format!("{i:04}-{}", "x".repeat(1024))).collect();
     let batch = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(rows))]).unwrap();
     assert!(batch.get_array_memory_size() > 1 << 20);
-    let source = OwnedBatch::new(batch, &source_budget).unwrap();
+    let source = FundedBatch::admit_raw(batch, &source_budget).unwrap();
 
     // Copying 2 rows (~2 KiB) must fit in a 32 KiB budget rather than reserving 4x the full 1 MiB source.
     let copy_budget = MemoryBudget::new(32 << 10);
-    let copied = OwnedBatch::interleave_distinct_rows(&[&source], &[(0, 0), (0, 512)], &copy_budget).unwrap();
-    assert_eq!(copied.batch().num_rows(), 2);
+    let copied = FundedBatch::interleave_distinct_rows(&[&source], &[(0, 0), (0, 512)], &copy_budget).unwrap();
+    assert_eq!(copied.as_record_batch().num_rows(), 2);
     assert!(copy_budget.peak_bytes() <= 32 << 10);
     assert!(copy_budget.used_bytes() > 0);
     drop(copied);
     assert_eq!(copy_budget.used_bytes(), 0);
 
     // Invalid and repeated positions are still rejected without leaking budget.
-    assert!(OwnedBatch::interleave_distinct_rows(&[&source], &[(0, 2000)], &copy_budget).is_err());
-    assert!(OwnedBatch::interleave_distinct_rows(&[&source], &[(0, 1), (0, 1)], &copy_budget).is_err());
+    assert!(FundedBatch::interleave_distinct_rows(&[&source], &[(0, 2000)], &copy_budget).is_err());
+    assert!(FundedBatch::interleave_distinct_rows(&[&source], &[(0, 1), (0, 1)], &copy_budget).is_err());
     assert_eq!(copy_budget.used_bytes(), 0);
 }
 
@@ -237,19 +223,19 @@ fn interleave_distinct_rows_preserves_zero_column_row_counts() {
     let batch = |rows| {
         let options = RecordBatchOptions::new().with_row_count(Some(rows));
         let batch = RecordBatch::try_new_with_options(Arc::clone(&schema), Vec::new(), &options).unwrap();
-        OwnedBatch::new(batch, &budget).unwrap()
+        FundedBatch::admit_raw(batch, &budget).unwrap()
     };
     let first = batch(2);
     let second = batch(3);
     let sources = [&first, &second];
     let retained = budget.used_bytes();
     for positions in [&[(1, 2), (0, 0), (1, 1)][..], &[]] {
-        let copied = OwnedBatch::interleave_distinct_rows(&sources, positions, &budget).unwrap();
-        assert_eq!(copied.batch().num_rows(), positions.len());
-        assert_eq!(copied.batch().schema_ref(), &schema);
+        let copied = FundedBatch::interleave_distinct_rows(&sources, positions, &budget).unwrap();
+        assert_eq!(copied.as_record_batch().num_rows(), positions.len());
+        assert_eq!(copied.as_record_batch().schema_ref(), &schema);
     }
     for positions in [[(0, 0), (0, 0)], [(0, 0), (1, 3)]] {
-        let error = OwnedBatch::interleave_distinct_rows(&sources, &positions, &budget).unwrap_err();
+        let error = FundedBatch::interleave_distinct_rows(&sources, &positions, &budget).unwrap_err();
         assert_eq!(error.code, "rtdb/interleave");
     }
     assert_eq!(budget.used_bytes(), retained);
@@ -259,7 +245,7 @@ fn interleave_distinct_rows_preserves_zero_column_row_counts() {
 fn indexed_selection_reserves_only_the_active_dense_union_children() {
     use arrow_array::{Array, Int64Array, StringArray, UnionArray};
     use arrow_schema::{DataType, Field, UnionFields};
-    use rtdb_columnar::{Selection, read_value};
+    use rtdb_columnar::read_value;
 
     let fields = UnionFields::try_new([5, 13], [
         Field::new("i64", DataType::Int64, false),
@@ -273,15 +259,15 @@ fn indexed_selection_reserves_only_the_active_dense_union_children() {
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![Arc::new(union)]).unwrap();
     let headroom = 32 << 10;
     let budget = MemoryBudget::new(batch.get_array_memory_size() + headroom);
-    let source = OwnedBatch::new(batch, &budget).unwrap();
+    let source = FundedBatch::admit_raw(batch, &budget).unwrap();
 
-    let selected = source.select(&Selection::Indices(vec![2, 0, 2])).unwrap();
+    let selected = source.select(&Selection::Indices(vec![2, 0, 2]), &budget).unwrap();
     let used = budget.used_bytes();
-    assert!(source.select(&Selection::Indices(vec![1])).is_err());
+    assert!(source.select(&Selection::Indices(vec![1]), &budget).is_err());
     assert_eq!(budget.used_bytes(), used);
     drop(source);
 
-    let array = selected.batch().column(0).as_ref();
+    let array = selected.as_record_batch().column(0).as_ref();
     let values = (0..array.len()).map(|row| read_value(&field, array, row).unwrap()).collect::<Vec<_>>();
     assert_eq!(values, vec![Value::I64(3), Value::I64(1), Value::I64(3)]);
     assert!(budget.used_bytes() < headroom);
@@ -293,7 +279,6 @@ fn indexed_selection_reserves_only_the_active_dense_union_children() {
 fn indexed_run_end_selection_reserves_only_reached_runs() {
     use arrow_array::{Array, Int32Array, RunArray, StringArray, types::Int32Type};
     use arrow_schema::Field;
-    use rtdb_columnar::Selection;
 
     let repeated = "a".repeat(8 << 10);
     let unrelated = "x".repeat(1 << 20);
@@ -304,16 +289,16 @@ fn indexed_run_end_selection_reserves_only_reached_runs() {
     let batch = RecordBatch::try_new(schema, vec![Arc::new(run)]).unwrap();
     let headroom = 96 << 10;
     let budget = MemoryBudget::new(batch.get_array_memory_size() + headroom);
-    let source = OwnedBatch::new(batch, &budget).unwrap();
+    let source = FundedBatch::admit_raw(batch, &budget).unwrap();
 
-    let selected = source.select(&Selection::Indices(vec![5, 2, 0, 2, 6, 0])).unwrap();
+    let selected = source.select(&Selection::Indices(vec![5, 2, 0, 2, 6, 0]), &budget).unwrap();
     let used = budget.used_bytes();
-    let error = source.select(&Selection::Indices(vec![3])).err().unwrap();
+    let error = source.select(&Selection::Indices(vec![3]), &budget).err().unwrap();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
     assert_eq!(budget.used_bytes(), used);
     drop(source);
 
-    let run = selected.batch().column(0).as_any().downcast_ref::<RunArray<Int32Type>>().unwrap();
+    let run = selected.as_record_batch().column(0).as_any().downcast_ref::<RunArray<Int32Type>>().unwrap();
     let values = run.values().as_any().downcast_ref::<StringArray>().unwrap();
     assert_eq!(run.run_ends().values(), &[1, 4, 5, 6]);
     assert_eq!(values.iter().collect::<Vec<_>>(), [Some("after"), Some(repeated.as_str()), Some("after"), Some(repeated.as_str())]);
@@ -326,17 +311,16 @@ fn indexed_run_end_selection_reserves_only_reached_runs() {
 fn indexed_run_end_selection_rejects_output_wider_than_run_ends() {
     use arrow_array::{Array, Int16Array, Int64Array, RunArray, types::Int16Type};
     use arrow_schema::Field;
-    use rtdb_columnar::Selection;
     use rtdb_value::error::AnomalyKind;
 
     let run = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![42])).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("value", run.data_type().clone(), false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(run)]).unwrap();
     let budget = MemoryBudget::new(512 << 20);
-    let source = OwnedBatch::new(batch, &budget).unwrap();
+    let source = FundedBatch::admit_raw(batch, &budget).unwrap();
     let used = budget.used_bytes();
 
-    let error = source.select(&Selection::Indices(vec![0; i16::MAX as usize + 1])).err().unwrap();
+    let error = source.select(&Selection::Indices(vec![0; i16::MAX as usize + 1]), &budget).err().unwrap();
     assert_eq!(error.code, "rtdb/run-end-selection-width");
     assert_eq!(error.kind, Some(AnomalyKind::ProgramLimitExceeded));
     assert_eq!(budget.used_bytes(), used);

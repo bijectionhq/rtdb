@@ -79,15 +79,16 @@ pub async fn materialize_columns(
                 && let Expr::Parameter { index, .. } = expression
                 && let Some((source, row)) = execution.parameters.arrow_input(*index)
             {
-                let array = source.batch().column(*index);
-                let field = &source.batch().schema_ref().fields()[*index];
+                let array = source.as_record_batch().column(*index);
+                let field = &source.schema().fields()[*index];
                 if field.metadata().is_empty() && array.data_type() == field.data_type() && array.is_valid(row)
                     && matches!(field.data_type(), DataType::Boolean | DataType::Int8 | DataType::Int16
                         | DataType::Int32 | DataType::Int64 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary)
                     && let Ok(logical) = rtdb_columnar::from_field(field)
                     && &logical == invocation.data_type()
+                    && let Some(owner) = source.columns()[*index].sole_adopted_reservation()
                 {
-                    *bound = Some(FundedArrowCell { array, field, logical: None, owner: source.reservation(), row });
+                    *bound = Some(FundedArrowCell { array, field, logical: None, owner, row });
                     continue;
                 }
             }
@@ -123,8 +124,8 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
 
     let Expr::Parameter { index, .. } = expression else { return None; };
     let (source, row) = execution.parameters.arrow_input(*index)?;
-    let array = source.batch().column(*index);
-    let field = source.batch().schema_ref().field(*index);
+    let array = source.as_record_batch().column(*index);
+    let field = source.schema().field(*index);
     (field.data_type() == array.data_type() && field.metadata().is_empty()
         && (array.is_valid(row) || field.is_nullable())
         && matches!(array.data_type(), DataType::Boolean | DataType::Int8 | DataType::Int16

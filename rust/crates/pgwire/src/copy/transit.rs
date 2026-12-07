@@ -3,9 +3,8 @@ use std::io::{BufReader, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use arrow_array::RecordBatch;
 use arrow_schema::Schema;
-use rtdb_columnar::BatchBuilder;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_xtdb_wire::TransitCodec;
@@ -132,9 +131,9 @@ impl DocumentPages {
         {
             return Ok(None);
         }
-        let mut output = BatchBuilder::new(4096, memory)?;
+        let metadata = memory.reserve(4096)?;
         let mut fields = Vec::with_capacity(self.columns.len());
-        let mut arrays = Vec::with_capacity(self.columns.len());
+        let mut columns = Vec::with_capacity(self.columns.len());
         for (name, entries) in std::mem::take(&mut self.columns) {
             let ty = sparse_column_type(self.rows, &entries);
             let shape = match &ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => &ty };
@@ -146,16 +145,11 @@ impl DocumentPages {
                     None => { self.types.insert(name.clone(), shape.clone()); }
                 }
             }
-            let cells = || sparse_column_cells(self.rows, &entries);
-            let bound = rtdb_columnar::estimate_builder_bytes_refs(&ty, cells())?;
-            arrays.push(output.column(bound, || {
-                let borrowed = cells().collect::<Vec<_>>();
-                rtdb_columnar::copy_array_refs(&ty, &borrowed)
-            })?);
+            let cells = sparse_column_cells(self.rows, &entries).collect::<Vec<_>>();
+            columns.push(rtdb_columnar::copy_funded_column_refs(&ty, &cells, memory)?);
             fields.push(rtdb_columnar::to_field(name, &ty)?);
         }
-        let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).map_err(io_error)?;
-        let batch = output.finish_with_metadata(batch, 4096)?;
+        let batch = FundedBatch::from_columns(Arc::new(Schema::new(fields)), columns, self.rows)?.with_schema_reservation(metadata);
         IngestDocuments::from_payload(&batch, memory)
     }
 }

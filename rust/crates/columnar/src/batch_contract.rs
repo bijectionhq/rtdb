@@ -52,7 +52,7 @@ fn shifted_columns_share_the_input_reservations_across_appends() {
         ArrowField::new("text", DataType::Utf8, false),
     ]));
     let input = RecordBatch::try_new(schema, vec![Arc::new(array), Arc::new(StringArray::from(vec!["y".repeat(bytes)]))]).unwrap();
-    let mut batch = ColumnBatch::from_owned(crate::OwnedBatch::new(input, &memory).unwrap()).unwrap();
+    let mut batch = ColumnBatch::from_funded(crate::FundedBatch::admit_raw(input, &memory).unwrap(), &memory).unwrap();
     for _ in 0..8 {
         for position in [0, 1] {
             let (column, reservation) = gather_nullable_column(|_| &batch, &[Some((0, 0))], position, &memory).unwrap();

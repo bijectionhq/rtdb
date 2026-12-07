@@ -34,7 +34,7 @@ pub fn copy_evaluated_cells(
 /// Every nonnull value must belong to its target logical type, including exact decimal parameters.
 /// Coefficient width is checked; values are neither rescaled nor relabeled.
 /// Unadmitted calendar objects are rejected, including nested cells.
-/// The caller reserves `estimate_builder_bytes` before invoking this function.
+/// The caller funds the output; RTDB code builds funded columns through `copy_funded_column` instead.
 pub fn copy_array(logical: &LogicalType, values: &[Value]) -> Result<ArrayRef> {
     copy_values(logical, values)
 }

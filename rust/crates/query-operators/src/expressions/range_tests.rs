@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, UInt64Array};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_eval::{Program, parameters::BoundParameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 use rtdb_columnar::{Column, ColumnBatch, SelectedColumn};
@@ -82,7 +82,7 @@ fn prepared_arrow_bounds_can_change_without_rebinding_the_range_layout() {
         [None, Some(false), Some(false), Some(false)],
         [None, None, None, Some(false)],
     ].into_iter().enumerate() {
-        let args = OwnedBatch::new(arguments.clone(), &memory).unwrap();
+        let args = FundedBatch::admit_raw(arguments.clone(), &memory).unwrap();
         let parameters = BoundParameters::from_arrow(args, row, vec![field.data_type.clone(); 2], &memory).unwrap();
         let execution = ExpressionExecution {
             context: fixture_context(Arc::clone(&memory), "UTC", Timestamp(0)),

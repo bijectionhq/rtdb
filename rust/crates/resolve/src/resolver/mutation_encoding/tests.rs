@@ -29,7 +29,7 @@ fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -
             ("_valid_from", Arc::new(TimestampMicrosecondArray::from(vec![from]).with_timezone("UTC"))),
             ("_valid_to", Arc::new(TimestampMicrosecondArray::from(vec![None::<i64>]).with_timezone("UTC"))),
         ];
-        OwnedBatch::new(RecordBatch::try_from_iter(columns).unwrap(), &input)
+        FundedBatch::admit_raw(RecordBatch::try_from_iter(columns).unwrap(), &input)
     };
     let table = TableRef::new("public", "items");
     let iids = rtdb_testkit::keys::lineage_keys().table(&table);
@@ -67,7 +67,7 @@ fn put_events(
 async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iids: &rtdb_keys::lineage::TableIids, system_time: Timestamp) -> Vec<StoredEvent> {
     let mut events = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
-        let (batch, schema) = (batch.batch(), batch.batch().schema());
+        let (batch, schema) = (batch.as_record_batch(), batch.schema());
         let cell = |name: &str, row| { let index = schema.index_of(name).unwrap(); rtdb_columnar::read_value(schema.field(index), batch.column(index).as_ref(), row).unwrap() };
         for row in 0..batch.num_rows() {
             let iid = match kind {
@@ -527,11 +527,11 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
     let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let stage = |typed| {
         let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
-        let page = OwnedBatch::new(tombstone_selection(
+        let page = FundedBatch::admit_raw(tombstone_selection(
             vec![Some([1; 16]), Some([2; 16]), Some([3; 16]), Some([4; 16])],
             vec![None, None, Some(20), None], vec![None, Some(40), None, None],
         ), &input_memory)?;
-        let selection = page.batch().slice(1, 2);
+        let selection = page.as_record_batch().slice(1, 2);
         let tombstones = |buffer: &mut TransactionBuffer<Snapshot>, table, kind| {
             if typed { stage_tombstones(buffer, table, &selection, kind, &memory) }
             else { tombstone_events(&selection, kind, key.system_time, |event| buffer.append_to(table, event).map(drop)) }
@@ -674,10 +674,10 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
             match kind {
                 MutationKind::Put => {
                     let rows = RowIids::new(iids.clone(), rtdb_value::id::PlacementClass::Home);
-                    let (page, _charge) = with_put_iids(&batch, &rows, &memory).unwrap();
-                    put_events(page.batch(), system_time, append).unwrap();
+                    let page = with_put_iids_funded(&batch, &rows, &memory).unwrap();
+                    put_events(page.as_record_batch(), system_time, append).unwrap();
                 }
-                MutationKind::Delete => tombstone_events(batch.batch(), Tombstone::Delete, system_time, append).unwrap(),
+                MutationKind::Delete => tombstone_events(batch.as_record_batch(), Tombstone::Delete, system_time, append).unwrap(),
             }
         }
         assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "{statement}");

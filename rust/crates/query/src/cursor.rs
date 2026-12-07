@@ -5,7 +5,7 @@ use arrow_array::{Array, ArrayRef};
 use arrow_schema::{DataType, Field as ArrowField};
 #[cfg(test)]
 use async_trait::async_trait;
-use rtdb_columnar::{FundedBatch, FundedColumn, OwnedBatch, copy_funded_column_refs, copy_nullable_cells, estimate_copy_cell_bytes};
+use rtdb_columnar::{FundedBatch, FundedColumn, copy_funded_column_refs, copy_nullable_cells, estimate_copy_cell_bytes};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
@@ -137,7 +137,7 @@ impl PreparedQuery {
     pub fn transaction_claim_footprint_arrow(
         &self,
         context: &QueryContext,
-        batch: &OwnedBatch,
+        batch: &FundedBatch,
         row: usize,
         types: &[LogicalType],
     ) -> Result<ClaimFootprint> {
@@ -202,11 +202,11 @@ impl PreparedQuery {
     }
 
     /// Opens the query with one row of a bound Arrow batch.
-    pub async fn execute_arrow_columns(&self, context: Arc<QueryContext>, batch: OwnedBatch, row: usize, types: &[LogicalType], text: Option<&str>) -> Result<QueryCursor> {
+    pub async fn execute_arrow_columns(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>) -> Result<QueryCursor> {
         self.execute_arrow_columns_with_claim(context, batch, row, types, text, None).await
     }
 
-    pub async fn execute_arrow_columns_with_claim(&self, context: Arc<QueryContext>, batch: OwnedBatch, row: usize, types: &[LogicalType],
+    pub async fn execute_arrow_columns_with_claim(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType],
                                                   text: Option<&str>, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
         let context = context.with_plaintext();
         let retention = Arc::clone(&context);
@@ -216,7 +216,7 @@ impl PreparedQuery {
         measured_open(retention, open).await
     }
 
-    pub async fn execute_arrow_column_rows(&self, context: Arc<QueryContext>, batch: OwnedBatch, row: usize, types: &[LogicalType], text: Option<&str>) -> Result<QueryCursor> {
+    pub async fn execute_arrow_column_rows(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>) -> Result<QueryCursor> {
         let context = context.with_plaintext();
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
@@ -241,16 +241,16 @@ impl PreparedQuery {
 
     /// Opens a pure parameter projection using the bound arrays when their fields have the emitted layout.
     pub async fn execute_parameter_projection(
-        &self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType], text: Option<&str>,
+        &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType], text: Option<&str>,
     ) -> Result<Option<QueryCursor>> {
         let context = context.with_plaintext();
         measured_open(Arc::clone(&context), Box::pin(async { self.open_parameter_projection(context, arguments, types, text) })).await
     }
 
     fn open_parameter_projection(
-        &self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType], text: Option<&str>,
+        &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType], text: Option<&str>,
     ) -> Result<Option<QueryCursor>> {
-        let batch = arguments.batch();
+        let batch = arguments.as_record_batch();
         if batch.num_rows() == 0 || batch.num_columns() != types.len() || self.required_parameter_count != types.len()
             || !self.is_parameter_projection() || !types.iter().all(direct_parameter_type) {
             return Ok(None);
@@ -338,7 +338,7 @@ impl PreparedQuery {
         }).await
     }
 
-    async fn open_arrow(&self, context: Arc<QueryContext>, batch: OwnedBatch, row: usize, types: &[LogicalType], text: Option<&str>,
+    async fn open_arrow(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>,
                         fill_row_batches: bool, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
         if types.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
         let bound = types.iter().try_fold(self.allocation_bound()?, |bytes, ty| {
@@ -488,7 +488,7 @@ fn parameter_projection_size() -> rtdb_value::error::Anomaly {
 const PARAMETER_PROJECTION_RETENTION_SLACK: usize = 4096;
 
 fn project_parameter_array(
-    field: &ArrowField, array: &ArrayRef, direct: bool, arguments: &OwnedBatch,
+    field: &ArrowField, array: &ArrayRef, direct: bool, arguments: &FundedBatch,
     page: &mut MemoryReservation,
 ) -> Result<FundedColumn> {
     if array.nulls().is_none() && array.data_type() != &DataType::Boolean
@@ -507,7 +507,7 @@ fn project_parameter_array(
                 backing <= visible.saturating_mul(2).saturating_add(PARAMETER_PROJECTION_RETENTION_SLACK)
             })
         {
-            return FundedColumn::admit_transport(view, Arc::clone(arguments.reservation()), None);
+            return Ok(arguments.view_column(view));
         }
         drop(view);
         page.shrink_to(retained)?;
@@ -525,15 +525,15 @@ fn project_parameter_array(
     Ok(column)
 }
 
-fn parameter_projection_backing(array: &ArrayRef, direct: bool, arguments: &OwnedBatch) -> usize {
+fn parameter_projection_backing(array: &ArrayRef, direct: bool, arguments: &FundedBatch) -> usize {
     if array.data_type() == &DataType::Null { return 0; }
     let backing = array.get_buffer_memory_size();
-    let charge = arguments.reservation().bytes();
+    let charge = arguments.retained_bytes();
     if direct { return backing.max(charge); }
 
     // A same-type vector cast can return its input view, whose wrapped buffers report only the view's size.
     let data = array.to_data();
-    arguments.batch().columns().iter().filter(|source| source.data_type() == array.data_type())
+    arguments.as_record_batch().columns().iter().filter(|source| source.data_type() == array.data_type())
         .fold(backing, |backing, source| {
             let source_backing = charge.max(source.get_buffer_memory_size());
             if source_backing <= backing.max(PARAMETER_PROJECTION_RETENTION_SLACK) { return backing; }
@@ -575,12 +575,12 @@ fn projection_has_computation(mut relation: &Relation) -> bool {
 }
 
 fn project_bound_columns(
-    relation: &Relation, arguments: &OwnedBatch, context: &QueryContext,
+    relation: &Relation, arguments: &FundedBatch, context: &QueryContext,
 ) -> Result<Option<Vec<rtdb_columnar::Column>>> {
     use rtdb_columnar::{Column, ColumnBatch};
 
-    let parameters = ColumnBatch::from_owned(arguments.slice(0, 1)?)?;
-    let types = arguments.batch().schema_ref().fields().iter()
+    let parameters = ColumnBatch::from_funded(arguments.slice(0, 1)?, &context.memory)?;
+    let types = arguments.as_record_batch().schema_ref().fields().iter()
         .map(|field| rtdb_columnar::from_field(field.as_ref()))
         .collect::<Result<Vec<_>>>()?;
     let bound_params = BoundParameters::from_arrow(arguments.clone(), 0, types, &context.memory)?;

@@ -863,18 +863,6 @@ impl ColumnBatch {
         });
         distinct_charges(self.page_charges().chain(sources), memory)
     }
-    pub fn from_owned(batch: crate::OwnedBatch) -> Result<Self> {
-        let schema = batch.batch().schema();
-        let columns = schema.fields().iter().zip(batch.batch().columns()).map(|(field, array)| {
-            Ok(Column::Arrow {
-                array: Arc::clone(array),
-                field: Arc::clone(field),
-                logical: Some(crate::from_field(field)?),
-            })
-        }).collect::<Result<Vec<_>>>()?;
-        Ok(Self { columns, len: batch.batch().num_rows(), reservation: Arc::clone(batch.reservation()), appended: Vec::new() })
-    }
-
     /// Converts a [`crate::FundedBatch`] into a [`ColumnBatch`]; backing Arrow buffers keep their
     /// `FundedAllocation` owners directly, while adopted buffer reservations and any schema
     /// reservation are linked so downstream working-set and detachment checks see shared page

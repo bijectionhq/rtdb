@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::sync::{Arc, Barrier};
 use arrow_array::{Array, Int64Array, RecordBatch, StructArray, ffi::from_ffi};
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::{FundedBatch, OwnedBatch};
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
@@ -528,7 +528,7 @@ fn adbc_unnamed_parameters_are_bound_by_ordinal_and_copied() {
     assert!(array.release.is_none()); assert!(schema.release.is_none());
     assert_eq!(producer.used_bytes(), 0);
     let page = values.arguments.single_arrow_page().unwrap();
-    assert_ne!(page.batch().column(0).to_data().buffers()[0].as_ptr(), original);
+    assert_ne!(page.as_record_batch().column(0).to_data().buffers()[0].as_ptr(), original);
     assert_eq!(&*values.arguments.rows().next().unwrap().unwrap(), &[rtdb_value::value::Value::I64(3), rtdb_value::value::Value::I64(7)]);
     assert_eq!(values.names, vec!["", ""]);
     drop(values); assert_eq!(memory.used_bytes(), 0);
@@ -548,7 +548,7 @@ fn retained_c_data_binding_owns_the_original_child_until_the_last_batch_clone_dr
     assert!(array.release.is_none() && schema.release.is_none());
     let batch = bound.arguments.single_arrow_page().unwrap().clone();
     drop(bound);
-    assert_eq!(batch.batch().column(0).to_data().buffers()[0].as_ptr(), original);
+    assert_eq!(batch.as_record_batch().column(0).to_data().buffers()[0].as_ptr(), original);
     assert!(producer.used_bytes() > 0);
     assert!(memory.used_bytes() > 0);
     std::thread::spawn(move || drop(batch)).join().unwrap();
@@ -581,7 +581,7 @@ fn c_data_bind_preserves_empty_shapes_and_schema_metadata() {
             assert_eq!(bound.names, names);
             assert_eq!(bound.arguments.types(), types);
             assert_eq!(bound.arguments.row_count(), batch.num_rows());
-            assert_eq!(bound.arguments.single_arrow_page().unwrap().batch().schema_ref(), batch.schema_ref());
+            assert_eq!(bound.arguments.single_arrow_page().unwrap().as_record_batch().schema_ref(), batch.schema_ref());
             drop(bound);
             assert_eq!(memory.used_bytes(), 0);
         }
@@ -704,7 +704,7 @@ fn c_data_bind_applies_record_slice_to_fixed_size_list_components() {
                 input.offset = 1;
             }
             let bound = unsafe { bind(&mut input, &mut declaration, &memory) }.unwrap();
-            let lists = bound.arguments.single_arrow_page().unwrap().batch().column(0)
+            let lists = bound.arguments.single_arrow_page().unwrap().as_record_batch().column(0)
                 .as_any().downcast_ref::<FixedSizeListArray>().unwrap();
 
             assert!(input.release.is_none() && declaration.release.is_none());
@@ -748,7 +748,7 @@ fn admitted_argument_types_cannot_be_attached_to_different_decimal_metadata() {
     let original = RecordBatch::new_empty(Arc::new(Schema::new(vec![field])));
     let other = RecordBatch::new_empty(Arc::new(Schema::new(vec![extended])));
     let admitted = ArrowArgumentTypes::for_readable_columns(original.schema(), original.columns(), &memory).unwrap();
-    let other = OwnedBatch::new(other, &memory).unwrap();
+    let other = FundedBatch::admit_raw(other, &memory).unwrap();
     let error = SqlArguments::from_admitted_arrow_with_canonical_source(other, admitted).unwrap_err();
     assert_eq!(error.code, "rtdb.tx/argument-schema");
     assert_eq!(memory.used_bytes(), 0);

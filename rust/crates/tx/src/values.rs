@@ -8,7 +8,7 @@ use rtdb_format::ipc::funded::RetainedBytes;
 #[cfg(test)]
 use crate::transaction_api::submission::SubmitOptions;
 use rtdb_budget::allocation::allocation_overflow as overflow;
-use rtdb_columnar::{ArrowCell, ColumnReader, OwnedBatch, from_field};
+use rtdb_columnar::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, from_field};
 use rtdb_columnar::documents::{compatible_document_field, compatible_float_cell, normalized_document_array, normalized_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{ListKind, LogicalType}, timestamp::Timestamp, value::Value};
@@ -191,8 +191,8 @@ enum DocumentInput {
 pub enum IngestMode { External, Mutation }
 
 impl ArrowDocuments {
-    pub fn from_batch(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_record_batch(batch.batch(), memory)
+    pub fn from_batch(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        Self::from_record_batch(batch.as_record_batch(), memory)
     }
 
     pub fn from_submitted_rows(documents: &Documents, memory: &Arc<MemoryBudget>) -> Option<Self> {
@@ -215,8 +215,8 @@ impl ArrowDocuments {
     }
 
     /// Validates an upload and prepares its Arrow document columns for source storage.
-    pub fn from_ingest_batch(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_external_pages(&[batch.batch()], memory)
+    pub fn from_ingest_batch(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        Self::from_external_pages(&[batch.as_record_batch()], memory)
     }
 
     fn from_external_pages(pages: &[&RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
@@ -364,7 +364,7 @@ impl ArrowDocuments {
         Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes), input: DocumentInput::Arrow }))
     }
 
-    pub fn patch_parameter(&self, iids: &[rtdb_value::id::Iid], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+    pub fn patch_parameter(&self, iids: &[rtdb_value::id::Iid], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         use arrow_schema::Field;
         if iids.len() != self.array.len() {
             return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
@@ -386,11 +386,11 @@ impl ArrowDocuments {
         let schema = Arc::new(Schema::new(vec![Field::new("?_0", list.data_type().clone(), false)]));
         let parameter = RecordBatch::try_new(schema, vec![Arc::new(list)])
             .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
-        OwnedBatch::with_reservation(parameter, reservation)
+        FundedBatch::admit_transport(parameter, reservation, None)
     }
 
-    pub fn from_owned_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        let batch = batch.batch();
+    pub fn from_owned_payload(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        let batch = batch.as_record_batch();
         if batch.num_rows() == 0 || !batch.schema_ref().fields().iter().all(|field| compatible_document_field(field, false)) {
             return Ok(None);
         }
@@ -729,7 +729,7 @@ fn copy_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<Memor
     drop(sources);
     drop(cells);
     Arc::get_mut(&mut reservation).expect("argument selection owns its reservation").shrink_to(column.get_array_memory_size())?;
-    rtdb_columnar::retain_array(column, &reservation)
+    Ok(Arc::clone(FundedColumn::admit_transport(column, reservation, None)?.array()))
 }
 
 pub fn plain_scalar_field(field: &arrow_schema::Field) -> bool {
@@ -769,7 +769,7 @@ fn temporal_ingest_preserves_arrow_layout_and_source_bytes() {
         Field::new(name, column.data_type().clone(), name != "_id")
     }).collect::<Vec<_>>();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
-    let batch = OwnedBatch::new(batch, &memory).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
     let documents = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().expect("temporal Arrow admission");
     let table = TableRef::new("public", "docs");
     let arrow = TxOp::PutArrowDocs { table: table.clone(), documents };
@@ -801,10 +801,10 @@ fn scalar_ingest_batches_match_row_encoded_source_bytes() {
         Arc::new(numbers),
         Arc::new(StringArray::from(vec!["prefix", "left", "right"])),
     ];
-    let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap().slice(1, 2), &memory).unwrap();
+    let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap().slice(1, 2), &memory).unwrap();
     let docs = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().unwrap();
-    let rows = (0..batch.batch().num_rows()).map(|row| {
-        batch.batch().schema_ref().fields().iter().zip(batch.batch().columns()).map(|(field, column)| {
+    let rows = (0..batch.as_record_batch().num_rows()).map(|row| {
+        batch.as_record_batch().schema_ref().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, column)| {
             let value = rtdb_columnar::read_execution_value(field, column.as_ref(), row).unwrap();
             (field.name().clone(), value)
         }).collect()
@@ -815,7 +815,7 @@ fn scalar_ingest_batches_match_row_encoded_source_bytes() {
     let encoded = |operation| crate::source::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
     assert_eq!(encoded(arrow_operation).as_slice(), encoded(row_operation).as_slice());
 
-    let null_first = OwnedBatch::new(batch.batch().slice(1, 1), &memory).unwrap();
+    let null_first = FundedBatch::admit_raw(batch.as_record_batch().slice(1, 1), &memory).unwrap();
     let null_first = ArrowDocuments::from_ingest_batch(&null_first, &memory).unwrap().unwrap();
     assert_eq!(null_first.array().column_by_name("number").unwrap().data_type(), &DataType::Null);
 }
@@ -835,7 +835,7 @@ fn bulk_argument_pages_keep_source_order_and_canonicalize_leading_nulls() {
             Arc::new(Int64Array::from(vec![id])),
             Arc::new(StringArray::from(vec![payload])),
         ];
-        OwnedBatch::new(RecordBatch::try_new(Arc::clone(&schema), arrays).unwrap(), &memory).unwrap()
+        FundedBatch::admit_raw(RecordBatch::try_new(Arc::clone(&schema), arrays).unwrap(), &memory).unwrap()
     };
     let mut args = SqlArguments::from_arrow(page(7, None), &memory).unwrap();
     args.append(SqlArguments::from_arrow(page(3, Some("next")), &memory).unwrap()).unwrap();
@@ -860,7 +860,7 @@ fn nested_ingest_reserves_child_positions_before_gathering() {
     let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), Field::new("items", list.data_type().clone(), false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1])), Arc::new(list)]).unwrap();
     let source = MemoryBudget::new(1 << 24);
-    let batch = OwnedBatch::new(batch, &source).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &source).unwrap();
     let constrained = MemoryBudget::new(1 << 20);
     let error = ArrowDocuments::from_ingest_batch(&batch, &constrained).unwrap_err();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
@@ -881,7 +881,7 @@ fn nested_ingest_does_not_charge_the_unselected_list_prefix() {
         Arc::new(Int64Array::from(vec![7; prefix as usize + 1])), None);
     let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), Field::new("items", list.data_type().clone(), false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1])), Arc::new(list)]).unwrap();
-    let batch = OwnedBatch::new(batch, &source).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &source).unwrap();
     let output = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().expect("Expected the selected list");
     assert_eq!(output.array().column(1).as_list::<i32>().values().len(), 1);
 }
@@ -911,10 +911,10 @@ fn nested_ingest_compacts_list_offsets_and_uses_the_canonical_source_layout() {
     );
     let fields = vec![Field::new("_id", DataType::Int64, false), Field::new("record", record.data_type().clone(), true)];
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(record)]).unwrap();
-    let batch = OwnedBatch::new(batch, &memory).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
     let docs = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().expect("Expected compatible nested Arrow documents");
-    let rows = (0..batch.batch().num_rows()).map(|row| {
-        batch.batch().schema_ref().fields().iter().zip(batch.batch().columns()).map(|(field, column)| {
+    let rows = (0..batch.as_record_batch().num_rows()).map(|row| {
+        batch.as_record_batch().schema_ref().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, column)| {
             (field.name().clone(), rtdb_columnar::read_execution_value(field, column.as_ref(), row).unwrap())
         }).collect()
     }).collect();
@@ -944,7 +944,7 @@ impl EntityIds {
 #[derive(Clone, Debug)]
 enum ArgumentChunk {
     Rows { rows: Vec<Vec<Value>>, _reservation: Arc<MemoryReservation> },
-    Arrow { batch: OwnedBatch, types: Arc<Vec<LogicalType>>, source_layout: SourceArgumentLayout, _reservation: Arc<MemoryReservation> },
+    Arrow { batch: FundedBatch, types: Arc<Vec<LogicalType>>, source_layout: SourceArgumentLayout, _reservation: Arc<MemoryReservation> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -954,7 +954,7 @@ impl ArgumentChunk {
     fn len(&self) -> usize {
         match self {
             Self::Rows { rows, .. } => rows.len(),
-            Self::Arrow { batch, .. } => batch.batch().num_rows(),
+            Self::Arrow { batch, .. } => batch.as_record_batch().num_rows(),
         }
     }
 
@@ -962,7 +962,7 @@ impl ArgumentChunk {
         match self {
             Self::Rows { rows, .. } => Ok(ArgumentRow::borrowed(&rows[index])),
             Self::Arrow { batch, types, .. } => {
-                let batch = batch.batch();
+                let batch = batch.as_record_batch();
                 let schema = batch.schema_ref();
                 let columns = || schema.fields().iter().zip(batch.columns());
                 let base = types.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(overflow)?;
@@ -989,12 +989,12 @@ pub struct ArgumentRow<'a> {
 #[derive(Clone, Copy)]
 pub enum BoundArgumentRow<'a> {
     Values { values: &'a [Value], types: Option<&'a [LogicalType]> },
-    Arrow { batch: &'a OwnedBatch, row: usize, types: &'a [LogicalType] },
+    Arrow { batch: &'a FundedBatch, row: usize, types: &'a [LogicalType] },
 }
 
 impl BoundArgumentRow<'_> {
     pub fn width(self) -> usize {
-        match self { Self::Values { values, .. } => values.len(), Self::Arrow { batch, .. } => batch.batch().num_columns() }
+        match self { Self::Values { values, .. } => values.len(), Self::Arrow { batch, .. } => batch.as_record_batch().num_columns() }
     }
 }
 
@@ -1070,45 +1070,45 @@ impl SqlArguments {
         let chunk = Arc::new(ArgumentChunk::Rows { rows, _reservation: memory.reserve(bytes.checked_add(256).ok_or_else(overflow)?)? });
         Ok(Self { types: Arc::new(types), chunks: Arc::new(vec![(0, chunk)]), memory: Arc::clone(memory), schema_reservation, row_count })
     }
-    pub fn from_arrow(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn from_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::arrow(batch, SourceArgumentLayout::Uploaded, memory)
     }
     /// Retains the binding in Arrow and preserves the canonical field layout when encoding SQL source arguments.
-    pub fn from_arrow_with_canonical_source(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn from_arrow_with_canonical_source(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::arrow(batch, SourceArgumentLayout::Canonical, memory)
     }
 
     /// Reuses the admitted types when the resulting batch keeps the very same schema.
-    pub fn from_admitted_arrow_with_canonical_source(batch: OwnedBatch, admitted: ArrowArgumentTypes) -> Result<Self> {
+    pub fn from_admitted_arrow_with_canonical_source(batch: FundedBatch, admitted: ArrowArgumentTypes) -> Result<Self> {
         Self::arrow_with_types(batch, SourceArgumentLayout::Canonical, admitted)
     }
 
     /// Retains a single argument row built with the source row writer's canonical fields and buffers.
-    pub fn from_canonical_arrow_row(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if batch.batch().num_rows() != 1 {
+    pub fn from_canonical_arrow_row(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if batch.as_record_batch().num_rows() != 1 {
             return Err(Anomaly::incorrect("xtdb.indexer/incorrect-sql-arg-count", "Expected one canonical SQL argument row"));
         }
         Self::arrow(batch, SourceArgumentLayout::CanonicalRow, memory)
     }
 
     /// The batch must use the canonical field names and physical layouts emitted by the row encoder.
-    pub fn from_row_encoded_arrow(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn from_row_encoded_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::arrow(batch, SourceArgumentLayout::BuiltFromRows, memory)
     }
 
-    fn arrow(batch: OwnedBatch, source_layout: SourceArgumentLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let admitted = ArrowArgumentTypes::translate(batch.batch().schema(), memory, |_, _, _| Ok(()))?;
+    fn arrow(batch: FundedBatch, source_layout: SourceArgumentLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let admitted = ArrowArgumentTypes::translate(batch.as_record_batch().schema(), memory, |_, _, _| Ok(()))?;
         Self::arrow_with_types(batch, source_layout, admitted)
     }
 
-    fn arrow_with_types(batch: OwnedBatch, source_layout: SourceArgumentLayout, admitted: ArrowArgumentTypes) -> Result<Self> {
-        if !Arc::ptr_eq(batch.batch().schema_ref(), &admitted.schema) {
+    fn arrow_with_types(batch: FundedBatch, source_layout: SourceArgumentLayout, admitted: ArrowArgumentTypes) -> Result<Self> {
+        if !Arc::ptr_eq(batch.as_record_batch().schema_ref(), &admitted.schema) {
             return Err(Anomaly::incorrect("rtdb.tx/argument-schema", "Arrow argument batch does not use the admitted schema"));
         }
         let ArrowArgumentTypes { types, reservation: schema_reservation, .. } = admitted;
         let memory = Arc::clone(schema_reservation.budget());
         let types = Arc::new(types);
-        let row_count = batch.batch().num_rows();
+        let row_count = batch.as_record_batch().num_rows();
         let chunk = Arc::new(ArgumentChunk::Arrow { batch, types: Arc::clone(&types), source_layout, _reservation: Arc::clone(&schema_reservation) });
         Ok(Self { types, chunks: Arc::new(vec![(0, chunk)]), memory, schema_reservation, row_count })
     }
@@ -1142,7 +1142,7 @@ impl SqlArguments {
     /// Opened-vector field types for query or DML binding; source payload fields remain available through `types`.
     pub fn execution_types(&self) -> impl Iterator<Item = LogicalType> + '_ { self.types.iter().map(rtdb_columnar::execution_type) }
     pub fn row_count(&self) -> usize { self.row_count }
-    pub fn single_arrow_page(&self) -> Option<&OwnedBatch> {
+    pub fn single_arrow_page(&self) -> Option<&FundedBatch> {
         match self.chunks.as_slice() {
             [(_, chunk)] => match chunk.as_ref() {
                 ArgumentChunk::Arrow { batch, .. } => Some(batch),
@@ -1152,7 +1152,7 @@ impl SqlArguments {
         }
     }
     /// Returns the Arrow page holding the first argument row, if that row was bound as Arrow.
-    pub fn first_arrow_page(&self) -> Option<&OwnedBatch> {
+    pub fn first_arrow_page(&self) -> Option<&FundedBatch> {
         match self.chunks.iter().map(|(_, chunk)| chunk.as_ref()).find(|chunk| chunk.len() != 0)? {
             ArgumentChunk::Arrow { batch, .. } => Some(batch),
             ArgumentChunk::Rows { .. } => None,
@@ -1170,7 +1170,7 @@ impl SqlArguments {
         if let Some(documents) = self.ingest_documents(memory)? { return Ok(Some(documents)); }
         if !self.chunks.iter().any(|(_, chunk)| matches!(chunk.as_ref(), ArgumentChunk::Arrow { .. })) { return Ok(None); }
         let batch = self.source_columnar_batch(memory)?;
-        let batch = batch.batch();
+        let batch = batch.as_record_batch();
         if names.len() != batch.num_columns() {
             return Err(Anomaly::incorrect("rtdb.tx/document-schema", "Ingest column names disagree with their Arrow pages"));
         }
@@ -1202,7 +1202,7 @@ impl SqlArguments {
             let (bound, source) = match chunk.as_ref() {
                 ArgumentChunk::Rows { rows, .. } => (BoundArgumentRow::Values { values: &rows[row], types: Some(types) }, None),
                 ArgumentChunk::Arrow { batch, types: physical_types, .. } => {
-                    let page = batch.batch();
+                    let page = batch.as_record_batch();
                     for ((field, column), ty) in page.schema_ref().fields().iter().zip(page.columns()).zip(physical_types.iter()) {
                         rtdb_columnar::validate_readable_cell(field, column.as_ref(), ty, row, &self.memory)?;
                     }
@@ -1215,7 +1215,7 @@ impl SqlArguments {
 
     pub fn uniform_arrow_pages(&self) -> Option<Vec<&RecordBatch>> {
         let pages = self.chunks.iter().map(|(_, chunk)| match chunk.as_ref() {
-            ArgumentChunk::Arrow { batch, .. } => Some(batch.batch()),
+            ArgumentChunk::Arrow { batch, .. } => Some(batch.as_record_batch()),
             ArgumentChunk::Rows { .. } => None,
         }).collect::<Option<Vec<_>>>()?;
         let first = pages.first()?.schema_ref();
@@ -1233,7 +1233,7 @@ impl SqlArguments {
 
     pub(crate) fn value_bytes(&self) -> Result<usize> {
         self.chunks.iter().try_fold(0usize, |bytes, (_, chunk)| match chunk.as_ref() {
-            ArgumentChunk::Arrow { batch, .. } => bytes.checked_add(batch.batch().get_array_memory_size()).ok_or_else(overflow),
+            ArgumentChunk::Arrow { batch, .. } => bytes.checked_add(batch.as_record_batch().get_array_memory_size()).ok_or_else(overflow),
             ArgumentChunk::Rows { rows, .. } => rows.iter().flatten().try_fold(bytes, |bytes, value| {
                 bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow)
             }),
@@ -1269,7 +1269,7 @@ impl SqlArguments {
 }
 
 fn schema_bytes(types: &[LogicalType]) -> Result<usize> {
-    types.iter().try_fold(256usize, |bytes, ty| bytes.checked_add(rtdb_columnar::estimate_builder_bytes(ty, &[])?).ok_or_else(overflow))
+    types.iter().try_fold(256usize, |bytes, ty| bytes.checked_add(ty.retained_bytes()?).ok_or_else(overflow))
 }
 
 

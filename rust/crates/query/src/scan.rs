@@ -30,7 +30,6 @@ use async_trait::async_trait;
 use futures::StreamExt;
 #[cfg(test)]
 use futures::future::BoxFuture;
-use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::metadata::MetadataNode;
 use rtdb_columnar::object_keys::{TableSlug, TrieKey};

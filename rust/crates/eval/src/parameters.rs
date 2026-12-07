@@ -8,7 +8,7 @@ use rtdb_budget::{
     allocation::AllocationScope,
     memory::{MemoryBudget, MemoryReservation},
 };
-use rtdb_columnar::{ArrowCell, OwnedBatch};
+use rtdb_columnar::{ArrowCell, FundedBatch};
 use rtdb_plan::{
     ColumnId,
     parameters::{BoundParameters as PlanBoundParameters, ParameterIndex},
@@ -322,7 +322,7 @@ impl OverlayValue {
 }
 
 struct ArrowRow {
-    batch: OwnedBatch,
+    batch: FundedBatch,
     row: usize,
     values: Box<[LazyValue]>,
     memory: Arc<MemoryBudget>,
@@ -374,8 +374,8 @@ impl ArrowRow {
         let Some(cell) = self.values.get(index) else {
             return Ok(None);
         };
-        let field = self.batch.batch().schema_ref().field(index);
-        let array = self.batch.batch().column(index).as_ref();
+        let field = self.batch.as_record_batch().schema_ref().field(index);
+        let array = self.batch.as_record_batch().column(index).as_ref();
         cell.read(
             &self.memory,
             || rtdb_columnar::estimate_read_value_bytes(field, array, self.row),
@@ -417,8 +417,8 @@ impl BoundParameters {
         }
         let (batch, row) = self.arrow_input(index)?;
         Some(ArrowCell {
-            field: batch.batch().schema_ref().fields()[index].as_ref(),
-            array: batch.batch().column(index).as_ref(),
+            field: batch.as_record_batch().schema_ref().fields()[index].as_ref(),
+            array: batch.as_record_batch().column(index).as_ref(),
             row,
         })
     }
@@ -427,7 +427,9 @@ impl BoundParameters {
         if let Some(cell) = self.captured_arrow_cell(index) {
             Some(cell.owner)
         } else {
-            self.arrow_input(index)?.0.buffer_backing()
+            let (batch, _) = self.arrow_input(index)?;
+            batch.columns().get(index)?.sole_adopted_reservation()
+                .filter(|lease| lease.backing().is_empty())
         }
     }
 
@@ -446,7 +448,7 @@ impl BoundParameters {
         }
     }
 
-    pub fn arrow_input(&self, index: usize) -> Option<(&OwnedBatch, usize)> {
+    pub fn arrow_input(&self, index: usize) -> Option<(&FundedBatch, usize)> {
         if index >= self.types().len() {
             return None;
         }
@@ -513,12 +515,12 @@ impl BoundParameters {
     }
 
     pub fn from_arrow(
-        batch: OwnedBatch,
+        batch: FundedBatch,
         row: usize,
         types: Vec<LogicalType>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        if batch.batch().num_columns() != types.len() || row >= batch.batch().num_rows() {
+        if batch.as_record_batch().num_columns() != types.len() || row >= batch.as_record_batch().num_rows() {
             return Err(invalid(
                 "parameter-width",
                 "The Arrow parameter position and declared types must match the batch",
@@ -690,7 +692,7 @@ mod tests {
         let record =
             RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(list)]).unwrap();
         let source = Arc::new(
-            ColumnBatch::from_owned(OwnedBatch::new(record, &memory).unwrap()).unwrap(),
+            ColumnBatch::from_funded(FundedBatch::admit_raw(record, &memory).unwrap(), &memory).unwrap(),
         );
         let base = Arc::new(BoundParameters::new(vec![], vec![], &memory).unwrap());
         let binding = ArrowBinding::new(source, 0, 1, memory.clone()).unwrap();

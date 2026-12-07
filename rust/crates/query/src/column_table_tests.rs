@@ -98,7 +98,7 @@ async fn open(
 async fn captured_arrow_list_lends_one_semantic_page_and_retains_the_source_charge() {
     use arrow_array::{Array, RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{OwnedBatch, build_array, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, to_field};
 
     use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
@@ -117,7 +117,7 @@ async fn captured_arrow_list_lends_one_semantic_page_and_retains_the_source_char
     drop(child);
     let schema = Arc::new(ArrowSchema::new(vec![to_field("items", &ty).unwrap()]));
     let record = RecordBatch::try_new(schema, vec![array]).unwrap();
-    let source = Arc::new(ColumnBatch::from_owned(OwnedBatch::new(record, &source_memory).unwrap()).unwrap());
+    let source = Arc::new(ColumnBatch::from_funded(FundedBatch::admit_raw(record, &source_memory).unwrap(), &source_memory).unwrap());
     let schema = Schema::new(vec![outer.clone()]).unwrap();
     let schema = RuntimeSchema::fixed(&schema, &execution.context.memory).unwrap();
     let arguments = ApplyArguments::new(schema, vec![(0, outer.expression())]);
@@ -141,7 +141,7 @@ async fn captured_arrow_list_lends_one_semantic_page_and_retains_the_source_char
 async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() {
     use arrow_array::{Float32Array, RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{OwnedBatch, build_array, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, to_field};
     use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
     let execution = execution(1, vec![]);
@@ -158,7 +158,7 @@ async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() 
     let address = child.values().as_ptr();
     let schema = Arc::new(ArrowSchema::new(vec![to_field("items", &ty).unwrap()]));
     let record = RecordBatch::try_new(schema, vec![array]).unwrap();
-    let source = Arc::new(ColumnBatch::from_owned(OwnedBatch::new(record, &source_memory).unwrap()).unwrap());
+    let source = Arc::new(ColumnBatch::from_funded(FundedBatch::admit_raw(record, &source_memory).unwrap(), &source_memory).unwrap());
     let expression = Expr::Case {
         branches: vec![(Expr::Literal(Value::Bool(true)), field.expression())],
         otherwise: Box::new(Expr::cast_target(
@@ -194,7 +194,7 @@ async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() 
 async fn computed_capture_lends_nested_list_children_with_their_parent_validity() {
     use arrow_array::{Array, RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{OwnedBatch, build_array, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, to_field};
     use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
     let execution = execution(1, vec![]);
@@ -214,7 +214,7 @@ async fn computed_capture_lends_nested_list_children_with_their_parent_validity(
     let address = leaf.value(1).as_ptr();
     let physical = Arc::new(ArrowSchema::new(vec![to_field("items", &ty).unwrap()]));
     let record = RecordBatch::try_new(physical, vec![array]).unwrap();
-    let source = Arc::new(ColumnBatch::from_owned(OwnedBatch::new(record, &source_memory).unwrap()).unwrap());
+    let source = Arc::new(ColumnBatch::from_funded(FundedBatch::admit_raw(record, &source_memory).unwrap(), &source_memory).unwrap());
     let field = Field {
         id: ColumnId(0), name: "items".into(), data_type: ty.clone(),
         qualifier: None, qualified_only: false, unnamed: false,
@@ -255,7 +255,7 @@ async fn computed_capture_lends_nested_list_children_with_their_parent_validity(
 async fn computed_column_table_lends_an_arrow_parameter_through_the_list_reader() {
     use arrow_array::{RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{OwnedBatch, build_array, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, to_field};
     use rtdb_columnar::Column;
 
     let mut execution = execution(1, vec![]);
@@ -268,7 +268,7 @@ async fn computed_column_table_lends_an_arrow_parameter_through_the_list_reader(
     let schema = Arc::new(ArrowSchema::new(vec![to_field("items", &ty).unwrap()]));
     let record = RecordBatch::try_new(schema, vec![array]).unwrap();
     let reservation = source_memory.reserve(record.get_array_memory_size()).unwrap();
-    let arguments = OwnedBatch::with_reservation(record, reservation).unwrap();
+    let arguments = FundedBatch::admit_transport(record, reservation, None).unwrap();
     execution.parameters = Arc::new(BoundParameters::from_arrow(arguments, 0, vec![ty.clone()], &execution.context.memory).unwrap());
     let expr = Expr::Case {
         branches: vec![(Expr::Literal(Value::Bool(true)), Expr::Parameter { index: 0, data_type: ty })],
@@ -296,7 +296,7 @@ async fn computed_column_table_lends_an_arrow_parameter_through_the_list_reader(
 async fn binary_list_cast_keeps_null_elements_and_one_column_table_page() {
     use arrow_array::RecordBatch;
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{OwnedBatch, build_array, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, to_field};
 
     let mut execution = execution(2, vec![]);
     let memory = Arc::clone(&execution.context.memory);
@@ -306,7 +306,7 @@ async fn binary_list_cast_keeps_null_elements_and_one_column_table_page() {
     let array = build_array(&ty, &[Value::list(items.clone())]).unwrap();
     let schema = Arc::new(ArrowSchema::new(vec![to_field("items", &ty).unwrap()]));
     let record = RecordBatch::try_new(schema, vec![array]).unwrap();
-    let input = OwnedBatch::new(record, &memory).unwrap();
+    let input = FundedBatch::admit_raw(record, &memory).unwrap();
     let parameters = BoundParameters::from_arrow(input, 0, vec![ty.clone()], &memory).unwrap();
     let original = std::mem::replace(&mut execution.parameters, Arc::new(parameters));
     let expr = Expr::cast_target(
@@ -327,7 +327,7 @@ async fn binary_list_cast_keeps_null_elements_and_one_column_table_page() {
 async fn captured_fixed_list_keeps_its_numeric_union_tags_and_real_null() {
     use arrow_array::{RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{OwnedBatch, build_array, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, to_field};
     use rtdb_value::logical::ListKind;
     use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
@@ -347,7 +347,7 @@ async fn captured_fixed_list_keeps_its_numeric_union_tags_and_real_null() {
     let tags = list.values().as_union().type_ids()[3..6].to_vec();
     let schema = Arc::new(ArrowSchema::new(vec![to_field("items", &ty).unwrap()]));
     let record = RecordBatch::try_new(schema, vec![array]).unwrap();
-    let source = Arc::new(ColumnBatch::from_owned(OwnedBatch::new(record, memory).unwrap()).unwrap());
+    let source = Arc::new(ColumnBatch::from_funded(FundedBatch::admit_raw(record, memory).unwrap(), memory).unwrap());
     let schema = Schema::new(vec![field.clone()]).unwrap();
     let schema = RuntimeSchema::fixed(&schema, memory).unwrap();
     let arguments = ApplyArguments::new(schema, vec![(0, field.expression())]);
@@ -442,7 +442,7 @@ async fn arrow_column_table_slices_only_the_bound_list_and_adds_page_ordinals() 
     let parameter_field = ArrowField::new("args", list.data_type().clone(), true);
     let parameter_type = rtdb_columnar::from_field(&parameter_field).unwrap();
     let record = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![parameter_field])), vec![Arc::new(list)]).unwrap();
-    let batch = rtdb_columnar::OwnedBatch::new(record, &context.memory).unwrap();
+    let batch = rtdb_columnar::FundedBatch::admit_raw(record, &context.memory).unwrap();
     let base = column_table("v", Expr::Parameter { index: 0, data_type: parameter_type.clone() });
     let n = Field {
         id: ColumnId(1), name: "n".into(), qualifier: None, qualified_only: false,
@@ -467,7 +467,7 @@ async fn arrow_column_table_slices_only_the_bound_list_and_adds_page_ordinals() 
     ).await.unwrap();
     let page = one_result.next_batch().await.unwrap().unwrap();
     let output = page.as_record_batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
-    let list = batch.batch().column(0).as_any().downcast_ref::<ListArray>().unwrap();
+    let list = batch.as_record_batch().column(0).as_any().downcast_ref::<ListArray>().unwrap();
     let input = list.values().as_any().downcast_ref::<Int64Array>().unwrap();
     assert_eq!(output.values().as_ptr(), input.values()[1..].as_ptr());
     for row in [2, 3] {
@@ -494,7 +494,7 @@ async fn arrow_column_table_leaves_room_for_a_tiny_bound_slice_beside_a_large_un
     let field = ArrowField::new("args", list.data_type().clone(), true);
     let parameter_type = rtdb_columnar::from_field(&field).unwrap();
     let record = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(list)]).unwrap();
-    let bound = rtdb_columnar::OwnedBatch::new(record, &context.memory).unwrap();
+    let bound = rtdb_columnar::FundedBatch::admit_raw(record, &context.memory).unwrap();
     let base = column_table("v", Expr::Parameter { index: 0, data_type: parameter_type.clone() });
     let projections = ["a", "b"].into_iter().enumerate().map(|(index, name)| {
         let input = &base.schema().fields()[0];

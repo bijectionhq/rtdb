@@ -1,12 +1,12 @@
 use std::{collections::VecDeque, mem::size_of, sync::{Arc, Mutex}};
 
 use arrow_array::{
-    Array, ArrayRef, RecordBatch, cast::AsArray,
+    Array, ArrayRef, cast::AsArray,
     types::{ArrowPrimitiveType, Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
 };
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::{ArrowCell, OwnedBatch};
+use rtdb_columnar::{ArrowCell, FundedBatch};
 use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::arguments::{
@@ -66,7 +66,7 @@ pub fn prepare_read(sql: &str, context: &StatementRead, types: &[LogicalType], p
 }
 
 pub struct QueryArguments {
-    batch: OwnedBatch,
+    batch: FundedBatch,
     types: ParameterTypes,
 }
 
@@ -79,10 +79,10 @@ impl QueryArguments {
                 "Parameters require exactly one Arrow batch",
             ));
         };
-        if batch.batch().num_rows() != 1 {
+        if batch.as_record_batch().num_rows() != 1 {
             return Err(incorrect("Parameters require exactly one row"));
         }
-        let admitted = ArgumentBatch::from_owned(batch.clone(), memory, ArgumentLimits::single_row())?;
+        let admitted = ArgumentBatch::from_funded(batch.clone(), memory, ArgumentLimits::single_row())?;
         let (batch, types) = admitted.into_parts();
         Ok(Self { batch, types })
     }
@@ -92,11 +92,11 @@ impl QueryArguments {
     }
 
     fn validate_columns(&self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        validate_argument_columns(self.batch.batch(), self.types.as_slice(), memory)
+        validate_argument_columns(self.batch.as_record_batch(), self.types.as_slice(), memory)
     }
 
     fn binds_arrow_without_row_admission(&self) -> bool {
-        let batch = self.batch.batch();
+        let batch = self.batch.as_record_batch();
         !batch.columns().is_empty()
             && batch
                 .schema_ref()
@@ -120,7 +120,7 @@ impl QueryArguments {
     }
 
     fn can_bind_arrow(&self, track: bool, admit_collections: bool, memory: &Arc<MemoryBudget>) -> bool {
-        let batch = self.batch.batch();
+        let batch = self.batch.as_record_batch();
         batch.num_columns() != 0
             && batch
                 .schema_ref()
@@ -150,7 +150,7 @@ impl QueryArguments {
         &self,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<MemoryReservation>> {
-        let batch = self.batch.batch();
+        let batch = self.batch.as_record_batch();
         let base = add(
             1024,
             mul(batch.num_columns(), 3 * size_of::<Value>())?,
@@ -186,7 +186,7 @@ impl QueryArguments {
             }
             if !self.can_bind_arrow(track, admit_collections, &context.memory) {
                 if track && self.binds_tracked_byte_arguments() {
-                    let _row_admission = reserve_first_query_row(self.batch.batch(), types.len(), &context.memory)?;
+                    let _row_admission = reserve_first_query_row(self.batch.as_record_batch(), types.len(), &context.memory)?;
                     return prepared.open_tracked_query_arrow(Arc::clone(context), &self.batch, types)
                         .await.map(Some);
                 }
@@ -197,7 +197,7 @@ impl QueryArguments {
                 if !only_byte_runs && !self.can_bind_plain_scalar_runs() {
                     return Ok(None);
                 }
-                let _row_admission = reserve_first_query_row(self.batch.batch(), types.len(), &context.memory)?;
+                let _row_admission = reserve_first_query_row(self.batch.as_record_batch(), types.len(), &context.memory)?;
                 let observed = if only_byte_runs {
                     None
                 } else {
@@ -225,7 +225,7 @@ impl QueryArguments {
                 .try_open_query_arrow(Arc::clone(context), &self.batch, types)
                 .await
         } else {
-            let batch = self.batch.batch();
+            let batch = self.batch.as_record_batch();
             let signed = if batch
                 .schema_ref()
                 .fields()
@@ -271,7 +271,7 @@ impl QueryArguments {
     }
 
     fn binds_tracked_byte_arguments(&self) -> bool {
-        let batch = self.batch.batch();
+        let batch = self.batch.as_record_batch();
         batch.num_columns() != 0 && batch.schema_ref().fields().iter().zip(batch.columns()).all(|(field, array)| {
             matches!(field.data_type(), DataType::Utf8 | DataType::Binary)
                 && !field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
@@ -286,7 +286,7 @@ impl QueryArguments {
                 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary)
         }
 
-        let batch = self.batch.batch();
+        let batch = self.batch.as_record_batch();
         let mut has_run = false;
         let mut has_plain = false;
         let compatible = batch.schema_ref().fields().iter().zip(batch.columns()).all(|(field, array)| {
@@ -306,7 +306,7 @@ impl QueryArguments {
     }
 
     fn can_bind_only_byte_runs(&self) -> bool {
-        let batch = self.batch.batch();
+        let batch = self.batch.as_record_batch();
         batch.num_columns() != 0
             && batch.schema_ref().fields().iter().zip(batch.columns()).all(|(field, array)| {
                 let DataType::RunEndEncoded(_, child) = field.data_type() else { return false; };
@@ -319,8 +319,8 @@ impl QueryArguments {
             })
     }
 
-    fn signed_batch(&self) -> Option<OwnedBatch> {
-        let batch = self.batch.batch();
+    fn signed_batch(&self) -> Option<FundedBatch> {
+        let batch = self.batch.as_record_batch();
         let mut fields = batch.schema_ref().fields().to_vec();
         let mut arrays = batch.columns().to_vec();
         for (field, array) in fields.iter_mut().zip(&mut arrays) {
@@ -343,8 +343,14 @@ impl QueryArguments {
             fields,
             batch.schema_ref().metadata().clone(),
         ));
-        let signed = RecordBatch::try_new(schema, arrays).ok()?;
-        Some(self.batch.with_retained_buffers(signed))
+        // Each signed view reinterprets its source buffers, so it keeps that column's owners.
+        let columns = self.batch.columns().iter().zip(arrays)
+            .map(|(column, array)| column.with_same_owners(array)).collect();
+        let signed = FundedBatch::from_columns(schema, columns, batch.num_rows()).ok()?;
+        Some(match self.batch.schema_reservation() {
+            Some(reservation) => signed.with_schema_reservation(Arc::clone(reservation)),
+            None => signed,
+        })
     }
 }
 
@@ -416,7 +422,7 @@ impl StatementRead {
                 return Ok((ResultCursor::from(result.0), result.1));
             }
             let types = parameters.types.as_slice();
-            let (row, charge) = first_query_row(parameters.batch.batch(), types, &context.memory)?;
+            let (row, charge) = first_query_row(parameters.batch.as_record_batch(), types, &context.memory)?;
             (row, types, Some(charge))
         } else {
             (Vec::new(), &[][..], None)
@@ -431,16 +437,16 @@ impl StatementRead {
     }
 
     pub async fn execute_uploaded_query(
-        self, prepared: &PreparedSql, parameters: Option<(&OwnedBatch, &[LogicalType])>,
+        self, prepared: &PreparedSql, parameters: Option<(&FundedBatch, &[LogicalType])>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<ResultCursor> {
         let context = self.0;
         if let Some((batch, types)) = parameters {
-            validate_argument_columns(batch.batch(), types, memory)?;
+            validate_argument_columns(batch.as_record_batch(), types, memory)?;
             if let Some(cursor) = prepared.try_open_query_arrow(Arc::clone(&context), batch, types).await? {
                 return Ok(ResultCursor::from(cursor));
             }
-            let (row, _values) = first_query_row(batch.batch(), types, memory)?;
+            let (row, _values) = first_query_row(batch.as_record_batch(), types, memory)?;
             return prepared.open_query_columns_typed(context, row, types).await.map(ResultCursor::from);
         }
         let _values = memory.reserve(1024)?;
@@ -453,7 +459,7 @@ mod tests {
     use super::*;
     use arrow_array::{
         BinaryArray, BooleanArray, FixedSizeListArray, Float32Array, Float64Array, Int64Array,
-        ListArray, NullArray, StringArray, UInt64Array,
+        ListArray, NullArray, RecordBatch, StringArray, UInt64Array,
     };
     use arrow_buffer::OffsetBuffer;
 
@@ -495,7 +501,7 @@ mod tests {
             let field = Field::new("p", DataType::Binary, true).with_metadata(metadata);
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![column]).unwrap();
             let types = ParameterTypes::from_batch(&batch, &memory).unwrap();
-            let parameters = QueryArguments { batch: OwnedBatch::new(batch, &memory).unwrap(), types };
+            let parameters = QueryArguments { batch: FundedBatch::admit_raw(batch, &memory).unwrap(), types };
             assert!(!parameters.can_bind_arrow(true, true, &memory));
             assert_eq!(parameters.binds_tracked_byte_arguments(), admit);
         }
@@ -526,7 +532,7 @@ mod tests {
             ]));
             let batch = RecordBatch::try_new(schema, vec![Arc::new(run_text), Arc::new(run_binary)]).unwrap();
             let types = ParameterTypes::from_batch(&batch, &memory).unwrap();
-            let parameters = QueryArguments { batch: OwnedBatch::new(batch, &memory).unwrap(), types };
+            let parameters = QueryArguments { batch: FundedBatch::admit_raw(batch, &memory).unwrap(), types };
 
             assert!(!parameters.can_bind_plain_scalar_runs());
             assert_eq!(parameters.can_bind_only_byte_runs(), admit);
@@ -669,17 +675,17 @@ mod tests {
             let signed = parameters.signed_batch().unwrap();
             let source = parameters
                 .batch
-                .batch()
+                .as_record_batch()
                 .column(0)
                 .as_primitive::<UInt64Type>();
-            let array = signed.batch().column(0).as_primitive::<Int64Type>();
+            let array = signed.as_record_batch().column(0).as_primitive::<Int64Type>();
             assert_eq!(
                 source.values().as_ptr().cast::<i64>(),
                 array.values().as_ptr()
             );
             assert_eq!(array.iter().next(), Some(value.map(|value| value as i64)));
             assert_eq!(
-                parameters.batch.batch().schema_ref().field(0).data_type(),
+                parameters.batch.as_record_batch().schema_ref().field(0).data_type(),
                 &DataType::UInt64
             );
         }

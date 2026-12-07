@@ -28,7 +28,7 @@ async fn uniform_multi_row_values_gather_bound_cells_with_order_duplicates_and_n
         Arc::new(BinaryArray::from_vec(vec![b"y", b""])),
         Arc::new(StringArray::new(hidden.offsets().clone(), hidden.values().clone(), Some(NullBuffer::from(vec![true, false])))),
     ]).unwrap();
-    let bound = rtdb_columnar::OwnedBatch::new(arguments, &memory).unwrap();
+    let bound = rtdb_columnar::FundedBatch::admit_raw(arguments, &memory).unwrap();
     let execution = ExpressionExecution {
         parameters: Arc::new(BoundParameters::from_arrow(bound, 1, types.clone(), &memory).unwrap()),
         outer: OuterRows::empty(&memory).unwrap(),

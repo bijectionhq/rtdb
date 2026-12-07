@@ -331,7 +331,7 @@ fn read_ipc_cell<T>(
     let [batch] = stream.pages() else {
         return Err(error::incorrect("A scalar cell needs one Arrow batch"));
     };
-    let batch = batch.batch();
+    let batch = batch.as_record_batch();
     if batch.num_rows() != 1 || batch.num_columns() != 1 {
         return Err(error::incorrect("A scalar cell needs one Arrow row and column"));
     }

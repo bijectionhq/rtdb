@@ -6,7 +6,7 @@ use arrow_buffer::Buffer;
 use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -213,7 +213,7 @@ impl Write for DigestOutput<'_> {
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
-pub fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<OwnedBatch>> {
+pub fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<FundedBatch>> {
     Ok(OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)?.into_pages())
 }
 
@@ -291,10 +291,10 @@ mod tests {
         let inside = bytes.as_slice().as_ptr() as usize..bytes.as_slice().as_ptr() as usize + bytes.as_slice().len();
         let bytes = bytes.into_bytes();
         let pages = decode(&bytes, &memory).unwrap();
-        let reencoded = super::super::write_stream_to(batch.schema_ref(), pages.iter().map(OwnedBatch::batch), Vec::new()).unwrap();
+        let reencoded = super::super::write_stream_to(batch.schema_ref(), pages.iter().map(FundedBatch::as_record_batch), Vec::new()).unwrap();
         assert_eq!(bytes.as_ref(), reencoded.as_slice());
 
-        let values = Arc::clone(pages[0].batch().column(0));
+        let values = Arc::clone(pages[0].as_record_batch().column(0));
         let both_charges = memory.used_bytes();
 
         drop((pages, bytes));

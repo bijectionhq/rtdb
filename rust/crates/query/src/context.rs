@@ -1284,10 +1284,10 @@ mod apply_argument_tests {
             Arc::new(ArrowSchema::new(vec![ArrowField::new(name, DataType::Int64, false)])),
             vec![Arc::new(Int64Array::from(values))],
         ).unwrap();
-        let batch = rtdb_columnar::OwnedBatch::new(record, memory).unwrap();
+        let batch = rtdb_columnar::FundedBatch::admit_raw(record, memory).unwrap();
         (
             RuntimeSchema::fixed(&schema, memory).unwrap(),
-            Arc::new(rtdb_columnar::ColumnBatch::from_owned(batch).unwrap()),
+            Arc::new(rtdb_columnar::ColumnBatch::from_funded(batch, memory).unwrap()),
         )
     }
 

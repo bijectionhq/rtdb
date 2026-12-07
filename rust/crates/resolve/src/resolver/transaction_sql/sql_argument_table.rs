@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use arrow_array::{Array, ListArray, RecordBatch, StructArray, cast::AsArray};
+use arrow_array::{Array, RecordBatch, StructArray, cast::AsArray};
 use arrow_buffer::OffsetBuffer;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_query::QueryContext;
@@ -30,9 +30,9 @@ impl TransactionSql<'_, '_> {
         let mut rows = arguments.indexed_bound_rows();
         let mut planned = None;
         if let Some(page) = arguments.single_arrow_page()
-            && page.batch().num_rows() > 1
+            && page.as_record_batch().num_rows() > 1
             && page
-                .batch()
+                .as_record_batch()
                 .schema_ref()
                 .fields()
                 .iter()
@@ -48,7 +48,7 @@ impl TransactionSql<'_, '_> {
             let (mutation, query, context, syntax) = self.plan_sql_mutation(sql, Some(first), &mut planned).map_err(at_argument)?;
             if let rtdb_sql::Mutation::Put { table, input } = &mutation
                 && table.database == self.reads.context.database
-                && input.parameter_count() == page.batch().num_columns()
+                && input.parameter_count() == page.as_record_batch().num_columns()
                 && let Some(maximum) = row_local_max_column(input)
                 && let Some(argument_column) = maximum.checked_add(1).map(ColumnId)
             {
@@ -91,7 +91,7 @@ impl TransactionSql<'_, '_> {
         argument_column: ColumnId,
         context: Arc<QueryContext>,
         syntax: Arc<MemoryReservation>,
-        owned_page: &OwnedBatch,
+        owned_page: &FundedBatch,
     ) -> Result<ArgumentTable> {
         check_table(table)?;
         // An update that may move a row of a table placed by a column deletes it at its previous iid, which only the
@@ -103,7 +103,7 @@ impl TransactionSql<'_, '_> {
         }
 
         let memory = &context.memory;
-        let page = owned_page.batch();
+        let page = owned_page.as_record_batch();
         // The parameter wraps the page's own buffers, which the page's charge already covers: only the list's two
         // offsets and the plan's schema translation are new.
         let new_bytes = rtdb_format::ipc::schema_translation_bound(page.schema_ref())?
@@ -117,15 +117,13 @@ impl TransactionSql<'_, '_> {
             .enumerate()
             .map(|(index, field)| field.as_ref().clone().with_name(format!("arg_{index}")))
             .collect::<arrow_schema::Fields>();
-        let documents = rtdb_columnar::build_struct_array(fields, page.columns(), page.num_rows(), None)?;
+        let documents = FundedColumn::from_struct(fields, owned_page.columns().to_vec(), None, page.num_rows())?;
         let item = Arc::new(arrow_schema::Field::new("item", documents.data_type().clone(), false));
         let offsets = OffsetBuffer::new(vec![0, i32::try_from(page.num_rows()).map_err(|_| overflow())?].into());
-        let list = ListArray::new(item.clone(), offsets, documents, None);
+        let list = FundedColumn::from_list(item.clone(), (offsets, None), documents, None)?;
         let field = arrow_schema::Field::new("?_0", list.data_type().clone(), false);
         let types = [rtdb_columnar::from_field(&field)?];
-        let parameter = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field])), vec![Arc::new(list)])
-            .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
-        let parameter = owned_page.with_retained_buffers(parameter);
+        let parameter = FundedBatch::from_columns(Arc::new(arrow_schema::Schema::new(vec![field])), vec![list], 1)?;
         let element = Field {
             id: argument_column,
             name: "sql_arguments".into(),
@@ -168,11 +166,11 @@ impl TransactionSql<'_, '_> {
         let mut cursor = execute(plan, Arc::clone(&context), Some(binding), Some(syntax)).await?;
         let first = loop {
             let Some(output) = cursor.next_batch().await? else { return Ok(ArgumentTable::Applied); };
-            if output.batch().num_rows() != 0 {
+            if output.as_record_batch().num_rows() != 0 {
                 break output;
             }
         };
-        let Some(first_doc) = argument_put_document(first.batch()) else {
+        let Some(first_doc) = argument_put_document(first.as_record_batch()) else {
             return Ok(ArgumentTable::Unsupported);
         };
         // The serial writer's declarations differ between a null-only row and a populated row.
@@ -188,12 +186,12 @@ impl TransactionSql<'_, '_> {
         let mut inventory = None;
         let mut rest = Vec::new();
         while let Some(output) = cursor.next_batch().await? {
-            let batch = output.batch();
+            let batch = output.as_record_batch();
             if batch.num_rows() == 0 {
                 continue;
             }
             let Some(doc) = argument_put_document(batch) else { return Ok(ArgumentTable::Unsupported); };
-            if batch.schema_ref() != first.batch().schema_ref()
+            if batch.schema_ref() != first.as_record_batch().schema_ref()
                 || !doc.columns().iter().zip(first_doc.columns()).all(|(column, initial)| {
                     let expected_nulls = if initial.null_count() == 0 { 0 } else { column.len() };
                     column.null_count() == expected_nulls
@@ -202,7 +200,7 @@ impl TransactionSql<'_, '_> {
                 return Ok(ArgumentTable::Unsupported);
             }
             if inventory.is_none() {
-                let bytes = page.num_rows().checked_mul(std::mem::size_of::<OwnedBatch>() * 2)
+                let bytes = page.num_rows().checked_mul(std::mem::size_of::<FundedBatch>() * 2)
                     .ok_or_else(overflow)?;
                 inventory = Some(memory.reserve(bytes)?);
             }

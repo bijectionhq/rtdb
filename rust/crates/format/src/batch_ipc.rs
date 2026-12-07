@@ -9,7 +9,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::ipc::{OwnedStream, RecordSpans};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
-use rtdb_columnar::{Column, ColumnBatch, OwnedBatch, compact_arrow_rows, fragment_column, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
+use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
@@ -288,7 +288,7 @@ fn decode_retained_fragment(frame: Buffer, memory: &Arc<MemoryBudget>, batches: 
     observe: &mut impl FnMut(&RecordBatch)) -> Result<()> {
     let stream = OwnedStream::read_buffer(frame, memory).map_err(fragment_decode_error)?;
     for page in stream.into_pages() {
-        observe(page.batch());
+        observe(page.as_record_batch());
         batches.push(decode_fragment_batch(page, memory)?);
     }
     Ok(())
@@ -306,13 +306,14 @@ fn decode_copied_fragment(frame: &[u8], memory: &Arc<MemoryBudget>, batches: &mu
     Ok(())
 }
 
-fn decode_fragment_batch(page: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+fn decode_fragment_batch(page: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
     let malformed = |message: &str| invalid("fragment-decode", message);
     let overflow = || malformed("Fragment column metadata exceeds addressable memory");
-    let record = page.batch();
+    let record = page.as_record_batch();
+    let backing = page_backing(&page);
     let base = record.num_columns().checked_mul(size_of::<Column>())
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
-    let mut reservation = memory.reserve_with_backing(base, std::iter::once(Arc::clone(page.reservation())))?;
+    let mut reservation = memory.reserve_with_backing(base, backing.iter().cloned())?;
     let mut columns = Vec::with_capacity(record.num_columns());
     for (field, array) in record.schema_ref().fields().iter().zip(record.columns()) {
         if field.metadata().get(COLUMN_KEY).map(String::as_str) != Some("arrow") {
@@ -325,7 +326,7 @@ fn decode_fragment_batch(page: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result
             .and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
         let nested = nested_layout(array.data_type());
         let mut owner = if nested {
-            memory.reserve_with_backing(bound, std::iter::once(Arc::clone(page.reservation())))?
+            memory.reserve_with_backing(bound, backing.iter().cloned())?
         } else {
             memory.reserve(bound)?
         };
@@ -346,6 +347,19 @@ fn decode_fragment_batch(page: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result
         columns.push(fragment_column(Arc::clone(array), field, logical, &owner));
     }
     Ok(ColumnBatch::sharing(columns, record.num_rows(), reservation))
+}
+
+/// The distinct reservations funding a decoded page's adopted wire buffers.
+fn page_backing(page: &FundedBatch) -> Vec<Arc<MemoryReservation>> {
+    let mut leases: Vec<Arc<MemoryReservation>> = Vec::new();
+    for owner in page.columns().iter().flat_map(|column| column.owners()) {
+        if let Some(lease) = owner.adopted_reservation()
+            && !leases.iter().any(|existing| Arc::ptr_eq(existing, lease))
+        {
+            leases.push(Arc::clone(lease));
+        }
+    }
+    leases
 }
 
 #[cfg(test)]

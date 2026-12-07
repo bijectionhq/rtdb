@@ -9,7 +9,7 @@ use arrow_array::ArrayRef;
 use arrow_buffer::Buffer;
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_value::error::Result;
 
 use super::{
@@ -208,7 +208,7 @@ impl AdmittedFrame<'_> {
         dictionaries: &mut StreamDictionaries,
         mut frame_charge: Arc<MemoryReservation>,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<OwnedBatch>> {
+    ) -> Result<Option<FundedBatch>> {
         let grant = Arc::get_mut(&mut frame_charge).expect("IPC frame owns its grant");
         let (body, body_owner) = self.source.body(self.frame.body, dense_unions, grant)?;
         drop(frame_charge);
@@ -233,13 +233,7 @@ impl AdmittedFrame<'_> {
                 memory,
                 None,
             )?;
-            return Ok(Some(
-                OwnedBatch::with_funded_columns(
-                    funded.as_record_batch().clone(),
-                    Arc::new(memory.empty_reservation()),
-                )
-                .with_schema_reservation(Arc::clone(schema_charge)),
-            ));
+            return Ok(Some(funded.with_schema_reservation(Arc::clone(schema_charge))));
         }
         let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Unexpected Arrow stream message"))?;
         let incoming = rtdb_columnar::ipc::decode_funded_dictionary_values(

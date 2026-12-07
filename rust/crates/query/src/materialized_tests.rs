@@ -108,7 +108,7 @@ async fn independent_references_replay_original_pages_including_empty_pages() {
 #[tokio::test]
 async fn materialized_arrow_replay_keeps_the_record_fields_present_in_each_page() {
     use arrow_array::RecordBatch;
-    use rtdb_columnar::{OwnedBatch, copy_array, to_field};
+    use rtdb_columnar::{FundedBatch, copy_array, to_field};
     use rtdb_value::ordered::StructFields;
 
     let context = context_with_options(QueryOptions { materialized_spill_rows: 0, ..Default::default() });
@@ -128,7 +128,7 @@ async fn materialized_arrow_replay_keeps_the_record_fields_present_in_each_page(
     });
     let array = copy_array(&actual, std::slice::from_ref(&value)).unwrap();
     let input = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![to_field("doc", &actual).unwrap()])), vec![array]).unwrap();
-    let input = ColumnBatch::from_owned(OwnedBatch::new(input, &context.memory).unwrap()).unwrap();
+    let input = ColumnBatch::from_funded(FundedBatch::admit_raw(input, &context.memory).unwrap(), &context.memory).unwrap();
     let input = rtdb_query_operators::single_batch(Some(input), Arc::clone(&context));
     let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
     let mut cursor = scope.open_columns(&definition).await.unwrap();

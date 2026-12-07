@@ -6,7 +6,7 @@ use arrow_array::RecordBatch;
 use arrow_ipc::writer::{CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions};
 use arrow_ipc::MetadataVersion;
 use bytes::Bytes;
-use rtdb_columnar::{DeclaredSchema, FundedBatch, OwnedBatch};
+use rtdb_columnar::{DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::connection::NativeSession;
@@ -163,7 +163,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     loop {
         let encode = |batch: &FundedBatch| -> Result<_> {
             let batch = schema.conform(batch.clone(), memory)?;
-            let batch = batch.batch();
+            let batch = batch.as_record_batch();
             let bytes = batch.get_array_memory_size().checked_mul(6)
                 .and_then(|bytes| bytes.checked_add(bound)).ok_or_else(copy_output_size)?;
             let reservation = memory.reserve(bytes)?;
@@ -357,7 +357,7 @@ impl CopyInput {
                     let batch = batch?;
                     count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
                     // An explicit transaction can hold this batch after COPY releases its decoder reservation.
-                    let batch = OwnedBatch::new(batch, node.memory())?;
+                    let batch = FundedBatch::admit_raw(batch, node.memory())?;
                     if let Some(documents) = IngestDocuments::from_arrow(&batch, node.memory())? {
                         let operation = PutDocuments::arrow(table.clone(), documents);
                         Self::submit(|| Ok(operation), session, node, cancellation).await?;
@@ -562,7 +562,7 @@ mod tests {
     use super::{
         COPY_ARROW_END, COPY_CHUNK_BYTES, COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES,
         CopyArrowEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, MemoryBudget,
-        OwnedBatch, Read, RecordBatch, Seek, SeekFrom, StreamHeaders, Write, Writer,
+        Read, RecordBatch, Seek, SeekFrom, StreamHeaders, Write, Writer,
         arrow_file_allocation, arrow_stream_allocation, send_copy_arrow,
     };
     use rtdb_value::value::Value;

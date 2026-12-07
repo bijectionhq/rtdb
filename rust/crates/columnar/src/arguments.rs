@@ -14,7 +14,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{OwnedBatch, from_field};
+use crate::{FundedBatch, from_field};
 
 const INVALID_ARGUMENTS: Code = Code::new(
     "rtdb.columnar/invalid-arguments",
@@ -51,7 +51,7 @@ impl Default for ArgumentLimits {
 
 /// An admitted Arrow parameter batch with its charged logical parameter types.
 pub struct ArgumentBatch {
-    batch: OwnedBatch,
+    batch: FundedBatch,
     types: ParameterTypes,
 }
 
@@ -64,22 +64,22 @@ impl ArgumentBatch {
         limits: ArgumentLimits,
     ) -> Result<Self> {
         check_limits(&batch, limits)?;
-        let owned = OwnedBatch::new(batch, budget)?;
-        Self::from_owned(owned, budget, limits)
+        let funded = FundedBatch::admit_raw(batch, budget)?;
+        Self::from_funded(funded, budget, limits)
     }
 
-    /// Admits an already-charged [`OwnedBatch`] as query arguments.
-    pub fn from_owned(
-        batch: OwnedBatch,
+    /// Admits an already-charged [`FundedBatch`] as query arguments.
+    pub fn from_funded(
+        batch: FundedBatch,
         budget: &Arc<MemoryBudget>,
         limits: ArgumentLimits,
     ) -> Result<Self> {
-        check_limits(batch.batch(), limits)?;
-        let types = ParameterTypes::from_batch(batch.batch(), budget)?;
+        check_limits(batch.as_record_batch(), limits)?;
+        let types = ParameterTypes::from_batch(batch.as_record_batch(), budget)?;
         Ok(Self { batch, types })
     }
 
-    pub fn batch(&self) -> &OwnedBatch {
+    pub fn batch(&self) -> &FundedBatch {
         &self.batch
     }
 
@@ -91,16 +91,16 @@ impl ArgumentBatch {
         &self.types
     }
 
-    pub fn into_parts(self) -> (OwnedBatch, ParameterTypes) {
+    pub fn into_parts(self) -> (FundedBatch, ParameterTypes) {
         (self.batch, self.types)
     }
 
     pub fn validate_columns(&self, budget: &Arc<MemoryBudget>) -> Result<()> {
-        validate_argument_columns(self.batch.batch(), self.types.as_slice(), budget)
+        validate_argument_columns(self.batch.as_record_batch(), self.types.as_slice(), budget)
     }
 
     pub fn first_row(&self, budget: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>)> {
-        first_query_row(self.batch.batch(), self.types.as_slice(), budget)
+        first_query_row(self.batch.as_record_batch(), self.types.as_slice(), budget)
     }
 }
 

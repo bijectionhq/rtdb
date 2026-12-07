@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, RunArray, types::Int32Type};
 use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
-use rtdb_columnar::{EXTENSION_NAME_KEY, IidView, OwnedBatch, Selection, build_array, build_iids, from_field, leg_name, read_value, to_field};
+use rtdb_columnar::{EXTENSION_NAME_KEY, FundedBatch, IidView, Selection, build_array, build_iids, from_field, leg_name, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{decimal_text::DecimalValue, id::{Iid, IidReader, Keyword}, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
@@ -290,17 +290,17 @@ fn encoded_union_legs_are_rejected() {
     assert!(from_field(&field).is_err());
 }
 
-fn owned_nullable_batch(budget: &Arc<MemoryBudget>) -> OwnedBatch {
+fn owned_nullable_batch(budget: &Arc<MemoryBudget>) -> FundedBatch {
     let array = Arc::new(Int64Array::from(vec![Some(1), None, Some(3)]));
     let schema = Arc::new(Schema::new(vec![Field::new("x", DataType::Int64, true)]));
-    OwnedBatch::new(RecordBatch::try_new(schema, vec![array]).unwrap(), budget).unwrap()
+    FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![array]).unwrap(), budget).unwrap()
 }
 
 #[test]
 fn raw_arrow_clone_keeps_reservation_after_owner_is_dropped() {
     let budget = MemoryBudget::new(1 << 20);
     let owned = owned_nullable_batch(&budget);
-    let retained = owned.batch().column(0).clone();
+    let retained = owned.as_record_batch().column(0).clone();
     let used = budget.used_bytes();
     assert!(used > 0);
     drop(owned);
@@ -317,7 +317,7 @@ fn raw_arrow_clone_keeps_reservation_after_owner_is_dropped() {
 fn raw_validity_buffer_keeps_reservation_after_array_is_dropped() {
     let budget = MemoryBudget::new(1 << 20);
     let owned = owned_nullable_batch(&budget);
-    let bitmap = owned.batch().column(0).nulls().unwrap().buffer().clone();
+    let bitmap = owned.as_record_batch().column(0).nulls().unwrap().buffer().clone();
     let used = budget.used_bytes();
     drop(owned);
     assert_eq!(budget.used_bytes(), used);
@@ -329,8 +329,8 @@ fn raw_validity_buffer_keeps_reservation_after_array_is_dropped() {
 fn selection_preserves_duplicates_nulls_and_budget_lifetime() {
     let budget = MemoryBudget::new(1 << 20);
     let owned = owned_nullable_batch(&budget);
-    let selected = owned.select(&Selection::Indices(vec![2, 1, 2, 0])).unwrap();
-    let column = selected.batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+    let selected = owned.select(&Selection::Indices(vec![2, 1, 2, 0]), &budget).unwrap();
+    let column = selected.as_record_batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
     assert_eq!(column, &Int64Array::from(vec![Some(3), None, Some(3), Some(1)]));
     drop(owned);
     assert!(budget.used_bytes() > 0);

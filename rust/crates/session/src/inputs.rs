@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::values::{ArrowDocuments, SqlArguments, TxOp};
 use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id::TableRef, value::Value};
@@ -10,11 +10,11 @@ use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id:
 pub struct BoundSqlArguments(SqlArguments);
 
 impl BoundSqlArguments {
-    pub fn from_canonical_row(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn from_canonical_row(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         SqlArguments::from_canonical_arrow_row(batch, memory).map(Self)
     }
 
-    pub fn page(&self) -> &OwnedBatch {
+    pub fn page(&self) -> &FundedBatch {
         self.0.single_arrow_page().expect("a bound portal owns one argument page")
     }
 
@@ -35,7 +35,7 @@ impl BoundSqlArguments {
 pub struct UploadedSqlArguments(SqlArguments);
 
 impl UploadedSqlArguments {
-    pub fn from_arrow(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn from_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         SqlArguments::from_arrow(batch, memory).map(Self)
     }
 
@@ -60,18 +60,18 @@ impl UploadedSqlArguments {
 pub struct IngestDocuments(ArrowDocuments);
 
 impl IngestDocuments {
-    pub fn from_arrow(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn from_arrow(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         ArrowDocuments::from_ingest_batch(batch, memory).map(|documents| documents.map(Self))
     }
 
-    pub fn from_flight(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn from_flight(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         match ArrowDocuments::from_batch(batch, memory)? {
             Some(documents) => Ok(Some(Self(documents))),
             None => Self::from_arrow(batch, memory),
         }
     }
 
-    pub fn from_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn from_payload(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         ArrowDocuments::from_owned_payload(batch, memory).map(|documents| documents.map(Self))
     }
 
@@ -111,11 +111,11 @@ fn uploaded_sql_arguments_keep_the_first_page_and_count_every_row() {
     let memory = MemoryBudget::new(1 << 20);
     let bind = |value| {
         let batch = RecordBatch::try_from_iter([("argument", Arc::new(Int64Array::from(vec![value])) as arrow_array::ArrayRef)]).unwrap();
-        UploadedSqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+        UploadedSqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
     };
     let mut arguments = bind(3);
     arguments.append(bind(7)).unwrap();
     assert_eq!(arguments.arguments().row_count(), 2);
-    let first = arguments.arguments().first_arrow_page().unwrap().batch();
+    let first = arguments.arguments().first_arrow_page().unwrap().as_record_batch();
     assert_eq!(first.column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0), 3);
 }

@@ -9,7 +9,7 @@ use arrow_ipc::writer::IpcWriteOptions;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::{FundedAllocation, FundedBatch};
 
 use super::{
     *,
@@ -101,14 +101,14 @@ fn native_stream_normalization_rebases_sliced_list_runs_without_copying_values()
         ("observed", Arc::new(times) as ArrayRef),
     ]).unwrap();
     let memory = MemoryBudget::new(16 << 20);
-    let input = OwnedBatch::new(batch, &memory).unwrap();
-    let batch = input.batch();
+    let input = FundedBatch::admit_raw(batch, &memory).unwrap();
+    let batch = input.as_record_batch();
     let reference = write_stream(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
     let reference = OwnedStream::read(&reference, &memory).unwrap();
     let charge = memory.reserve(schema_translation_bound(batch.schema_ref()).unwrap()).unwrap();
     let normalized = normalize_native_stream_batch(&input, charge).unwrap();
-    let normalized = normalized.batch();
-    assert_eq!(normalized, reference.pages()[0].batch());
+    let normalized = normalized.as_record_batch();
+    assert_eq!(normalized, reference.pages()[0].as_record_batch());
     let lists = normalized.column(0).as_list::<i32>();
     assert_eq!(lists.value_offsets(), &[0, 2, 4]);
     let runs = lists.values().as_any().downcast_ref::<RunArray<Int16Type>>().unwrap();
@@ -726,7 +726,7 @@ fn owned_ipc_decodes_dense_unions_from_an_unaligned_envelope() {
     assert_ne!(bytes[body].as_ptr().align_offset(std::mem::align_of::<i32>()), 0);
 
     let stream = OwnedStream::read_buffer(bytes, &MemoryBudget::new(1 << 20)).unwrap();
-    assert_eq!(stream.pages()[0].batch(), &page);
+    assert_eq!(stream.pages()[0].as_record_batch(), &page);
 }
 
 #[test]
@@ -750,7 +750,7 @@ fn owned_stream_frames_accept_both_ipc_end_markers() {
 
         let stream = OwnedStream::read_frames(&[schema.clone(), record.clone(), end.clone()], &memory).unwrap();
         assert_eq!(stream.pages().len(), 1);
-        assert_eq!(stream.pages()[0].batch(), &page);
+        assert_eq!(stream.pages()[0].as_record_batch(), &page);
         drop(stream);
 
         let early_end = [schema.clone(), end.clone(), record.clone(), end.clone()];
@@ -785,15 +785,15 @@ fn owned_stream_frames_hold_only_the_wire_for_live_dictionary_generations() {
         let frame = Buffer::from_slice_ref(&bytes[start..position]);
         let charge = wire.reserve(frame.capacity()).unwrap();
         if frames.len() == 1 { expected_wire = charge.bytes(); }
-        frames.push(rtdb_columnar::retain_buffer(&frame, &charge));
+        frames.push(FundedAllocation::adopt_buffer(&frame, charge, None).0);
         start = position;
     }
     let memory = MemoryBudget::new(1 << 20);
     let stream = OwnedStream::read_frames(&frames, &memory).unwrap();
-    assert_eq!(stream.pages()[0].batch(), &first);
-    assert_eq!(stream.pages()[1].batch(), &second);
+    assert_eq!(stream.pages()[0].as_record_batch(), &first);
+    assert_eq!(stream.pages()[1].as_record_batch(), &second);
 
-    let values = Arc::clone(stream.pages()[0].batch().column(0)
+    let values = Arc::clone(stream.pages()[0].as_record_batch().column(0)
         .as_any().downcast_ref::<DictionaryArray<Int32Type>>().unwrap().values());
     let all = wire.used_bytes();
     drop(frames);
@@ -827,8 +827,8 @@ fn owned_stream_delta_dictionaries_leave_earlier_pages_unchanged() {
     assert!(has_delta);
     let memory = MemoryBudget::new(1 << 20);
     let stream = OwnedStream::read(&bytes, &memory).unwrap();
-    assert_eq!(stream.pages()[0].batch(), &first);
-    assert_eq!(stream.pages()[1].batch(), &second);
+    assert_eq!(stream.pages()[0].as_record_batch(), &first);
+    assert_eq!(stream.pages()[1].as_record_batch(), &second);
     drop(stream);
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -905,7 +905,7 @@ fn owned_stream_compressed_batches_fund_decoded_buffers_and_release_on_drop() {
     let memory = MemoryBudget::new(4 << 20);
     let stream = OwnedStream::read(&bytes, &memory).unwrap();
     assert_eq!(stream.pages().len(), 1);
-    assert_eq!(stream.pages()[0].batch(), &batch);
+    assert_eq!(stream.pages()[0].as_record_batch(), &batch);
     assert!(memory.used_bytes() > 0);
     drop(stream);
     assert_eq!(memory.used_bytes(), 0);

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, RecordBatch, cast::AsArray};
 use arrow_schema::{DataType, Schema};
-use rtdb_columnar::{FundedBatch, OwnedBatch};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::FundedBatch;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{live::TransactionBuffer, snapshot::Snapshot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_tx::{ArrowDocuments, overflow, values::{IngestMode, plain_scalar_field}};
@@ -49,17 +49,17 @@ fn stage_moves(buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch
 }
 
 pub(in crate::resolver) fn encode_argument_put(
-    first: OwnedBatch, rest: Vec<OwnedBatch>, iids: &RowIids,
+    first: FundedBatch, rest: Vec<FundedBatch>, iids: &RowIids,
     system_time: Timestamp, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedBatch>> {
-    let (first, _first_iids) = {
-        let derived = with_put_iids(&first, iids, memory)?;
+    let first = {
+        let derived = with_put_iids_funded(&first, iids, memory)?;
         drop(first);
         derived
     };
-    let (rest, _rest_iids): (Vec<_>, Vec<_>) = rest.into_iter()
-        .map(|page| with_put_iids(&page, iids, memory)).collect::<Result<Vec<_>>>()?.into_iter().unzip();
-    assemble_mutation_put_batch(PutPages::Buffered { first: first.batch(), rest: &rest }, system_time, memory)
+    let rest = rest.into_iter()
+        .map(|page| with_put_iids_funded(&page, iids, memory)).collect::<Result<Vec<_>>>()?;
+    assemble_mutation_put_batch(PutPages::Buffered { first: first.as_record_batch(), rest: &rest }, system_time, memory)
 }
 
 fn stage_put_with_iids(
@@ -136,7 +136,7 @@ fn mutation_put_headers(batch: &RecordBatch, system_time: Timestamp) -> Result<i
 
 enum PutPages<'a> {
     Funded(&'a FundedBatch),
-    Buffered { first: &'a RecordBatch, rest: &'a [OwnedBatch] },
+    Buffered { first: &'a RecordBatch, rest: &'a [FundedBatch] },
 }
 
 fn assemble_mutation_put_batch(
@@ -159,7 +159,7 @@ fn assemble_mutation_put_batch(
 
     let first_headers = mutation_put_headers(batch, system_time)?;
     let rows = rest.iter().try_fold(batch.num_rows(), |rows, page| {
-        rows.checked_add(page.batch().num_rows()).ok_or_else(overflow)
+        rows.checked_add(page.num_rows()).ok_or_else(overflow)
     })?;
     let bound = content.fields().iter().try_fold(4096usize, |bytes, field| {
         bytes.checked_add(field.size().checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
@@ -167,7 +167,7 @@ fn assemble_mutation_put_batch(
     let _scratch = memory.reserve(bound)?;
     let mut headers = Vec::with_capacity(rows);
     let header_pages = std::iter::once(Ok(first_headers)).chain(
-        rest.iter().map(|page| mutation_put_headers(page.batch(), system_time)),
+        rest.iter().map(|page| mutation_put_headers(page.as_record_batch(), system_time)),
     );
     for page in header_pages {
         for header in page? {
@@ -186,7 +186,7 @@ fn assemble_mutation_put_batch(
         return rtdb_format::batch::funded_put_batch(Arc::new(documents.array().clone()), &headers, memory).map(Some);
     }
     let documents = || {
-        std::iter::once(content).chain(rest.iter().map(move |page| page.batch().column(index).as_struct()))
+        std::iter::once(content).chain(rest.iter().map(move |page| page.as_record_batch().column(index).as_struct()))
     };
     let source_list_bytes = rest.len().checked_mul(2 * std::mem::size_of::<&dyn Array>()).ok_or_else(overflow)?;
     let copy_bound = documents().flat_map(|document| document.columns()).try_fold(
@@ -381,19 +381,6 @@ fn mutation_run_batch(
 fn with_put_iids_funded(page: &FundedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let derived = derive_put_iids(page.as_record_batch(), iids, memory)?;
     page.with_appended_column(arrow_schema::Field::new("_iid", DataType::FixedSizeBinary(16), false), derived)
-}
-
-fn with_put_iids(page: &OwnedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
-    let batch = page.batch();
-    let derived = derive_put_iids(batch, iids, memory)?;
-    let schema = batch.schema_ref();
-    let mut fields = schema.fields().to_vec();
-    fields.push(Arc::new(arrow_schema::Field::new("_iid", DataType::FixedSizeBinary(16), false)));
-    let mut columns = batch.columns().to_vec();
-    columns.push(Arc::clone(derived.array()));
-    let batch = RecordBatch::try_new(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())), columns)
-        .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
-    Ok((page.with_retained_buffers(batch), memory.reserve(0)?))
 }
 
 fn derive_put_iids(batch: &RecordBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<rtdb_columnar::FundedColumn> {

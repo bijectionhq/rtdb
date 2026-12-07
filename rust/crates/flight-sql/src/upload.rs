@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use arrow_flight::{FlightData, PutResult, sql::{Command, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult}};
 use prost::Message;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
 use rtdb_value::id::TableRef;
@@ -34,7 +34,7 @@ fn decode_upload_command(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Ar
 
 struct Upload { input: Streaming<FlightData>, first: Option<UploadFrame>, decoder: wire::Decoder, service: Service }
 impl Upload {
-    async fn next(&mut self) -> Result<Option<OwnedBatch>, Status> {
+    async fn next(&mut self) -> Result<Option<FundedBatch>, Status> {
         loop {
             let UploadFrame { data, _transport } = match self.first.take() {
                 Some(frame) => frame,
@@ -49,7 +49,7 @@ impl Upload {
     async fn all_arguments(&mut self) -> Result<Option<UploadedSqlArguments>, Status> {
         let mut arguments: Option<UploadedSqlArguments> = None;
         while let Some(batch) = self.next().await? {
-            if batch.batch().num_columns() == 0 { return Ok(None); }
+            if batch.as_record_batch().num_columns() == 0 { return Ok(None); }
             let next = UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?;
             match &mut arguments { Some(arguments) => arguments.append(next).map_err(status)?, None => arguments = Some(next) }
         }
@@ -87,7 +87,7 @@ impl Service {
                     drop(command);
                     drop(charge);
                     let params = match upload.next().await? {
-                        Some(batch) if batch.batch().num_columns() != 0 => Some(wire::BoundParameters::new(batch, self.memory())?),
+                        Some(batch) if batch.as_record_batch().num_columns() != 0 => Some(wire::BoundParameters::new(batch, self.memory())?),
                         Some(_) => None,
                         None => upload.decoder.empty_batch()?
                             .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?,

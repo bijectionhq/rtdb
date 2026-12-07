@@ -29,9 +29,9 @@ pub fn decode_operation_rows(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result
     let mut scratch = RowScratch { reservation: memory.reserve(0)?, used: 0 };
     let mut rows = Vec::new();
     for page in stream.into_pages() {
-        for row in 0..page.batch().num_rows() {
+        for row in 0..page.as_record_batch().num_rows() {
             scratch.fund(2 * size_of::<OperationValue>())?;
-            rows.push(read_row(page.batch(), row, &mut scratch)?);
+            rows.push(read_row(page.as_record_batch(), row, &mut scratch)?);
         }
     }
     Ok(OperationRows { rows, reservation: scratch.reservation })

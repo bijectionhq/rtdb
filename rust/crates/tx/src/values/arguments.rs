@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, cast::AsArray};
 use arrow_schema::{DataType, Field, Schema, UnionMode};
-use rtdb_columnar::{ArrowCell, BatchBuilder, OwnedBatch, arrow_relayout_bound, copy_evaluated_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_read_cell_bytes, read_value_as, relayout_arrow_column, to_field, validate_readable_column};
+use rtdb_columnar::{ArrowCell, FundedBatch, arrow_relayout_bound, copy_evaluated_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_read_cell_bytes, read_value_as, relayout_arrow_column, to_field, validate_readable_column};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 
@@ -14,12 +14,12 @@ use rtdb_columnar::documents::{
 };
 
 impl SqlArguments {
-    pub(crate) fn source_columnar_batch(&self, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+    pub(crate) fn source_columnar_batch(&self, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         if let [(_, chunk)] = self.chunks.as_slice()
             && let ArgumentChunk::Arrow { batch, source_layout: SourceArgumentLayout::BuiltFromRows, .. } = chunk.as_ref() {
             return Ok(batch.clone());
         }
-        let mut output = BatchBuilder::new(super::schema_bytes(&self.types)?, memory)?;
+        let schema_charge = memory.reserve(super::schema_bytes(&self.types)?)?;
         let mut fields = Vec::with_capacity(self.types.len());
         let mut columns = Vec::with_capacity(self.types.len());
         for (position, ty) in self.types.iter().enumerate() {
@@ -35,8 +35,8 @@ impl SqlArguments {
                 && matches!(chunk.as_ref(), ArgumentChunk::Rows { .. }
                     | ArgumentChunk::Arrow { source_layout: SourceArgumentLayout::CanonicalRow, .. })
                 && let [(array, _)] = vectors.as_slice() {
-                output.column(array.get_array_memory_size(), || Ok(Arc::clone(array)))?
-            } else { output.column(bound, || {
+                bounded_column(memory, array.get_array_memory_size(), || Ok(Arc::clone(array)))?
+            } else { bounded_column(memory, bound, || {
                 let mut picks = Vec::with_capacity(self.row_count());
                 for (page, array) in inputs.iter().enumerate() {
                     picks.extend((0..array.len()).map(|row| (page, row)));
@@ -49,8 +49,14 @@ impl SqlArguments {
         let options = RecordBatchOptions::new().with_row_count(Some(self.row_count()));
         let batch = RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), columns, &options)
             .map_err(|error| Anomaly::incorrect("rtdb.tx/invalid-sql-arguments", error.to_string()))?;
-        output.finish(batch)
+        // Each column already owns its funded buffers; the schema charge funds the batch's own descriptors.
+        FundedBatch::admit_transport(batch, schema_charge, None)
     }
+}
+
+/// Builds a column through the kernel boundary: `bound` is drawn before `build` runs, and the new buffers are frozen under it.
+fn bounded_column(memory: &Arc<MemoryBudget>, bound: usize, build: impl FnOnce() -> Result<ArrayRef>) -> Result<ArrayRef> {
+    rtdb_columnar::kernel::run_bounded_array(&[], bound, memory, build).map(|column| Arc::clone(column.array()))
 }
 
 type ArgumentVector = (ArrayRef, Option<Arc<MemoryReservation>>);
@@ -59,7 +65,7 @@ fn argument_vector(chunk: &ArgumentChunk, position: usize, target: &Field, ty: &
     -> Result<ArgumentVector> {
     match chunk {
         ArgumentChunk::Arrow { batch, types, source_layout, .. } => {
-            let batch = batch.batch();
+            let batch = batch.as_record_batch();
             let field = batch.schema_ref().field(position);
             let array = batch.column(position);
             let source = &types[position];
@@ -254,14 +260,14 @@ fn decoding_one_argument_chunk_preserves_compatible_arrow_inputs() {
         let array = rtdb_columnar::build_array(ty, std::slice::from_ref(value)).unwrap();
         let schema = Arc::new(Schema::new(vec![to_field(label, ty).unwrap()]));
         let batch = RecordBatch::try_new(schema, vec![array]).unwrap();
-        SqlArguments::from_arrow(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+        SqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
     };
     let mut args = page("binary", &binary, &first);
     args.append(page("uri", &uri, &second)).unwrap();
     let ty = &args.types()[0];
     let field = to_field("?_0", ty).unwrap();
     let ArgumentChunk::Arrow { batch, .. } = args.chunks[0].1.as_ref() else { panic!("Expected Arrow argument"); };
-    let original = batch.batch().column(0).to_data();
+    let original = batch.as_record_batch().column(0).to_data();
 
     let (kept, _scratch) = argument_vector(&args.chunks[0].1, 0, &field, ty, &memory).unwrap();
     let kept = kept.as_union().child(0).to_data();
@@ -288,13 +294,13 @@ fn canonical_temporal_arguments_keep_storage_and_clear_masked_payloads_in_source
         vec![Value::DateMilli(0), values(123)]];
     let row = SqlArguments::from_rows(rows, &memory).unwrap();
     let batch = RecordBatch::try_from_iter([("date", date), ("time", time)]).unwrap();
-    let arrow = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let arrow = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let ArgumentChunk::Arrow { batch, .. } = arrow.chunks[0].1.as_ref() else { panic!("Expected Arrow arguments"); };
     for (index, ty) in arrow.types().iter().enumerate() {
         let target = to_field(&format!("?_{index}"), ty).unwrap();
         let (kept, scratch) = argument_vector(&arrow.chunks[0].1, index, &target, ty, &memory).unwrap();
         assert!(scratch.is_none());
-        assert!(Arc::ptr_eq(&kept, batch.batch().column(index)));
+        assert!(Arc::ptr_eq(&kept, batch.as_record_batch().column(index)));
     }
     assert_eq!(crate::source::encode_arguments(&arrow, &memory).unwrap().as_slice(),
         crate::source::encode_arguments(&row, &memory).unwrap().as_slice());
@@ -315,7 +321,7 @@ fn canonical_annotated_byte_arguments_gather_visible_cells_in_row_layout() {
         Field::new(name, ty, true).with_metadata([("client".into(), "annotation".into())].into())
     }).to_vec()));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(text), Arc::new(binary)]).unwrap();
-    let arrow = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let arrow = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let rows = SqlArguments::from_rows(vec![vec![Value::Null, Value::Null],
         vec![Value::Utf8("abc".into()), Value::Binary(vec![0, 0xfe, 0xff])]], &memory).unwrap();
     let ArgumentChunk::Arrow { batch, .. } = arrow.chunks[0].1.as_ref() else { panic!("Expected Arrow arguments"); };
@@ -323,7 +329,7 @@ fn canonical_annotated_byte_arguments_gather_visible_cells_in_row_layout() {
         let target = to_field(&format!("?_{position}"), ty).unwrap();
         let (kept, scratch) = argument_vector(&arrow.chunks[0].1, position, &target, ty, &memory).unwrap();
         assert!(scratch.is_none());
-        assert!(Arc::ptr_eq(&kept, batch.batch().column(position)));
+        assert!(Arc::ptr_eq(&kept, batch.as_record_batch().column(position)));
     }
     assert_eq!(crate::source::encode_arguments(&arrow, &memory).unwrap().as_slice(),
         crate::source::encode_arguments(&rows, &memory).unwrap().as_slice());
@@ -338,19 +344,19 @@ fn canonical_dense_float_vectors_keep_their_buffers_and_encode_as_their_rows_wou
     let ty = rows[0][0].logical_type();
     let array = rtdb_columnar::build_array(&ty, &rows.iter().map(|row| row[0].clone()).collect::<Vec<_>>()).unwrap();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("?_0", &ty).unwrap()])), vec![array]).unwrap();
-    let canonical = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let canonical = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let ArgumentChunk::Arrow { batch, .. } = canonical.chunks[0].1.as_ref() else { panic!("Expected Arrow argument"); };
-    let original = batch.batch().column(0).as_fixed_size_list().values().to_data();
+    let original = batch.as_record_batch().column(0).as_fixed_size_list().values().to_data();
     let field = to_field("?_0", &canonical.types()[0]).unwrap();
 
     let (kept, scratch) = argument_vector(&canonical.chunks[0].1, 0, &field, &canonical.types()[0], &memory).unwrap();
     assert!(scratch.is_none());
     assert_eq!(kept.as_fixed_size_list().values().to_data().buffers()[0].as_ptr(), original.buffers()[0].as_ptr());
 
-    let bits = |batch: &OwnedBatch| {
-        let column = batch.batch().column(0);
+    let bits = |batch: &FundedBatch| {
+        let column = batch.as_record_batch().column(0);
         let values = column.as_fixed_size_list().values().as_primitive::<arrow_array::types::Float32Type>();
-        (batch.batch().schema(), column.null_count(), values.values().iter().map(|value| value.to_bits()).collect::<Vec<_>>())
+        (batch.as_record_batch().schema(), column.null_count(), values.values().iter().map(|value| value.to_bits()).collect::<Vec<_>>())
     };
     let from_rows = SqlArguments::from_rows(rows, &memory).unwrap().source_columnar_batch(&memory).unwrap();
     assert_eq!(bits(&canonical.source_columnar_batch(&memory).unwrap()), bits(&from_rows));
@@ -380,7 +386,7 @@ fn canonical_argument_ipc_matches_rows_with_nullable_vectors_and_extension_field
             arrays.push(rtdb_columnar::copy_array(ty, &cells).unwrap());
         }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).unwrap();
-        SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+        SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
     };
     let mut arguments = page(0, 2);
     for (position, ty) in arguments.types().iter().enumerate() {
@@ -388,7 +394,7 @@ fn canonical_argument_ipc_matches_rows_with_nullable_vectors_and_extension_field
         let field = to_field(&format!("?_{position}"), ty).unwrap();
         let (retained, scratch) = argument_vector(&arguments.chunks[0].1, position, &field, ty, &memory).unwrap();
         assert!(scratch.is_none());
-        assert!(Arc::ptr_eq(&retained, batch.batch().column(position)));
+        assert!(Arc::ptr_eq(&retained, batch.as_record_batch().column(position)));
     }
     arguments.append(SqlArguments::from_rows(rows[2..].to_vec(), &memory).unwrap()).unwrap();
     let encoded = crate::source::encode_arguments(&arguments, &memory).unwrap();
@@ -418,7 +424,7 @@ fn argument_ipc_gathers_float_union_positions_with_an_unused_conflicting_alias()
     assert!(!canonical_float_field(&field));
     assert!((0..array.len()).all(|row| compatible_float_cell(ArrowCell { field: &field, array: &array, row }, None)));
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(array)]).unwrap();
-    let arrow = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let arrow = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let rows = SqlArguments::from_rows(vec![vec![Value::F32(-0.0)], vec![Value::F64(2.0)],
         vec![Value::F32(f32::from_bits(0x7fc00003))]], &memory).unwrap();
     assert_eq!(crate::source::encode_arguments(&arrow, &memory).unwrap().as_slice(),
@@ -439,14 +445,14 @@ fn canonical_nullable_float_vectors_keep_their_buffers_and_ipc_bytes() {
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let field = to_field("?_0", &ty).unwrap();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![Arc::clone(&array)]).unwrap();
-    let canonical = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let canonical = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let (kept, scratch) = argument_vector(&canonical.chunks[0].1, 0, &field, &ty, &memory).unwrap();
     assert!(scratch.is_none());
     assert_eq!(kept.as_fixed_size_list().values().to_data().buffers()[0].as_ptr(),
         array.as_fixed_size_list().values().to_data().buffers()[0].as_ptr());
     let from_rows = SqlArguments::from_rows(rows, &memory).unwrap().source_columnar_batch(&memory).unwrap();
     let from_arrow = canonical.source_columnar_batch(&memory).unwrap();
-    let encode = |batch: &OwnedBatch| rtdb_format::ipc::funded::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap();
+    let encode = |batch: &FundedBatch| rtdb_format::ipc::funded::encode(batch.as_record_batch().schema_ref(), [batch.as_record_batch()], &memory).unwrap();
     assert_eq!(encode(&from_arrow).as_slice(), encode(&from_rows).as_slice());
 }
 
@@ -465,7 +471,7 @@ fn canonical_mixed_float_vectors_stay_columnar_in_source_arguments() {
     let field = to_field("?_0", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![Arc::clone(&array)]).unwrap();
-    let canonical = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let canonical = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let (kept, scratch) = argument_vector(&canonical.chunks[0].1, 0, &field, &ty, &memory).unwrap();
     assert!(scratch.is_none());
     assert_eq!(kept.as_union().type_ids().as_ptr(), array.as_union().type_ids().as_ptr());
@@ -496,14 +502,14 @@ fn canonical_argument_ipc_remaps_a_null_in_a_dense_float_union() {
     let array = arrow_array::make_array(arrow_array::new_empty_array(&layout).to_data().into_builder()
         .len(1).buffers(vec![ScalarBuffer::from(vec![0i32, 3]).into_inner()]).child_data(vec![children.to_data()]).build().unwrap());
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("vector", layout, false)])), vec![array]).unwrap();
-    let arguments = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let arguments = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let ty = LogicalType::List { kind: ListKind::List, element: Box::new(f32.join(&LogicalType::Null).join(&f64)) };
     let expected = SqlArguments::new(vec![ty.clone()], vec![vec![Value::list(vec![Value::F32(-0.0), Value::Null, Value::F64(1.0)])]], &memory).unwrap();
     let (kept, _) = argument_vector(&arguments.chunks[0].1, 0, &to_field("?_0", &ty).unwrap(), &ty, &memory).unwrap();
     let kept = kept.as_list::<i32>().values().as_union();
     assert_eq!(kept.logical_null_count(), 1);
     let ArgumentChunk::Arrow { batch, .. } = arguments.chunks[0].1.as_ref() else { panic!("Expected Arrow arguments"); };
-    let original = batch.batch().column(0).as_list::<i32>().values().as_union();
+    let original = batch.as_record_batch().column(0).as_list::<i32>().values().as_union();
     assert_eq!(kept.child(kept.type_id(2)).to_data().buffers()[0].as_ptr(), original.child(3).to_data().buffers()[0].as_ptr());
     let encoded = crate::source::encode_arguments(&arguments, &memory).unwrap();
     let expected = crate::source::encode_arguments(&expected, &memory).unwrap();
@@ -520,7 +526,7 @@ fn canonical_argument_ipc_widens_float_vector_children_when_pages_join() {
         let ty = value.logical_type();
         let column = rtdb_columnar::copy_array(&ty, std::slice::from_ref(value)).unwrap();
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("vector", &ty).unwrap()])), vec![column]).unwrap();
-        SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+        SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
     };
     let mut arguments = page(&left);
     arguments.append(page(&right)).unwrap();
@@ -528,7 +534,7 @@ fn canonical_argument_ipc_widens_float_vector_children_when_pages_join() {
     let (kept, _) = argument_vector(&arguments.chunks[0].1, 0, &to_field("?_0", ty).unwrap(), ty, &memory).unwrap();
     let child = kept.as_list::<i32>().values().as_union();
     let ArgumentChunk::Arrow { batch, .. } = arguments.chunks[0].1.as_ref() else { panic!("Expected Arrow arguments"); };
-    let original = batch.batch().column(0).as_list::<i32>().values();
+    let original = batch.as_record_batch().column(0).as_list::<i32>().values();
     assert_eq!(child.child(child.type_id(0)).to_data().buffers()[0].as_ptr(), original.to_data().buffers()[0].as_ptr());
 
     let from_rows = SqlArguments::from_rows(vec![vec![left], vec![right]], &memory).unwrap();
@@ -557,11 +563,11 @@ fn canonical_source_arguments_keep_nested_buffers_and_match_row_padding() {
         let validity = NullBuffer::from((0..rows + 1).map(|row| row % 3 != 2).collect::<Vec<_>>());
         let structure = rtdb_columnar::build_struct_array(fields.clone(), &[Arc::new(items)], rows + 1, Some(validity)).unwrap();
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![structure]).unwrap().slice(1, rows);
-        let arguments = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let arguments = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let chunk = &arguments.chunks[0].1;
         let ArgumentChunk::Arrow { batch, .. } = chunk.as_ref() else { unreachable!() };
         let (kept, _) = argument_vector(chunk, 0, &field, &ty, &memory).unwrap();
-        assert!(Arc::ptr_eq(&kept, batch.batch().column(0)));
+        assert!(Arc::ptr_eq(&kept, batch.as_record_batch().column(0)));
 
         let rows = arguments.rows().map(|row| row.unwrap().to_vec()).collect();
         let reference = SqlArguments::new(vec![ty.clone()], rows, &memory).unwrap();
@@ -581,7 +587,7 @@ fn canonical_source_arguments_align_nested_list_elements_and_missing_fields() {
         let ty = value.logical_type();
         let array = rtdb_columnar::build_array(&ty, std::slice::from_ref(&value)).unwrap();
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("binding", &ty).unwrap()])), vec![array]).unwrap();
-        SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap()
+        SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
     };
     let mut arguments = page(vec![Value::I64(i64::MIN)], "left");
     arguments.append(page(vec![Value::Utf8("second".into())], "right")).unwrap();
@@ -589,7 +595,7 @@ fn canonical_source_arguments_align_nested_list_elements_and_missing_fields() {
     let field = to_field("?_0", ty).unwrap();
     let first = &arguments.chunks[0].1;
     let ArgumentChunk::Arrow { batch, .. } = first.as_ref() else { unreachable!() };
-    let values = batch.batch().column(0).as_struct().column(0).as_list::<i32>().values();
+    let values = batch.as_record_batch().column(0).as_struct().column(0).as_list::<i32>().values();
     let (aligned, _scratch) = argument_vector(first, 0, &field, ty, &memory).unwrap();
     let aligned = aligned.as_struct().column(0).as_list::<i32>().values().as_union().child(0);
     assert_eq!(values.to_data().buffers()[0].as_ptr(), aligned.to_data().buffers()[0].as_ptr());
@@ -611,7 +617,7 @@ fn canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors() {
     let field = to_field("?_0", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &[Value::Null, vector]).unwrap();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![Arc::clone(&array)]).unwrap();
-    let canonical = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+    let canonical = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let (kept, scratch) = argument_vector(&canonical.chunks[0].1, 0, &field, &ty, &memory).unwrap();
     assert!(scratch.is_none());
     assert_eq!(kept.as_fixed_size_list().values().as_union().type_ids().as_ptr(),
@@ -647,13 +653,13 @@ fn canonical_source_map_arguments_keep_buffers_and_match_row_bytes() {
         let field = to_field("binding", ty).unwrap();
         let array = rtdb_columnar::copy_array(ty, &rows.into_iter().map(|mut row| row.remove(0)).collect::<Vec<_>>()).unwrap();
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![Arc::clone(&array)]).unwrap();
-        let arguments = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let arguments = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let keys = |array: &dyn Array| {
             array.as_map().entries().column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0).as_ptr()
         };
         let (kept, scratch) = argument_vector(&arguments.chunks[0].1, 0, &field, ty, &memory).unwrap();
         assert!(scratch.is_none());
-        assert_eq!(keys(kept.as_ref()), keys(arguments.first_arrow_page().unwrap().batch().column(0).as_ref()));
+        assert_eq!(keys(kept.as_ref()), keys(arguments.first_arrow_page().unwrap().as_record_batch().column(0).as_ref()));
         assert_eq!(crate::source::encode_arguments(&arguments, &memory).unwrap().as_slice(),
             crate::source::encode_arguments(&reference, &memory).unwrap().as_slice());
     }
@@ -671,7 +677,7 @@ fn canonical_source_arguments_expand_plain_scalar_runs_when_coalescing_unencoded
     let run = RunArray::<Int32Type>::try_new(&ends, &values).unwrap();
     let field = Field::new("runs", run.data_type().clone(), false);
     let page = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(run)]).unwrap();
-    let mut arguments = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(page, &memory).unwrap(), &memory).unwrap();
+    let mut arguments = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(page, &memory).unwrap(), &memory).unwrap();
     arguments.append(SqlArguments::from_rows(vec![vec![Value::I64(30)]], &memory).unwrap()).unwrap();
     let reference = SqlArguments::from_rows([Value::I64(10), Value::I64(10), Value::Null, Value::Null, Value::I64(20), Value::I64(30)]
         .into_iter().map(|value| vec![value]).collect(), &memory).unwrap();
@@ -718,7 +724,7 @@ fn canonical_source_arguments_preserve_the_null_map_key_error() {
     ] {
         let field = Field::new("binding", column.data_type().clone(), false);
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![column]).unwrap();
-        let arguments = SqlArguments::from_arrow_with_canonical_source(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let arguments = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let reference = SqlArguments::new(arguments.types().to_vec(), vec![vec![value]], &memory).unwrap();
         let expected = crate::source::encode_arguments(&reference, &memory).unwrap_err();
         assert_eq!(expected.code, "rtdb/null-map-key");

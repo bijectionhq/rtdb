@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use arrow_array::ArrayRef;
-use rtdb_columnar::{EntityIdRef, OwnedBatch};
+use rtdb_columnar::EntityIdRef;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;

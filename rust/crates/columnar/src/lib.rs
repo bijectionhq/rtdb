@@ -1,5 +1,4 @@
 pub mod page_layout;
-mod allocation;
 #[doc(hidden)]
 pub mod arrow_flow;
 pub mod builders;
@@ -24,7 +23,6 @@ mod text;
 mod values;
 mod values_funded;
 
-pub use allocation::{estimate_builder_bytes, estimate_builder_bytes_refs, estimate_scalar_builder_bytes};
 pub use cell::{ArrowCell, lendable_list_child};
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
 pub use decimal::{map_schema_fields, validate_projected_decimals};
@@ -58,8 +56,7 @@ pub use funded::{
     AlignedBlock64, FundedAllocation, FundedBatch, FundedColumn, FundedCustody, dedup_owners,
     retained_bytes_of,
 };
-pub use memory::{BatchBuilder, ChargedColumn, ColumnBuildOutcome, OwnedBatch,
-    ResultArrayFunding, Selection, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array};
+pub use memory::{ChargedColumn, Selection};
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell, utf8_list};
 pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, build_struct_array, copy_array, copy_array_refs, copy_evaluated_cells, pack_runs, read_execution_entity_id_as, read_execution_owned_entity_id, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};

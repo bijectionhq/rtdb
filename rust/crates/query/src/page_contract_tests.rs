@@ -422,7 +422,7 @@ async fn single_row_values_keeps_bound_text_backing_alongside_a_computed_cell() 
     use arrow_array::{RecordBatch, StringArray};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::Column;
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
     use rtdb_plan::BinaryOp;
 
     let mut execution = execution(2);
@@ -434,7 +434,7 @@ async fn single_row_values_keeps_bound_text_backing_alongside_a_computed_cell() 
         Arc::new(ArrowSchema::new(vec![rtdb_columnar::to_field("arg", &ty).unwrap()])),
         vec![Arc::new(text)],
     ).unwrap();
-    let args = OwnedBatch::new(args, &source).unwrap();
+    let args = FundedBatch::admit_raw(args, &source).unwrap();
     execution.parameters = Arc::new(BoundParameters::from_arrow(args, 1, vec![ty.clone()], &execution.context.memory).unwrap());
     let fields = Schema::new(vec![schema().fields()[0].clone(), Field {
         id: ColumnId(1), name: "label".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty.clone(),
@@ -489,7 +489,7 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
         Arc::new(StringArray::from(vec!["unused", "41"])),
         Arc::new(Float32Array::from(vec![1.0, -0.0])),
     ]).unwrap();
-    let bound = rtdb_columnar::OwnedBatch::new(args, &source).unwrap();
+    let bound = rtdb_columnar::FundedBatch::admit_raw(args, &source).unwrap();
     execution.parameters = Arc::new(BoundParameters::from_arrow(bound, 1, types.clone(), &memory).unwrap());
 
     let param = |index: usize| Expr::Parameter { index, data_type: types[index].clone() };
@@ -557,7 +557,7 @@ async fn mixed_values_reports_computed_errors_in_row_and_field_order() {
         Arc::new(ArrowSchema::new(vec![rtdb_columnar::to_field("arg", &ty).unwrap()])),
         vec![Arc::new(StringArray::from(vec!["bound"]))],
     ).unwrap();
-    let bound = rtdb_columnar::OwnedBatch::new(args, memory).unwrap();
+    let bound = rtdb_columnar::FundedBatch::admit_raw(args, memory).unwrap();
     execution.parameters = Arc::new(BoundParameters::from_arrow(bound, 0, vec![ty.clone()], memory).unwrap());
     let baseline = memory.used_bytes();
     let param = || Expr::Parameter { index: 0, data_type: ty.clone() };

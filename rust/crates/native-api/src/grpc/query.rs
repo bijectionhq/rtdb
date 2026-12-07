@@ -650,7 +650,7 @@ mod tests {
         let decode_memory = MemoryBudget::new(1 << 20);
         let bytes = wire::retain(bytes, input_memory.reserve(4096).unwrap());
         let stream = rtdb_format::ipc::OwnedStream::read_buffer(Buffer::from(bytes), &decode_memory).unwrap();
-        let array = Arc::clone(stream.pages()[0].batch().column(0));
+        let array = Arc::clone(stream.pages()[0].as_record_batch().column(0));
         drop(stream);
 
         let values = array.as_any().downcast_ref::<Int64Array>().unwrap().values();

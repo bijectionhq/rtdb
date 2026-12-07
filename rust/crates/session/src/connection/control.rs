@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_columnar::{BatchBuilder, OwnedBatch};
+use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::Parameters};
 use rtdb_lang::{CatalogNamesAdapter, DeclaredLocale, NeverCancelled, PgCatalogLookup, ServerIdentity, SessionEnv, StatementInstant};
@@ -26,7 +26,7 @@ pub struct ControlArguments(BoundParameters);
 
 impl ControlArguments {
     pub fn from_arrow(
-        batch: &OwnedBatch, types: impl Iterator<Item = LogicalType>, memory: &Arc<MemoryBudget>,
+        batch: &FundedBatch, types: impl Iterator<Item = LogicalType>, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         BoundParameters::from_arrow(batch.clone(), 0, types.collect(), memory).map(Self)
     }
@@ -105,7 +105,7 @@ pub enum ControlResult {
     Rows(QueryCursor),
     Prepare { name: String, source: String, allocation: Arc<EvaluationScope> },
     Execute { name: String, arguments: Vec<Value>, reservation: Arc<MemoryReservation>, allocation: Arc<EvaluationScope> },
-    ExecuteArrow { name: String, arguments: OwnedBatch, allocation: Arc<EvaluationScope> },
+    ExecuteArrow { name: String, arguments: FundedBatch, allocation: Arc<EvaluationScope> },
     CopyIn { target: CopyTarget, format: Option<CopyFormat>, allocation: Arc<EvaluationScope> },
 }
 
@@ -811,11 +811,10 @@ fn control_argument_bytes(arguments: Parameters<'_>, base: usize) -> Result<usiz
     })
 }
 
-async fn execute_arguments(expressions: &[Expr], eval: &ControlEval<'_>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope) -> Result<OwnedBatch> {
-    use arrow_array::{RecordBatch, RecordBatchOptions};
+async fn execute_arguments(expressions: &[Expr], eval: &ControlEval<'_>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope) -> Result<FundedBatch> {
     use arrow_schema::Schema as ArrowSchema;
 
-    let mut output = BatchBuilder::new(size(256, expressions.len().checked_mul(512).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?, memory)?;
+    let schema_charge = memory.reserve(size(256, expressions.len().checked_mul(512).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?)?;
     let mut fields = Vec::with_capacity(expressions.len());
     let mut columns = Vec::with_capacity(expressions.len());
     for (position, expression) in expressions.iter().enumerate() {
@@ -835,28 +834,28 @@ async fn execute_arguments(expressions: &[Expr], eval: &ControlEval<'_>, memory:
             let array = cell.array.slice(cell.row, 1);
             if source.data_type() == target.data_type() {
                 fields.push(target);
-                columns.push(output.column(array.get_array_memory_size(), || Ok(array))?);
+                columns.push(bounded_column(memory, array.get_array_memory_size(), || Ok(array))?);
                 continue;
             }
             if let Ok(bound) = rtdb_columnar::arrow_relayout_bound(array.as_ref(), &source, &target) {
                 let _scratch = memory.reserve(bound)?;
                 if let Ok((field, array)) = rtdb_columnar::relayout_arrow_column(array, &source, &target) {
                     fields.push(field);
-                    columns.push(output.column(array.get_array_memory_size(), || Ok(array))?);
+                    columns.push(bounded_column(memory, array.get_array_memory_size(), || Ok(array))?);
                     continue;
                 }
             }
         }
         if let Expr::Parameter { index, .. } = expression
             && let Some(cell) = eval.parameters.arrow_cell(*index)
-            && let Some((field, array)) = execute_scalar_cell(&name, cell, &mut output)?
+            && let Some((field, array)) = execute_scalar_cell(&name, cell, memory)?
         {
             fields.push(field);
             columns.push(array);
             continue;
         }
         if let Some(cell) = eval.selected_parameter_cell(expression)?
-            && let Some((field, array)) = selected_execute_list(&name, cell, &mut output, allocation)?
+            && let Some((field, array)) = selected_execute_list(&name, cell, memory, allocation)?
         {
             fields.push(field);
             columns.push(array);
@@ -866,22 +865,24 @@ async fn execute_arguments(expressions: &[Expr], eval: &ControlEval<'_>, memory:
         let logical = value.logical_type();
         let field = rtdb_columnar::to_field(&name, &logical)?;
         let values = std::slice::from_ref(&value);
-        let column = match packed_execute_list(&field, &value, &mut output)? {
-            Some(array) => array,
-            None => output.column(rtdb_columnar::estimate_builder_bytes(&logical, values)?, || rtdb_columnar::copy_array(&logical, values))?,
+        let column = match packed_execute_list(&field, &value, memory)? {
+            Some(column) => column,
+            None => rtdb_columnar::copy_funded_column(&logical, values, memory)?,
         };
         fields.push(field);
         columns.push(column);
     }
-    let options = RecordBatchOptions::new().with_row_count(Some(1));
-    let batch = RecordBatch::try_new_with_options(Arc::new(ArrowSchema::new(fields)), columns, &options)
-        .map_err(|error| invalid(error.to_string()))?;
-    output.finish(batch)
+    Ok(FundedBatch::from_columns(Arc::new(ArrowSchema::new(fields)), columns, 1)?.with_schema_reservation(schema_charge))
+}
+
+/// Builds one EXECUTE argument column under its declared construction bound.
+fn bounded_column(memory: &Arc<MemoryBudget>, bound: usize, build: impl FnOnce() -> Result<arrow_array::ArrayRef>) -> Result<FundedColumn> {
+    rtdb_columnar::kernel::run_bounded_array(&[], bound, memory, build)
 }
 
 fn execute_scalar_cell(
-    name: &str, cell: rtdb_columnar::ArrowCell<'_>, output: &mut BatchBuilder,
-) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
+    name: &str, cell: rtdb_columnar::ArrowCell<'_>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(arrow_schema::Field, FundedColumn)>> {
     use arrow_array::NullArray;
     use arrow_schema::{DataType, Field};
     use rtdb_value::logical::ScalarType;
@@ -903,7 +904,7 @@ fn execute_scalar_cell(
     }
     if cell.is_null()? {
         let field = Field::new(name, DataType::Null, true);
-        let array = output.column(512, || Ok(Arc::new(NullArray::new(1))))?;
+        let array = bounded_column(memory, 512, || Ok(Arc::new(NullArray::new(1))))?;
         return Ok(Some((field, array)));
     }
     let arrays = [cell.array];
@@ -914,13 +915,13 @@ fn execute_scalar_cell(
     } else {
         Field::new(name, data_type.clone(), false)
     };
-    let array = output.column(bound, || rtdb_columnar::copy_selected_cells(&arrays, &picks))?;
+    let array = bounded_column(memory, bound, || rtdb_columnar::copy_selected_cells(&arrays, &picks))?;
     Ok(Some((field, array)))
 }
 
 fn selected_execute_list(
-    name: &str, cell: rtdb_columnar::ArrowCell<'_>, output: &mut BatchBuilder, allocation: &EvaluationScope,
-) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
+    name: &str, cell: rtdb_columnar::ArrowCell<'_>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope,
+) -> Result<Option<(arrow_schema::Field, FundedColumn)>> {
     use arrow_array::{Array, ArrayRef, NullArray, cast::AsArray, types::{Float32Type, Float64Type}};
     use arrow_schema::DataType;
 
@@ -935,7 +936,7 @@ fn selected_execute_list(
     let compact_bound = size(1024, len.checked_mul(16).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?;
     let retained = size(values.get_array_memory_size(), 512)?;
     let bound = if retained <= compact_bound { retained } else { compact_bound };
-    let array = output.column(bound, || {
+    let array = bounded_column(memory, bound, || {
         // A computed float list is a fresh canonical argument, including the bytes beneath invalid components.
         macro_rules! float_child {
             ($ty:ty) => {{
@@ -955,7 +956,7 @@ fn selected_execute_list(
     Ok(Some((field, array)))
 }
 
-fn packed_execute_list(field: &arrow_schema::Field, value: &Value, output: &mut BatchBuilder) -> Result<Option<arrow_array::ArrayRef>> {
+fn packed_execute_list(field: &arrow_schema::Field, value: &Value, memory: &Arc<MemoryBudget>) -> Result<Option<FundedColumn>> {
     use arrow_array::Array;
     use arrow_schema::DataType;
 
@@ -974,7 +975,7 @@ fn packed_execute_list(field: &arrow_schema::Field, value: &Value, output: &mut 
     {
         return Ok(None);
     }
-    output.column(bound, || wrap_execute_list(item, width, child)).map(Some)
+    bounded_column(memory, bound, || wrap_execute_list(item, width, child)).map(Some)
 }
 
 fn execute_list_layout(field: &arrow_schema::Field) -> Option<(&arrow_schema::FieldRef, Option<i32>)> {
@@ -1014,7 +1015,7 @@ mod tests {
     use arrow_array::{Array, FixedSizeListArray, Float32Array, RecordBatch, StringArray, cast::AsArray};
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field, Schema as ArrowSchema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_budget::allocation::AllocationScope as EvaluationScope;
     use rtdb_plan::Expr;
@@ -1044,14 +1045,14 @@ mod tests {
         let field = Field::new("?_0", list.data_type().clone(), false);
         let ty = rtdb_columnar::from_field(&field).unwrap();
         let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(list)]).unwrap();
-        let parameters = ControlArguments::from_arrow(&OwnedBatch::new(batch, &memory).unwrap(), std::iter::once(ty.clone()), &memory).unwrap();
+        let parameters = ControlArguments::from_arrow(&FundedBatch::admit_raw(batch, &memory).unwrap(), std::iter::once(ty.clone()), &memory).unwrap();
         let allocation = EvaluationScope::new(&memory).unwrap();
         let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
         let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         assert_eq!(parameters.0.types()[0], ty);
         let arguments = execute_arguments(&[parameter], &eval, &memory, &allocation).await.unwrap();
-        let returned = arguments.batch().column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float32Type>();
+        let returned = arguments.as_record_batch().column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float32Type>();
         assert_eq!(returned.values().as_ptr(), pointer);
         assert_eq!(returned.value(0).to_bits(), 0x7fa0_0001);
         assert!(returned.is_null(1));
@@ -1072,7 +1073,7 @@ mod tests {
             Arc::new(Int16Array::from(vec![-7, 19])),
         ]).unwrap();
         let types = batch.schema_ref().fields().iter().map(|field| rtdb_columnar::from_field(field).unwrap()).collect::<Vec<_>>();
-        let batch = OwnedBatch::new(batch, &memory).unwrap();
+        let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
         let expressions = [
             Expr::Parameter { index: 1, data_type: LogicalType::Nothing },
             Expr::Parameter { index: 0, data_type: LogicalType::Nothing },
@@ -1083,7 +1084,7 @@ mod tests {
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
-            let output = output.batch();
+            let output = output.as_record_batch();
             assert_eq!(output.schema_ref().field(0).name(), "?_0");
             assert_eq!(output.column(0).as_primitive::<arrow_array::types::Int16Type>().value(0), integer);
             if let Some(text) = text {
@@ -1102,10 +1103,10 @@ mod tests {
         let source = StringArray::from(vec!["unselected".repeat(4096), String::from("chosen"), "discarded".repeat(4096)]);
         let source = source.slice(1, 2);
         let memory = MemoryBudget::new(4096);
-        let mut output = BatchBuilder::new(0, &memory).unwrap();
         let (_, selected) = execute_scalar_cell("parameter", rtdb_columnar::ArrowCell {
             field: &field, array: &source, row: 0,
-        }, &mut output).unwrap().unwrap();
+        }, &memory).unwrap().unwrap();
+        let selected = selected.array();
         assert_eq!(selected.as_string::<i32>().value(0), "chosen");
         assert!(memory.used_bytes() < 4096);
     }
@@ -1122,7 +1123,7 @@ mod tests {
         ];
         let batch = RecordBatch::try_from_iter(["ts", "date"].into_iter().zip(arrays)).unwrap();
         let types = batch.schema_ref().fields().iter().map(|field| rtdb_columnar::from_field(field).unwrap()).collect::<Vec<_>>();
-        let batch = OwnedBatch::new(batch, &memory).unwrap();
+        let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
         let expressions = [0, 1].map(|index| Expr::Parameter { index, data_type: LogicalType::Nothing });
         for (row, expected) in [
             (0, [Value::Timestamp { value: -1999, unit: TimeUnit::Nanosecond, timezone: Some("Europe/Paris".into()) }, Value::DateMilli(-86_400_001)]),
@@ -1133,7 +1134,7 @@ mod tests {
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
-            let output = output.batch();
+            let output = output.as_record_batch();
             for (index, expected) in expected.into_iter().enumerate() {
                 let field = output.schema_ref().field(index);
                 assert_eq!(rtdb_columnar::from_field(field).unwrap(), expected.logical_type());
@@ -1152,7 +1153,7 @@ mod tests {
         let values = [Value::Keyword(Keyword::from_name("space/symbol")), Value::Binary(vec![0, 0xfd, 0xff])];
         let fields = types.iter().enumerate().map(|(index, ty)| rtdb_columnar::to_field(&index.to_string(), ty).unwrap()).collect::<Vec<_>>();
         let columns = types.iter().zip(&values).map(|(ty, value)| rtdb_columnar::copy_array(ty, &[Value::Null, value.clone()]).unwrap()).collect();
-        let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(fields)), columns).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(fields)), columns).unwrap(), &memory).unwrap();
         let expressions = [0, 1].map(|index| Expr::Parameter { index, data_type: LogicalType::Nothing });
         for row in 0..2 {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap());
@@ -1160,7 +1161,7 @@ mod tests {
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
-            let output = output.batch();
+            let output = output.as_record_batch();
             for (index, value) in values.iter().enumerate() {
                 let expected = if row == 0 { &Value::Null } else { value };
                 let field = output.schema_ref().field(index);
@@ -1181,7 +1182,7 @@ mod tests {
         let column = FixedSizeListArray::new(item, 2, Arc::new(components), None);
         let field = Field::new("?_0", column.data_type().clone(), false);
         let ty = rtdb_columnar::from_field(&field).unwrap();
-        let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
         let expression = Expr::Coalesce(vec![Expr::Literal(rtdb_value::value::Value::Null), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }]);
         for row in 0..2 {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap());
@@ -1189,7 +1190,7 @@ mod tests {
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, &memory, parameters.evaluator(), &allocation);
             let args = execute_arguments(std::slice::from_ref(&expression), &eval, &memory, &allocation).await.unwrap();
-            let child = args.batch().column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float32Type>();
+            let child = args.as_record_batch().column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float32Type>();
             if row == 0 {
                 assert_eq!(child.values().as_ptr(), pointer);
                 assert_eq!(child.value(0).to_bits(), nan.to_bits());
@@ -1208,7 +1209,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let field = Field::new("?_0", DataType::Utf8, true);
         let ty = rtdb_columnar::from_field(&field).unwrap();
-        let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])),
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])),
             vec![Arc::new(StringArray::from(vec![Some("UTC"), None]))]).unwrap(), &memory).unwrap();
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         for (row, expected) in [Some("UTC"), None].into_iter().enumerate() {
@@ -1229,7 +1230,7 @@ mod tests {
         let column = FixedSizeListArray::new(item, 3, components, None);
         let field = Field::new("?_0", column.data_type().clone(), false);
         let ty = rtdb_columnar::from_field(&field).unwrap();
-        let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
         let parameters = ControlArguments(BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap());
         let allocation = EvaluationScope::new(&memory).unwrap();
         let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
@@ -1251,7 +1252,7 @@ mod tests {
         let ty = list.logical_type();
         let field = rtdb_columnar::to_field("?_0", &ty).unwrap();
         let array = rtdb_columnar::build_array(&ty, std::slice::from_ref(&list)).unwrap();
-        let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
         let parameters = ControlArguments(BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap());
         let allocation = EvaluationScope::new(&memory).unwrap();
         let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
@@ -1268,7 +1269,7 @@ mod tests {
         let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::RegClass).maybe();
         let field = rtdb_columnar::to_field("?_0", &ty).unwrap();
         let array = rtdb_columnar::build_array(&ty, &[rtdb_value::value::Value::RegClass(42), rtdb_value::value::Value::Null]).unwrap();
-        let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         for row in 0..2 {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap());

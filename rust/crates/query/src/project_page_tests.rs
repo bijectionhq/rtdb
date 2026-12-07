@@ -19,7 +19,7 @@ fn execution() -> Execution {
 async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values() {
     use rtdb_query_operators::EmittedRelation;
     use arrow_array::RecordBatch;
-    use rtdb_columnar::{OwnedBatch, build_array, execution_type, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, execution_type, to_field};
     use rtdb_value::id::{EntityId, Keyword};
 
     let mut binder = rtdb_plan::Binder::default();
@@ -63,7 +63,7 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
         };
         let fields = arrow_schema::Schema::new(vec![to_field("arg", &ty).unwrap()]);
         let array = build_array(&ty, &[outside, selected]).unwrap();
-        let arguments = OwnedBatch::new(
+        let arguments = FundedBatch::admit_raw(
             RecordBatch::try_new(Arc::new(fields), vec![array]).unwrap(),
             memory,
         )

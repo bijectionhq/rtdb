@@ -46,7 +46,7 @@ Uncorrelated scalar equality keys select candidates by vector hash and retain wh
 Scalar keyed spills follow the ordinary hash join partition schedule after fully consuming the probe input.
 Keyless and nested-key spills retain one probe page and visit every build partition, skipping rows already marked true.
 Candidate files and temporary rows are released with the cursor or the current correlated evaluation, including failure and cancellation.
-Returned `OwnedBatch` values and cloned Arrow arrays retain their own allocation reservations after the cursor has gone away.
+Returned `FundedBatch` values and cloned Arrow arrays retain their own allocation reservations after the cursor has gone away.
 
 `QueryCursor::schema` retains the advertised result fields.
 Each passive immutable `EmittedRelation` owns its exact logical relation, resolved batch fields, typed children and aggregate factories.

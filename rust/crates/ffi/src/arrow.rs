@@ -7,7 +7,7 @@ use arrow_array::{
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::{FFI_ArrowSchema, Flags}};
-use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, FundedBatch, OwnedBatch, to_field}};
+use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, FundedBatch, FundedColumn, to_field}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{ArrowArgumentTypes, SqlArguments};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
@@ -184,7 +184,7 @@ pub(crate) fn export_declared_array(batch: DeclaredBatch, memory: &Arc<MemoryBud
     let data = StructArray::from(batch.batch().clone()).into_data();
     let reservation = memory.reserve(super::add(size_of::<ArrayExport>() + 64, c_array_bound(&data)?)?)?;
     let mut exported = FFI_ArrowArray::new(&data);
-    retain_array(&mut exported, Arc::new(ArrayExport { _batch: batch, _reservation: reservation }));
+    attach_export_owner(&mut exported, Arc::new(ArrayExport { _batch: batch, _reservation: reservation }));
     Ok(exported)
 }
 
@@ -261,9 +261,9 @@ struct ArrayExport { _batch: DeclaredBatch, _reservation: Arc<MemoryReservation>
 struct ArrayLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowArray)>, _owner: Arc<ArrayExport> }
 struct SchemaLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>, format: *const c_char, _full_format: Option<CString>, _reservation: Arc<MemoryReservation> }
 
-fn retain_array(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
-    for index in 0..array.n_children as usize { unsafe { retain_array(&mut **array.children.add(index), Arc::clone(&owner)); } }
-    if !array.dictionary.is_null() { unsafe { retain_array(&mut *array.dictionary, Arc::clone(&owner)); } }
+fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
+    for index in 0..array.n_children as usize { unsafe { attach_export_owner(&mut **array.children.add(index), Arc::clone(&owner)); } }
+    if !array.dictionary.is_null() { unsafe { attach_export_owner(&mut *array.dictionary, Arc::clone(&owner)); } }
     let lease = Box::new(ArrayLease { private: array.private_data, release: array.release, _owner: owner });
     array.private_data = Box::into_raw(lease).cast(); array.release = Some(release_array);
 }
@@ -436,19 +436,18 @@ unsafe fn import_arguments_with_lifetime(
         let declared_bytes = declared_foreign_buffer_bytes(array.columns())?;
         let reservation = memory.reserve(declared_bytes)?;
         let batch = RecordBatch::try_new_with_options(native_schema, array.columns().to_vec(), &options).map_err(arrow_error)?;
-        let funded = FundedBatch::admit_transport(batch, reservation, None)?;
-        OwnedBatch::with_funded_columns(
-            funded.as_record_batch().clone(),
-            Arc::new(memory.empty_reservation()),
-        )
+        FundedBatch::admit_transport(batch, reservation, None)?
     } else {
         let columns = array
             .columns()
             .iter()
-            .map(|column| copy_foreign_data_funded(column.to_data(), memory).map(make_array))
+            .map(|column| {
+                let mut owners = Vec::new();
+                let data = copy_foreign_data_funded(column.to_data(), memory, &mut owners)?;
+                Ok(FundedColumn::from_funded_copies(make_array(data), owners))
+            })
             .collect::<Result<Vec<_>>>()?;
-        let batch = RecordBatch::try_new_with_options(native_schema, columns, &options).map_err(arrow_error)?;
-        OwnedBatch::with_funded_columns(batch, Arc::new(memory.empty_reservation()))
+        FundedBatch::from_columns(native_schema, columns, array.len())?
     };
     drop(array);
     let arguments = SqlArguments::from_admitted_arrow_with_canonical_source(batch, types)?;
@@ -562,25 +561,28 @@ fn declared_foreign_buffer_bytes(columns: &[arrow_array::ArrayRef]) -> Result<us
     Ok(total)
 }
 
-fn copy_foreign_data_funded(data: ArrayData, memory: &Arc<MemoryBudget>) -> Result<ArrayData> {
-    let buffers = data
-        .buffers()
-        .iter()
-        .map(|buffer| Ok(rtdb_columnar::ipc::copy_into_funded_ipc_body(buffer.as_slice(), memory, None)?.0))
-        .collect::<Result<Vec<_>>>()?;
-    let children = data
-        .child_data()
-        .iter()
-        .map(|child| copy_foreign_data_funded(child.clone(), memory))
-        .collect::<Result<Vec<_>>>()?;
+/// Copies foreign buffers into funded allocations, collecting each copy's owner.
+fn copy_foreign_data_funded(
+    data: ArrayData, memory: &Arc<MemoryBudget>, owners: &mut Vec<Arc<rtdb_columnar::FundedAllocation>>,
+) -> Result<ArrayData> {
+    let mut copy = |bytes: &[u8]| -> Result<Buffer> {
+        let (buffer, owner) = rtdb_columnar::ipc::copy_into_funded_ipc_body(bytes, memory, None)?;
+        owners.extend(owner);
+        Ok(buffer)
+    };
+    let buffers = data.buffers().iter().map(|buffer| copy(buffer.as_slice())).collect::<Result<Vec<_>>>()?;
     let nulls = data
         .nulls()
         .map(|nulls| -> Result<NullBuffer> {
-            let (buffer, _) =
-                rtdb_columnar::ipc::copy_into_funded_ipc_body(nulls.buffer().as_slice(), memory, None)?;
+            let buffer = copy(nulls.buffer().as_slice())?;
             Ok(NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len())))
         })
         .transpose()?;
+    let children = data
+        .child_data()
+        .iter()
+        .map(|child| copy_foreign_data_funded(child.clone(), memory, owners))
+        .collect::<Result<Vec<_>>>()?;
     data.into_builder()
         .buffers(buffers)
         .child_data(children)
