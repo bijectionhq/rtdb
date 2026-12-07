@@ -9,7 +9,7 @@ use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 
 use super::{Membership, PoolSnapshot};
-use crate::{edge::writer_digest, peer::{Transport, read_frame, write_frame}, rank::Candidate};
+use crate::{peer::{Transport, read_frame, write_frame}, rank::Candidate, routing::writer_key_hex};
 
 pub(crate) const ALPN: &[u8] = b"rtdb-membership/1";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
@@ -69,7 +69,7 @@ impl MembershipClient {
         let chain = connection.peer_certificates().ok_or_else(|| unavailable("Peer certificate is missing"))?;
         let peer = self.trust.verify(chain, clock.now(), Usage::Server)?;
         if peer.scope.pool() != pool.as_str() || peer.node.to_string() != target.key.node.as_str()
-            || writer_digest(peer.key) != target.record.key_digest
+            || writer_key_hex(peer.key) != target.record.key_digest
         {
             return Err(unavailable("Peer certificate does not match the advertised pool member"));
         }
@@ -157,7 +157,7 @@ mod tests {
             key: uncached(&identity.node().to_string()),
             record: MemberRecord {
                 role: MemberRole::Node, zone: "a".into(), addr: listener.local_addr().unwrap().to_string(),
-                key_digest: writer_digest(identity.key_digest()), peer_cache: None, cache: None, reads_up_to: 1,
+                key_digest: writer_key_hex(identity.key_digest()), peer_cache: None, cache: None, reads_up_to: 1,
                 draining: false, utilization: 0.0, expires_at: now + 60_000,
             },
         };

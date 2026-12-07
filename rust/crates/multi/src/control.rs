@@ -42,7 +42,7 @@ pub async fn run_control(
         let registers = registers.clone();
         let cancellation = member_cancel.clone();
         let advertisement = MemberRecord {
-            role: MemberRole::Node, zone: "control".into(), addr, key_digest: rtdb_cell::edge::writer_digest(identity.key().digest()),
+            role: MemberRole::Node, zone: "control".into(), addr, key_digest: rtdb_cell::routing::writer_key_hex(identity.key().digest()),
             cache: None, peer_cache: None, reads_up_to: rtdb_format::FORMAT_VERSION,
             draining: false, utilization: 0.0, expires_at: 0,
         };

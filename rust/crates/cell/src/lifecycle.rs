@@ -216,7 +216,7 @@ impl CellLifecycle {
         if peer.scope.pool() != self.pool().as_str() {
             return false;
         }
-        let digest = super::edge::writer_digest(peer.key);
+        let digest = super::routing::writer_key_hex(peer.key);
         let now = self.clock.unix_millis();
         self.registers.members().member_by_writer(self.pool(), &digest).await.is_ok_and(|member| {
             member.is_some_and(|(key, record)| {

@@ -34,7 +34,7 @@ use uuid::Uuid;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
 use rtdb_adapter_server::lifecycle::PoolLifecycle;
-use rtdb_cell::edge::Edge;
+use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, Holdings};
 use rtdb_edge::ingress::{Ingress, IngressOptions};
@@ -412,9 +412,9 @@ pub struct IngressSettings {
 
 /// Runs the edge until cancelled. It splices client TLS and learns pool membership from authenticated servers.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let edge = Edge::new(settings.registers.clone(), settings.cell, settings.options.route_ttl, None, settings.clock);
-    let membership = Arc::clone(edge.membership());
-    let ingress = Ingress::new(edge, settings.options)?;
+    let router = CellRouter::new(settings.registers.clone(), settings.cell, settings.options.route_ttl, None, settings.clock);
+    let membership = Arc::clone(router.membership());
+    let ingress = Ingress::new(router, settings.options)?;
     let mut served = JoinSet::new();
     for listener in settings.listeners {
         served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));

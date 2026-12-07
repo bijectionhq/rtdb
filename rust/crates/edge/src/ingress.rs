@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use rtdb_cell::edge::Edge;
+use rtdb_cell::routing::CellRouter;
 
 pub const NO_NODE: &str = "rtdb.multi/no-node";
 
@@ -62,19 +62,19 @@ impl Default for IngressOptions {
 }
 
 pub struct Ingress {
-    edge: Edge,
+    router: CellRouter,
     options: IngressOptions,
     connections: Arc<Semaphore>,
     per_pool: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Ingress {
-    pub fn new(edge: Edge, options: IngressOptions) -> Result<Arc<Self>> {
+    pub fn new(router: CellRouter, options: IngressOptions) -> Result<Arc<Self>> {
         if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
             return Err(Anomaly::incorrect("rtdb.multi/ingress-limits", "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
-            edge,
+            router,
             connections: Arc::new(Semaphore::new(options.maximum_connections)), per_pool: Mutex::default(),
             options,
         }))
@@ -87,7 +87,7 @@ impl Ingress {
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-connections", "This pool has reached its connection limit"))?;
-        let candidates = self.edge.pool_candidates(&pool, &remote.to_string());
+        let candidates = self.router.pool_candidates(&pool, &remote.to_string());
         let Some((mut node, first)) = self.offer(&candidates, &hello).await else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node serves pool {pool} now")));
         };

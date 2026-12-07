@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell::edge::Edge;
+use rtdb_cell::routing::CellRouter;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_store::directory::{Cell, Db, NodeId, Pool};
@@ -40,7 +40,7 @@ impl Cluster {
 
     async fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
-        let routes = Edge::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, &TestHostClock);
+        let routes = CellRouter::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, &TestHostClock);
         let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = rtdb_cell::membership::MembershipClient::new(self.cell.as_str(), authority.trust()).unwrap();
         routes.membership().refresh_node(
@@ -157,7 +157,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let member = NodeId::new(peer.node.to_string());
     let mut record = MemberRecord {
         role: MemberRole::Worker, zone: "a".into(), addr: "127.0.0.1:7000".into(),
-        key_digest: rtdb_cell::edge::writer_digest(peer.key), peer_cache: None, cache: None,
+        key_digest: rtdb_cell::routing::writer_key_hex(peer.key), peer_cache: None, cache: None,
         reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 60_000,
     };
     cluster.registers.members().advertise_member(&pool, &member, &record).await.unwrap();

@@ -15,7 +15,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use super::edge::writer_digest;
+use super::routing::writer_key_hex;
 use super::decide::{LossEvidence, Outcome};
 use super::lifecycle::{CellLifecycle, Planned};
 use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, SourceDeclaration};
@@ -337,7 +337,7 @@ impl From<Outcome> for Answered {
             Outcome::Done => Self::Done,
             Outcome::Created { db } => Self::Created { db },
             Outcome::Writing { db } => Self::Writing { db },
-            Outcome::Redirect { writer } => Self::Redirect { writer: writer_digest(writer) },
+            Outcome::Redirect { writer } => Self::Redirect { writer: writer_key_hex(writer) },
             Outcome::Elsewhere { pool } => Self::Elsewhere { pool },
             Outcome::Gone => Self::Gone,
         }

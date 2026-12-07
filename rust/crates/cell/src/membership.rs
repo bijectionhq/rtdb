@@ -553,7 +553,7 @@ mod tests {
     #[tokio::test]
     async fn placement_uses_new_advertised_pressure_while_background_ownership_stays_stable() {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
-        let edge = crate::edge::Edge::new(registers.clone(), rtdb_store::directory::Cell::new("c"),
+        let edge = crate::routing::CellRouter::new(registers.clone(), rtdb_store::directory::Cell::new("c"),
             Duration::from_secs(60), None, &rtdb_testkit::TestHostClock);
         let membership = edge.membership();
         let pool = Pool::new("p");

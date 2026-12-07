@@ -40,7 +40,7 @@ use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 #[cfg(test)]
-use rtdb_cell::edge::{Control, Edge, Next as EdgeNext, writer_digest};
+use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control, writer_key_hex};
 #[cfg(test)]
 use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
@@ -1294,7 +1294,7 @@ async fn created(node: &Node, name: &str) -> Db {
 #[cfg(test)]
 async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
     let record = MemberRecord {
-        role: rtdb_cell::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
+        role: rtdb_cell::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_key_hex(me), peer_cache: None, cache: None,
         reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 3_600_000,
     };
     registers.members().advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");

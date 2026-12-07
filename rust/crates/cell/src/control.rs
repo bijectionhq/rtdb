@@ -40,7 +40,7 @@ use crate::registers::route::Tier;
 use rtdb_identity::{Certified, Clock as _};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::edge::{Control, Edge, PoolSide, WindowSide};
+use crate::routing::{CellRouter, PoolSide, RouteControl, WindowSide, writer_key_hex};
 use crate::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, check_window};
 use crate::seam::Fut;
 use crate::admin::{Reply, Request};
@@ -95,7 +95,7 @@ impl ControlDisposal {
         let req = peer::Request::DisposeRegisters { key: marker.key() };
         let (answer, _, peer) = self.dialer.request(&target.record.addr, &req).await?;
         if !peer.scope.is_control() || peer.node.to_string() != target.key.node.as_str()
-            || crate::edge::writer_digest(peer.key) != target.record.key_digest
+            || writer_key_hex(peer.key) != target.record.key_digest
         {
             return Err(peer::unauthenticated());
         }
@@ -109,10 +109,10 @@ impl ControlDisposal {
 
 /// Routes and acts sent to the pools' nodes.
 pub struct ControlPlane {
-    control: Control,
+    control: RouteControl,
     grant_roots: crate::grant_roots::GrantRoots,
     clock: &'static dyn rtdb_budget::runtime::HostClock,
-    edge: Edge,
+    edge: CellRouter,
     dialer: Dialer,
 }
 
@@ -123,8 +123,8 @@ impl ControlPlane {
         Arc::new(Self {
             grant_roots: crate::grant_roots::GrantRoots::new(store, clock),
             clock,
-            control: Control { registers: registers.clone(), cell: cell.clone() },
-            edge: Edge::new(registers, cell, EDGE_TTL, None, clock),
+            control: RouteControl { registers: registers.clone(), cell: cell.clone() },
+            edge: CellRouter::new(registers, cell, EDGE_TTL, None, clock),
             dialer,
         })
     }

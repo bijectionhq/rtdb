@@ -8,7 +8,7 @@ use {rtdb_value::error::{AnomalyCategory, Result}, rtdb_budget::runtime::HostClo
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    edge::writer_digest,
+    routing::writer_key_hex,
     membership::{self, Membership, MembershipClient},
     peer::NodeRef,
     registers::{Registers, member::{MemberKey, MemberRecord, MemberRole}, ring_position},
@@ -42,7 +42,7 @@ impl MemberPresence {
                 role: MemberRole::Node,
                 zone: options.zone.clone(),
                 addr,
-                key_digest: writer_digest(writer),
+                key_digest: writer_key_hex(writer),
                 peer_cache: options.peer_cache.clone(),
                 cache: options.cache.clone(),
                 reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32,
@@ -98,13 +98,13 @@ impl MemberPresence {
 
     pub(super) async fn writer_advertised(&self, writer: KeyDigest) -> bool {
         let now = self.clock.unix_millis();
-        self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten()
+        self.registers.members().member_by_writer(&self.pool, &writer_key_hex(writer)).await.ok().flatten()
             .is_some_and(|(_, record)| record.expires_at > now)
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
     pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
-        let (key, record) = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
+        let (key, record) = self.registers.members().member_by_writer(&self.pool, &writer_key_hex(writer)).await.ok()??;
         (record.role == crate::registers::member::MemberRole::Node && record.expires_at > self.clock.unix_millis())
             .then(|| NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
     }

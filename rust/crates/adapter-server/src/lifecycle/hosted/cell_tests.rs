@@ -25,7 +25,7 @@ use logkeeper_contract::{EndCause, Head, KeyDigest};
 
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, SharedLog, UNREGISTERED_SOURCE_KIND, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
-use rtdb_cell::edge::{Control, writer_digest};
+use rtdb_cell::routing::{CellRouter, RouteControl as Control, writer_key_hex};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
 use super::LifecycleApi;
@@ -286,7 +286,7 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     let api = LifecycleApi::for_test(registers.clone(), cell.clone(), acts, options(), &rtdb_testkit::TestHostClock);
     let request = create("orders", 1);
     let created = api.bind("alice").create(request.clone()).await.unwrap();
-    let edge = rtdb_cell::edge::Edge::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
+    let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
         &rtdb_testkit::TestHostClock);
     assert_eq!(created.database_id, request.database_id);
     assert_eq!(created.history_id, request.history_id);
@@ -658,7 +658,7 @@ impl Acts for Routed {
             let mut at = self.entry.load(Ordering::SeqCst);
             let mut acted = wire::run(&self.nodes[at].lifecycle, act.clone()).await?;
             while let Answered::Redirect { writer } = &acted.outcome {
-                let next = [X, Y].into_iter().find(|node| writer_digest(key(*node as u8 + 1)) == *writer).expect("the redirect names a node of the pool");
+                let next = [X, Y].into_iter().find(|node| writer_key_hex(key(*node as u8 + 1)) == *writer).expect("the redirect names a node of the pool");
                 assert_ne!(next, at, "a node never redirects to itself");
                 at = next;
                 acted = wire::run(&self.nodes[at].lifecycle, act.clone()).await?;
@@ -1086,7 +1086,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
     let fork = exact_fork(&local.node, "orders", db_of(&created.database_id), 2).await;
     let receipt = backend.fork(fork.clone()).await.unwrap();
     let child = db_of(&receipt.database_id);
-    let edge = rtdb_cell::edge::Edge::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
+    let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
         &rtdb_testkit::TestHostClock);
     assert!(edge.resolve("copy").await.is_err());
     assert!(!registers.shared().named_records().admits(&cell, child, Some("alice")).await.unwrap());
@@ -1219,7 +1219,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
     assert_eq!(db_of(&answer.database_id), created);
 
     // Redirect{writer} is Redirect to the writer's member.
-    let api = scripted(&registers, Answered::Redirect { writer: rtdb_cell::edge::writer_digest(key(2)) });
+    let api = scripted(&registers, Answered::Redirect { writer: writer_key_hex(key(2)) });
     assert_eq!(api.bind("a").drop_database(drop_request(db, 2)).await,
         Err(Reason::Redirect(Redirect { node: Some("w".into()), addr: Some("w:7000".into()) })));
 
