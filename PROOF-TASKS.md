@@ -1735,3 +1735,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   5. `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: allow an event after `Standing::Ended`; let a cover outrank `Sealed` at the same version; let `Release::AtEnd` beat `Superseded` in join or fire on a live head; drop a row deadline while `Suspended`; collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
+
+## Pass E — keeper-witnessed row write admission
+
+- status: todo
+- files: `rust/crates/log/src/time.rs` (`KeeperTime::bounded`, `Witnessed`), `rust/crates/tx/src/time.rs` (`assign`), `rust/crates/tx/src/transact/pipeline.rs` (`assign_witnessed_time`), `rust/crates/writer/src/multi.rs` (`Speculation::grant_witnessed`, `Speculation::took`), and `rust/crates/writer/src/multi/writer.rs` (`WriteView::retry_receipt`, `WriteView::write_witness`, `Writes::decide_one`, `Writes::decide_group`).
+- binding update: In `verification/verus/temporal_admission/proof.rs`, extend `CORRESPONDENCE` after the `transact/state.rs` entry with `../../../rust/crates/tx/src/time.rs` and `../../../rust/crates/writer/src/multi/writer.rs` when the window law is connected to the installed writer.
+- obligation: For ordinary row and catalog writes without a deadline, the proposed position is the next log position in the active stream, and assigned system time is at least the witnessed upper bound and strictly later than the speculative predecessor when one exists. If `lo < not_before`, an unseen retry key changes neither the append position nor the durable receipt ledger. A matching durable receipt bypasses the window check and a different body conflicts only after the original is durable.
+- maps-to: Pass E §3.2 and §3.3, X1, X1f, `dev/doc/tx.allium`.
+- mutation-controls: Use the writer wall clock for `not_before`; use `hi` to open a lower window end; take a log position for `window-pending`; check the window before a durable receipt; use the durable predecessor while decisions are staged.

@@ -67,6 +67,29 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
 }
 
 #[tokio::test]
+async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(1_000);
+    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    let mut request = put(1, 1, "ready");
+    request.window.not_before = Some(Timestamp(2_000));
+    let before = writer.db_log.head().await.unwrap();
+
+    let pending = writer.apply_transaction(&request).await.unwrap_err();
+    assert_eq!(pending.code, "rtdb/window-pending");
+    assert_eq!(writer.db_log.head().await.unwrap(), before);
+    assert_eq!(writer.writes().tx_status(&request.key).await.unwrap_err().code, "rtdb/unknown-transaction");
+
+    cell.at(2_000);
+    let applied = writer.apply_transaction(&request).await.unwrap();
+    assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    let retry = writer.apply_transaction(&request).await.unwrap();
+    assert_eq!(retry, Receipt { replayed: true, ..applied });
+}
+
+#[tokio::test]
 async fn placed_writer_advances_the_replayed_system_time_after_clock_regression() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
