@@ -42,6 +42,7 @@ pub mod database_handle;
 pub mod databases;
 pub mod decide;
 pub mod due;
+pub mod due_runner;
 pub mod edge;
 pub(crate) mod format_gate;
 pub(crate) mod fresh;

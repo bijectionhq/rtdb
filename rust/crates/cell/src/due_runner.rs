@@ -1,0 +1,720 @@
+//! Node-scoped `DueRunner` Active Object (Pass C §1.5, §2, §3.3, T11, T11a-I, T16, T34, T39a,
+//! cross-pass X7-o/c/w/k/r/r', X12/X12'/X12''/X12'''/X12''''/X12-o, and binding Amendment 7).
+//!
+//! One [`DueRunner`] per node owns:
+//! - all `due/` families and the `source-watch/` projection in [`ControlRecords`],
+//! - applying whole-set [`DueSet`] reports via [`DueReporter`] (index additions -> report record
+//!   CAS -> index removals, rolling back additions on CAS loss, and reconciling projections on
+//!   startup or shard acquisition),
+//! - firing every due purpose with bounded wake concurrency and T34 backoff -> `Escalated` at a
+//!   required non-zero ceiling,
+//! - exhaustive matching of [`Release`] (`Superseded` unconditional; `AtEnd` gated on `End{Dropped}`
+//!   by this runner before handing bare [`PendingRelease`] to pass F's core dispatch, X7-r'),
+//! - the source-watch sampler calling pass F's passive `SourceKinds::probe` without reading a head
+//!   and discarding outcomes for entries superseded in flight (X12),
+//! - row deadlines kept per Amendment 7 (store-µs, deferred while suspended, fire once after
+//!   Resume, destination-only after pool move, rewound on in-place restore),
+//! - in-memory non-persisted idle-park deadlines and `Reseat` items (T39a).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use rtdb_budget::runtime::HostClock;
+use rtdb_store::directory::{Db, Pool};
+use rtdb_value::error::{Anomaly, Result};
+use tokio::sync::{Notify, Semaphore};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::due::{
+    DueKey, DuePurpose, DueReporter, DueSet, PendingRelease, Release, ReportPosition,
+    RowDeadlineDue, SourceDemand,
+};
+use crate::records::{
+    ApplyReportOutcome, ControlFamily, ControlRecords, DueItemState, DueReportRecord,
+    SourceWatchEntry,
+};
+
+/// Configuration for [`DueRunner`]; enforces a non-zero escalation ceiling (T34).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DueRunnerConfig {
+    pub max_attempts: u32,
+    pub initial_backoff: Duration,
+    pub escalation_ceiling: Duration,
+    pub max_wake_concurrency: usize,
+    pub source_sample_interval: Duration,
+}
+
+impl DueRunnerConfig {
+    pub fn new(
+        max_attempts: u32,
+        initial_backoff: Duration,
+        escalation_ceiling: Duration,
+        max_wake_concurrency: usize,
+        source_sample_interval: Duration,
+    ) -> Result<Self> {
+        if escalation_ceiling.is_zero() || initial_backoff.is_zero() || source_sample_interval.is_zero() {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/due-config",
+                "DueRunner backoff, escalation ceiling and source sample interval must be non-zero",
+            ));
+        }
+        Ok(Self {
+            max_attempts: max_attempts.max(1),
+            initial_backoff,
+            escalation_ceiling,
+            max_wake_concurrency: max_wake_concurrency.max(1),
+            source_sample_interval,
+        })
+    }
+}
+
+impl Default for DueRunnerConfig {
+    fn default() -> Self {
+        Self {
+            max_attempts: 5,
+            initial_backoff: Duration::from_secs(1),
+            escalation_ceiling: Duration::from_secs(60),
+            max_wake_concurrency: 16,
+            source_sample_interval: Duration::from_secs(5),
+        }
+    }
+}
+
+/// Committed head classification inspected by [`DueRunner`] at fire time (X7-r', Amendment 7, X12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeadFireState {
+    /// Serving hot writer on some node.
+    Hot,
+    /// Parked and live (cold).
+    Cold,
+    /// Parked and suspended (Amendment 7: row deadlines are deferred, never dropped!).
+    Suspended,
+    /// Terminal `End { Dropped }`: satisfies the `Release::AtEnd` head gate (X7-r').
+    EndDropped,
+    /// Terminal `End { Moved }` to another pool: destination owns firing.
+    EndMoved,
+    /// Other terminal end (`Sealed`, `Lost`).
+    OtherEnd,
+}
+
+/// Result of pass F's passive `SourceKinds::probe(binding, cursor)` (X12, X12'–X12'''', X12-o).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceProbeOutcome {
+    /// Upstream has work, slot is held (`55006`), slot is absent (`42704`), non-outage refusal
+    /// (`42501`, `55000`, `XX000`), or unresumable snapshot is owed.
+    Pending,
+    /// Upstream is quiet; database stays cold.
+    Quiet,
+}
+
+/// Pass F's upstream-unavailability error built only by its per-kind `outage(site, code)`
+/// predicate (distinct from feed `Unavailable{position}` end; X12'''', X12-o).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpstreamOutage {
+    pub site: String,
+    pub cause: String,
+}
+
+impl UpstreamOutage {
+    pub fn into_evidence_string(&self) -> String {
+        format!("{}: {}", self.site, self.cause)
+    }
+}
+
+/// Outcome of pass F's core lease-release dispatch taking bare [`PendingRelease`] (X7-r', X12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LeaseReleaseOutcome {
+    Released,
+    /// Slot already absent (merged cover union re-fire or retry after crash): `Done` (X12).
+    AlreadyGone,
+    /// Slot still held by a superseded session: failed T34 attempt that backs off/escalates (X12).
+    StillHeld { detail: String },
+}
+
+/// Result of firing one due item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FireOutcome {
+    Done,
+    Superseded,
+    /// Precondition not yet satisfied (e.g. `Release::AtEnd` on a live head); recheck under backoff.
+    NotYet,
+    /// Deferred without dropping (Amendment 7: row deadline while database is `Suspended`).
+    Deferred,
+    /// Transient/outage failure: advances T34 backoff toward `Escalated`.
+    Failed { error: String },
+}
+
+/// Ports injected into [`DueRunner`] for head inspection, wakes, pass F probe/release, row
+/// deadlines, and pool-level work.
+#[async_trait]
+pub trait DueExecutor: Send + Sync {
+    async fn head_state(&self, db: Db) -> Result<HeadFireState>;
+    async fn wake_if_cold(&self, db: Db) -> Result<bool>;
+    async fn park_if_idle(&self, db: Db) -> Result<()>;
+    async fn reseat(&self, db: Db) -> Result<()>;
+    async fn probe_source(&self, binding: &[u8], cursor: &[u8]) -> std::result::Result<SourceProbeOutcome, UpstreamOutage>;
+    /// Pass F's core source-kind dispatch taking bare [`PendingRelease`] and reading NO head (X7-r').
+    async fn release_lease(&self, pending: &PendingRelease) -> std::result::Result<LeaseReleaseOutcome, String>;
+    /// Fires one Amendment 7 row deadline once the database is live (non-suspended, non-moved).
+    async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
+    /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
+    async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
+}
+
+/// In-memory, non-persisted node work owned by [`DueRunner`] (T18, T39a).
+#[derive(Default)]
+struct InMemoryItems {
+    idle_parks: BTreeMap<Db, Instant>,
+    reseats: BTreeSet<Db>,
+}
+
+/// One `DueRunner` Active Object per node (Pass C §1.5, §2, §3.3).
+pub struct DueRunner {
+    pool: Pool,
+    clock: &'static dyn HostClock,
+    config: DueRunnerConfig,
+    records: ControlRecords,
+    executor: Arc<dyn DueExecutor>,
+    wake_permits: Arc<Semaphore>,
+    in_memory: Mutex<InMemoryItems>,
+    notice: Arc<Notify>,
+    topology_changed: Arc<Notify>,
+}
+
+impl DueRunner {
+    pub fn new(
+        pool: Pool,
+        clock: &'static dyn HostClock,
+        config: DueRunnerConfig,
+        records: ControlRecords,
+        executor: Arc<dyn DueExecutor>,
+    ) -> Self {
+        let wake_permits = Arc::new(Semaphore::new(config.max_wake_concurrency));
+        Self {
+            pool,
+            clock,
+            config,
+            records,
+            executor,
+            wake_permits,
+            in_memory: Mutex::new(InMemoryItems::default()),
+            notice: Arc::new(Notify::new()),
+            topology_changed: Arc::new(Notify::new()),
+        }
+    }
+
+    pub fn config(&self) -> DueRunnerConfig { self.config }
+
+    /// Schedules an in-memory, non-persisted idle-park deadline for `db` (T18).
+    pub fn schedule_idle_park(&self, db: Db, at: Instant) {
+        self.in_memory.lock().idle_parks.insert(db, at);
+        self.notice.notify_one();
+    }
+
+    pub fn cancel_idle_park(&self, db: Db) {
+        self.in_memory.lock().idle_parks.remove(&db);
+    }
+
+    /// Arms an in-memory `Reseat` item when the pool format minimum rises above a seated writer's
+    /// `format_ceiling` (T39a).
+    pub fn schedule_reseat(&self, db: Db) {
+        self.in_memory.lock().reseats.insert(db);
+        self.notice.notify_one();
+    }
+
+    pub fn notify_topology_change(&self) {
+        self.topology_changed.notify_one();
+    }
+
+    /// Applies an incoming report following T11a-I strict order:
+    /// 1. Write `source-watch/` index additions stamped with `position`.
+    /// 2. CAS the authoritative per-database [`DueReportRecord`].
+    /// 3. If the CAS lost (`Ignored` / `Contended`), remove our additions; otherwise remove
+    ///    superseded projections and notify the runner loop.
+    pub async fn apply_report(
+        &self,
+        db: Db,
+        position: ReportPosition,
+        set: DueSet,
+    ) -> Result<ApplyReportOutcome> {
+        // Step 1: index additions before the authoritative record CAS (T11a-I).
+        let added_sources: Vec<(String, SourceWatchEntry)> = set
+            .entries
+            .iter()
+            .filter_map(|purpose| match purpose {
+                DuePurpose::Source(demand) => Some((
+                    demand.upstream_id.clone(),
+                    SourceWatchEntry {
+                        upstream_id: demand.upstream_id.clone(),
+                        database: db,
+                        binding: demand.binding.clone(),
+                        cursor: demand.cursor.clone(),
+                        position,
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
+
+        let watch_reg = self.records.source_watches();
+        let mut added_tags = Vec::new();
+        for (upstream_id, entry) in &added_sources {
+            let key = self.records.source_watch_key(&self.pool, upstream_id, db)?;
+            if let rtdb_store::register::UpdateOutcome::Applied(tagged) = watch_reg
+                .cas_update(&key, rtdb_store::register::DEFAULT_CAS_BUDGET, |cur| {
+                    if cur.is_some_and(|existing| existing.position > entry.position) {
+                        Ok(None)
+                    } else {
+                        Ok(Some(entry.clone()))
+                    }
+                })
+                .await?
+            {
+                added_tags.push((key, tagged.tag));
+            }
+        }
+
+        // Step 2: authoritative per-database report record CAS.
+        let outcome = self.records.apply_due_report(&self.pool, db, position, set).await?;
+
+        // Step 3: clean up additions on loss, or remove superseded projections on win.
+        match &outcome {
+            ApplyReportOutcome::Applied { record, superseded } => {
+                self.records
+                    .remove_superseded_source_watches(&self.pool, db, superseded, record.position)
+                    .await?;
+                self.notice.notify_one();
+            }
+            ApplyReportOutcome::Ignored | ApplyReportOutcome::Contended => {
+                for (key, tag) in added_tags {
+                    let _ = watch_reg.delete_tagged(&key, &tag).await?;
+                }
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// Reconciles `source-watch/` projections from authoritative [`DueReportRecord`]s on startup
+    /// or shard acquisition (T11a-I).
+    pub async fn reconcile_projections(&self) -> Result<usize> {
+        let prefix = ControlFamily::DueReport.prefix(self.pool.as_str(), &[])?;
+        let keys = self.records.store().list_all(prefix.as_str()).await?;
+        let reg = self.records.due_reports();
+        let mut reconciled = 0;
+        for raw_key in keys {
+            let Some(db_str) = raw_key.rsplit('/').next() else { continue };
+            let Ok(uuid) = Uuid::parse_str(db_str) else { continue };
+            let db = Db(uuid);
+            let key = self.records.due_report_key(&self.pool, db)?;
+            if let Some(tagged) = reg.read(&key).await? {
+                self.records.project_source_watches(&self.pool, db, &tagged.value).await?;
+                reconciled += 1;
+            }
+        }
+        Ok(reconciled)
+    }
+
+    /// Fires one due purpose, implementing:
+    /// - Exhaustive `Release` match with `End{Dropped}` head gate on `AtEnd` only (X7-r')
+    /// - Amendment 7 row deadlines (deferred while suspended, destination-only after move)
+    /// - Bounded wake concurrency for wake-requiring purposes.
+    pub async fn fire_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
+        match purpose {
+            DuePurpose::LeaseRelease(release) => {
+                // X7-w / X7-r': lease releases are pool-level and NEVER wake the database.
+                match release {
+                    Release::Superseded(pending) => self.dispatch_lease_release(pending).await,
+                    Release::AtEnd(pending) => match self.executor.head_state(db).await? {
+                        HeadFireState::EndDropped => self.dispatch_lease_release(pending).await,
+                        HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {
+                            Ok(FireOutcome::NotYet)
+                        }
+                        HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
+                    },
+                }
+            }
+            DuePurpose::RowDeadline(row) => {
+                // Amendment 7: deferred (never dropped!) while Suspended; destination-only after move.
+                match self.executor.head_state(db).await? {
+                    HeadFireState::Suspended => Ok(FireOutcome::Deferred),
+                    HeadFireState::EndMoved | HeadFireState::EndDropped | HeadFireState::OtherEnd => {
+                        Ok(FireOutcome::Superseded)
+                    }
+                    HeadFireState::Hot | HeadFireState::Cold => {
+                        let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                        self.executor.fire_row_deadline(db, row).await?;
+                        Ok(FireOutcome::Done)
+                    }
+                }
+            }
+            DuePurpose::Source(demand) => {
+                self.sample_source_demand(db, demand, None).await
+            }
+            other => {
+                let _permit = if !other.is_pool_level() {
+                    Some(self.wake_permits.acquire().await.expect("semaphore open"))
+                } else {
+                    None
+                };
+                self.executor.run_purpose(db, other).await
+            }
+        }
+    }
+
+    async fn dispatch_lease_release(&self, pending: &PendingRelease) -> Result<FireOutcome> {
+        match self.executor.release_lease(pending).await {
+            Ok(LeaseReleaseOutcome::Released | LeaseReleaseOutcome::AlreadyGone) => Ok(FireOutcome::Done),
+            Ok(LeaseReleaseOutcome::StillHeld { detail }) => Ok(FireOutcome::Failed { error: detail }),
+            Err(error) => Ok(FireOutcome::Failed { error }),
+        }
+    }
+
+    /// Samples one `source-watch/` entry without reading a head first (X12, T11a-S, T11a-I).
+    /// Discards the outcome if the entry was superseded/removed while the probe was in flight.
+    pub async fn sample_source_entry(&self, entry: &SourceWatchEntry) -> Result<FireOutcome> {
+        let demand = SourceDemand {
+            upstream_id: entry.upstream_id.clone(),
+            binding: entry.binding.clone(),
+            cursor: entry.cursor.clone(),
+        };
+        self.sample_source_demand(entry.database, &demand, Some(entry.position)).await
+    }
+
+    async fn sample_source_demand(
+        &self,
+        db: Db,
+        demand: &SourceDemand,
+        expected_pos: Option<ReportPosition>,
+    ) -> Result<FireOutcome> {
+        // Probe reads NO head (X12).
+        let probed = self.executor.probe_source(&demand.binding, &demand.cursor).await;
+
+        // Verify entry is still named by the authoritative report record before acting (T11a-S, T11a-I).
+        let report_key = self.records.due_report_key(&self.pool, db)?;
+        let current = self.records.due_reports().read(&report_key).await?;
+        let still_live = current.as_ref().is_some_and(|tagged| {
+            let pos_ok = expected_pos.is_none_or(|p| tagged.value.position == p);
+            pos_ok
+                && tagged
+                    .value
+                    .set
+                    .by_key()
+                    .contains_key(&DueKey::Source { upstream_id: demand.upstream_id.clone() })
+        });
+        if !still_live {
+            // Entry superseded while probe was in flight: discard outcome, never back off/escalate!
+            return Ok(FireOutcome::Superseded);
+        }
+
+        match probed {
+            Ok(SourceProbeOutcome::Quiet) => Ok(FireOutcome::Done),
+            Ok(SourceProbeOutcome::Pending) => {
+                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                let _woke = self.executor.wake_if_cold(db).await?;
+                Ok(FireOutcome::Done)
+            }
+            Err(outage) => Ok(FireOutcome::Failed { error: outage.into_evidence_string() }),
+        }
+    }
+
+    /// Pure T34 state transition for one item's attempt failure: exponential backoff up to
+    /// `max_attempts`, then `Escalated{since_micros, last_error, attempts}` refiring at the
+    /// required non-zero `escalation_ceiling`.
+    pub fn record_failure(
+        &self,
+        current: Option<&DueItemState>,
+        now_micros: i64,
+        error: String,
+    ) -> (DueItemState, Duration) {
+        let attempts = match current {
+            Some(DueItemState::Backing { attempts, .. }) => attempts.saturating_add(1),
+            Some(DueItemState::Escalated { attempts, .. }) => attempts.saturating_add(1),
+            _ => 1,
+        };
+        if attempts >= self.config.max_attempts {
+            let since_micros = match current {
+                Some(DueItemState::Escalated { since_micros, .. }) => *since_micros,
+                _ => now_micros,
+            };
+            let state = DueItemState::Escalated { since_micros, last_error: error, attempts };
+            (state, self.config.escalation_ceiling)
+        } else {
+            let shift = (attempts - 1).min(16);
+            let delay = self
+                .config
+                .initial_backoff
+                .saturating_mul(1u32 << shift)
+                .min(self.config.escalation_ceiling);
+            let next_at_micros = now_micros.saturating_add(delay.as_micros() as i64);
+            let state = DueItemState::Backing { attempts, next_at_micros, last_error: error };
+            (state, delay)
+        }
+    }
+
+    /// Drains due in-memory `Reseat` and idle-park items once.
+    pub async fn run_in_memory_due(&self, now: Instant) -> Result<()> {
+        let (reseats, parks) = {
+            let mut mem = self.in_memory.lock();
+            let reseats: Vec<Db> = std::mem::take(&mut mem.reseats).into_iter().collect();
+            let due_parks: Vec<Db> = mem
+                .idle_parks
+                .iter()
+                .filter_map(|(&db, &at)| (at <= now).then_some(db))
+                .collect();
+            for db in &due_parks {
+                mem.idle_parks.remove(db);
+            }
+            (reseats, due_parks)
+        };
+        for db in reseats {
+            let _ = self.executor.reseat(db).await;
+        }
+        for db in parks {
+            let _ = self.executor.park_if_idle(db).await;
+        }
+        Ok(())
+    }
+
+    /// Active Object event loop selecting over next in-memory due instant, report notices, shard
+    /// topology changes, source-watch sampling interval, and cancellation (Pass C §1.5, §3.3).
+    pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
+        let _ = self.reconcile_projections().await;
+        let mut source_tick = tokio::time::interval(self.config.source_sample_interval);
+        source_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+        loop {
+            let next_idle = self
+                .in_memory
+                .lock()
+                .idle_parks
+                .values()
+                .copied()
+                .min();
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.notice.notified() => {
+                    let now = Instant::from_std(self.clock.runtime_now());
+                    let _ = self.run_in_memory_due(now).await;
+                }
+                _ = self.topology_changed.notified() => {
+                    let _ = self.reconcile_projections().await;
+                }
+                _ = source_tick.tick() => {
+                    if let Ok(prefix) = ControlFamily::SourceWatch.prefix(self.pool.as_str(), &[])
+                        && let Ok(keys) = self.records.store().list_all(prefix.as_str()).await
+                    {
+                        for raw_key in keys {
+                            let parts: Vec<&str> = raw_key.rsplitn(3, '/').collect();
+                            if parts.len() >= 2
+                                && let Ok(uuid) = Uuid::parse_str(parts[0])
+                                && let Ok(key) = self.records.source_watch_key(&self.pool, parts[1], Db(uuid))
+                                && let Ok(Some(tagged)) = self.records.source_watches().read(&key).await
+                            {
+                                let _ = self.sample_source_entry(&tagged.value).await;
+                            }
+                        }
+                    }
+                }
+                _ = async {
+                    match next_idle {
+                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {
+                    let now = Instant::from_std(self.clock.runtime_now());
+                    let _ = self.run_in_memory_due(now).await;
+                }
+            }
+        }
+    }
+}
+
+impl DueReporter for DueRunner {
+    fn report<'a>(
+        &'a self,
+        database: Uuid,
+        position: ReportPosition,
+        set: &'a DueSet,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        let owned = set.clone();
+        Box::pin(async move {
+            match self.apply_report(Db(database), position, owned).await? {
+                ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => Ok(()),
+                ApplyReportOutcome::Contended => Err(Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Busy,
+                    rtdb_store::register::CONTENDED,
+                    "Due report record CAS contended",
+                )),
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_identity::SystemClock;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_value::id::TableRef;
+
+    #[derive(Default)]
+    struct MockExecutor {
+        head: Mutex<HeadFireState>,
+        probe: Mutex<std::result::Result<SourceProbeOutcome, UpstreamOutage>>,
+        release_result: Mutex<LeaseReleaseOutcome>,
+        wakes: Mutex<Vec<Db>>,
+        releases: Mutex<Vec<u64>>,
+        row_fires: Mutex<Vec<Uuid>>,
+        reseats: Mutex<Vec<Db>>,
+    }
+
+    impl Default for LeaseReleaseOutcome {
+        fn default() -> Self { Self::Released }
+    }
+
+    impl Default for HeadFireState {
+        fn default() -> Self { Self::Cold }
+    }
+
+    impl Default for SourceProbeOutcome {
+        fn default() -> Self { Self::Quiet }
+    }
+
+    #[async_trait]
+    impl DueExecutor for MockExecutor {
+        async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
+        async fn wake_if_cold(&self, db: Db) -> Result<bool> {
+            self.wakes.lock().push(db);
+            Ok(*self.head.lock() == HeadFireState::Cold)
+        }
+        async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
+        async fn reseat(&self, db: Db) -> Result<()> { self.reseats.lock().push(db); Ok(()) }
+        async fn probe_source(&self, _b: &[u8], _c: &[u8]) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
+            self.probe.lock().clone()
+        }
+        async fn release_lease(&self, pending: &PendingRelease) -> std::result::Result<LeaseReleaseOutcome, String> {
+            self.releases.lock().push(pending.generation);
+            Ok(self.release_result.lock().clone())
+        }
+        async fn fire_row_deadline(&self, _db: Db, row: &RowDeadlineDue) -> Result<()> {
+            self.row_fires.lock().push(row.event_id);
+            Ok(())
+        }
+        async fn run_purpose(&self, _db: Db, _purpose: &DuePurpose) -> Result<FireOutcome> { Ok(FireOutcome::Done) }
+    }
+
+    #[tokio::test]
+    async fn x7_lease_releases_gate_at_end_only_and_never_wake() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let exec = Arc::new(MockExecutor::default());
+        let runner = DueRunner::new(Pool::new("p"), &SystemClock, DueRunnerConfig::default(), records, exec.clone());
+        let db = Db(Uuid::from_u128(1));
+        let pending = PendingRelease { generation: 9, source_kind: "postgres".into(), credential_ref: "c".into(), lease: vec![1] };
+
+        // Superseded fires unconditionally even when head is Hot, and never wakes.
+        *exec.head.lock() = HeadFireState::Hot;
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::Superseded(pending.clone()))).await.unwrap(), FireOutcome::Done);
+        assert_eq!(*exec.releases.lock(), vec![9]);
+        assert!(exec.wakes.lock().is_empty());
+
+        // AtEnd is NotYet against a live head, Superseded on Moved, and fires only on EndDropped.
+        exec.releases.lock().clear();
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::NotYet);
+        assert!(exec.releases.lock().is_empty());
+
+        *exec.head.lock() = HeadFireState::EndMoved;
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::Superseded);
+
+        *exec.head.lock() = HeadFireState::EndDropped;
+        *exec.release_result.lock() = LeaseReleaseOutcome::StillHeld { detail: "55006".into() };
+        assert!(matches!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::Failed { .. }));
+
+        *exec.release_result.lock() = LeaseReleaseOutcome::AlreadyGone;
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::LeaseRelease(Release::AtEnd(pending))).await.unwrap(), FireOutcome::Done);
+        assert!(exec.wakes.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn x12_source_probe_wakes_on_pending_discards_superseded_and_backs_off_on_outage() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let exec = Arc::new(MockExecutor::default());
+        let runner = DueRunner::new(Pool::new("p"), &SystemClock, DueRunnerConfig::default(), records.clone(), exec.clone());
+        let db = Db(Uuid::from_u128(2));
+
+        let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
+        let pos = ReportPosition::sealed(1, 5);
+        runner.apply_report(db, pos, DueSet::from_iter([DuePurpose::Source(demand.clone())])).await.unwrap();
+
+        let entry = SourceWatchEntry { upstream_id: "pg".into(), database: db, binding: vec![1], cursor: vec![2], position: pos };
+
+        // Pending wakes cold head.
+        *exec.probe.lock() = Ok(SourceProbeOutcome::Pending);
+        assert_eq!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Done);
+        assert_eq!(*exec.wakes.lock(), vec![db]);
+
+        // UpstreamOutage fails attempt without waking.
+        exec.wakes.lock().clear();
+        *exec.probe.lock() = Err(UpstreamOutage { site: "peek".into(), cause: "unreachable".into() });
+        assert!(matches!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Failed { .. }));
+        assert!(exec.wakes.lock().is_empty());
+
+        // Superseding report removes Source; stale entry probe outcome is discarded as Superseded.
+        runner.apply_report(db, ReportPosition::sealed(2, 6), DueSet::empty()).await.unwrap();
+        assert_eq!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Superseded);
+    }
+
+    #[tokio::test]
+    async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let exec = Arc::new(MockExecutor::default());
+        let runner = DueRunner::new(Pool::new("p"), &SystemClock, DueRunnerConfig::default(), records, exec.clone());
+        let db = Db(Uuid::from_u128(3));
+        let event_id = Uuid::from_u128(99);
+        let row = RowDeadlineDue {
+            table: TableRef::new("public", "tasks"),
+            row_key: vec![1],
+            role: "due".into(),
+            at_micros: 123_456,
+            event_id,
+        };
+
+        *exec.head.lock() = HeadFireState::Suspended;
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
+        assert!(exec.row_fires.lock().is_empty());
+
+        *exec.head.lock() = HeadFireState::Cold;
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Done);
+        assert_eq!(*exec.row_fires.lock(), vec![event_id]);
+
+        *exec.head.lock() = HeadFireState::EndMoved;
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
+    }
+
+    #[test]
+    fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
+        assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4, Duration::from_secs(1)).is_err());
+        let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4, Duration::from_secs(1)).unwrap();
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let exec = Arc::new(MockExecutor::default());
+        let runner = DueRunner::new(Pool::new("p"), &SystemClock, cfg, records, exec);
+
+        let (s1, d1) = runner.record_failure(None, 1_000, "err1".into());
+        assert_eq!(d1, Duration::from_secs(1));
+        assert!(matches!(s1, DueItemState::Backing { attempts: 1, .. }));
+
+        let (s2, d2) = runner.record_failure(Some(&s1), 2_000, "err2".into());
+        assert_eq!(d2, Duration::from_secs(30));
+        assert_eq!(s2, DueItemState::Escalated { since_micros: 2_000, last_error: "err2".into(), attempts: 2 });
+
+        let (s3, d3) = runner.record_failure(Some(&s2), 50_000, "err3".into());
+        assert_eq!(d3, Duration::from_secs(30));
+        assert_eq!(s3, DueItemState::Escalated { since_micros: 2_000, last_error: "err3".into(), attempts: 3 });
+    }
+}
