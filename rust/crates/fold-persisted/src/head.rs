@@ -946,7 +946,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (flushed, _) = erased_head(&store);
         let subjects = rtdb_fold_core::erasure::ErasedSubjects {
-            t_e: Timestamp(5), tables: BTreeMap::from([(docs(), BTreeMap::from([(event(&docs(), 2).iid, u64::MAX)]))]),
+            t_e: Timestamp(5), tables: BTreeMap::from([(docs(), BTreeMap::from([(event(&docs(), 2).iid, u64::MAX)]))]), versions: BTreeMap::new(),
         };
         let mut ledger = rtdb_fold_core::erasure::LineageErasures::default();
         ledger.add(&subjects);

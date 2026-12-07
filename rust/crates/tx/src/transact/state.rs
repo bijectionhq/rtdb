@@ -423,8 +423,15 @@ fn taints(
         Effect::EraseScope { table } => Some(table.clone()),
         _ => None,
     }).collect();
-    let (taints, owed) = Taint::erased(at, after.head().system_time, erased);
-    let owed = OwedNotice::with_scoped(owed, at, after.head().system_time, scoped);
+    let versions = effects.iter().flat_map(|effect| match effect {
+        Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
+        _ => Vec::new(),
+    }).collect();
+    let t_e = after.head().system_time;
+    let (mut taints, owed) = Taint::erased(at, t_e, erased);
+    let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
+    taints.extend(exact);
+    let owed = OwedNotice::with_scoped(owed, at, t_e, scoped);
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
@@ -561,6 +568,10 @@ pub(super) fn read_keys(
             }
             Op::Delete { table, ids, .. } | Op::Erase { table, ids, .. } => {
                 keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
+                constrained(meta, table, &mut keys);
+            }
+            Op::EraseVersions { table, id, .. } => {
+                keys.extend(written(table, id, None));
                 constrained(meta, table, &mut keys);
             }
             Op::ErasePlaced { table, rows: erased, .. } | Op::DeletePlaced { table, rows: erased, .. } => {

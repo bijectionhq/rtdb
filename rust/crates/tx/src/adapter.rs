@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Op, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, Write};
+use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Op, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use crate::typed::{cells, model::{held_table, hold_unit, row_key, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
 use sha2::{Digest as _, Sha256};
 
@@ -371,7 +371,8 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             }
             Write::Put { table, row } => { self.rows.insert((table.clone(), row.key()), Some(row.clone())); }
             Write::Delete { table, key } => { self.rows.insert((table.clone(), key.clone()), None); }
-            Write::Erase { table, key, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
+            Write::Erase { table, key, ends_visible: true, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
+            Write::Erase { .. } => {}
         }
     }
 }
@@ -466,24 +467,22 @@ fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops:
             Op::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
                 if !view.family_root() { return Err(Refusal::InvalidMutation { mutation }); }
-                let mut rows: BTreeMap<(TableName, Vec<u8>), (bool, BTreeSet<Vec<u8>>)> = BTreeMap::new();
+                // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
+                // slice; every other version of their rows stays as it was, history included.
+                let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 for source in view.unit_versions()?.iter().filter(|version| version.row.in_units(&erase.units)) {
                     if let Some(hold) = &erase.hold {
                         emitted.push(Write::Put { table: held_table().table, row: held_copy(hold, source) });
                     }
-                    let (whole, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
-                    *whole |= source.whole_row;
+                    let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
+                    versions.insert(source.version);
                     units.extend(source.row.units.intersection(&erase.units).cloned());
                 }
-                for ((table, key), (whole_row, units)) in rows {
-                    // A row with surviving versions keeps them: erased whole, then put back as it stands.
-                    let survivors = if whole_row {
-                        Vec::new()
-                    } else {
-                        view.versions(&table, &key)?.iter().filter(|row| !row.in_units(&erase.units)).cloned().collect()
-                    };
-                    emitted.push(Write::Erase { table: table.clone(), key, permit: erase.permit, units });
-                    emitted.extend(survivors.into_iter().map(|row| Write::Put { table: table.clone(), row }));
+                for ((table, key), (versions, units)) in rows {
+                    let ends_visible = overlay.row(&table, &key)?.is_some_and(|row| row.in_units(&erase.units));
+                    emitted.push(Write::Erase {
+                        table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
+                    });
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
             }

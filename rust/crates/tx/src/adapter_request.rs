@@ -526,8 +526,6 @@ pub struct UnitVersion {
     pub row: Row,
     /// The position that wrote the version.
     pub origin: u64,
-    /// Every stored version of the row carries an erased unit.
-    pub whole_row: bool,
 }
 
 /// What changed at a guard's places after its basis: the before- and after-images of every version written, deleted
@@ -627,9 +625,11 @@ pub enum Write {
     Put { table: TableName, row: Row },
     /// Ends the visible version of the row at storage key `key` ([`row_key`]).
     Delete { table: TableName, key: Vec<u8> },
-    /// Erases every version of the row at storage key `key`; the batch puts back, after it, the visible versions that
-    /// carry no erased unit. `units` are the erased units the row carried, whose unit index entries the erase ends.
-    Erase { table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>> },
+    /// Erases exactly `versions` of the row at storage key `key`, the stored versions that carry an erased unit: each
+    /// reads as a tombstone over its own valid-time slice from then on, and every other version of the row stays as it
+    /// was. `units` are the erased units the row carried, whose unit index entries the erase ends. `ends_visible` is
+    /// whether one of `versions` is the row's version visible at the batch's time, so that the row reads as absent then.
+    Erase { table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool },
 }
 
 impl Write {

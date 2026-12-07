@@ -1,6 +1,7 @@
-//! An erased data page re-encoded for its patch: every version an erase hides becomes a payload-free erase slot at the
-//! same row, so the page keeps its row count and every address into it, and the page's leaf statistics are rebuilt
-//! from what survives.
+//! An erased data page re-encoded for its patch: every version an erase hides becomes a payload-free slot at the same
+//! row, so the page keeps its row count and every address into it, and the page's leaf statistics are rebuilt from what
+//! survives. A version its entity's erase hides becomes an erase over all valid time; a version an erase by unit named
+//! exactly becomes a delete over its own valid-time slice, so what it overlaid stays overlaid.
 
 use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
@@ -10,6 +11,7 @@ use arrow_array::{
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef, UnionMode};
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_core::erasure::Slot;
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventOp, Interval}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value},
     rtdb_columnar::frame_digest::frame_digest,
@@ -42,22 +44,39 @@ pub fn redact_event_page(
     batch: &RecordBatch, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PageRedaction>> {
+    slot_event_page(batch, |iid, at, ordinal| hides(iid, at, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
+}
+
+/// `batch`, an event page, with each non-erase version `slot` names, by iid, system time and event ordinal, replaced by
+/// the slot it names: an erase over all valid time, or a delete over the version's own valid-time slice; `None` where it
+/// names none. Either slot keeps what [`redact_event_page`] says a slot keeps, and nothing of the document.
+pub fn slot_event_page(
+    batch: &RecordBatch, slot: impl Fn(Iid, Timestamp, u64) -> Option<Slot>, calculate_blooms: bool, seed: StatsSeed,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<PageRedaction>> {
     let events = EventBatch::new(batch.clone())?;
     let mut slots = Vec::new();
+    let mut kinds = vec![None; batch.num_rows()];
     for row in 0..events.len() {
         let header = events.header(row)?;
-        if header.op != EventOp::Erase && hides(header.iid, header.system_from, header.ordinal()) { slots.push(row); }
+        if header.op == EventOp::Erase { continue; }
+        let kind = slot(header.iid, header.system_from, header.ordinal());
+        // A delete is a tombstone already, and carries no value to remove.
+        if let Some(kind) = kind.filter(|kind| !(*kind == Slot::Tombstone && header.op == EventOp::Delete)) {
+            slots.push(row);
+            kinds[row] = Some(kind);
+        }
     }
     if slots.is_empty() { return Ok(None); }
-    let mut slotted = vec![false; batch.num_rows()];
-    for row in &slots { slotted[*row] = true; }
+    let slotted: Vec<bool> = kinds.iter().map(Option::is_some).collect();
+    let erased: Vec<bool> = kinds.iter().map(|kind| *kind == Some(Slot::Erased)).collect();
 
     let schema = batch.schema();
     let mut columns: Vec<ArrayRef> = batch.columns().to_vec();
     let index = |name: &str| schema.index_of(name).map_err(invalid);
-    columns[index("op")?] = slotted_operations(batch.column(index("op")?).as_ref(), &slotted, memory)?;
-    columns[index("_valid_from")?] = with_slot_time(batch.column(index("_valid_from")?).as_ref(), &slotted, Interval::ALL.lower())?;
-    columns[index("_valid_to")?] = with_slot_time(batch.column(index("_valid_to")?).as_ref(), &slotted, Interval::ALL.upper())?;
+    columns[index("op")?] = slotted_operations(batch.column(index("op")?).as_ref(), &kinds, memory)?;
+    columns[index("_valid_from")?] = with_slot_time(batch.column(index("_valid_from")?).as_ref(), &erased, Interval::ALL.lower())?;
+    columns[index("_valid_to")?] = with_slot_time(batch.column(index("_valid_to")?).as_ref(), &erased, Interval::ALL.upper())?;
     if let Ok(entity_keys) = schema.index_of(ENTITY_KEY_FIELD) {
         columns[entity_keys] = without_entity_keys(batch.column(entity_keys).as_ref(), &slotted)?;
     }
@@ -67,23 +86,29 @@ pub fn redact_event_page(
     Ok(Some(PageRedaction { batch, slots, leaf }))
 }
 
-/// The dense operation union with each slotted row moved to the erase leg, and every other leg rebuilt from the rows it
-/// keeps, so a leg's child holds no row the union no longer names.
-fn slotted_operations(op: &dyn Array, slotted: &[bool], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
+/// The dense operation union with each slotted row moved to its slot's payload-free leg, erase or delete, and every
+/// other leg rebuilt from the rows it keeps, so a leg's child holds no row the union no longer names.
+fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     let op = op.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operations must be a union"))?;
     let DataType::Union(fields, UnionMode::Dense) = op.data_type() else { return Err(invalid("Event operations must be a dense union")) };
-    let erase = fields.iter().find(|(_, field)| field.name() == "erase")
+    let leg = |name: &str| fields.iter().find(|(_, field)| field.name() == name)
         .filter(|(_, field)| field.data_type() == &DataType::Null)
-        .map(|(id, _)| id).ok_or_else(|| invalid("Event operations lack a payload-free erase leg"))?;
+        .map(|(id, _)| id).ok_or_else(|| invalid(format!("Event operations lack a payload-free {name} leg")));
+    let erase = leg("erase")?;
+    let delete = if slotted.contains(&Some(Slot::Tombstone)) { Some(leg("delete")?) } else { None };
     let offsets = op.offsets().ok_or_else(|| invalid("A dense union carries offsets"))?;
     let mut kept: Vec<(i8, Vec<u32>)> = fields.iter().map(|(id, _)| (id, Vec::new())).collect();
     let mut type_ids = Vec::with_capacity(slotted.len());
     let mut leg_offsets = Vec::with_capacity(slotted.len());
     for (row, slot) in slotted.iter().enumerate() {
-        let id = if *slot { erase } else { op.type_id(row) };
+        let id = match slot {
+            Some(Slot::Erased) => erase,
+            Some(Slot::Tombstone) => delete.ok_or_else(|| invalid("A tombstone slot needs a delete leg"))?,
+            None => op.type_id(row),
+        };
         let (_, rows) = kept.iter_mut().find(|(leg, _)| *leg == id).ok_or_else(|| invalid("An operation names no leg"))?;
         leg_offsets.push(i32::try_from(rows.len()).map_err(invalid)?);
-        rows.push(if *slot { 0 } else { u32::try_from(offsets[row]).map_err(invalid)? });
+        rows.push(if slot.is_some() { 0 } else { u32::try_from(offsets[row]).map_err(invalid)? });
         type_ids.push(id);
     }
     let children = fields.iter().zip(kept).map(|((id, field), (_, rows))| {
@@ -118,6 +143,14 @@ pub fn patch_block(
     decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
+    patch_block_slots(decoder, block, bytes, |iid, at, ordinal| hides(iid, at, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
+}
+
+/// [`patch_block`] with every version `slot` names replaced by the slot it names ([`slot_event_page`]).
+pub fn patch_block_slots(
+    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, slot: impl Fn(Iid, Timestamp, u64) -> Option<Slot>, calculate_blooms: bool, seed: StatsSeed,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<PatchedBlock>> {
     let (range, metadata) = (decoder.page_range(block)?, decoder.page_metadata_range(block)?);
     if u64::try_from(bytes.len()).map_err(invalid)? != range.end - range.start {
         return Err(invalid("A block read for its patch differs from its footer length"));
@@ -125,7 +158,7 @@ pub fn patch_block(
     let metadata_length = i32::try_from(metadata.end - metadata.start).map_err(invalid)?;
     let body_length = i64::try_from(range.end - metadata.end).map_err(invalid)?;
     let batch = decoder.decode_page(block, Buffer::from_vec(bytes))?;
-    let Some(redaction) = redact_event_page(&batch, hides, calculate_blooms, seed, memory)? else { return Ok(None) };
+    let Some(redaction) = slot_event_page(&batch, slot, calculate_blooms, seed, memory)? else { return Ok(None) };
     let schema = redaction.batch.schema();
     let bytes = rtdb_format::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?;
     let digest = frame_digest([bytes.as_slice()]);

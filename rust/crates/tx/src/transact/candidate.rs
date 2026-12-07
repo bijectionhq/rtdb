@@ -293,6 +293,13 @@ impl<'a> Candidate<'a> {
                     self.erase_definition(table)?;
                     self.effects.push(Effect::EraseScope { table: table.clone() });
                 }
+                Op::EraseVersions { table, id, versions, .. } => {
+                    self.erase_definition(table)?;
+                    self.remember(table, id)?;
+                    let iid = self.view.reads.entity_iid(table, id)?;
+                    self.effects.push(Effect::EraseVersions { table: table.clone(), id: id.clone(), iid, versions: versions.clone() });
+                    self.touched.insert(table.clone());
+                }
                 Op::Declare { table, change: Declaration::Place(class) } => {
                     self.require_unrestricted()?;
                     validate_table(table)?;

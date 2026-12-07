@@ -101,7 +101,7 @@ pub trait Locator: Send + Sync {
 /// Whether some version in `file` may be one of the erased subjects at or below `t_e`: the file's summary records an
 /// `iid` prefix range that holds a subject, and a system time at or below `t_e`. A file without a summary may hold any.
 pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<bool> {
-    let Some(subjects) = erased.of(table) else { return Ok(false) };
+    let Some(subjects) = erased.reach(table) else { return Ok(false) };
     let Some(summary) = &file.summary else { return Ok(true) };
     let earliest = summary.metadata.as_ref().and_then(|metadata| metadata.temporal_metadata.as_ref())
         .map(|temporal| Timestamp(temporal.min_system_from()));
@@ -203,7 +203,7 @@ impl Locator for SketchLocator {
     fn kind(&self) -> PageKind { PageKind::Sketch }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
         let Site::Catalog { table, catalog, issuer, position } = site else { return Ok(Vec::new()) };
-        if erased.of(table).is_none() { return Ok(Vec::new()) }
+        if erased.reach(table).is_none() { return Ok(Vec::new()) }
         Ok(catalog.reached_sketch(table, *issuer, *position, erased.t_e)?
             .map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole })
             .into_iter().collect())
@@ -276,7 +276,7 @@ mod tests {
 
     fn subjects() -> (TableRef, ErasedSubjects) {
         let table = TableRef::new("public", "docs");
-        let erased = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into() };
+        let erased = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
         (table, erased)
     }
 

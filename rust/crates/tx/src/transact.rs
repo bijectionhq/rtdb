@@ -159,14 +159,17 @@ impl Transact {
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.ops.iter().filter_map(|op| match op {
             Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::EraseIids { table, .. }
-            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. } => Some(table.clone()),
+            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. }
+            | Op::EraseVersions { table, .. } => Some(table.clone()),
             _ => None,
         }).chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.tables().into_iter().map(|table| table.table_ref())))
             .collect()
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::ErasePlaced { .. }))
+        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }
+            | Op::ErasePlaced { .. } | Op::EraseVersions { .. }))
+            || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
 
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
@@ -321,6 +324,16 @@ pub enum Op {
     /// entry naming `table`, whose predicate every database forked from this one resolves against its own rows.
     #[serde(deserialize_with = "reject_native_operation")]
     EraseScope { table: TableRef, permit_digest: Option<[u8; 32]> },
+    /// Erases exactly the stored versions of `id`'s row of `table` that `versions` names, each by its system time and
+    /// event ordinal: how an erase by unit lowers. Each reads as a tombstone over its own valid-time slice from then
+    /// on, and every other version of the row stays as it was. `permit_digest` is as in [`Op::Erase`].
+    #[serde(deserialize_with = "reject_native_operation")]
+    EraseVersions {
+        table: TableRef,
+        id: EntityId,
+        versions: Vec<rtdb_fold_core::erasure::EraseMark>,
+        permit_digest: Option<[u8; 32]>,
+    },
     /// Erases rows of a table placed by a column other than `_id`, each named by its `_id` and the locality value that
     /// places it (SHARD-v1 §7), as [`Op::Erase`] erases a home table's rows by `_id`. `permit_digest` is as there.
     ErasePlaced {
@@ -489,7 +502,9 @@ impl ResolvedTransact {
                         .ok_or_else(|| Anomaly::incorrect("rtdb/transaction-row", "A put has no _id"))?.owned_entity_id()?;
                     owns(row_place(keys, table, &class(table), &id, Some(cells))?)
                 }
-                Effect::Delete { table, id, .. } | Effect::Erase { table, id } => owns(row_place(keys, table, &class(table), id, None)?),
+                Effect::Delete { table, id, .. } | Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => {
+                    owns(row_place(keys, table, &class(table), id, None)?)
+                }
                 Effect::EraseIid { table, iid } | Effect::DeletePlaced { table, iid, .. } => owns(if class(table).is_home() {
                     Place::Home
                 } else {
@@ -555,7 +570,7 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_)
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::EraseVersions { .. } | Effect::Meta(_)
             | Effect::CountGroup { .. } | Effect::Place { .. }
             | Effect::CensusIndex { .. } => None,
         }).collect()
@@ -563,7 +578,8 @@ impl ResolvedTransact {
 
     /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_) | Effect::Place { .. }))
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. }
+            | Effect::EraseVersions { .. } | Effect::Meta(_) | Effect::Place { .. }))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

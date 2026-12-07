@@ -334,6 +334,9 @@ pub enum Effect {
     EraseIid { table: TableRef, iid: Iid },
     /// An erase that removes no row here and owes a ledger entry naming `table` for the databases forked from this one.
     EraseScope { table: TableRef },
+    /// An erase by unit of exactly `versions` of `id`'s row, keyed at `iid`, each by its system time and event ordinal.
+    /// It stages no event: the ledger entry it owes masks each version as a tombstone over its own valid-time slice.
+    EraseVersions { table: TableRef, id: EntityId, iid: Iid, versions: Vec<rtdb_fold_core::erasure::EraseMark> },
     /// Fixes `table`'s placement class, which the record's later puts key their rows by (SHARD-v1 §7).
     Place { table: TableRef, placement: rtdb_value::id::PlacementClass },
     /// Deletes `id`'s row of a table placed by a column other than `_id` over `valid`, at `iid`: the iid its locality
@@ -347,19 +350,22 @@ impl Effect {
     pub(crate) fn row_key(&self) -> Option<(&TableRef, EntityId)> {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
-            Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. } => Some((table, id.clone())),
+            Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. }
+            | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_)
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } => None,
         }
     }
 
-    pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseScope { .. }) }
+    pub(crate) fn is_erase(&self) -> bool {
+        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseScope { .. } | Self::EraseVersions { .. })
+    }
 
     /// The table a row or definition this effect writes lives in.
     fn written_table(&self) -> Option<&TableRef> {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
-            | Self::DeletePlaced { table, .. } => Some(table),
+            | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } => Some(table),
             Self::Meta(FoldMetaEffect::Define { table, .. }) | Self::Place { table, .. } => Some(table),
             Self::EraseScope { .. } | Self::Meta(_)
             | Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
@@ -446,7 +452,7 @@ fn stage_over(
                 buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }
-            Effect::EraseScope { .. } => meta = meta.record_erase()?,
+            Effect::EraseScope { .. } | Effect::EraseVersions { .. } => meta = meta.record_erase()?,
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }
@@ -470,14 +476,17 @@ fn stage_over(
     if let Some(frame_bytes) = adapter_frame {
         let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
         if let crate::adapter::BatchOutcome::Writes { writes, row_deadlines, .. } = frame.outcome() {
-            let mut last_write = BTreeMap::new();
-            for (index, write) in writes.iter().enumerate() {
-                last_write.insert(&write.key, index);
+            // A row whose last write in the batch ends its visible version clears its deadlines: a delete, or an erase by
+            // unit that erased that version.
+            let mut last_write: BTreeMap<(TableRef, Vec<u8>), bool> = BTreeMap::new();
+            for write in writes {
+                let ends = matches!(write, crate::adapter_request::Write::Delete { .. }
+                    | crate::adapter_request::Write::Erase { ends_visible: true, .. });
+                if let Some((table, key)) = write.row_key() {
+                    last_write.insert((table.table_ref(), key), ends);
+                }
             }
-            let deleted: Vec<_> = writes.iter().enumerate()
-                .filter(|(index, write)| last_write.get(&write.key) == Some(index) && write.value.is_none())
-                .map(|(_, write)| &write.key)
-                .collect();
+            let deleted: Vec<(TableRef, Vec<u8>)> = last_write.into_iter().filter(|(_, ends)| *ends).map(|(row, _)| row).collect();
             let table = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
             let has_table = base.catalog.tables().any(|existing| *existing == table)
                 || base.snapshot.contains_table(&table);
@@ -500,11 +509,8 @@ fn stage_over(
                         }
                     }
                 }
-                for key in deleted {
-                    let row = rtdb_fold_persisted::row_deadlines::RowAddress {
-                        table: key.table.clone(),
-                        row_key: key.bytes.to_vec(),
-                    };
+                for (table_ref, row_key) in deleted {
+                    let row = rtdb_fold_persisted::row_deadlines::RowAddress { table: table_ref, row_key };
                     let cells = rtdb_fold_persisted::row_deadlines::row_deadline_cleared_cells(&row)?;
                     buffer.put_byte_key(table.clone(), cells, valid)?;
                 }

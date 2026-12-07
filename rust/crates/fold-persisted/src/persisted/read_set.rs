@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use crate::catalog::CatalogTrie;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
-use crate::snapshot::{ReadBasis, hides_stored_event};
+use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event};
 use crate::catalog::Admission;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
@@ -881,7 +881,10 @@ impl<'a> Reader<'a> {
         // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
         let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            if !hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+            match masked_stored_event(erased, table, event) {
+                Some(event) if self.admits(&event) => visit(event),
+                _ => Ok(()),
+            }
         };
         for segment in self.snapshot.iter_segments(table) {
             if let Some(iid) = selected.point() {
@@ -911,7 +914,10 @@ impl<'a> Reader<'a> {
     async fn visit_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], visit: &mut Visit<'_>) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            if !hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+            match masked_stored_event(erased, table, event) {
+                Some(event) if self.admits(&event) => visit(event),
+                _ => Ok(()),
+            }
         };
         for segment in self.snapshot.iter_segments(table) {
             for row in segment.ordered_events()? { admitted(row.source.event()?)?; }
@@ -1133,12 +1139,13 @@ impl<'a> Reader<'a> {
         decoded: &mut BTreeMap<(usize, usize), u64>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let erased = self.snapshot.lineage_erasures();
-        let admitted = |event: &StoredEvent| !hides_stored_event(erased, table, event) && self.admits(event);
         let selected = EventSelection::Selected(iids);
         let mut histories = vec![Vec::new(); iids.len()];
         let mut keep = |event: StoredEvent, histories: &mut Vec<Vec<StoredEvent>>| -> Result<()> {
             let Ok(index) = iids.binary_search(&event.iid) else { return Ok(()) };
-            if !admitted(&event) { return Ok(()); }
+            // A version an erase by unit named exactly is kept as its tombstone, so that what it overlaid stays overlaid.
+            let Some(event) = masked_stored_event(erased, table, event) else { return Ok(()) };
+            if !self.admits(&event) { return Ok(()); }
             charge(&event)?;
             histories[index].push(event);
             Ok(())

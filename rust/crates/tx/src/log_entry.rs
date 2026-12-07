@@ -367,7 +367,7 @@ pub fn share_for(
 
 fn effect_masks(effect: &Effect) -> bool {
     match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } => true,
+        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::EraseVersions { .. } => true,
         Effect::Meta(change) => fold_meta_masks(change),
         Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
@@ -392,7 +392,8 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
 /// A size or group tally follows the row effects of its record, an erase's included, and commits nothing of its own.
 pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
     match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::CountGroup { .. } => false,
+        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::EraseVersions { .. }
+        | Effect::CountGroup { .. } => false,
         Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,
         Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
     }

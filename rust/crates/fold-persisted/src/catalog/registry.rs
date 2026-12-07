@@ -511,7 +511,7 @@ mod tests {
 
     fn inherited(t_e: i64) -> LineageErasures {
         let mut ledger = LineageErasures::default();
-        ledger.add(&ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(docs(), BTreeMap::from([(Iid([1; 16]), u64::MAX)]))]) });
+        ledger.add(&ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(docs(), BTreeMap::from([(Iid([1; 16]), u64::MAX)]))]), versions: BTreeMap::new() });
         let mut erased = LineageErasures::default();
         erased.extend_inherited(&ledger);
         erased

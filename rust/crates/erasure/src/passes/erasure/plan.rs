@@ -51,13 +51,13 @@ pub(super) struct Erased<'a> {
 }
 
 impl Erased<'_> {
-    pub(super) fn tables(&self) -> Vec<TableRef> { self.subjects.tables.keys().cloned().collect() }
+    pub(super) fn tables(&self) -> Vec<TableRef> { self.subjects.table_refs().into_iter().collect() }
 
     /// The sketch pages `catalog` names that may hold an erased value, as the [`crate::footprint::SketchLocator`]
     /// finds them.
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
-        for table in self.subjects.tables.keys() {
+        for table in &self.subjects.table_refs() {
             let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::catalog::database_id(self.issuer), position: Version(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
@@ -115,11 +115,11 @@ pub(super) struct RootPages<'a> {
 #[async_trait::async_trait]
 impl PageIndex for RootPages<'_> {
     async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
-        let Some(subjects) = erased.of(table) else { return Ok(Some(BTreeSet::new())) };
+        if erased.reach(table).is_none() { return Ok(Some(BTreeSet::new())) }
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file, &slug)? else { return Ok(None) };
         let trie = CatalogTrie::published(file)?;
-        let found = rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &CancellationToken::new(), &slug, &trie, subjects, erased.t_e, true).await?;
+        let found = rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &CancellationToken::new(), &slug, &trie, erased, table, true).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
         Ok(Some(self.units.header_of(&key).await?.pages_covering(&key, &ranges)?))
     }
@@ -508,7 +508,7 @@ mod tests {
     #[tokio::test]
     async fn every_derived_file_the_footprint_reaches_that_was_planned_before_the_erase_is_held_whatever_its_kind() {
         let table = TableRef::new("public", "docs");
-        let subjects = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into() };
+        let subjects = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
         let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects };
 
         let reached = file(7, 7, vec![

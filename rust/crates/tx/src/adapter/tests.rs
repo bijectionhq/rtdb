@@ -190,14 +190,16 @@ fn a_failed_condition_takes_the_alternative() {
 }
 
 #[test]
-fn an_erase_by_unit_erases_rows_whole_puts_back_survivors_and_copies_held_versions() {
+fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_versions() {
     let mut view = defined();
-    let survivor = row(b"b", "bob", &[]);
-    view.rows.insert((table(), survivor.key()), vec![survivor.clone()]);
-    let version = |row: Row, whole_row| UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row, origin: 2, whole_row,
+    let current = row(b"b", "bob", &[]);
+    view.rows.insert((table(), current.key()), vec![current.clone()]);
+    let erased_a = row(b"a", "ada", &[b"subject"]);
+    view.rows.insert((table(), erased_a.key()), vec![erased_a.clone()]);
+    let version = |row: Row, at: i64| UnitVersion {
+        table: table(), version: VersionAt { system_from: Timestamp(at), ordinal: 0 }, row, origin: 2,
     };
-    view.unit_versions = vec![version(row(b"a", "ada", &[b"subject"]), true), version(row(b"b", "old", &[b"subject"]), false)];
+    view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"subject"]), 40)];
     let erase = Op::Erase(EraseUnits {
         units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), place: b"home".to_vec() }),
     });
@@ -205,10 +207,14 @@ fn an_erase_by_unit_erases_rows_whole_puts_back_survivors_and_copies_held_versio
     assert_eq!(erasures, vec![crate::adapter_request::erasure_id(Version(6), 0)]);
     let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == held_table().table)).count();
     assert_eq!(held, 2, "each erased version is held");
-    let erased = |id: &[u8]| Write::Erase { table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"subject".to_vec()].into() };
-    assert!(writes.contains(&erased(b"a")), "each erase names the erased units its row carried");
-    assert!(writes.contains(&erased(b"b")));
-    assert!(writes.contains(&Write::Put { table: table(), row: survivor }), "the version without the unit survives");
+    let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
+        table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"subject".to_vec()].into(),
+        versions: vec![VersionAt { system_from: Timestamp(at), ordinal: 0 }], ends_visible,
+    };
+    assert!(writes.contains(&erased(b"a", 50, true)), "the visible version carrying the unit is erased, and the row reads absent");
+    assert!(writes.contains(&erased(b"b", 40, false)), "an older version carrying the unit is erased alone");
+    assert!(!writes.iter().any(|write| matches!(write, Write::Put { table: written, .. } if *written == table())),
+        "no surviving version is put back: it was never erased");
 }
 
 #[test]

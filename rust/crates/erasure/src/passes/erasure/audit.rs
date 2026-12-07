@@ -140,7 +140,7 @@ impl<'a> ContentAudit<'a> {
     /// opens. A punctured page opens for no reader, so nothing on it is held.
     pub(super) async fn data_file(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Read> {
         let erased: &'a ErasedSubjects = self.subjects;
-        let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(Read::Clean) };
+        if erased.reach(table).is_none() { return Ok(Read::Clean) }
         let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
         let name = audited_name(&key);
         if let Some(known) = self.known(&name) { return Ok(known) }
@@ -148,7 +148,7 @@ impl<'a> ContentAudit<'a> {
         let trie = CatalogTrie::published(file)?;
         let cancellation = CancellationToken::new();
         let read = |routed| rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
-            subjects, erased.t_e, routed);
+            erased, table, routed);
         let found = match read(true).await {
             Err(error) if error.code == "rtdb/unit-unreadable" => read(false).await?,
             found => found?,

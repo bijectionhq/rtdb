@@ -707,8 +707,11 @@ pub struct ErasedPages {
 #[doc(hidden)]
 pub async fn erased_pages_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, iids: &BTreeMap<Iid, u64>, t_e: Timestamp, routed: bool,
+    slug: &TableSlug, trie: &CatalogTrie, subjects: &rtdb_fold_core::erasure::ErasedSubjects, table: &rtdb_value::id::TableRef,
+    routed: bool,
 ) -> Result<ErasedPages> {
+    use rtdb_fold_core::erasure::Slot;
+    let Some(iids) = subjects.reach(table) else { return Ok(ErasedPages::default()) };
     let unreadable = |error: &rtdb_value::error::Anomaly| error.code == "rtdb/unit-unreadable";
     let (mut file, pages) = if routed {
         let RoutedPages { file, pages, indexed, .. } =
@@ -735,10 +738,14 @@ pub async fn erased_pages_of(
         let page_iids = events.iids()?;
         for row in 0..events.len() {
             let header = events.header(row)?;
-            // The erase that masks a version is the marker every reader masks by, and carries no value of it.
-            let erased = iids.get(&page_iids.get(row)?)
-                .is_some_and(|ordinal| (header.system_from, header.ordinal()) <= (t_e, *ordinal));
-            if header.op != EventOp::Erase && erased {
+            // The erase that masks a version is the marker every reader masks by, and carries no value of it; a version
+            // an erase by unit named is held until it is a payload-free tombstone.
+            let held = match subjects.slot(table, page_iids.get(row)?, header.system_from, header.ordinal()) {
+                Some(Slot::Erased) => header.op != EventOp::Erase,
+                Some(Slot::Tombstone) => header.op != EventOp::Erase && header.op != EventOp::Delete,
+                None => false,
+            };
+            if held {
                 let range = file.open(memory).await?.layout.decoder.page_range(page)?;
                 found.holding.insert(page, range);
                 break;

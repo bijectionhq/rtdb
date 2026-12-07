@@ -56,15 +56,16 @@ impl<'a> OrderedRanges<'a> {
     }
 
     /// The events of one entity's newest-first history a read at the cut sees: none an erase ledger hides, none an erase
-    /// in the history covers, none after the cut.
-    pub fn history<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Vec<&'e StoredEvent> {
+    /// in the history covers, none after the cut, and each version an erase by unit named exactly as a payload-free
+    /// delete over its own valid-time slice.
+    pub fn history(&self, table: &TableRef, events: &[StoredEvent]) -> Vec<StoredEvent> {
         let mut erased_from = SeenRangeErase::default();
         for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
             erased_from.observe(event);
         }
         events.iter()
-            .filter(|event| event.system_from <= self.cut.system_time)
-            .filter(|event| !rtdb_fold_persisted::snapshot::hides_stored_event(&self.erasures, table, event) && !erased_from.covers(event))
+            .filter(|event| event.system_from <= self.cut.system_time && !erased_from.covers(event))
+            .filter_map(|event| rtdb_fold_persisted::snapshot::masked_stored_event(&self.erasures, table, event.clone()))
             .collect()
     }
 

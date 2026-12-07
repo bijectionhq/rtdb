@@ -254,11 +254,23 @@ impl LiveTable {
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let mut event = batch.view().read_event(row)?;
-                if !matches!(event.operation, StoredOperation::Erase) && erased.erases(event.iid, event.system_from, event.header().ordinal()) {
-                    event.operation = StoredOperation::Erase;
-                    event.valid_time = Interval::ALL;
-                    event.recency = None;
-                    masked = true;
+                let slot = match event.operation {
+                    StoredOperation::Erase => None,
+                    _ => erased.slot(event.iid, event.system_from, event.header().ordinal()),
+                };
+                match slot {
+                    Some(rtdb_fold_core::erasure::Slot::Erased) => {
+                        event.operation = StoredOperation::Erase;
+                        event.valid_time = Interval::ALL;
+                        event.recency = None;
+                        masked = true;
+                    }
+                    // A version an erase by unit named stays a delete over its own valid-time slice.
+                    Some(rtdb_fold_core::erasure::Slot::Tombstone) if !matches!(event.operation, StoredOperation::Delete) => {
+                        event.operation = StoredOperation::Delete;
+                        masked = true;
+                    }
+                    _ => {}
                 }
                 events.push(event);
             }

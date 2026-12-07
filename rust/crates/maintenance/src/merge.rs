@@ -664,8 +664,19 @@ impl SegmentCompactor {
             }
             if let Some(mask) = &job.mask {
                 for (_, events) in &mut pages {
-                    events.retain(|event| event.op == EventOp::Erase
-                        || !mask.erases(&job.table, event.iid, event.system_from, event.header().ordinal()));
+                    // A version its entity's erase hides is dropped; one an erase by unit named stays as a payload-free
+                    // delete over its own valid-time slice, so what it overlaid stays overlaid.
+                    events.retain_mut(|event| {
+                        if event.op == EventOp::Erase { return true; }
+                        match mask.slot(&job.table, event.iid, event.system_from, event.header().ordinal()) {
+                            None => true,
+                            Some(rtdb_fold_core::erasure::Slot::Tombstone) => {
+                                event.op = EventOp::Delete;
+                                true
+                            }
+                            Some(rtdb_fold_core::erasure::Slot::Erased) => false,
+                        }
+                    });
                 }
             }
             for (segment, events) in pages {

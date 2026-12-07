@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_format::log::proto::publication;
-use rtdb_maintenance::page_values::{blooming_blocks, patch_block, patch_metadata};
+use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::catalog::CatalogTrie;
@@ -169,8 +169,6 @@ impl<'a> Patcher<'a> {
     ) -> Result<WrittenPatch> {
         let store = self.storage.store().as_ref();
         let memory = &self.storage.options().memory;
-        let iids = subjects.of(site.table).cloned().unwrap_or_default();
-        let t_e = subjects.t_e;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
         let decoder = footer_decoder(store, site.view, length).await?;
         let metadata_bytes: Arc<[u8]> = Arc::from(store.read_object(site.metadata, ObjectRead::Whole).await?.as_ref());
@@ -192,10 +190,9 @@ impl<'a> Patcher<'a> {
                 continue;
             }
             let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
-            let hides = |iid: rtdb_value::id::Iid, system_from: Timestamp, ordinal: u64| {
-                iids.get(&iid).is_some_and(|erased| (system_from, ordinal) <= (t_e, *erased))
-            };
-            let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed, memory)? else { continue };
+            // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
+            let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, ordinal: u64| subjects.slot(site.table, iid, system_from, ordinal);
+            let Some(block) = patch_block_slots(&decoder, block, bytes, slot, blooming.contains(&block), site.seed, memory)? else { continue };
             let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
             let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
             blocks.insert(block.block, (block.leaf.clone(), block.digest));

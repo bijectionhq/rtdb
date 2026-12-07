@@ -93,7 +93,7 @@ impl<'a> EraseSwap<'a> {
             .collect();
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
         if due.is_empty() { return Ok(outcome); }
-        let tables: Vec<_> = subjects.tables.keys().cloned().collect();
+        let tables: Vec<_> = subjects.table_refs().into_iter().collect();
         let outside = plan.outside_reach(issuer, members, &subtree, &tables).await?;
         // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
         let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();

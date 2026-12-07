@@ -1168,7 +1168,7 @@ mod chunk_tests {
         let mark = |at: i64| rtdb_fold_core::erasure::EraseMark { time: Timestamp(at), ordinal: 0 };
         assert_eq!(live.erases().unwrap(), vec![(iid, mark(2))]);
         let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
-        erased.add(&rtdb_fold_core::erasure::ErasedSubjects { t_e: Timestamp(2), tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]) });
+        erased.add(&rtdb_fold_core::erasure::ErasedSubjects { t_e: Timestamp(2), tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]), versions: BTreeMap::new() });
         let masked = live.masking_erased(erased.table(&docs).unwrap(), &memory).unwrap().expect("the put before the erase is masked");
         assert_eq!(masked.erases().unwrap(), vec![(iid, mark(1)), (iid, mark(2))], "the version after the erase is new data");
     }

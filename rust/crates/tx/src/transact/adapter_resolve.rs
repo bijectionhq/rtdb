@@ -14,6 +14,7 @@ use super::decide::Decision;
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, point, whole_table};
 use rtdb_fold_persisted::persisted::ReadKey;
+use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
@@ -262,30 +263,41 @@ fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, TableDef>> {
     let registry = cells::definitions();
     let mut definitions = BTreeMap::from([(typed::held_table().table, typed::held_table())]);
     for (_, events) in view.reads.range(&registry, &[], &[])? {
-        let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).next().map(|event| &event.operation) else { continue };
-        let def = cells::decode_definition(stored)?;
+        let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).into_iter().next().map(|event| event.operation) else { continue };
+        let def = cells::decode_definition(&stored)?;
         definitions.insert(def.table.clone(), def);
     }
     Ok(definitions)
 }
 
-/// The events of one entity of `table`, newest first, without the versions the lineage's erase ledgers hide or that
-/// were written before the table's current generation.
-fn unmasked<'e>(view: &'e View<'_>, table: &'e TableRef, events: &'e [StoredEvent]) -> impl Iterator<Item = &'e StoredEvent> + 'e {
+/// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
+/// an erase of their entity hides or that were written before the table's current generation, and with each version an
+/// erase by unit named exactly read as a tombstone over its own valid-time slice.
+fn unmasked(view: &View<'_>, table: &TableRef, events: &[StoredEvent]) -> Vec<StoredEvent> {
     let erasures = view.head.snapshot.lineage_erasures();
     let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
-    events.iter().filter(move |event| match &event.operation {
-        StoredOperation::Erase => true,
+    events.iter().filter_map(|event| match &event.operation {
+        StoredOperation::Erase => Some(event.clone()),
         StoredOperation::Put(stored) if generation > 0
-            && written_position(stored).is_none_or(|position| position.0 < generation) => false,
-        _ => !erasures.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time),
-    })
+            && written_position(stored).is_none_or(|position| position.0 < generation) => None,
+        _ => match erasures.slot(table, event.iid, event.system_from, event.header().ordinal()) {
+            None => Some(event.clone()),
+            Some(Slot::Tombstone) => Some(tombstone(event)),
+            Some(Slot::Erased) => None,
+        },
+    }).collect()
+}
+
+/// An exactly erased version as every read takes it: a payload-free delete over its own valid-time slice, at its own
+/// system time and ordinal.
+fn tombstone(event: &StoredEvent) -> StoredEvent {
+    StoredEvent { operation: StoredOperation::Delete, ..event.clone() }
 }
 
 fn entity_rows(view: &View<'_>, def: &TableDef, id: &[u8]) -> Result<Vec<typed::Row>> {
     let table = def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    cells::visible_rows(def, id, unmasked(view, &table, view.reads.point(&table, iid)?))
+    cells::visible_rows(def, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter())
 }
 
 /// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
@@ -336,13 +348,13 @@ fn sought_rows(view: &View<'_>, def: &TableDef, predicate: &Predicate) -> Result
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
                 .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
             for (id, events) in points(view, &table, keys)? {
-                rows.extend(cells::visible_rows(def, &id, unmasked(view, &table, events))?);
+                rows.extend(cells::visible_rows(def, &id, unmasked(view, &table, events).iter())?);
             }
         }
         None => {
             let places = selected_places(view, &def.table, predicate)?;
             for (id, events) in seeks(view, &table, places.iter().map(|place| index::place_rows(place)))?.into_iter().flatten() {
-                rows.extend(cells::visible_rows(def, id, unmasked(view, &table, events))?);
+                rows.extend(cells::visible_rows(def, id, unmasked(view, &table, events).iter())?);
             }
         }
     }
@@ -389,16 +401,23 @@ fn place_changes(view: &View<'_>, def: &TableDef, predicate: &Predicate, since: 
     for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, since)?)? {
         let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
-        // conflicts at their own places and nowhere else in the table.
-        let events: Vec<&StoredEvent> = events.iter().filter(|event| match &event.operation {
-            StoredOperation::Erase => true,
+        // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
+        // basis reads as the tombstone it is from then on.
+        let erased = erasures.table(&table);
+        let exactly = |event: &StoredEvent| erased.and_then(|erased| erased.tombstoned_at(event.iid, event.system_from, event.header().ordinal()));
+        let owned: Vec<StoredEvent> = events.iter().filter_map(|event| match &event.operation {
+            StoredOperation::Erase => Some(event.clone()),
             StoredOperation::Put(stored) if generation > 0
-                && written_position(stored).is_none_or(|position| position.0 < generation) => false,
-            _ => !erasures.table(&table).and_then(|erased| erased.mark(event.iid))
-                .is_some_and(|mark| mark.time <= after && mark.covers(event.system_from, event.header().ordinal())),
+                && written_position(stored).is_none_or(|position| position.0 < generation) => None,
+            _ if erased.and_then(|erased| erased.mark(event.iid))
+                .is_some_and(|mark| mark.time <= after && mark.covers(event.system_from, event.header().ordinal())) => None,
+            _ if exactly(event).is_some_and(|t_e| t_e <= after) => Some(tombstone(event)),
+            _ => Some(event.clone()),
         }).collect();
-        let erased_since = erasures.table(&table).and_then(|erased| events.first().and_then(|event| erased.mark(event.iid)))
-            .is_some_and(|mark| mark.time > after);
+        let events: Vec<&StoredEvent> = owned.iter().collect();
+        let erased_since = erased.and_then(|erased| events.first().and_then(|event| erased.mark(event.iid)))
+            .is_some_and(|mark| mark.time > after)
+            || events.iter().any(|event| exactly(event).is_some_and(|t_e| t_e > after));
         let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event.system_from > after).collect();
         if later.is_empty() && !erased_since { continue; }
         let at = |event: &StoredEvent| match &event.operation {
@@ -427,7 +446,7 @@ fn place_changes(view: &View<'_>, def: &TableDef, predicate: &Predicate, since: 
 }
 
 /// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
-/// rows each table's unit index names for them.
+/// rows each table's unit index names for them: the exact versions an erase by unit masks.
 fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, TableDef>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
     let carrying = all_read(definitions.values().map(|def| {
         let entries = seeks(view, &Index::Units.of(&def.table), units.iter().map(|unit| index::unit_entries(unit)))?;
@@ -442,24 +461,17 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, TableDef>, u
         let table = def.table.table_ref();
         for (key, events) in rows {
             let id = &key;
-            let mut versions = Vec::new();
-            let mut stored_versions = 0usize;
+            // A version an erase already hides is dropped, and one an erase by unit named reads as its tombstone, so
+            // neither is found again; an erase of the whole entity leaves nothing below it that its masks show.
             for event in unmasked(view, &table, events) {
-                let stored = match &event.operation {
-                    StoredOperation::Put(stored) => stored,
-                    StoredOperation::Erase => break,
-                    StoredOperation::Delete | StoredOperation::Redacted => continue,
-                };
-                stored_versions += 1;
+                let StoredOperation::Put(stored) = &event.operation else { continue };
                 let row = cells::row(def, id, event.valid_time, stored)?;
                 if row.in_units(units) {
                     let version = VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() };
                     let origin = written_position(stored).map_or(0, |position| position.0);
-                    versions.push(UnitVersion { table: def.table.clone(), version, row, origin, whole_row: false });
+                    found.push(UnitVersion { table: def.table.clone(), version, row, origin });
                 }
             }
-            let whole_row = versions.len() == stored_versions;
-            found.extend(versions.into_iter().map(|version| UnitVersion { whole_row, ..version }));
         }
     }
     Ok(found)
@@ -561,7 +573,7 @@ fn clock_refused() -> Anomaly {
 }
 
 /// The batch's writes, at `position`, as table operations, in order. A row is stored at its storage key, its place and
-/// id together. A definition is a registry row, and every definition declares the table and its indexes erasable, its
+/// id together. An erase by unit masks exactly the versions it names ([`Op::EraseVersions`]), never the whole row. A definition is a registry row, and every definition declares the table and its indexes erasable, its
 /// schema redeclaring a dropped table; an evolving definition keeps the table's rows, and only a drop empties it and
 /// its indexes. Each put, delete and erase writes its index entries ([`index`]) beside the row.
 pub(super) fn lower(writes: &[adapter::Write], position: u64) -> Result<Vec<Op>> {
@@ -616,8 +628,12 @@ pub(super) fn lower(writes: &[adapter::Write], position: u64) -> Result<Vec<Op>>
                 ops.push(Op::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid: None });
                 entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None);
             }
-            adapter::Write::Erase { table, key, permit, units } => {
-                ops.push(Op::Erase { table: table.table_ref(), ids: vec![entity_id(key)], permit_digest: Some(*permit) });
+            adapter::Write::Erase { table, key, permit, units, versions, .. } => {
+                ops.push(Op::EraseVersions {
+                    table: table.table_ref(), id: entity_id(key),
+                    versions: versions.iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
+                    permit_digest: Some(*permit),
+                });
                 entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit));
             }
         }
@@ -700,6 +716,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8)).collect::<Vec<_>>(),
                 Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 1)).collect(),
                 Op::Erase { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 2)).collect(),
+                Op::EraseVersions { table, id, .. } => vec![(table.clone(), id.clone(), 2)],
                 _ => Vec::new(),
             }).collect::<BTreeSet<_>>();
             let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect, Effect::Meta(_))).map(|effect| match effect {
@@ -708,7 +725,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                     _ => Err(invalid_record()),
                 },
                 Effect::Delete { table, id, .. } => Ok((table.clone(), id.clone(), 1)),
-                Effect::Erase { table, id } => Ok((table.clone(), id.clone(), 2)),
+                Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => Ok((table.clone(), id.clone(), 2)),
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
             if receipt.outcome != Outcome::Then || written != effected {
@@ -747,6 +764,7 @@ mod tests {
             Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), key(&row.id), 0)).collect::<Vec<_>>(),
             Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), key(id), 1)).collect(),
             Op::Erase { table, ids, .. } => ids.iter().map(|id| (table.clone(), key(id), 2)).collect(),
+            Op::EraseVersions { table, id, .. } => vec![(table.clone(), key(id), 2)],
             _ => Vec::new(),
         }).collect()
     }
@@ -775,8 +793,16 @@ mod tests {
             (table().table_ref(), key.clone(), 1),
             (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
         ]));
-        let erase = adapter::Write::Erase { table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into() };
-        assert_eq!(written(&lower(&[erase], 9).unwrap()), BTreeSet::from([
+        let version = adapter::VersionAt { system_from: Timestamp(5), ordinal: 2 };
+        let erase = adapter::Write::Erase {
+            table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
+        };
+        let lowered = lower(&[erase], 9).unwrap();
+        assert!(lowered.iter().any(|op| matches!(op, Op::EraseVersions { versions, .. }
+            if *versions == [EraseMark { time: Timestamp(5), ordinal: 2 }])), "an erase by unit names exactly its versions");
+        assert!(!lowered.iter().any(|op| matches!(op, Op::Erase { table: erased, .. } if *erased == table().table_ref())),
+            "and never erases the row whole");
+        assert_eq!(written(&lowered), BTreeSet::from([
             (table().table_ref(), key.clone(), 2),
             (Index::Changes.of(&table()), index::changes_key(&place, 9, b"a"), 0),
             (Index::Units.of(&table()), index::units_key(b"u1", &key), 2),

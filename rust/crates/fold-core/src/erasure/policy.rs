@@ -144,7 +144,7 @@ mod tests {
 
     fn erased(t_e: i64, iids: &[u8]) -> ErasedSubjects {
         let table = TableRef::new("public", "docs");
-        ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(table, iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]) }
+        ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(table, iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
     }
 
     #[test]
