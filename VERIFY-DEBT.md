@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(unit-store,erasure,verification): refuse foreign-database CollectionKey at decode and check database before collection deletion` (lx-storage). Built: no. From `rust/`, run `cargo test --locked -p rtdb-unit-store --lib collection`, `cargo test --locked -p rtdb-erasure settle_retired_objects_refuses_foreign_database_records_and_objects`.
 - `refactor(data-api,cell-api,native-api,session,flight-sql): create rtdb-data-api and rtdb-cell-api tonic gRPC services, add native GrpcPathRouter and ServiceAdmission, delete native-api::tokens and FlightConfig.playground` (nx-wire). Built: no. From `rust/`, run `cargo test --locked -p rtdb-data-api`, `cargo test --locked -p rtdb-cell-api`, `cargo test --locked -p rtdb-native-api`, `cargo check --locked -p rtdb-session -p rtdb-flight-sql -p rtdb-host --all-targets`.
 - `fix(erasure,verification): keep fork-child epoch-0 Claims alive until RootRegister has live roots and bind lost-roots shell` (lx-storage). Built: no. From `rust/`, run `cargo test --locked -p rtdb-erasure a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots`, `cargo test --locked -p rtdb-writer a_databases_newest_root_object_is_current_whatever_its_registry_holds deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_not_puncture_it`.
 

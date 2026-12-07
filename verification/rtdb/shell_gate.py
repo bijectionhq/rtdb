@@ -1753,6 +1753,29 @@ class ShellTests(unittest.TestCase):
             ("self.read_root_register(database).await?.map_or(1, |register| register.epoch)",),
         )
 
+    def test_collection_checks_database_at_decode_and_before_deletion(self):
+        self.check_rejected_replacements(
+            "collector",
+            "an object deleted by collection belongs to the database being collected",
+            "if record_database != db {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "collector",
+            "an object deleted by collection belongs to the database being collected",
+            "if rtdb_unit_store::collection::exclusive_database(key).is_some_and(|owner| owner != db) {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "collector",
+            "collection key decode refuses keys of another database",
+            'if parsed.database() != expected_database {\n            return Err(bad_key(key, "collection key belongs to another database"));\n        }',
+            (
+                'if false {\n            return Err(bad_key(key, "collection key belongs to another database"));\n        }',
+                "",
+            ),
+        )
+
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
         safety = "if !lineage.has_live_children() && lineage.edges.is_empty() {"
         absent = "Disposal::Absent => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"

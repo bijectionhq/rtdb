@@ -376,3 +376,39 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     collection.write_root_register(CHILD, 1, [(1, [7; 32])], None).await.unwrap();
     assert!(collection.has_registered_root(CHILD).await.unwrap());
 }
+
+#[tokio::test]
+async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
+    use std::collections::BTreeMap;
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    cell.create(CHILD).await;
+    let store_ref = store.as_ref();
+    let foreign_root = rtdb_fold_persisted::placed_roots::root_key(DATABASE, logkeeper_contract::Lsn(1)).unwrap();
+    store_ref.put(&foreign_root, Bytes::from_static(b"parent-root")).await.unwrap();
+
+    let reclamation = Reclamation::over(cell.storage());
+    let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
+    let mut evidence = super::CollectionEvidence {
+        store: store_ref,
+        decision: super::RemovalDecision::Disposed,
+        held: BTreeMap::new(),
+    };
+    let claims = BTreeMap::new();
+
+    let foreign_record = FinalRetirement::from_keys(DATABASE, [foreign_root.clone()]).unwrap();
+    let err = reclamation
+        .settle_final_retirement(&mut family, &mut evidence, CHILD, &foreign_record, false)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "rtdb/collection-database");
+    assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign record must not delete any object");
+
+    let err = reclamation
+        .settle_retired_objects(&mut family, &mut evidence, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &claims)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "rtdb/collection-database");
+    assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign database object must not be deleted");
+}

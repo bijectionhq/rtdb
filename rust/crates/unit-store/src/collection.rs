@@ -93,6 +93,39 @@ pub fn malformed_retirement() -> Anomaly {
     Anomaly::fault("rtdb/retirement-record", "A retirement record is malformed")
 }
 
+/// Returns the owning database UUID when `key` belongs to a per-database family that is never shared across a
+/// lineage (`db/<db>/roots/...`, `data/<domain>/adapter-seals/<db>/...`, `data/<domain>/erase-ledger/[<kind>/]<db>/...`).
+pub fn exclusive_database(key: &ObjectKey) -> Option<Uuid> {
+    let raw = key.as_str();
+    if let Some(rest) = raw.strip_prefix("db/")
+        && let Some((db_seg, tail)) = rest.split_once('/')
+        && tail.starts_with("roots/")
+    {
+        return Uuid::try_parse(db_seg).ok();
+    }
+    if let Some(rest) = raw.strip_prefix("data/")
+        && let Some((_, tail)) = rest.split_once('/')
+    {
+        if let Some(after) = tail.strip_prefix("adapter-seals/")
+            && let Some((db_seg, _)) = after.split_once('/')
+        {
+            return parse_simple_uuid(db_seg);
+        }
+        if let Some(after) = tail.strip_prefix("erase-ledger/") {
+            let mut segments = after.split('/');
+            if let Some(first) = segments.next() {
+                if let Some(owner) = parse_simple_uuid(first) {
+                    return Some(owner);
+                }
+                if let Some(second) = segments.next() {
+                    return parse_simple_uuid(second);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Validates that `key` is a canonical storage-root-relative object key.
 pub fn validate_relative_key(key: &ObjectKey) -> Result<()> {
     let raw = key.as_str();
@@ -189,6 +222,17 @@ pub enum CollectionKey {
 }
 
 impl CollectionKey {
+    pub fn database(&self) -> Uuid {
+        match *self {
+            Self::RootRegister { database }
+            | Self::Retirement { database, .. }
+            | Self::RetirementSeals { database, .. }
+            | Self::FinalRetirement { database }
+            | Self::Claim { database, .. }
+            | Self::Tombstone { database, .. } => database,
+        }
+    }
+
     pub fn encode(&self) -> Result<ObjectKey> {
         let suffix = match self {
             Self::RootRegister { database } => format!("roots/{}", database.simple()),
@@ -201,6 +245,9 @@ impl CollectionKey {
             Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
             Self::Claim { database, claimant, ring, object } => {
                 validate_relative_key(object)?;
+                if exclusive_database(object).is_some_and(|owner| owner != *database) {
+                    return Err(bad_key(object, "claim object belongs to another database"));
+                }
                 format!(
                     "claims/{}/{}/{}/{}",
                     database.simple(),
@@ -216,7 +263,8 @@ impl CollectionKey {
         Ok(Passthrough::collection(&suffix)?.key().clone())
     }
 
-    pub fn parse(key: &ObjectKey) -> Result<Self> {
+    /// Parses `key` for `expected_database`, refusing malformed, non-canonical, or foreign-database keys at decode time.
+    pub fn parse(key: &ObjectKey, expected_database: Uuid) -> Result<Self> {
         let raw = key.as_str();
         let rest = raw.strip_prefix("collection/").ok_or_else(|| bad_key(key, "missing collection/ prefix"))?;
         let (kind, tail) = rest.split_once('/').ok_or_else(|| bad_key(key, "missing record kind"))?;
@@ -269,6 +317,9 @@ impl CollectionKey {
                 let ring = parse_ring(ring_seg).ok_or_else(|| bad_key(key, "invalid claim keyring segment"))?;
                 let object = ObjectKey::new(object_seg.to_owned()).map_err(|_| bad_key(key, "invalid claim object key"))?;
                 validate_relative_key(&object)?;
+                if exclusive_database(&object).is_some_and(|owner| owner != database) {
+                    return Err(bad_key(key, "claim object belongs to another database"));
+                }
                 Self::Claim { database, claimant, ring, object }
             }
             "tombstone" => {
@@ -282,6 +333,9 @@ impl CollectionKey {
             }
             other => return Err(bad_key(key, &format!("unknown collection record kind {other}"))),
         };
+        if parsed.database() != expected_database {
+            return Err(bad_key(key, "collection key belongs to another database"));
+        }
         if parsed.encode()? != *key {
             return Err(bad_key(key, "non-canonical collection key"));
         }
@@ -705,8 +759,8 @@ impl<'a> CollectionRecords<'a> {
         keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         let mut records = Vec::with_capacity(keys.len());
         for key in keys {
-            match CollectionKey::parse(&key)? {
-                CollectionKey::Retirement { database: listed_db, .. } if listed_db == database => {}
+            match CollectionKey::parse(&key, database)? {
+                CollectionKey::Retirement { .. } => {}
                 _ => return Err(bad_key(&key, "unexpected key under retired prefix")),
             }
             let bytes = match self.store.read_object(&key, ObjectRead::Fresh).await {
@@ -785,12 +839,9 @@ impl<'a> CollectionRecords<'a> {
         let prefix = ObjectKey::new(Self::claims_prefix(database))?;
         let mut by_object: BTreeMap<ObjectKey, Vec<Claim>> = BTreeMap::new();
         for listed in self.store.list(Some(&prefix)).await? {
-            let CollectionKey::Claim { database: listed_db, claimant, ring, object } = CollectionKey::parse(&listed.key)? else {
+            let CollectionKey::Claim { database: listed_db, claimant, ring, object } = CollectionKey::parse(&listed.key, database)? else {
                 return Err(bad_key(&listed.key, "unexpected key under claims prefix"));
             };
-            if listed_db != database {
-                return Err(bad_key(&listed.key, "claim database mismatch"));
-            }
             by_object.entry(object.clone()).or_default().push(Claim {
                 db: listed_db,
                 claimant,
@@ -868,8 +919,8 @@ impl<'a> CollectionRecords<'a> {
         let prefix = ObjectKey::new(Self::tombstone_prefix(database))?;
         let mut observed = Vec::new();
         for listed in self.store.list(Some(&prefix)).await? {
-            match CollectionKey::parse(&listed.key)? {
-                CollectionKey::Tombstone { database: listed_db, .. } if listed_db == database => {}
+            match CollectionKey::parse(&listed.key, database)? {
+                CollectionKey::Tombstone { .. } => {}
                 _ => return Err(bad_key(&listed.key, "unexpected key under tombstone prefix")),
             }
             match self.store.read_object(&listed.key, ObjectRead::Fresh).await {
@@ -1018,11 +1069,19 @@ mod tests {
             CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15 }, ring: Some(ring), object: obj },
             CollectionKey::Tombstone { database: db, version },
         ];
+        let other_db = Uuid::from_bytes([0x55; 16]);
         for expected in cases {
             let encoded = expected.encode().unwrap();
             assert_eq!(KeyFamily::of(&encoded).unwrap(), KeyFamily::CollectionOfNames);
-            assert_eq!(CollectionKey::parse(&encoded).unwrap(), expected);
+            assert_eq!(CollectionKey::parse(&encoded, db).unwrap(), expected);
+            let foreign = CollectionKey::parse(&encoded, other_db).unwrap_err();
+            assert_eq!(foreign.code, "rtdb/collection-key", "foreign database key must be refused at decode");
         }
+
+        let foreign_root = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001/-/db/{other_db}/roots/00000000000000000001", db.simple())).unwrap();
+        assert_eq!(CollectionKey::parse(&foreign_root, db).unwrap_err().code, "rtdb/collection-key");
+        let foreign_seal = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001/-/data/test/adapter-seals/{}/pack", db.simple(), other_db.simple())).unwrap();
+        assert_eq!(CollectionKey::parse(&foreign_seal, db).unwrap_err().code, "rtdb/collection-key");
 
         let bad = [
             "collection/unknown/11111111111111111111111111111111",
@@ -1034,7 +1093,7 @@ mod tests {
             "collection/loss-released/11111111111111111111111111111111",
         ];
         for key in bad {
-            let err = CollectionKey::parse(&ObjectKey::new(key).unwrap()).unwrap_err();
+            let err = CollectionKey::parse(&ObjectKey::new(key).unwrap(), db).unwrap_err();
             assert_eq!(err.code, "rtdb/collection-key", "{key} must be refused");
         }
     }

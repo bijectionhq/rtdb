@@ -639,7 +639,8 @@ impl Reclamation<'_> {
             // a later pass finds them once the file is gone.
             let mut retired: Vec<ObjectKey> = seals.iter().map(|(key, _)| key.clone()).filter(|key| !recorded.contains(key)).collect();
             retired.extend(recorded);
-            let (deleted, left) = self.settle_retired_objects(family, evidence, db, Some(record.at), retired, seals, &claims).await?;
+            let record_database = rtdb_unit_store::collection::CollectionKey::parse(&record_key, db)?.database();
+            let (deleted, left) = self.settle_retired_objects(family, evidence, db, record_database, Some(record.at), retired, seals, &claims).await?;
             collected.deleted += deleted;
             if left {
                 collected.pending += 1;
@@ -666,7 +667,7 @@ impl Reclamation<'_> {
         let seals = self.seals_of(&expanded).await?;
         let mut retired: Vec<ObjectKey> = seals.iter().map(|(key, _)| key.clone()).filter(|key| !recorded.contains(key)).collect();
         retired.extend(recorded);
-        let (deleted, left) = self.settle_retired_objects(family, evidence, db, None, retired, seals, &claims).await?;
+        let (deleted, left) = self.settle_retired_objects(family, evidence, db, record.database, None, retired, seals, &claims).await?;
         Ok(Collected {
             deleted,
             pending: usize::from(left),
@@ -676,9 +677,23 @@ impl Reclamation<'_> {
 
     async fn settle_retired_objects(
         &self, family: &mut Reachability<'_>, evidence: &mut CollectionEvidence<'_>, db: Uuid,
-        at: Option<u64>, retired: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
+        record_database: Uuid, at: Option<u64>, retired: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
         claims: &BTreeMap<ObjectKey, Vec<Claim>>,
     ) -> Result<(usize, bool)> {
+        if record_database != db {
+            return Err(Anomaly::fault(
+                "rtdb/collection-database",
+                format!("Retirement record belongs to database {record_database}, not {db}"),
+            ));
+        }
+        for key in &retired {
+            if rtdb_unit_store::collection::exclusive_database(key).is_some_and(|owner| owner != db) {
+                return Err(Anomaly::fault(
+                    "rtdb/collection-database",
+                    format!("Retired object {} belongs to another database, not {db}", key.as_str()),
+                ));
+            }
+        }
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let mut left = false;
