@@ -26,7 +26,7 @@ dev/tla/RTDBRecoveryLostQuorum.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel law
 dev/tla/RTDBRecoveryPartialSync.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryRepeatedRestart.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryWitness.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-rust/crates/store/src/scope/prefix.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/store/src/scope/prefix.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/unit-store/src/crypt/aad.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 rust/crates/unit-store/src/crypt/key_state.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
@@ -54,21 +54,21 @@ rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_prefix	verus	r
 rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	eg-multi-holder	fold	design	retired
 rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	eg-multi-holder	deleted in Phase 3 with RetainedCut and admits_publication; IDEAL §0.2 checkpoints replace retained-cut replay admission	design	retired
 rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-holder	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
-rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	eg-multi-holder	Bijection Store adapter	design	active
+rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: Bijection Store adapter	design	retired
 rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	retire	eg-multi-holder	whole-database change history retired at 5b64e62db1	design	retired
 rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	old replay effect prefix removed at 5b64e62db1, retained interval in RTDB.Read.Changes	design	retired
 rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/store-api/src/append/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+rust/crates/store-api/src/append/append_decode.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_event_page	verus	retire	r-w9-retire-docs	area hosted_held_event_page deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
-rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	input deleted at f8392ecb2a; was: active hosted production proof in hosted_held_visible_rows	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_pages	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
-rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	area hosted_store_read_clock deleted at f8392ecb2a; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/fold-core/src/ack.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/admission_bounds.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/session/src/feeds/retained_changes.rs	retained_change_history	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
@@ -102,7 +102,7 @@ rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replica
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
 rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	P25 retained source binding after classic replication removal	design	active
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/fold-persisted/src/store/closure_fence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase exact closure floor coverage (b173a4a68c)	design	active
+rust/crates/fold-persisted/src/store/closure_fence/admission.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase exact closure floor coverage (b173a4a68c)	design	retired
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
@@ -110,9 +110,9 @@ rust/crates/fold/src/branches/store/effect_key.rs	hosted_ordinary_replay_pages	v
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/fold/src/branches/store/effect_key.rs	retained_watch_effects	verus	move	r-w9-retire-docs	branch scope removed in the bounded Store at bba3c7baf5, original controls at c381d827c3	design	retired
 rust/crates/fold/src/branches/store/effect_key.rs	root_store_tombstone	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
-rust/crates/fold-persisted/src/store/epoch_claim/decision.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase epoch-local prior claim selection (e5ba05a03c)	design	active
-rust/crates/fold-persisted/src/store/epoch_index_backfill/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase historical epoch marker admission (cb4caffb04)	design	active
-rust/crates/fold-persisted/src/store/epoch_presence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase prior epoch presence admission (40805b834f)	design	active
+rust/crates/fold-persisted/src/store/epoch_claim/decision.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase epoch-local prior claim selection (e5ba05a03c)	design	retired
+rust/crates/fold-persisted/src/store/epoch_index_backfill/admission.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase historical epoch marker admission (cb4caffb04)	design	retired
+rust/crates/fold-persisted/src/store/epoch_presence/admission.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase prior epoch presence admission (40805b834f)	design	retired
 rust/crates/fold/src/branches/store/page.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/page.rs (a774d655cb)	inferred	retired
 rust/crates/fold/src/branches/store/page.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/fold/src/branches/store/page.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/page.rs (a774d655cb)	inferred	retired
@@ -152,6 +152,7 @@ rust/crates/fold/src/branches/store/writer_fence.rs	hosted_ordinary_replay_pages
 rust/crates/fold/src/branches/store/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	EG-W3 move to rust/crates/fold/src/store/writer_fence.rs (a774d655cb) with owner renamed in comments (bba3c7baf5)	inferred	retired
 rust/crates/fold/src/branches/store/writer_fence.rs	store_append_application	verus	move	r-w9-retire-docs	EG-W3 move to rust/crates/fold/src/store/writer_fence.rs (a774d655cb) with owner renamed in comments (bba3c7baf5)	design	retired
 rust/crates/fold-persisted/src/meta/visibility.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539); path retargeted after a774d655cb, unverified at current source	design	active
+rust/crates/fold-persisted/src/meta/visibility/winner.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539); winner submodule of meta/visibility.rs, unverified at current source	design	active
 rust/crates/fold/src/branches/winner.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/fold/src/branches/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/visibility/winner.rs (d698104063)	inferred	retired
 rust/crates/fold/src/branches/winner.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
@@ -163,34 +164,34 @@ rust/crates/fold/src/branches/winner.rs	retired_store_range	verus	move	r-w9-reti
 rust/crates/fold/src/branches/winner.rs	root_store_tombstone	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 rust/crates/fold-core/src/publish_step.rs	catalog_publish	verus	keep	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-persisted/src/meta/format_floor.rs	fold_format_floor	verus	keep	r-w2-fold	RTDB.Core.FoldMetaLaws	design	active
-rust/crates/fold-persisted/src/live/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/fold-persisted/src/live/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/fold-persisted/src/inventory/trie_catalog/naming/reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-persisted/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/fold-persisted/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs	retained_watch_effects	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/page.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
-rust/crates/fold-persisted/src/store/page.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-rust/crates/fold-persisted/src/store/page.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/fold-persisted/src/store/page.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/store/src/read/range.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
-rust/crates/store/src/read/range.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-rust/crates/store/src/read/range.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/store/src/read/range.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/store/src/read/range.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/stamp.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/stamp.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/watch/decision.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/watch/decision.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/watch/key_index.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/watch/positions.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/watch/positions.rs	retained_watch_positions	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-persisted/src/store/watch/scan.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs	retained_watch_effects	verus	retire	r-w9-retire-docs	area retained_watch_effects deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/page.rs	hosted_held_event_page	verus	retire	r-w9-retire-docs	area hosted_held_event_page deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
+rust/crates/fold-persisted/src/store/page.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_held_visible_rows	inferred	retired
+rust/crates/fold-persisted/src/store/page.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+rust/crates/fold-persisted/src/store/page.rs	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/store/src/read/range.rs	hosted_held_event_page	verus	retire	r-w9-retire-docs	area hosted_held_event_page deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
+rust/crates/store/src/read/range.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_held_visible_rows	inferred	retired
+rust/crates/store/src/read/range.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+rust/crates/store/src/read/range.rs	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/store/src/read/range.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/stamp.rs	retained_store_watch	verus	retire	r-w9-retire-docs	area retained_store_watch deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/stamp.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/watch/decision.rs	retained_store_watch	verus	retire	r-w9-retire-docs	area retained_store_watch deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/watch/decision.rs	retained_watch_enumeration	verus	retire	r-w9-retire-docs	area retained_watch_enumeration deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/watch/key_index.rs	retained_watch_keys	verus	retire	r-w9-retire-docs	area retained_watch_keys deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/watch/positions.rs	retained_watch_keys	verus	retire	r-w9-retire-docs	area retained_watch_keys deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/watch/positions.rs	retained_watch_positions	verus	retire	r-w9-retire-docs	area retained_watch_positions deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-persisted/src/store/watch/scan.rs	retained_watch_enumeration	verus	retire	r-w9-retire-docs	area retained_watch_enumeration deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/fold-persisted/src/inventory/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/fold-persisted/src/meta/visibility/winner.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+rust/crates/fold-persisted/src/meta/visibility/winner.rs	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -201,19 +202,19 @@ rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_dispo
 rust/crates/multi/src/member_probe.rs	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
 rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
-rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/session/src/connection/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/ordered-index/src/replay_coverage.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
-rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase custody retirement page (cc39406a02)	design	active
-rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase	inferred	active
-rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	active
+rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase custody retirement page (cc39406a02)	design	retired
+rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase	inferred	retired
+rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	retired
 rust/crates/fold/src/store/store_watch_window.rs	retained_change_history	verus	retire	eg-multi-serve	retained_store_watch keeps the live input	design	retired
-rust/crates/fold-persisted/src/store/store_watch_window.rs	retained_store_watch	verus	move	eg-multi-serve	Bijection Store adapter	design	active
+rust/crates/fold-persisted/src/store/store_watch_window.rs	retained_store_watch	verus	retire	eg-multi-serve	area retained_store_watch deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/limit_bounds.rs	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/owned_range_order.rs	temporal_admission	verus	retire	r-w4-temporal	classic exact range validators retired after the placed cutover	design	retired
 rust/crates/query-scan/src/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
-rust/crates/query/src/settings/retained_position.rs	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
+rust/crates/query/src/settings/retained_position.rs	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
 rust/crates/session/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 rust/crates/reclaim/src/erase.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
@@ -268,20 +269,20 @@ rust/crates/format/src/trie/partition_step.rs	iid_partition	verus	keep	r-w5-comp
 rust/crates/format/src/trie/summary_step.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 rust/crates/tx/src/adapter/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add (ff4048cdaf)	design	active
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	area direct_archive_plan deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	keep	r-w4-temporal	P25 retained source binding after classic replication removal	design	active
-rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/resolve/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/system_time/trace_tests.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment trace (8d181784b4)	design	active
-rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact marker emission (cff9edd80d)	design	active
-rust/crates/tx/src/transact/address_close/presence_fold/admission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact presence fold and corrected count (c116f0ef6b)	design	active
-rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase retirement scan continuation (f0942a1805)	design	active
-rust/crates/tx/src/transact/address_close/settlement/admission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase settlement presentation and observed writer binding (eeddf6443b)	design	active
+rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	retire	r-w4-temporal	input deleted at cfe4648e61; was: RTDB.Erase exact marker emission (cff9edd80d)	design	retired
+rust/crates/tx/src/transact/address_close/presence_fold/admission.rs	erase_kernel	verus	retire	r-w4-temporal	input deleted at cfe4648e61; was: RTDB.Erase exact presence fold and corrected count (c116f0ef6b)	design	retired
+rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	retire	r-w4-temporal	input deleted at cfe4648e61; was: RTDB.Erase retirement scan continuation (f0942a1805)	design	retired
+rust/crates/tx/src/transact/address_close/settlement/admission.rs	erase_kernel	verus	retire	r-w4-temporal	input deleted at cfe4648e61; was: RTDB.Erase settlement presentation and observed writer binding (eeddf6443b)	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	retire	r-w4-temporal	whole-state checkpoint decoder retired at 8075cc1083	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w4-temporal	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
@@ -291,23 +292,23 @@ rust/crates/tx/src/transact/publication.rs	hosted_ordinary_checkpoint_prefix	ver
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_multikey_replay	verus	retire	r-w4-temporal	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_replay_pages	verus	retire	r-w4-temporal	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_replay_prefix	verus	retire	r-w4-temporal	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
-rust/crates/tx/src/transact/publication.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w4-temporal	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w4-temporal	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/tx/src/transact/publication.rs	retained_watch_publication	verus	rewrite	r-w4-temporal	apply_before_observe	design	active
 rust/crates/tx/src/transact/publication.rs	root_store_tombstone	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
-rust/crates/tx/src/transact/store_apply.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/tx/src/transact/store_clock.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/tx/src/transact/store_clock.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/tx/src/transact/store_apply.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/tx/src/transact/store_clock.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/crates/tx/src/transact/store_clock.rs	store_append_judge	verus	retire	r-w9-retire-docs	area store_append_judge deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_ordinary_multikey_replay	verus	retire	r-w4-temporal	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_ordinary_replay_pages	verus	retire	r-w4-temporal	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
-rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w4-temporal	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/tx/src/transact/store_writer/close_cut.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w4-temporal	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+rust/crates/tx/src/transact/store_writer/close_cut.rs	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/value/src/interval_step.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/types/src/journal_evidence.rs	sealed_stage_audit	verus	retire	r-w1-core	W4 cutoff preservation 218352096a; runtime helper detached by 7fc0b05ac9	design	retired
 rust/crates/format/src/term.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/value/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 rust/crates/value/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	retire	r-w9-retire-docs	area store_append_judge deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 verification/alloy/Reclamation.als	-	alloy	port	r-w3-reclaim	RTDB.Reclaim.Collection	design	retired
 verification/future/README.md	-	tla	park	r-w9-retire-docs	verification/future/	design	active
 verification/future/ShardedOrder.cfg	-	tla	park	r-w9-retire-docs	verification/future/	design	active
@@ -339,7 +340,7 @@ verification/lean/DelegatedScan.lean	-	lean	port	r-w4-query	RTDB.Query.Delegated
 verification/lean/ExactRetirementRetry.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.Provider and the three checked case routes at 24e6c7d752	design	retired
 verification/lean/ExactTemporalCut.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal Laws / Refusal / FoldRows (f31c593176)	design	retired
 verification/lean/ExplicitSession.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
-verification/lean/FactClosePolicyJson.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
+verification/lean/FactClosePolicyJson.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
 verification/lean/GenerationRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/GroupPublication.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/History.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal, RTDB.Repr.Temporal.Recency and RTDB.Query.RankCutoff; clean evidence f31c593176 and 3cb81c0274	design	retired
@@ -353,18 +354,18 @@ verification/lean/MemoryAdmission.lean	-	lean	keep	r-w4-query	RTDB.Query	inferre
 verification/lean/MemoryTrie.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/MessagePosition.lean	-	lean	port	r-w1-log-link	RTDB.Log.MessagePosition	design	retired
 verification/lean/Minimality.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Laws / Controls, clean audit be6508aeb5	design	retired
-verification/lean/MixedJournalRoundtrip.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/MixedOriginalReceipt.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
+verification/lean/MixedJournalRoundtrip.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/MixedOriginalReceipt.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
 verification/lean/MonotoneReferenceManifest.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/ObservedClockAndRetry.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Core.Resolve (with W1)	inferred	active
-verification/lean/OrderedEffectComposition.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
+verification/lean/OrderedEffectComposition.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
 verification/lean/OrderedEffectPublication.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/OrderedEffectSupplier.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/OrdinaryStampedEffectComposition.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/OrdinaryStampedHeldComposition.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/OrdinaryStoreBoundSupply.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/OrdinaryStoreSelection.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/OrdinaryStoreStamp.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
+verification/lean/OrdinaryStampedEffectComposition.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/OrdinaryStampedHeldComposition.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/OrdinaryStoreBoundSupply.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/OrdinaryStoreSelection.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/OrdinaryStoreStamp.lean.in	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
 verification/lean/OuterJoin.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/PackPublicationObservation.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	inferred	retired
 verification/lean/PartitionedTopK.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
@@ -406,17 +407,17 @@ verification/lean/TypeJoin.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	activ
 verification/lean/branch_index_store_put.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/branch_index_store_put_delete.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/branch_index_table_generation.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/fact_close_policy_json.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/mixed_journal_roundtrip.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/mixed_original_receipt.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/ordered_effect_composition.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
+verification/lean/fact_close_policy_json.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/mixed_journal_roundtrip.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/mixed_original_receipt.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/ordered_effect_composition.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
 verification/lean/ordered_effect_publication.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/ordered_effect_supplier.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/ordinary_stamped_effect_composition.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/ordinary_stamped_held_composition.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/ordinary_store_bound_supply.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/ordinary_store_selection.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/ordinary_store_stamp.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
+verification/lean/ordinary_stamped_effect_composition.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/ordinary_stamped_held_composition.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/ordinary_store_bound_supply.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/ordinary_store_selection.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
+verification/lean/ordinary_store_stamp.py	-	lean	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter / RTDB.Core.Resolve	design	retired
 verification/lean/test_branch_index_basis.py	-	python	move	r-w9-retire-docs	Bijection Store adapter Basis projection regression	design	active
 verification/maude/Resolution.maude	-	maude	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/mcrl2/CheckpointDiscovery.mcrl2	-	mcrl2	retire	r-w9-retire-docs	L15	design	active
@@ -1228,10 +1229,10 @@ verification/verus/compaction_step/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Rep
 verification/verus/compaction_step/laws.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 verification/verus/compaction_step/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 verification/verus/compaction_step/proof.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
-verification/verus/direct_archive_plan/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/direct_archive_plan/area.json	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/direct_archive_plan/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/direct_archive_plan/proof.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/direct_archive_plan/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/direct_archive_plan/area.json	direct_archive_plan	verus	retire	r-w9-retire-docs	area direct_archive_plan deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/direct_archive_plan/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/direct_archive_plan/proof.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	area direct_archive_plan deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/envelope/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 verification/verus/envelope/area.json	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 verification/verus/envelope/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
@@ -1305,19 +1306,19 @@ verification/verus/hosted_checkpoint_replay/area.json	-	verus	merge	r-w2-fold	fo
 verification/verus/hosted_checkpoint_replay/area.json	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/proof.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
-verification/verus/hosted_held_event_page/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
-verification/verus/hosted_held_event_page/area.json	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
-verification/verus/hosted_held_event_page/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
-verification/verus/hosted_held_event_page/laws.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_event_page/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
+verification/verus/hosted_held_event_page/area.json	hosted_held_event_page	verus	retire	r-w9-retire-docs	area hosted_held_event_page deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
+verification/verus/hosted_held_event_page/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
+verification/verus/hosted_held_event_page/laws.rs	hosted_held_event_page	verus	retire	r-w9-retire-docs	area hosted_held_event_page deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
 verification/verus/hosted_held_event_page/laws.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
-verification/verus/hosted_held_event_page/laws.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_held_visible_rows	inferred	retired
 verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_replay_pages	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
-verification/verus/hosted_held_event_page/laws.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-verification/verus/hosted_held_event_page/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
-verification/verus/hosted_held_event_page/proof.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+verification/verus/hosted_held_event_page/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
+verification/verus/hosted_held_event_page/proof.rs	hosted_held_event_page	verus	retire	r-w9-retire-docs	area hosted_held_event_page deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
 verification/verus/hosted_held_index_apply/area.json	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 verification/verus/hosted_held_index_apply/area.json	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 verification/verus/hosted_held_index_apply/laws.rs	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
@@ -1337,7 +1338,7 @@ verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_checkpoint_p
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_pages	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
-verification/verus/hosted_held_visible_rows/laws.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 verification/verus/hosted_held_visible_rows/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 verification/verus/hosted_held_visible_rows/proof.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 verification/verus/hosted_ordinary_checkpoint_prefix/area.json	-	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
@@ -1386,18 +1387,18 @@ verification/verus/hosted_replay_driver/area.json	-	verus	merge	r-w2-fold	fold	d
 verification/verus/hosted_replay_driver/area.json	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_replay_driver/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_replay_driver/proof.rs	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	retired
-verification/verus/hosted_same_incarnation_writer_replacement/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-verification/verus/hosted_same_incarnation_writer_replacement/area.json	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+verification/verus/hosted_same_incarnation_writer_replacement/area.json	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	hosted_ordinary_replay_pages	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
-verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-verification/verus/hosted_same_incarnation_writer_replacement/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-verification/verus/hosted_same_incarnation_writer_replacement/proof.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-verification/verus/hosted_store_read_clock/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/hosted_store_read_clock/area.json	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/hosted_store_read_clock/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/hosted_store_read_clock/proof.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+verification/verus/hosted_same_incarnation_writer_replacement/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+verification/verus/hosted_same_incarnation_writer_replacement/proof.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
+verification/verus/hosted_store_read_clock/area.json	-	verus	retire	r-w9-retire-docs	input deleted at f8392ecb2a; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/hosted_store_read_clock/area.json	hosted_store_read_clock	verus	retire	r-w9-retire-docs	area hosted_store_read_clock deleted at f8392ecb2a; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/hosted_store_read_clock/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at f8392ecb2a; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/hosted_store_read_clock/proof.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	area hosted_store_read_clock deleted at f8392ecb2a; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/hosted_transaction_evidence/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_transaction_evidence/area.json	hosted_transaction_evidence	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_transaction_evidence/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -1486,28 +1487,28 @@ verification/verus/ordered_replay/area.json	-	verus	keep	eg-multi-serve	RTDB.Rec
 verification/verus/ordered_replay/area.json	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/ordered_replay/proof.rs	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/ordered_replay/proof.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/owned_change_group/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_change_group/area.json	owned_change_group	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_change_group/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_change_group/laws.rs	owned_change_group	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_change_group/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_change_group/proof.rs	owned_change_group	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_flight_decision/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_flight_decision/area.json	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_flight_decision/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/owned_flight_decision/proof.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/owned_change_group/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_change_group/area.json	owned_change_group	verus	retire	r-w9-retire-docs	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_change_group/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_change_group/laws.rs	owned_change_group	verus	retire	r-w9-retire-docs	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_change_group/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_change_group/proof.rs	owned_change_group	verus	retire	r-w9-retire-docs	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_flight_decision/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_flight_decision/area.json	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_flight_decision/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/owned_flight_decision/proof.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/page_summary/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 verification/verus/page_summary/area.json	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 verification/verus/page_summary/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 verification/verus/page_summary/laws.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 verification/verus/page_summary/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 verification/verus/page_summary/proof.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
-verification/verus/prepared_landing_basis/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/prepared_landing_basis/area.json	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/prepared_landing_basis/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/prepared_landing_basis/laws.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/prepared_landing_basis/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/prepared_landing_basis/proof.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/prepared_landing_basis/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/prepared_landing_basis/area.json	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/prepared_landing_basis/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/prepared_landing_basis/laws.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/prepared_landing_basis/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
+verification/verus/prepared_landing_basis/proof.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/protobuf_wire_port/area.json	-	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
 verification/verus/protobuf_wire_port/area.json	protobuf_wire_port	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
 verification/verus/protobuf_wire_port/proof.rs	-	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
@@ -1634,52 +1635,52 @@ verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold
 verification/verus/retained_change_history/kernel_laws.rs	retained_change_history	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
 verification/verus/retained_change_history/proof.rs	-	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
 verification/verus/retained_change_history/proof.rs	retained_change_history	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
-verification/verus/retained_control_position/area.json	-	verus	move	r-w9-retire-docs	hosted platform	design	active
-verification/verus/retained_control_position/area.json	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
-verification/verus/retained_control_position/laws.rs	-	verus	move	r-w9-retire-docs	hosted platform	design	active
-verification/verus/retained_control_position/laws.rs	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
-verification/verus/retained_control_position/proof.rs	-	verus	move	r-w9-retire-docs	hosted platform	design	active
-verification/verus/retained_control_position/proof.rs	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
+verification/verus/retained_control_position/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: hosted platform	design	retired
+verification/verus/retained_control_position/area.json	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
+verification/verus/retained_control_position/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: hosted platform	design	retired
+verification/verus/retained_control_position/laws.rs	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
+verification/verus/retained_control_position/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: hosted platform	design	retired
+verification/verus/retained_control_position/proof.rs	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
 verification/verus/retained_store_delivery/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 verification/verus/retained_store_delivery/area.json	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 verification/verus/retained_store_delivery/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 verification/verus/retained_store_delivery/proof.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_store_watch/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_store_watch/area.json	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_store_watch/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_store_watch/proof.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+verification/verus/retained_store_watch/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_store_watch/area.json	retained_store_watch	verus	retire	r-w9-retire-docs	area retained_store_watch deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_store_watch/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_store_watch/proof.rs	retained_store_watch	verus	retire	r-w9-retire-docs	area retained_store_watch deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 verification/verus/retained_watch_ack/area.json	-	verus	merge	r-w2-fold	fold	design	active
 verification/verus/retained_watch_ack/area.json	retained_watch_ack	verus	merge	r-w2-fold	fold	design	active
 verification/verus/retained_watch_ack/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
 verification/verus/retained_watch_ack/proof.rs	retained_watch_ack	verus	merge	r-w2-fold	fold	design	active
-verification/verus/retained_watch_effects/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_effects/area.json	retained_watch_effects	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_effects/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_effects/proof.rs	retained_watch_effects	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_enumeration/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_enumeration/area.json	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_enumeration/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_enumeration/proof.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+verification/verus/retained_watch_effects/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_effects/area.json	retained_watch_effects	verus	retire	r-w9-retire-docs	area retained_watch_effects deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_effects/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_effects/proof.rs	retained_watch_effects	verus	retire	r-w9-retire-docs	area retained_watch_effects deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_enumeration/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_enumeration/area.json	retained_watch_enumeration	verus	retire	r-w9-retire-docs	area retained_watch_enumeration deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_enumeration/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_enumeration/proof.rs	retained_watch_enumeration	verus	retire	r-w9-retire-docs	area retained_watch_enumeration deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 verification/verus/retained_watch_journal/area.json	-	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 verification/verus/retained_watch_journal/area.json	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 verification/verus/retained_watch_journal/proof.rs	-	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 verification/verus/retained_watch_journal/proof.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
-verification/verus/retained_watch_keys/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_keys/area.json	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_keys/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_keys/proof.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_positions/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_positions/area.json	retained_watch_positions	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_positions/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retained_watch_positions/proof.rs	retained_watch_positions	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+verification/verus/retained_watch_keys/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_keys/area.json	retained_watch_keys	verus	retire	r-w9-retire-docs	area retained_watch_keys deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_keys/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_keys/proof.rs	retained_watch_keys	verus	retire	r-w9-retire-docs	area retained_watch_keys deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_positions/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_positions/area.json	retained_watch_positions	verus	retire	r-w9-retire-docs	area retained_watch_positions deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_positions/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retained_watch_positions/proof.rs	retained_watch_positions	verus	retire	r-w9-retire-docs	area retained_watch_positions deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 verification/verus/retained_watch_publication/area.json	-	verus	rewrite	r-w4-temporal	apply_before_observe	design	active
 verification/verus/retained_watch_publication/area.json	retained_watch_publication	verus	rewrite	r-w4-temporal	apply_before_observe	design	active
 verification/verus/retained_watch_publication/proof.rs	-	verus	rewrite	r-w4-temporal	apply_before_observe	design	active
 verification/verus/retained_watch_publication/proof.rs	retained_watch_publication	verus	rewrite	r-w4-temporal	apply_before_observe	design	active
-verification/verus/retired_store_range/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retired_store_range/area.json	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retired_store_range/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/retired_store_range/proof.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+verification/verus/retired_store_range/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retired_store_range/area.json	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retired_store_range/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/retired_store_range/proof.rs	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 verification/verus/root_store_tombstone/area.json	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/root_store_tombstone/area.json	root_store_tombstone	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/root_store_tombstone/proof.rs	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
@@ -1725,16 +1726,16 @@ verification/verus/sql_resolution_candidate/area.json	-	verus	keep	r-w4-temporal
 verification/verus/sql_resolution_candidate/area.json	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 verification/verus/sql_resolution_candidate/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 verification/verus/sql_resolution_candidate/proof.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
-verification/verus/store_append_application/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_application/area.json	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_application/laws.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_application/laws.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_application/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_application/proof.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_judge/area.json	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_judge/area.json	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_judge/proof.rs	-	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/verus/store_append_judge/proof.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+verification/verus/store_append_application/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_application/area.json	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_application/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_application/laws.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_application/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_application/proof.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_judge/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_judge/area.json	store_append_judge	verus	retire	r-w9-retire-docs	area store_append_judge deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_judge/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: Bijection Store adapter	design	retired
+verification/verus/store_append_judge/proof.rs	store_append_judge	verus	retire	r-w9-retire-docs	area store_append_judge deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 verification/verus/system_time/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/area.json	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
