@@ -932,8 +932,8 @@ mod tests {
     ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<dyn ObjectStore>) {
         let lineage = rtdb_budget::kernel::LineageId(*issuer.as_bytes());
         let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(units.keys()), lineage));
-        let uploads: Arc<dyn rtdb_unit_store::upload_tags::UploadTag> =
-            rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer);
+        let uploads: Arc<dyn rtdb_unit_store::collection::UploadTag> =
+            rtdb_unit_store::collection::EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
     }

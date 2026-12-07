@@ -549,7 +549,8 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let (cell, parent, _child) = erased_in_a_family().await;
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
-    let uploads = rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let uploads = rtdb_unit_store::collection::EraseUploads::new(Arc::clone(&raw), DATABASE, position);
     let (_keys, sealing) = cell.storage.units().publication(uploads.clone());
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
@@ -561,12 +562,12 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     }
     assert!(raw.read_object(&key, ObjectRead::Whole).await.is_ok(), "a swap still in flight may yet name the upload");
 
-    uploads.name_all().await.unwrap();
+    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     for step in 4..7 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "once named, an upload no root reaches through its successor goes");
+    assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "once its erase job finishes, an unreached upload goes");
 }
 
 #[tokio::test]
@@ -605,7 +606,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
     let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())));
     let sealing = cell.storage.units().sealing(Arc::clone(&keys),
-        rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(&cell.store), DATABASE) as Arc<dyn rtdb_unit_store::upload_tags::UploadTag>);
+        rtdb_unit_store::collection::EraseUploads::new(Arc::clone(&cell.store), DATABASE, position) as Arc<dyn rtdb_unit_store::collection::UploadTag>);
     crate::progress::EraseProgressRecords::new(sealing.as_ref(), "test")
         .write(DATABASE, position, &crate::progress::EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
     keys.publish().await.unwrap();
@@ -1835,7 +1836,7 @@ async fn an_unsealed_fork_waits_for_predicate_resolution_before_disposal() {
 async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, PoolId, RetireUnborn, Scope};
     use rtdb_store::directory::{Db, log_ended::LogEnded};
-    use rtdb_unit_store::{passthrough::Passthrough, upload_tags};
+    use rtdb_unit_store::collection::{Claimant, CollectionRecords};
 
     use crate::passes::collection::DisposalProgress;
 
@@ -1851,26 +1852,27 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
         decision: [2; 32],
     };
     let store = cell.storage.store().as_ref();
-    let object = Passthrough::collection("fork-staging-regression/object").unwrap();
-    upload_tags::tag(store, CHILD, 0, object.key()).await.unwrap();
+    let collection = CollectionRecords::new(store);
+    let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/fork-staging-regression", CHILD.simple())).unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
 
     let collector = Collector::over(&cell.storage);
     let reclamation = Reclamation::over(&cell.storage);
     collector.dispose(LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(upload_tags::of(store, CHILD).await.unwrap().contains_key(object.key()));
+    assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
-    object.write(store, bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
+    store.put(&object, bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(store.head_fresh(object.key()).await.is_ok());
-    assert!(upload_tags::of(store, CHILD).await.unwrap().contains_key(object.key()));
+    assert!(store.head_fresh(&object).await.is_ok());
+    assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
     drop(writer);
     staged.close_expired(attempt, 51).await.unwrap();
     staged.drain(attempt, store).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
-    assert!(upload_tags::of(store, CHILD).await.unwrap().is_empty());
-    assert!(matches!(store.head_fresh(object.key()).await, Err(rtdb_blob::error::Error::MissingObject(_))));
+    assert!(collection.claims(CHILD).await.unwrap().is_empty());
+    assert!(matches!(store.head_fresh(&object).await, Err(rtdb_blob::error::Error::MissingObject(_))));
 }
 
 #[tokio::test]
@@ -1950,9 +1952,7 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
         }),
         "disposal authorization is recorded before predicate resolution and retirement"
     );
-    assert!(!rtdb_unit_store::retirements::pending(cell.store.as_ref(), CHILD).await.unwrap().iter()
-        .any(|(_, record)| record.at == rtdb_unit_store::retirements::DISPOSED_AT));
-    assert!(!rtdb_unit_store::disposal::released(cell.store.as_ref(), CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
+    assert!(!rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).has_final_retirement(CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
 }
 
 #[tokio::test]
@@ -2211,7 +2211,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
     let patch = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
-    let uploads = rtdb_unit_store::upload_tags::EraseUploads::new(cell.store.clone(), DATABASE);
+    let uploads = rtdb_unit_store::collection::EraseUploads::new(cell.store.clone(), DATABASE, position);
     let (keys, sealing) = cell.storage.units().publication(uploads);
     let replacement = rtdb_format::log::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
@@ -2780,7 +2780,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     cell.at(2_000);
     parent.transact(erase(20, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    rtdb_unit_store::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &pinned).await;

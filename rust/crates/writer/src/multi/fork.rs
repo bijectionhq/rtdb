@@ -114,7 +114,7 @@ impl Forks<'_> {
         let mut catalog = empty.with_fold(head.catalog.fold().clone()).step(through, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::fault("rtdb/fork-catalog", format!("The fork catalog could not start at its cut: {error:?}")))?;
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
-        let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
         let memory = &self.database.catalogs.memory;
         let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
@@ -176,7 +176,7 @@ impl Forks<'_> {
         ).await?;
         census.start_moments(fork.birth_time);
         let head = head.with_census(census);
-        let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
         let (keys, output) = self.database.options.units.publication(tag);
         let (root, _) = write_root(&head.image()?, &head.catalog, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
@@ -252,7 +252,7 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if rtdb_unit_store::disposal::disposed(self.database.store.as_ref(), child.uuid()).await? {
+            if rtdb_unit_store::collection::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
@@ -278,15 +278,17 @@ impl Forks<'_> {
         let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
-            if rtdb_unit_store::disposal::disposed(store, child).await? || rtdb_unit_store::root_registry::has_registered_root(store, child).await? {
+            let records = rtdb_unit_store::collection::CollectionRecords::new(store);
+            if records.is_disposed(child).await? || records.has_registered_root(child).await? {
                 self.database.writes().append_control(writer_epoch, Record::ForkReleased { child }).await?;
                 released.push(child);
             }
         }
         if !released.is_empty() {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
+            let records = rtdb_unit_store::collection::CollectionRecords::new(self.database.store.as_ref());
             for child in released {
-                rtdb_unit_store::disposal::forget_left_child(self.database.store.as_ref(), self.database.options.database, child).await?;
+                records.forget_left_child(self.database.options.database, child).await?;
             }
             self.database.flush_read().collect_or_warn().await;
         }
@@ -483,7 +485,7 @@ impl Forks<'_> {
         // A disposal that already passed its last reachability check has written the tombstone.
         let store = self.database.store.as_ref();
         let parent = self.database.options.database;
-        if rtdb_unit_store::disposal::disposed(store, parent).await?
+        if rtdb_unit_store::collection::CollectionRecords::new(store).is_disposed(parent).await?
             || !rtdb_unit_store::crypt::lineage_secrets::has_birth(store, parent).await?
         {
             rtdb_unit_store::crypt::lineage::close_edge(store, parent, child).await?;

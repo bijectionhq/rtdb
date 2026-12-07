@@ -29,14 +29,15 @@ pub(super) async fn retire_root_objects(
     head: &Versioned<Head>, evidence: &mut CollectionEvidence<'_>,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
-    let Some(registry) = read_registry(store.as_ref(), db).await? else { return Ok(0) };
+    let records = CollectionRecords::new(store.as_ref());
+    let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
     let root_published: BTreeSet<(u64, [u8; 32])> = registry.root_published().collect();
     let objects = placed_roots::root_objects(store.as_ref(), db).await?;
     let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
         ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
         _ => None,
     }) else { return Ok(0) };
-    if rtdb_unit_store::disposal::disposed(store.as_ref(), db).await? {
+    if records.is_disposed(db).await? {
         return Ok(0);
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;
@@ -48,7 +49,7 @@ pub(super) async fn retire_root_objects(
         Some(newest.root_publish.reader_lease_floor),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
-    let tagged: BTreeSet<ObjectKey> = rtdb_unit_store::upload_tags::of(store.as_ref(), db).await?.into_keys().collect();
+    let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
     let retired = placed_roots::retired(
         &objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor, restorable.position,
     );
@@ -81,13 +82,14 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 /// roots its open edges and reverse birth-root references pin.
 async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
     let mut protected = BTreeSet::new();
+    let records = CollectionRecords::new(store);
     let lineage = rtdb_unit_store::crypt::lineage::lineage(store, db).await?;
-    if let Some(registry) = read_registry(store, db).await? {
+    if let Some(registry) = records.read_root_register(db).await? {
         protected.extend(registry.walked().copied());
     }
     protected.extend(lineage.edges.values().flat_map(|edge| edge.pinned().copied()));
     for (child, reference) in lineage::birth_root_references(store, db).await? {
-        let replaced = read_registry(store, child).await?
+        let replaced = records.read_root_register(child).await?
             .is_some_and(|registry| registry.root_published().next().is_some());
         if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {
             lineage::release_birth_root(store, db, child).await?;

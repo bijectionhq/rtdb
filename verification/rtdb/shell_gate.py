@@ -852,11 +852,10 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_named_or_pinned_child_keeps_its_tombstone(self):
-        law = "a child tombstone stays while the parent names or pins the child"
-        children = " || lineage::has_child(store, parent, child).await?"
+    def test_a_named_child_keeps_its_tombstone(self):
+        law = "a child tombstone stays while the parent names the child"
+        children = " || lineage::has_child(self.store, parent, child).await?"
         self.check_rejected_replacements("disposal-tombstone", law, children, ("",))
-        self.check_rejected_replacements("disposal-tombstone", law, "if pinned { return Ok(()); }", ("",))
 
     def test_disposal_preserves_the_child_manifest_and_retries_the_tombstone(self):
         for law, original, replacement in (
@@ -866,18 +865,12 @@ class ShellTests(unittest.TestCase):
              "deleted += Box::pin(self.collect_after_head(parent, true, None, None)).await?.deleted;", ""),
             ("the child retains the tombstone's parent through unlink and collection",
              "return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));", ""),
-            ("a child tombstone stays while the parent names or pins the child",
-             " || lineage::exists(store, child).await?", ""),
+            ("a child tombstone stays while the parent names the child",
+             " || lineage::exists(self.store, child).await?", ""),
             ("the reverse reference excludes a child whose birth has been forgotten",
              "if super::lineage_secrets::has_birth(store, child).await? {", "if true {"),
-            ("pin release intents survive deregistration and replay before deletion",
-             'Passthrough::collection(&format!("{prefix}/{}", pin.child.simple()))?.write(store, Bytes::new()).await?;',
-             ""),
-            ("pin release intents survive deregistration and replay before deletion",
-             "forget_left_child(store, db_id, child).await?;\n            delete_missing_ok(store, &intent.key).await?;",
-             "delete_missing_ok(store, &intent.key).await?;\n            forget_left_child(store, db_id, child).await?;"),
             ("only the observed immutable tombstone version is deleted",
-             "versioned::delete_missing_ok(store, &self.key).await", "Ok(())"),
+             "delete_missing_ok(self.store, &tombstone.key).await", "Ok(())"),
             ("a still marked disposal leaves its timer armed",
              "if storage.disposed(ended.db()).await? {", "if false {"),
         ):
@@ -955,10 +948,10 @@ class ShellTests(unittest.TestCase):
         reach = "family.reader(db, key, Readers::Any).await?.is_some()"
         root = "self.is_current_root_object(family, db, key).await?"
         orphan = (
-            "for (key, tags) in ended {\n"
+            "for (key, claims) in ended {\n"
             "            family.refresh(db).await?;\n"
             f"            if {reach} || {root} {{\n"
-            "                rtdb_unit_store::upload_tags::untag(store, tags).await?;\n"
+            "                collection.release_claims(claims).await?;\n"
             "                continue;\n"
             "            }"
         )
@@ -1006,7 +999,7 @@ class ShellTests(unittest.TestCase):
             ("the evidence is live only under known coverage from the newest root's exact anchor",
              "Coverage::Unknown => RemovalDecision::Unknown,", "Coverage::Unknown => RemovalDecision::Disposed,"),
             ("retirement checks the evidence before deleting",
-             "                if !evidence.permits_removal(&key).await? {\n                    left = true;\n                    continue;\n                }\n", ""),
+             "            if !evidence.permits_removal(&key).await? {\n                left = true;\n                continue;\n            }\n", ""),
             ("orphan collection checks the evidence before puncturing and deleting",
              "            if !evidence.permits_removal(key).await? { continue; }\n            let punctured = self.puncture_then_delete(family, db, key,",
              "            let punctured = self.puncture_then_delete(family, db, key,"),
@@ -1376,10 +1369,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
     def test_absence_cannot_ignore_existing_roots_or_a_loss_release(self):
-        guard = "rooted || released(store, db_id).await?"
+        guard = "rooted || records.has_final_retirement(db_id).await?"
         self.check_rejected_replacements(
             "disposal-tombstone", "absence checks the tombstone root listing and loss release",
-            guard, ("rooted", "released(store, db_id).await?"),
+            guard, ("rooted", "records.has_final_retirement(db_id).await?"),
         )
 
     def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):
@@ -1636,10 +1629,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
-        resume = "self.finish_disposal(db_id).await?;\n        }\n        self.collect_after_head(db_id, true, None, None).await"
+        resume = "collection.delete_root_register(db_id).await?;\n        }\n        self.collect_after_head(db_id, true, None, None).await"
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
-            resume, (resume.replace("self.finish_disposal(db_id).await?;", ""),),
+            resume, (resume.replace("collection.delete_root_register(db_id).await?;", ""),),
         )
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
@@ -1659,11 +1652,9 @@ class ShellTests(unittest.TestCase):
             ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
              "}"),
-            ("the retirement snapshot itself fences collection before the release marker",
-             "&& !released(store, db).await?", "&& false"),
-            ("the retirement snapshot itself fences collection before the release marker",
+            ("the retirement snapshot settles ordinary records before final retirement",
              "self.settle_records(&mut family, &mut evidence, db, records, keep_upload_tags).await?",
-             "self.settle_records(&mut family, &mut evidence, db, retirements::pending(store, db).await?, keep_upload_tags).await?"),
+             "self.settle_records(&mut family, &mut evidence, db, collection.retirements(db).await?, keep_upload_tags).await?"),
             ("a checked drop releases only the predecessor that names it",
              "lost.successor() != dropped.db() || ", ""),
         ):
@@ -2824,7 +2815,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
-        finish = "self.finish_disposal(db_id).await?;"
+        finish = "collection.delete_root_register(db_id).await?;"
         law = "fork staging writers precede any disposal pass deletion"
         remaining = "return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));"
         self.check_rejected_replacements(

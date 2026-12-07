@@ -182,7 +182,7 @@
       ],
       "require": {
         "collection keeps every retired page still reached by another root": "if family\\.reader\\(db, &key, Readers::OtherThan\\(db\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*left = true;\\s*continue;\\s*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{\\s*left = true;\\s*continue;\\s*\\}\\s*delete_missing_ok\\(store, &key\\)\\.await\\?;",
-        "collection keeps every swept page still reached by a current root": "(?s)for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;\\s*if family\\.reader\\(db_id, &key, Readers::Any\\)\\.await\\?\\.is_some\\(\\) \\{\\s*kept = true;\\s*reached\\.push\\(key\\);\\s*continue;\\s*\\}\\s*if !rtdb_unit_store::disposal::disposed\\(store, db_id\\)\\.await\\? \\{[^}]*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{ continue; \\}\\s*let punctured = self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;"
+        "collection keeps every swept page still reached by a current root": "(?s)for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;\\s*if family\\.reader\\(db_id, &key, Readers::Any\\)\\.await\\?\\.is_some\\(\\) \\{\\s*kept = true;\\s*reached\\.push\\(key\\);\\s*continue;\\s*\\}\\s*if !collection\\.is_disposed\\(db_id\\)\\.await\\? \\{[^}]*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{ continue; \\}\\s*let punctured = self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -199,7 +199,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a cold fork establishes reachability before checking the disposal fence": "(?s)async fn fork_over\\((?:(?!\\n    \\}).)*?lineage::open_edge\\([^\\n]*\\)\\.await\\?;\\s*rtdb_unit_store::crypt::lineage::root_edge\\([^\\n]*\\)\\.await\\?;(?:\\s*//[^\\n]*\\n)*\\s*let store = self\\.database\\.store\\.as_ref\\(\\);\\s*let parent = self\\.database\\.options\\.database;\\s*if rtdb_unit_store::disposal::disposed\\(store, parent\\)\\.await\\?\\s*\\|\\| !rtdb_unit_store::crypt::lineage_secrets::has_birth\\(store, parent\\)\\.await\\?\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(store, parent, child\\)\\.await\\?;\\s*return Err\\(Anomaly::gone\\(\"The fork parent has been disposed\"\\)\\);\\s*\\}\\s*let state = rtdb_tx::replay::Committed::from_cold"
+        "a cold fork establishes reachability before checking the disposal fence": "(?s)async fn fork_over\\((?:(?!\\n    \\}).)*?lineage::open_edge\\([^\\n]*\\)\\.await\\?;\\s*rtdb_unit_store::crypt::lineage::root_edge\\([^\\n]*\\)\\.await\\?;(?:\\s*//[^\\n]*\\n)*\\s*let store = self\\.database\\.store\\.as_ref\\(\\);\\s*let parent = self\\.database\\.options\\.database;\\s*if rtdb_unit_store::collection::CollectionRecords::new\\(store\\)\\.is_disposed\\(parent\\)\\.await\\?\\s*\\|\\| !rtdb_unit_store::crypt::lineage_secrets::has_birth\\(store, parent\\)\\.await\\?\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(store, parent, child\\)\\.await\\?;\\s*return Err\\(Anomaly::gone\\(\"The fork parent has been disposed\"\\)\\);\\s*\\}\\s*let state = rtdb_tx::replay::Committed::from_cold"
       }
     },
     {

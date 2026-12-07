@@ -32,7 +32,7 @@ fn selectors(domain: &str, issuer: Uuid) -> String {
 /// key, named by the key's digest so that no name holds the key, and holding the selector's digest.
 fn selector_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", selectors(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", selectors(domain, issuer), rtdb_unit_store::collection::hex(&Sha256::digest(key))))?)
 }
 
 /// The selector digest [`claim_selector`] recorded for `key`, or `None` while unclaimed.
@@ -61,7 +61,7 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
 /// Where `issuer` records what the erase request under `key` resolved to, beside its selector claim.
 pub(crate) fn selection_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", selections(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", selections(domain, issuer), rtdb_unit_store::collection::hex(&Sha256::digest(key))))?)
 }
 
 fn selections(domain: &str, issuer: Uuid) -> String {
@@ -92,7 +92,7 @@ fn attempts(domain: &str, issuer: Uuid) -> String {
 
 fn attempt_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", attempts(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", attempts(domain, issuer), rtdb_unit_store::collection::hex(&Sha256::digest(key))))?)
 }
 
 /// Records, through `sealing` and before the erase request under `key` transacts, the head position `from` it commits
@@ -121,7 +121,7 @@ fn frames(domain: &str, issuer: Uuid) -> String {
 /// Where `issuer` records the frame digest of the cut the erase request under `key` answered, beside its selection.
 fn frame_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", frames(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", frames(domain, issuer), rtdb_unit_store::collection::hex(&Sha256::digest(key))))?)
 }
 
 /// Records `frame`, the digest of the frame at the cut the erase request under `key` answered (empty at position zero),
@@ -148,7 +148,7 @@ fn seals(domain: &str, issuer: Uuid) -> String {
 
 fn seal_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", seals(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", seals(domain, issuer), rtdb_unit_store::collection::hex(&Sha256::digest(key))))?)
 }
 
 /// Records `seal`, the writer's exact seal of the batch ending at the cut the erase request under `key` answered, with
@@ -175,7 +175,7 @@ fn settled_prefix(domain: &str, issuer: Uuid) -> String {
 
 fn settled_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", settled_prefix(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", settled_prefix(domain, issuer), rtdb_unit_store::collection::hex(&Sha256::digest(key))))?)
 }
 
 /// Records the settled adapter erase reply for `key`, create-only: a racing attempt's record stands.

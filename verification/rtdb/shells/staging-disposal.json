@@ -23,7 +23,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.storage\\.fork_staging\\(rtdb_store::directory::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*self\\.finish_disposal\\(db_id\\)\\.await\\?;"
+        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.storage\\.fork_staging\\(rtdb_store::directory::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;"
       }
     },
     {

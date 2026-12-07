@@ -13,20 +13,14 @@ use crate::ObjectStore;
 /// The roots whose objects are revisions of a replaceable value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Register {
-    /// `roots/`: the root registry.
-    Roots,
     /// `lineage/`: fork-family manifests.
     Lineage,
-    /// `unrooted/`: unrooted-publication manifests.
-    Unrooted,
 }
 
 impl Register {
     pub fn root(self) -> &'static str {
         match self {
-            Self::Roots => "roots",
             Self::Lineage => "lineage",
-            Self::Unrooted => "unrooted",
         }
     }
 }
@@ -38,11 +32,6 @@ pub struct Passthrough {
 }
 
 impl Passthrough {
-    /// `disposed/<database>/<version>`: one publication of a disposal tombstone.
-    pub fn tombstone(database: Uuid, version: Uuid) -> Result<Self> {
-        Self::publication(format!("disposed/{}/{}", database.simple(), version.simple()))
-    }
-
     /// `db/<database>/roots/<name>`: a root object.
     pub fn root_object(database: Uuid, name: &str) -> Result<Self> {
         Self::publication(format!("db/{database}/roots/{}", segment(name)?))
@@ -59,12 +48,7 @@ impl Passthrough {
         Self::publication(format!("family/{}", database.simple()))
     }
 
-    /// `tags/<name>`: an upload tag.
-    pub fn upload_tag(name: &str) -> Result<Self> {
-        Self::publication(format!("tags/{}", segment(name)?))
-    }
-
-    /// `collection/<name>`: a collection record of names and positions.
+    /// `collection/<name>`: a collection record in the unified plaintext collection family.
     pub fn collection(name: &str) -> Result<Self> {
         Self::publication(format!("collection/{}", segment(name)?))
     }
@@ -106,14 +90,10 @@ mod tests {
     fn each_passthrough_names_its_plaintext_family() {
         let database = Uuid::from_u128(7);
         let cases = [
-            (Passthrough::tombstone(database, Uuid::from_u128(8)).unwrap(), KeyFamily::DisposalTombstone),
             (Passthrough::root_object(database, "00000000000000000001").unwrap(), KeyFamily::RootOfPositions),
-            (Passthrough::register_revision(Register::Roots, "a/0000000000000001").unwrap(), KeyFamily::RegistryOfNames),
             (Passthrough::register_revision(Register::Lineage, "a/0000000000000001").unwrap(), KeyFamily::ManifestOfIds),
-            (Passthrough::register_revision(Register::Unrooted, "a/0000000000000001").unwrap(), KeyFamily::ManifestOfIds),
             (Passthrough::birth_record(database).unwrap(), KeyFamily::ManifestOfIds),
-            (Passthrough::upload_tag("a/b").unwrap(), KeyFamily::UploadTag),
-            (Passthrough::collection("custody-due/a").unwrap(), KeyFamily::CollectionOfNames),
+            (Passthrough::collection("retired/a").unwrap(), KeyFamily::CollectionOfNames),
             (Passthrough::wrapped_token_key("a/b").unwrap(), KeyFamily::WrappedTokenKey),
         ];
         for (write, family) in cases {
@@ -121,7 +101,7 @@ mod tests {
             assert!(!family.sealed());
         }
         assert!(Passthrough::collection("").is_err());
-        assert!(Passthrough::upload_tag("/a").is_err());
+        assert!(Passthrough::collection("/a").is_err());
     }
 
     #[tokio::test]

@@ -1261,8 +1261,7 @@ rust/crates/fold-persisted/src/inventory/trie_catalog/membership.rs	r-w5-compact
 rust/crates/fold-persisted/src/inventory/trie_catalog/naming/reset_epochs.rs	r-w5-compaction
 rust/crates/fold-persisted/src/inventory/tiered_publication.rs	r-w5-compaction
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	r-w4-query
-rust/crates/unit-store/src/root_registry.rs	r-w3-storage
-rust/crates/unit-store/src/disposal.rs	r-w3-storage
+rust/crates/unit-store/src/collection.rs	r-w3-storage
 rust/crates/value/**	r-w1-core
 rust/crates/blob/**	pass-L
 rust/crates/cell/**	pass-C

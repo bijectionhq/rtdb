@@ -23,7 +23,7 @@ use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_unit_store::upload_tags::UploadTag;
+use rtdb_unit_store::collection::{CollectionRecords, Retirement, UploadTag, WriterUploadTag};
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
@@ -34,8 +34,6 @@ use {
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use super::{AppendAuthority, MultiDatabase};
-use rtdb_unit_store::root_registry::RegisteredPin;
-use rtdb_unit_store::retirements::{self, Retirement};
 use rtdb_fold_persisted::placed_roots::RootRef;
 use rtdb_log::segment_log::next;
 
@@ -212,7 +210,7 @@ impl CutUpload {
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
             let records = flush_cut(&self.frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-            rtdb_unit_store::unrooted::record(self.store.as_ref(), self.database, self.frontier, &keys).await?;
+            CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.frontier, &keys).await?;
             records.into_iter().map(Record::Publish).collect()
         };
         Ok(UploadedCut { frontier: self.frontier, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
@@ -593,7 +591,7 @@ impl FlushWriter<'_> {
         };
         if decision == Decision::Applied {
             let record = carry_ordered_packs(self.database.state().transactions.head(), record).await?;
-            rtdb_unit_store::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
+            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &published_keys(&record)?).await?;
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
@@ -849,8 +847,8 @@ impl FlushRead<'_> {
         added.insert(root_key(&root, names)?);
         added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, Lsn(root_publish.through.0))?);
         let retires = !retired.is_empty();
-        let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);
-        retirements::record(self.database.store.as_ref(), self.database.options.database, &retirement).await?;
+        let retirement = Retirement::from_keys(root_publish.through.0, root.digest, retired, added)?;
+        CollectionRecords::new(self.database.store.as_ref()).write_retirement(self.database.options.database, &retirement).await?;
         Ok(retires)
     }
 
@@ -907,7 +905,7 @@ impl FlushRead<'_> {
     }
 
     fn publications_tagged(&self, epoch: Option<u64>) -> Publications {
-        let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
+        let tag = WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
         Publications { units: self.database.options.units.clone(), tag }
     }
 
@@ -929,30 +927,17 @@ impl FlushRead<'_> {
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
         let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
         let pending = extra.map(registered);
-        let pins = state.transactions.head().meta.fork_pins()
-            .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
-            .collect();
-        let archive_floor = match self.database.db_log.seat() {
-            Some(seat) => RestorableFloor::from_head(&seat.log.head().await.map_err(rtdb_log::log_error)?)
-                .map_err(rtdb_log::log_error)?.position,
-            None => 0,
-        };
-        rtdb_unit_store::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins, archive_floor).await
+        CollectionRecords::new(self.database.store.as_ref())
+            .write_root_register(self.database.options.database, writer_epoch.epoch.0, roots, pending).await
     }
 
-    /// Promotes the committed parked root `published` into the root registry as the sole live root and clears any
+    /// Promotes the committed parked root `published` into the root register as the sole live root and clears any
     /// pending entry, so collection can retire the pre-park root's superseded catalog pages while parked.
     pub(super) async fn register_parked_root(
-        &self, writer_epoch: AppendAuthority, published: (u64, [u8; 32]), head: &Versioned<Head>,
+        &self, writer_epoch: AppendAuthority, published: (u64, [u8; 32]), _head: &Versioned<Head>,
     ) -> Result<()> {
-        let pins = self.database.state().transactions.head().meta.fork_pins()
-            .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
-            .collect();
-        let archive_floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position;
-        rtdb_unit_store::root_registry::register_roots(
-            self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0,
-            [published], None, pins, archive_floor,
-        ).await
+        CollectionRecords::new(self.database.store.as_ref())
+            .write_root_register(self.database.options.database, writer_epoch.epoch.0, [published], None).await
     }
 }
 

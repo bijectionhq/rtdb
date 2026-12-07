@@ -302,7 +302,7 @@ async fn a_corrupt_peer_copy_is_discarded_and_the_page_read_from_the_provider() 
 async fn a_registry_read_never_touches_the_cache() {
     let domain = Domain::new().await;
     let node = domain.node().await;
-    let key = ObjectKey::new("roots/aa/0000000000000001").unwrap();
+    let key = ObjectKey::new("collection/roots/aa").unwrap();
     node.units.put(&key, Bytes::from_static(b"registered")).await.unwrap();
 
     let before = domain.provider.reads();

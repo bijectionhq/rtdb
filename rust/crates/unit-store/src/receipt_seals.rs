@@ -18,7 +18,7 @@ pub fn owns(domain: &str, database: Uuid, key: &ObjectKey) -> bool {
 }
 
 fn restore_key(domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restores/{}", prefix(domain, database), crate::upload_tags::hex(retry)))?)
+    Ok(ObjectKey::new(format!("{}/restores/{}", prefix(domain, database), crate::collection::hex(retry)))?)
 }
 
 pub async fn restore(store: &dyn ObjectStore, domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<Option<Bytes>> {

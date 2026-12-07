@@ -47,7 +47,7 @@ use rtdb_tx::{
     adapter_request as adapter,
     transact::{Declaration, Op, Transact, Window},
 };
-use rtdb_unit_store::disposal::DisposalTombstone;
+use rtdb_unit_store::collection::CollectionRecords;
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
     id::{EntityId, TableRef},
@@ -382,7 +382,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     // Disposed: even with keeper time inside the hold window, a disposal tombstone refuses BasisRetired{Disposed}.
     cell.logs().log().lock().unwrap().set_time(500_000_000);
-    DisposalTombstone::write(store.as_ref(), db.0, None).await.unwrap();
+    CollectionRecords::new(store.as_ref()).write_tombstone(db.0, None).await.unwrap();
     assert_eq!(
         authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::BasisRetired(BasisRetired {

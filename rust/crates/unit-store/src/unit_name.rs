@@ -22,18 +22,12 @@ pub enum KeyFamily {
     AdapterEvidence,
     /// `~rtdb-v1/<db>/`: token keys wrapped by the key service.
     WrappedTokenKey,
-    /// `roots/`: the root registry, object names and positions.
-    RegistryOfNames,
     /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
     RootOfPositions,
-    /// Lineage, unrooted, family and evidence manifests containing identifiers and positions.
+    /// Lineage, family and evidence manifests containing identifiers and positions.
     ManifestOfIds,
-    /// `disposed/`: disposal tombstones naming a database's parent.
-    DisposalTombstone,
-    /// `collection/`: collection candidates and condemned object names.
+    /// `collection/`: unified plaintext collection family (root register, retirements, final retirement, claims, tombstones).
     CollectionOfNames,
-    /// `tags/`: upload tags, empty objects named by a database id, an epoch and an object name.
-    UploadTag,
 }
 
 impl KeyFamily {
@@ -45,12 +39,9 @@ impl KeyFamily {
             ("~objects", _) => Some(Self::Object),
             ("catalog", _) => Some(Self::CatalogPage),
             ("~rtdb-v1", _) => Some(Self::WrappedTokenKey),
-            ("roots", _) => Some(Self::RegistryOfNames),
             ("db", rest) => rest.split_once('/').filter(|(_, path)| path.starts_with("roots/")).map(|_| Self::RootOfPositions),
-            ("lineage" | "unrooted" | "family", _) => Some(Self::ManifestOfIds),
-            ("disposed", _) => Some(Self::DisposalTombstone),
+            ("lineage" | "family", _) => Some(Self::ManifestOfIds),
             ("collection", _) => Some(Self::CollectionOfNames),
-            ("tags", _) => Some(Self::UploadTag),
             ("data", rest) => match rest.split_once('/') {
                 Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
                 Some((_, path)) if path.starts_with("erase-progress/") => Some(Self::EraseProgress),
@@ -70,9 +61,7 @@ impl KeyFamily {
     pub fn sealed(self) -> bool {
         match self {
             Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => true,
-            Self::WrappedTokenKey | Self::RegistryOfNames
-            | Self::RootOfPositions | Self::ManifestOfIds | Self::DisposalTombstone
-            | Self::CollectionOfNames | Self::UploadTag => false,
+            Self::WrappedTokenKey | Self::RootOfPositions | Self::ManifestOfIds | Self::CollectionOfNames => false,
         }
     }
 

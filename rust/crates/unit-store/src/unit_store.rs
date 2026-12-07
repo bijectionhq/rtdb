@@ -13,7 +13,7 @@
 
 use rtdb_store::ObjectStore as _;
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
-use crate::{ReservedReads, upload_tags::UploadTag};
+use crate::{ReservedReads, collection::UploadTag};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -380,11 +380,10 @@ impl UnitStore {
                 Ok(sealing.keys.as_ref())
             }
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
-            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, Some(sealing)) => Ok(sealing.keys.as_ref()),
-            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, None) => Err(unsealed()),
-            (KeyFamily::WrappedTokenKey | KeyFamily::RegistryOfNames
-                | KeyFamily::RootOfPositions | KeyFamily::ManifestOfIds | KeyFamily::DisposalTombstone
-                | KeyFamily::CollectionOfNames | KeyFamily::UploadTag, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
+            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, Some(sealing)) => Ok(sealing.keys.as_ref()),
+            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, None) => Err(unsealed()),
+            (KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions
+                | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }?;
         Ok(Sealer { keys })
     }
@@ -1559,7 +1558,7 @@ mod tests {
             let key = ObjectKey::new(unit).unwrap();
             assert_eq!(UnitName::of(&key).unwrap().map(|name| name.key().clone()), Some(key));
         }
-        for plaintext in ["collection/a", "tags/a", "disposed/a", "roots/a", "~rtdb-v1/a"] {
+        for plaintext in ["collection/roots/a", "collection/claims/a", "collection/tombstone/a", "lineage/a", "~rtdb-v1/a"] {
             assert_eq!(UnitName::of(&ObjectKey::new(plaintext).unwrap()).unwrap(), None, "{plaintext}");
         }
         assert!(matches!(UnitName::of(&ObjectKey::new("elsewhere/a").unwrap()), Err(Error::UnsealedKeyFamily { .. })));
@@ -1672,7 +1671,7 @@ mod tests {
         writer.put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
         assert!(matches!(writer.put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
 
-        let control = ObjectKey::new("roots/x").unwrap();
+        let control = ObjectKey::new("collection/roots/x").unwrap();
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
         assert_eq!(&raw.read_object(&control, ObjectRead::Whole).await.unwrap()[..], b"plain");
     }
@@ -1736,20 +1735,20 @@ mod tests {
             ("data/d/adapter-seals/ab/cuts/0000000000000001", KeyFamily::AdapterEvidence),
             ("data/d/adapter-seals/ab/manifest", KeyFamily::ManifestOfIds),
             ("~rtdb-v1/ab/keys/0000000000000001", KeyFamily::WrappedTokenKey),
-            ("roots/ab/0000000000000001", KeyFamily::RegistryOfNames),
             ("db/ab/roots/00000000000000000001", KeyFamily::RootOfPositions),
             ("lineage/ab/0000000000000001", KeyFamily::ManifestOfIds),
-            ("unrooted/ab/0000000000000001", KeyFamily::ManifestOfIds),
-            ("disposed/ab", KeyFamily::DisposalTombstone),
-            ("collection/candidates/0000000000000001", KeyFamily::CollectionOfNames),
-            ("collection/condemned/0000000000000001", KeyFamily::CollectionOfNames),
+            ("collection/roots/ab", KeyFamily::CollectionOfNames),
+            ("collection/claims/ab/epoch.00000000000000000001/-/x", KeyFamily::CollectionOfNames),
+            ("collection/tombstone/ab/cd", KeyFamily::CollectionOfNames),
+            ("collection/retired/ab/00000000000000000001-0102030405060708", KeyFamily::CollectionOfNames),
+            ("collection/final-retirement/ab", KeyFamily::CollectionOfNames),
         ];
         for (key, family) in families {
             assert_eq!(KeyFamily::of(&ObjectKey::new(key).unwrap()).unwrap(), family, "{key}");
         }
         assert!(KeyFamily::of(&ObjectKey::new("db/ab/other").unwrap()).is_err());
-        for gone in ["lost/ab", "unit-keys/ab/0000000000000001", "data/d/ledger/key", "data/d/ledger/domain/0000000000000001"] {
-            assert!(KeyFamily::of(&ObjectKey::new(gone).unwrap()).is_err(), "{gone}: loss markers, unit keys and key ledgers are gone");
+        for gone in ["lost/ab", "unit-keys/ab/0000000000000001", "data/d/ledger/key", "data/d/ledger/domain/0000000000000001", "roots/ab", "unrooted/ab", "disposed/ab", "tags/ab"] {
+            assert!(KeyFamily::of(&ObjectKey::new(gone).unwrap()).is_err(), "{gone}: legacy families are gone");
         }
     }
 

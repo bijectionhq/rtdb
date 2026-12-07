@@ -36,8 +36,7 @@ use {
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_unit_store::root_registry::registered_root;
-use rtdb_unit_store::disposal::disposed;
+use rtdb_unit_store::collection::CollectionRecords;
 use super::DomainStorage;
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
@@ -87,7 +86,7 @@ impl DomainStorage {
     /// The catalog `root` of `db_id` names, reading its files through the successors `db_id` follows, as its writer's
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
-        if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
+        if CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await? { return Ok(None); }
         let name = root_name(rtdb_fold_persisted::pages::database_id(db_id), rtdb_value::coord::Lsn(root.through));
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, Arc::clone(self.page_cache())).await {
@@ -206,7 +205,7 @@ impl DomainStorage {
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
     fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId) -> JobPublication {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-        let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.store), db_id, Some(root.epoch));
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&self.store), db_id, Some(root.epoch));
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
@@ -316,7 +315,7 @@ impl JobBuilder for DomainJobs<'_> {
         let db_id = Uuid::from_bytes(request.database_id);
         let storage = self.0;
         let root = request.root;
-        if !registered_root(storage.store.as_ref(), db_id, root.through, root.digest).await? {
+        if !CollectionRecords::new(storage.store.as_ref()).registered_root(db_id, root.through, root.digest).await? {
             return Ok(None);
         }
         // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.

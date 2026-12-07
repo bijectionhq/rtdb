@@ -22,10 +22,7 @@ pub mod retirement;
 mod reserved_reads;
 pub mod sealing_metrics;
 pub mod versioned;
-pub mod unrooted;
-pub mod retirements;
-pub mod upload_tags;
-pub mod custody_due;
+pub mod collection;
 pub mod receipt_seals;
 pub mod seal_archive;
 
@@ -41,9 +38,6 @@ mod memory_store {
     rtdb_testkit::memory_store_fixture!();
 }
 
-
-pub mod disposal;
-pub mod root_registry;
 
 pub use rtdb_keys::keyrings;
 pub mod record_payload;

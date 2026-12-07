@@ -1489,7 +1489,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let mut writer = wake(&cell, &handle, sealed).await;
     writer.apply_transaction(&put(2, 2, "after the fork")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    rtdb_unit_store::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
         Reclamation::over(cell.passes.storage()).collect_db(&handle.sibling(db)).await.unwrap();
     }

@@ -117,7 +117,7 @@ impl Sharded {
         }
         publication.keys.publish().await?;
         let pending = self.home.begin_global(record(census))?;
-        rtdb_unit_store::unrooted::record(store.as_ref(), self.database, pending.version().0, &keys).await?;
+        rtdb_unit_store::collection::CollectionRecords::new(store.as_ref()).claim_log_tail(self.database, pending.version().0, &keys).await?;
         pending.commit().await?;
         Ok(())
     }

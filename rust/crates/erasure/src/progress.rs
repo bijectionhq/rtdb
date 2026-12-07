@@ -198,7 +198,7 @@ mod tests {
 
     use rtdb_budget::kernel::LineageId;
     use rtdb_store::ObjectStore as _;
-    use rtdb_unit_store::{keyrings::PublicationKeys, unit_store::UnitStore, upload_tags::EraseUploads};
+    use rtdb_unit_store::{collection::{EraseUploads, UploadTag}, keyrings::PublicationKeys, unit_store::UnitStore};
 
     use super::*;
 
@@ -215,8 +215,8 @@ mod tests {
         issuer: Uuid,
     ) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(units.keys()), LineageId(*issuer.as_bytes())));
-        let uploads: Arc<dyn rtdb_unit_store::upload_tags::UploadTag> =
-            EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer);
+        let uploads: Arc<dyn UploadTag> =
+            EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
     }

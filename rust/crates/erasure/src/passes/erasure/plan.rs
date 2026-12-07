@@ -3,7 +3,7 @@ use rtdb_reclaim::collection::{BirthPages, BranchWalk, disposal::Disposal};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
-use rtdb_unit_store::root_registry::{RegisteredRoot, read_registry};
+use rtdb_unit_store::collection::{CollectionRecords, EraseUploads, RegisteredRoot, UploadTag};
 use rtdb_fold_persisted::pages::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -207,7 +207,7 @@ impl<'a> ErasePlan<'a> {
         let store = self.storage.store().as_ref();
         let mut named: BTreeSet<RegisteredRoot> = lineage(store, database).await?
             .edges.values().flat_map(|edge| edge.pinned().copied()).collect();
-        if let Some(registry) = read_registry(store, database).await? {
+        if let Some(registry) = CollectionRecords::new(store).read_root_register(database).await? {
             named.extend(registry.walked().copied());
         }
         Ok(named.into_iter().map(|(through, digest)| root_ref(database, through, digest)).collect())
@@ -233,7 +233,7 @@ impl<'a> ErasePlan<'a> {
         let mut inside = subtree.clone();
         if let Some(own) = members.iter().find(|member| member.database == issuer) {
             for ancestor in &own.chain {
-                if rtdb_unit_store::disposal::disposed(store, *ancestor).await? {
+                if CollectionRecords::new(store).is_disposed(*ancestor).await? {
                     inside.insert(*ancestor);
                 }
             }
@@ -363,7 +363,7 @@ impl<'a> ErasePlan<'a> {
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
         let sealing = self.storage.units().sealing(Arc::clone(&marks),
-            rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::upload_tags::UploadTag>);
+            EraseUploads::new(Arc::clone(self.storage.store()), issuer, position) as Arc<dyn UploadTag>);
         let iids = match ended {
             Ended::Dropped(drop) if drop.kind() == EndKind::Unborn => BTreeSet::new(),
             _ => {

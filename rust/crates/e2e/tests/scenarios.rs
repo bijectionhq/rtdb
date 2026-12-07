@@ -765,7 +765,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     // Written out here rather than taken from the store's own key families, so a family the store wrongly passes
     // through fails this test.
     let passthrough = |key: &str| {
-        ["~rtdb-v1/", "roots/", "lineage/", "unrooted/", "family/", "disposed/", "collection/", "tags/"].iter().any(|prefix| key.starts_with(prefix))
+        ["~rtdb-v1/", "lineage/", "family/", "collection/"].iter().any(|prefix| key.starts_with(prefix))
             || key.strip_prefix("db/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("roots/"))
     };
     // A secret at rest is wrapped by the key service: a key-named or `~rtdb-v1/` object of exactly an AES-256 key's
@@ -1922,7 +1922,7 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     assert!(node.dispose_due().await.unwrap().is_empty(), "the parent's disposal waits on what its child reads");
     let left = uploads(&cell).await;
     assert!(left.is_subset(&dropped) && left.len() < dropped.len(), "the pass collects what the child does not read: {left:?}");
-    assert!(under(&cell, &format!("roots/{}/", parent.0.simple())).await.is_empty(), "the parent's roots are deregistered");
+    assert!(under(&cell, &format!("collection/roots/{}", parent.0.simple())).await.is_empty(), "the parent's roots are deregistered");
     assert_eq!(written(&node, child).await, docs(&[(1, "inherited")]), "the child keeps what it inherited");
     node.put(child, &[(3, "child")]).await.unwrap();
     assert_eq!(written(&node, child).await, docs(&[(1, "inherited"), (3, "child")]));
@@ -1935,8 +1935,8 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     }
     assert!(settled.contains(&parent) && settled.contains(&child), "both disposals finish once nothing reads the parent: {settled:?}");
     for db in [parent, child] {
-        for prefix in [format!("db/{}/", db.0), format!("roots/{}/", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
-            format!("lineage/{}/", db.0.simple()), format!("unrooted/{}/", db.0.simple()), format!("tags/{}/", db.0.simple())] {
+        for prefix in [format!("db/{}/", db.0), format!("collection/roots/{}", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
+            format!("lineage/{}/", db.0.simple()), format!("collection/claims/{}/", db.0.simple()), format!("collection/retired/{}/", db.0.simple())] {
             assert_eq!(under(&cell, &prefix).await, Vec::<String>::new(), "nothing remains under {prefix}");
         }
     }

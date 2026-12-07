@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
-use rtdb_unit_store::{ObjectStore as _, receipt_seals, unit_store::UnitStore, upload_tags::{self, TagWriter, WriterUploadTag}};
+use rtdb_unit_store::{ObjectStore as _, collection::{Claimant, CollectionRecords, WriterUploadTag}, receipt_seals, unit_store::UnitStore};
 use rtdb_store::{ObjectRead, ObjectStore as _};
 use rtdb_testkit::{keyrings::{ManualClock, memory_keyrings}, memory_store::MemoryStore};
 use {rtdb_budget::kernel::LineageId, rtdb_blob::{error::Error, key::ObjectKey}};
@@ -29,10 +29,10 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let writer = store.sealing(publication.clone(), WriterUploadTag::new(raw.clone(), database, Some(7)));
     receipt_seals::record_restore(writer.as_ref(), "d", database, &retry, evidence.clone()).await.unwrap();
 
-    let tagged = upload_tags::of(&store, database).await.unwrap();
+    let claimed = CollectionRecords::new(&store).claims(database).await.unwrap();
     assert_eq!(
-        tagged[&key].iter().map(|tag| (tag.db_writer, tag.ring)).collect::<Vec<_>>(),
-        [(TagWriter::Epoch(7), Some(publication.ring()))],
+        claimed[&key].iter().map(|claim| (claim.claimant, claim.ring)).collect::<Vec<_>>(),
+        [(Claimant::WriterEpoch(7), Some(publication.ring()))],
     );
     assert_ne!(raw.read_object(&key, ObjectRead::Whole).await.unwrap(), evidence);
     assert_eq!(receipt_seals::restore(&store, "d", database, &retry).await.unwrap(), Some(evidence));

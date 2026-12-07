@@ -487,7 +487,7 @@ impl Collector {
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
     ///
-    /// Its uploads are tagged pending ([`rtdb_unit_store::upload_tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
+    /// Its uploads are claimed under the erase job ([`rtdb_unit_store::collection::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swaps leaves its uploads to the issuer's disposal.
     ///
@@ -545,7 +545,7 @@ impl Collector {
         let mut outcomes = BTreeMap::new();
         let authority = self.storage.placed_reclaim(issuer)?.history().await?;
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
-        let writer_epoch = rtdb_unit_store::root_registry::registered_epoch(self.storage.store().as_ref(), issuer).await?;
+        let writer_epoch = rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
             Some(own) => own.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| (own, meta)),
@@ -557,7 +557,7 @@ impl Collector {
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
-            rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::upload_tags::UploadTag>);
+            rtdb_unit_store::collection::EraseUploads::new(Arc::clone(self.storage.store()), issuer, 0) as Arc<dyn rtdb_unit_store::collection::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = rtdb_unit_store::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);

@@ -93,7 +93,7 @@ impl DisposalEffects for Collector {
     }
 
     async fn mark_disposed(&self, database: Uuid, parent: Option<Uuid>) -> Result<()> {
-        rtdb_unit_store::disposal::DisposalTombstone::write(self.storage.store().as_ref(), database, parent).await
+        rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).write_tombstone(database, parent).await
     }
 
     async fn collect(&self, database: Uuid) -> Result<()> {

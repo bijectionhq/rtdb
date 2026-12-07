@@ -6,18 +6,16 @@ use rtdb_budget::kernel::LineageId;
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use rtdb_unit_store::retirements::{FORMAT, RETIRED, malformed};
-
-const PUNCTURES: &str = "collection/punctures";
+use rtdb_unit_store::collection::{COLLECTION_FORMAT, PUNCTURES_PREFIX, RETIRED_PREFIX, malformed_retirement};
 
 /// The prefix of `db`'s records' seals, which its disposal sweeps with its records.
 pub(crate) fn seals_prefix(db: Uuid) -> String {
-    format!("{PUNCTURES}/{}", db.simple())
+    format!("{PUNCTURES_PREFIX}/{}", db.simple())
 }
 
 /// The seals of what `record_key` retires, beside it under `collection/punctures/`.
 fn seals_record(record_key: &ObjectKey) -> Result<Passthrough> {
-    let name = record_key.as_str().strip_prefix(RETIRED).ok_or_else(malformed)?;
+    let name = record_key.as_str().strip_prefix(RETIRED_PREFIX).ok_or_else(malformed_retirement)?;
     Ok(Passthrough::collection(&format!("punctures{name}"))?)
 }
 
@@ -30,8 +28,8 @@ struct Seals {
 }
 
 fn decode_seals(bytes: &[u8]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
-    let seals: Seals = serde_json::from_slice(bytes).map_err(|_| malformed())?;
-    if seals.format != FORMAT {
+    let seals: Seals = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
+    if seals.format != COLLECTION_FORMAT {
         return Err(Anomaly::unsupported("rtdb/retirement-format",
             format!("Retirement seals format {} is not known to this node", seals.format)));
     }
@@ -69,9 +67,9 @@ pub(crate) async fn remove_seals(store: &dyn ObjectStore, record_key: &ObjectKey
 
 fn encode_seals(seals: &[(ObjectKey, UnitSeal)]) -> Result<Bytes> {
     let encoded = Seals {
-        format: FORMAT,
+        format: COLLECTION_FORMAT,
         seals: seals.iter().map(|(name, seal)| (name.as_str().to_owned(), seal.lineage.0, seal.keyring, seal.object)).collect(),
     };
-    Ok(Bytes::from(serde_json::to_vec(&encoded).map_err(|_| malformed())?))
+    Ok(Bytes::from(serde_json::to_vec(&encoded).map_err(|_| malformed_retirement())?))
 }
 
