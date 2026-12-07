@@ -22,7 +22,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::directory::{Db, Millis, Pool, registers::dropped::DropRecord};
+use rtdb_store::directory::{Db, Millis, Pool};
+use crate::records::DropRecord;
 use crate::registers::Registers;
 use crate::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
@@ -428,7 +429,7 @@ impl DueTimers {
                             Ok(ended) => if let Some(at) = self.requests.dispose(ended).await? {
                                 self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                             },
-                            Err(error) if error.code == NOT_ENDED && self.registers.shared().drops().dropped(&self.pool, db).await?.is_none() => {},
+                            Err(error) if error.code == NOT_ENDED && self.registers.control_records().dropped(&self.pool, db).await?.is_none() => {},
                             Err(error) => return Err(error),
                         }
                     }

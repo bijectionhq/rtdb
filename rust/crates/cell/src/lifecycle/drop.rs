@@ -3,7 +3,7 @@ use std::time::Duration;
 use logkeeper_contract::{Head, HeadVersion, Refusal, SegmentRef};
 use rtdb_store::directory::{Db};
 use crate::registers::due::DueKind;
-use rtdb_store::directory::registers::dropped::{DropOrigin, DropRecord};
+use crate::records::{DropOrigin, DropRecord};
 use rtdb_log::{log_error, write_error};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
@@ -73,7 +73,7 @@ impl CellLifecycle {
                 // A retry can find the Cold head its own drop parked before sealing End.
                 if error.code == rtdb_value::error::GONE
                     || !matches!(&current.value, Head::Cold(..) | Head::End { .. })
-                    || !self.registers.shared().drops().dropped(&self.options.pool, db).await?.is_some_and(|record| record.origin == *origin)
+                    || !self.registers.control_records().dropped(&self.options.pool, db).await?.is_some_and(|record| record.origin == *origin)
                 {
                     return Err(error);
                 }
@@ -171,7 +171,7 @@ impl CellLifecycle {
     }
 
     async fn record_drop_with_origin(&self, db: Db, origin: &DropOrigin, retain_until: Option<Timestamp>) -> Result<DropRecord> {
-        let recorded = match self.registers.shared().drops().dropped(&self.options.pool, db).await? {
+        let recorded = match self.registers.control_records().dropped(&self.options.pool, db).await? {
             Some(recorded) => recorded,
             None => {
                 let nonce = fresh_nonce();
@@ -183,7 +183,7 @@ impl CellLifecycle {
                 let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
                 let effective = retain_until.map_or(time.lo, |until| time.lo.max(until.0));
                 let record = DropRecord { unreadable_by_micros: effective.saturating_add(bound), origin: origin.clone() };
-                self.registers.shared().drops().record_drop(&self.options.pool, db, &record).await?
+                self.registers.control_records().record_drop(&self.options.pool, db, &record).await?
             }
         };
         self.arm(&drop_expiry_marker(&self.options.pool, db, &recorded), None).await?;

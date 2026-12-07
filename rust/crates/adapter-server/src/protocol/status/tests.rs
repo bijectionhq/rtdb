@@ -440,7 +440,7 @@ fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds
     );
 
     let max_caller_label =
-        rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES;
+        rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES;
     assert_refusal(
         validate::drop_database(&proto::DropRequest {
             scope: Some(proto::ScopeRef {

@@ -1,12 +1,13 @@
 use logkeeper_contract::{DbRef, FeedKey, Head, Predecessor, RetireUnborn, RetireUnbornOutcome, RootBasis, UnbornFenceReceipt};
 use rtdb_log::{log_error, write_error};
 use rtdb_store::{PutOutcome, directory::{Cell, Db, log_ended::{EndWitness, LogEnded}, registers::{
-    dropped::DropOrigin, named::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDisposition, NamedRecord},
+    named::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDisposition, NamedRecord},
 }}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 
 use super::{CellLifecycle, Outcome};
+use crate::records::DropOrigin;
 use crate::registers::due::DueKind;
 
 pub(crate) fn fork_discard_order(cell: &Cell, child: Db, named: &NamedRecord) -> Result<ForkDiscard> {
@@ -57,7 +58,7 @@ impl CellLifecycle {
                         if record.db != log.db || record.feed_key != retirement.feed_key { return Err(fork_conflict()); }
                         log.check_head(&record.head).map_err(log_error)?;
                         let origin = DropOrigin { caller_label: order.decision.to_vec(), ..Default::default() };
-                        let drops = self.registers.shared().drops();
+                        let drops = self.registers.control_records();
                         let drop = drops.dropped(pool, child).await?;
                         if drop.as_ref().is_some_and(|record| record.origin != origin) {
                             return Err(fork_conflict());

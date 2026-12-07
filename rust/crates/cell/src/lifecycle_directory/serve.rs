@@ -1,7 +1,7 @@
 use std::{borrow::Cow, time::Duration};
 
 use rtdb_store::PutOutcome;
-use rtdb_store::directory::registers::dropped::DropRecord;
+use crate::records::DropRecord;
 use rtdb_store::directory::registers::named::{ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource};
 use rtdb_store::directory::registers::{suspension::{Resume, Suspension}, terminal::TerminalRecord};
 use {
@@ -418,7 +418,7 @@ impl CellLifecycle {
             }
             DropSubject::Deployment(db) => (*db, None),
         };
-        if caller_label.len() > rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES {
+        if caller_label.len() > crate::records::MAX_DROP_CALLER_LABEL_BYTES {
             return Err(Anomaly::incorrect("rtdb.multi/drop-caller-label", "A drop caller label may contain at most 256 bytes").into());
         }
         let origin = DropOrigin { caller_label: caller_label.to_vec(), retry: Some(id.clone()), scope_epoch };

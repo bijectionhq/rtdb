@@ -26,7 +26,7 @@ impl Registers {
         let db = marker.db().filter(|_| marker.kind == DueKind::RegisterDisposal && marker.pool == *pool)
             .ok_or_else(|| Anomaly::incorrect("rtdb.directory/register-disposal", "The invitation is outside the sender's pool"))?;
         if !self.timers().armed(&marker).await? { return Ok(()); }
-        if self.shared.drops().dropped(pool, db).await?.is_some() {
+        if self.control_records().dropped(pool, db).await?.is_some() {
             return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.directory/register-disposal",
                 "The database's drop record is still retained"));
         }
@@ -133,14 +133,14 @@ mod tests {
             .map(|db| DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db))
             .find(|other| other.prefix() != disposal.prefix()).unwrap();
         timers.arm(&other, "node").await.unwrap();
-        let drop = rtdb_store::directory::registers::dropped::DropRecord {
+        let drop = crate::records::DropRecord {
             unreadable_by_micros: 10, origin: Default::default(),
         };
-        node.shared().drops().record_drop(&pool, db, &drop).await.unwrap();
+        node.control_records().record_drop(&pool, db, &drop).await.unwrap();
         assert!(node.fire_register_disposal(&cell, &pool, &disposal.key()).await.is_err());
         assert!(node.fire_register_disposal(&cell, &Pool::new("other"), &disposal.key()).await.is_err());
         assert!(records.name(&pool, name).await.unwrap().is_some());
-        node.shared().drops().forget_drop(&pool, db).await.unwrap();
+        node.control_records().forget_drop(&pool, db).await.unwrap();
         let generation = records.read_route(&cell, name).await.unwrap().unwrap().value.generation;
         let observed = records.name(&pool, name).await.unwrap().unwrap();
         records.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(generation) }).await.unwrap();

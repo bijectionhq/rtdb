@@ -8,7 +8,7 @@
         "the awake operator and API drop records the deadline before the terminal seal": "self\\.record_drop_with_origin\\(db,\\s*origin,\\s*None\\)\\.await\\?;\\s+let\\s+parked\\s+=\\s+self\\.park_locked\\(db\\)\\.await\\?;\\s+let\\s+Head::Cold\\(logkeeper_contract::ColdImage\\s+\\{\\s+cut:\\s+logkeeper_contract::Cut\\s+\\{\\s+through,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+=\\s+parked\\.value\\s+else\\s+\\{[\\s\\S]*?ended\\(self\\.seal\\(db,\\s+parked\\.version,\\s+decide::end\\(through\\)\\)\\.await\\?\\)\\?;",
         "a parked drop records the deadline before its terminal seal": "self\\.record_drop_with_origin\\(db,\\s*origin,\\s*None\\)\\.await\\?;\\s+ended\\(self\\.seal\\(db,\\s+version,\\s+decide::end\\(current\\.value\\.recorded\\(\\)\\)\\)\\.await\\?\\)\\?;",
         "dropping a terminal decision records the deadline before enabling disposal": "if\\s+!memo\\.is_empty\\(\\)\\)\\s+\\|\\|\\s+matches!\\(\\&current\\.value,\\s+Head::End\\s+\\{\\s+cause:\\s+logkeeper_contract::EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*let\\s+terminals\\s*=\\s*self\\.registers\\.shared\\(\\)\\.terminals\\(\\);\\s*if\\s+terminals\\.terminal_dropped\\(\\&self\\.options\\.cell,\\s*db\\)\\.await\\?\\.is_none\\(\\)\\s*\\{\\s*let kept = terminals\\.terminal\\(&self\\.options\\.cell, db\\)\\.await\\?\\s*\\.filter\\(\\|kept\\| kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\| decision\\.matches_head\\(&current\\.value\\)\\)\\)[\\s\\S]*?self\\.record_drop_with_origin\\(db,\\s*origin,\\s*kept\\.value\\.retain_until\\)\\.await\\?;\\s*terminals\\.drop_terminal\\(\\&self\\.options\\.cell,\\s*db\\)\\.await\\?\\s*\\.ok_or_else\\(\\|\\|\\s+Anomaly::new\\(AnomalyCategory::Unavailable,\\s*\"rtdb/terminal\\-undecided\",\\s*\"The\\s*terminal\\s*decision\\s*is\\s*still\\s*settling;\\s*retry\\s*the\\s*drop\"\\)\\)\\?;",
-        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+nonce\\s+=\\s+fresh_nonce\\(\\);\\s+let\\s+witnessed\\s+=\\s+self\\.own\\.clock\\.witness\\(\\&self\\.own\\.scope,\\s+nonce\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+time\\s+=\\s+witnessed\\.check\\(\\&self\\.own\\.scope\\.cell,\\s+\\&nonce,\\s+self\\.own\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{[\\s\\S]*?let\\s+bound\\s+=\\s+i64::try_from\\(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let effective = retain_until\\.map_or\\(time\\.lo, \\|until\\| time\\.lo\\.max\\(until\\.0\\)\\);\\s+let\\s+record\\s+=\\s+DropRecord\\s+\\{\\s+unreadable_by_micros:\\s+effective\\.saturating_add\\(bound\\),\\s+origin:\\s*origin\\.clone\\(\\)\\s*\\};\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.record_drop\\(\\&self\\.options\\.pool,\\s+db,\\s+\\&record\\)\\.await",
+        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+nonce\\s+=\\s+fresh_nonce\\(\\);\\s+let\\s+witnessed\\s+=\\s+self\\.own\\.clock\\.witness\\(\\&self\\.own\\.scope,\\s+nonce\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+time\\s+=\\s+witnessed\\.check\\(\\&self\\.own\\.scope\\.cell,\\s+\\&nonce,\\s+self\\.own\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{[\\s\\S]*?let\\s+bound\\s+=\\s+i64::try_from\\(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let effective = retain_until\\.map_or\\(time\\.lo, \\|until\\| time\\.lo\\.max\\(until\\.0\\)\\);\\s+let\\s+record\\s+=\\s+DropRecord\\s+\\{\\s+unreadable_by_micros:\\s+effective\\.saturating_add\\(bound\\),\\s+origin:\\s*origin\\.clone\\(\\)\\s*\\};\\s+self\\.registers\\.control_records\\(\\)\\.record_drop\\(\\&self\\.options\\.pool,\\s+db,\\s+\\&record\\)\\.await",
         "recording a drop arms its durable expiry dispose marker before returning": "self\\.arm\\(\\&drop_expiry_marker\\(\\&self\\.options\\.pool,\\s*db,\\s*\\&recorded\\),\\s*None\\)\\.await\\?;\\s*Ok\\(recorded\\)"
       }
     },
@@ -22,10 +22,10 @@
     },
     {
       "paths": [
-        "rust/crates/store/src/directory/registers/dropped.rs"
+        "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "the per-pool drop CAS preserves and returns its first record": "Ok\\(format!\\(\"dropped/\\{pool\\}/\\{db\\}\"\\)\\)[\\s\\S]*?let\\s+key\\s+=\\s+Self::drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+cas\\(self\\.store,\\s+\\&key,\\s+None,\\s+record\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+PutOutcome::Conflict\\s+=>\\s+read::<DropRecord>\\(self\\.store,\\s+\\&key\\)\\.await\\?\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
+        "the per-pool drop CAS preserves and returns its first record": "ControlFamily::DropEvidence\\.key\\(pool\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)[\\s\\S]*?let\\s+key\\s+=\\s+self\\.drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+self\\.drops\\(\\)\\.create\\(\\&key,\\s+record\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+PutOutcome::Conflict\\s+=>\\s+self\\s*\\.drops\\(\\)\\s*\\.read\\(\\&key\\)\\s*\\.await\\?\\s*\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
       },
       "forbid": {
         "dropped registers do not expose a full-pool listing scan": "\\bfn\\s+drop_ids\\b"
@@ -77,9 +77,9 @@
       ],
       "require": {
         "the disposal pass judges every unfinished result and returns the same result": "let\\s+step\\s+=\\s+self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s+\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}",
-        "disposal paging reads the recorded deadline by database and pool": "let\\s+storage\\s+=\\s+self\\.databases\\.storage\\(\\);\\s*let\\s+time\\s+=\\s+KeeperTime::new\\(\\&self\\.log\\.database\\(db\\)\\);\\s*match\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{\\s*Ok\\(Some\\(record\\)\\)\\s+=>\\s+\\{\\s*storage\\.page_unfinished_drop\\(\\&time,\\s*db,\\s*Some\\(Timestamp\\(record\\.unreadable_by_micros\\)\\)\\)\\.await;\\s*\\}",
+        "disposal paging reads the recorded deadline by database and pool": "let\\s+storage\\s+=\\s+self\\.databases\\.storage\\(\\);\\s*let\\s+time\\s+=\\s+KeeperTime::new\\(\\&self\\.log\\.database\\(db\\)\\);\\s*match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{\\s*Ok\\(Some\\(record\\)\\)\\s+=>\\s+\\{\\s*storage\\.page_unfinished_drop\\(\\&time,\\s*db,\\s*Some\\(Timestamp\\(record\\.unreadable_by_micros\\)\\)\\)\\.await;\\s*\\}",
         "the dispose request carries the checked witness to the agent pass": "impl DisposalStorage for DisposalRunner\\s*\\{\\s*fn dispose\\(&self, ended: LogEnded\\) -> Fut<'_, Option<Millis>>\\s*\\{\\s*Box::pin\\(self\\.dispose_until\\(ended\\)\\)\\s*\\}",
-        "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*storage\\.page_unfinished_drop\\(\\&time,\\s*db,\\s*None\\)\\.await;\\s*\\}"
+        "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*storage\\.page_unfinished_drop\\(\\&time,\\s*db,\\s*None\\)\\.await;\\s*\\}"
       }
     },
     {
@@ -103,7 +103,7 @@
         "rust/crates/cell/src/lifecycle_directory.rs"
       ],
       "require": {
-        "a persisted drop receipt is selected only through its exact origin": "self\\.registers\\.shared\\(\\)\\.quarantines\\(\\)\\.require_clear\\(&self\\.cell, db\\)\\.await\\?;\\s*Ok\\(self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.filter\\(\\|record\\| record\\.origin == \\*origin\\)\\)"
+        "a persisted drop receipt is selected only through its exact origin": "self\\.registers\\.shared\\(\\)\\.quarantines\\(\\)\\.require_clear\\(&self\\.cell, db\\)\\.await\\?;\\s*Ok\\(self\\.registers\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.filter\\(\\|record\\| record\\.origin == \\*origin\\)\\)"
       }
     },
     {
@@ -147,7 +147,7 @@
         "rust/crates/cell/src/registers/disposal.rs"
       ],
       "require": {
-        "control checks the exact invitation and retained drop record before cleanup": "if !self\\.timers\\(\\)\\.armed\\(&marker\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if self\\.shared\\.drops\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*self\\.dispose_registers\\(cell, pool, db\\)\\.await"
+        "control checks the exact invitation and retained drop record before cleanup": "if !self\\.timers\\(\\)\\.armed\\(&marker\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if self\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*self\\.dispose_registers\\(cell, pool, db\\)\\.await"
       },
       "forbid": {
         "control has no legacy database disposal queue path": "register-disposal/\\{"

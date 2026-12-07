@@ -21,7 +21,7 @@ fn disposal_marker(pool: &Pool, db: Db) -> DueMarker {
     DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db)
 }
 
-fn drop_expiry_marker(pool: &Pool, db: Db, record: &rtdb_store::directory::registers::dropped::DropRecord) -> DueMarker {
+fn drop_expiry_marker(pool: &Pool, db: Db, record: &rtdb_cell::records::DropRecord) -> DueMarker {
     let retry_micros = i64::try_from(rtdb_cell::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
     let at = record.unreadable_by_micros.saturating_add(retry_micros).div_euclid(1_000).saturating_add(1);
     DueMarker::of_db(pool.clone(), at, DueKind::Dispose, db)
@@ -343,7 +343,7 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     assert!(matches!(ended.value, Head::End { basis: RootBasis::Checkpoint(_), cause: EndCause::Terminal { .. }, .. }), "an end from Hot records its certificate");
     forged.forge(forged_minority);
     let runner = |node: &Node| node.lifecycle.due_timers(100);
-    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let record = registers.control_records().dropped(&p, db).await.unwrap().expect("drop record");
     let expiry = drop_expiry_marker(&p, db, &record);
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
     assert_eq!(armed, vec![disposal_marker(&p, db), expiry.clone()], "the drop armed its immediate and expiry dispose timers");
@@ -389,7 +389,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop at x"), Outcome::Done);
     let ended = head(&x.log, db).await;
     assert!(matches!(ended.value, Head::End { basis: RootBasis::Checkpoint(_), cause: EndCause::Terminal { .. }, .. }));
-    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let record = registers.control_records().dropped(&p, db).await.unwrap().expect("drop record");
     let expiry = drop_expiry_marker(&p, db, &record);
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
     assert_eq!(armed, vec![disposal_marker(&p, db), expiry.clone()], "the post-seal disposal marker and durable expiry marker replace the pre-seal one");
@@ -406,7 +406,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
 
 #[tokio::test]
 async fn a_drop_arms_its_durable_expiry_dispose_marker_with_the_drop_record_and_repairs_an_interrupted_arm() {
-    use rtdb_store::directory::registers::dropped::DropRecord;
+    use rtdb_cell::records::DropRecord;
 
     let store = Arc::new(MemoryStore::default());
     let registers = Registers::new(store.clone());
@@ -418,15 +418,15 @@ async fn a_drop_arms_its_durable_expiry_dispose_marker_with_the_drop_record_and_
 
     let fresh = created(&x, "fresh").await;
     assert_eq!(x.lifecycle.drop_name("fresh").await.expect("drop"), Outcome::Done);
-    let fresh_record = registers.shared().drops().dropped(&p, fresh).await.unwrap().expect("drop record");
+    let fresh_record = registers.control_records().dropped(&p, fresh).await.unwrap().expect("drop record");
     let fresh_expiry = drop_expiry_marker(&p, fresh, &fresh_record);
 
     let interrupted = created(&x, "interrupted").await;
     let prior = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
-    registers.shared().drops().record_drop(&p, interrupted, &prior).await.unwrap();
+    registers.control_records().record_drop(&p, interrupted, &prior).await.unwrap();
     assert!(markers(&registers, &p, interrupted, DueKind::Dispose).await.is_empty());
     assert_eq!(x.lifecycle.end(interrupted).await.expect("retry end"), Outcome::Done);
-    assert_eq!(registers.shared().drops().dropped(&p, interrupted).await.unwrap(), Some(prior.clone()));
+    assert_eq!(registers.control_records().dropped(&p, interrupted).await.unwrap(), Some(prior.clone()));
     let prior_expiry = drop_expiry_marker(&p, interrupted, &prior);
 
     let restarted = Registers::new(store);
@@ -484,7 +484,7 @@ async fn an_unbound_end_is_disposed_and_the_sweep_rearms_a_lost_disposal_marker(
     x.log.heads.birth(&x.db(db).db, logkeeper_contract::Birth::empty(x.db(db).db.db, Bytes::from_static(b"empty"))).await.expect("head");
     assert_eq!(x.lifecycle.end_unbound(db, None).await.expect("end unbound"), Outcome::Gone);
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
-    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let record = registers.control_records().dropped(&p, db).await.unwrap().expect("drop record");
     let expiry = drop_expiry_marker(&p, db, &record);
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
     assert_eq!(armed, vec![disposal_marker(&p, db), expiry], "the unbound End armed its immediate and expiry disposal markers");
@@ -648,7 +648,7 @@ async fn a_sweep_beside_a_disposed_drop_arms_nothing() {
     let runner = x.lifecycle.due_timers(100);
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop"), Outcome::Done);
-    let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("drop record");
+    let record = registers.control_records().dropped(&p, db).await.unwrap().expect("drop record");
     let expiry = drop_expiry_marker(&p, db, &record);
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
@@ -905,7 +905,7 @@ async fn a_declared_loss_with_a_reachable_quorum_fails_over_and_disposes_of_its_
     let orphan = successors[0];
     assert!(matches!(head(&o.log, orphan).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }), "D′ was ended");
     assert!(markers(&registers, &p, orphan, DueKind::Fork).await.is_empty(), "its fork timer settled");
-    let orphan_record = registers.shared().drops().dropped(&p, orphan).await.unwrap().expect("orphan drop record");
+    let orphan_record = registers.control_records().dropped(&p, orphan).await.unwrap().expect("orphan drop record");
     assert_eq!(
         markers(&registers, &p, orphan, DueKind::Dispose).await,
         vec![disposal_marker(&p, orphan), drop_expiry_marker(&p, orphan, &orphan_record)],

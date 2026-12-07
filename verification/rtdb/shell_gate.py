@@ -369,10 +369,11 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_record_cannot_replace_the_first_deadline(self):
-        conflict = "PutOutcome::Conflict => read::<DropRecord>(self.store, &key).await?.map(|recorded| recorded.value)"
+        conflict = ("PutOutcome::Conflict => self\n                .drops()\n                .read(&key)\n                .await?\n"
+                    "                .map(|recorded| recorded.value)")
         self.check_rejected_replacements(
             "drop-deadline", "the per-pool drop CAS preserves and returns its first record",
-            conflict, (conflict.replace("recorded.value", "*record"),),
+            conflict, (conflict.replace("recorded.value", "record.clone()"),),
         )
 
     def test_drop_reply_cannot_recompute_its_deadline(self):

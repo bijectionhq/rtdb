@@ -4,14 +4,13 @@ use std::{sync::Arc, time::Duration};
 pub mod serve;
 
 pub use rtdb_store::directory::{Cell, Db, Pool};
-use rtdb_store::directory::registers::dropped::DropOrigin;
+use crate::records::{DropOrigin, DropRecord};
 use rtdb_store::directory::registers::named::{ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned};
 use crate::registers::retry::{RetryId, RetryRecord};
 pub use rtdb_store::directory::registers::suspension::ScopeRef;
 pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource};
 
 use crate::registers::Registers;
-use rtdb_store::directory::registers::dropped::DropRecord;
 use crate::records::{HistoryPolicy, NameRecord};
 use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock, rtdb_store::directory::registers::named::TenantAccess};
@@ -175,7 +174,7 @@ impl CellLifecycle {
 
     async fn dropped(&self, pool: &Pool, db: Db, origin: &DropOrigin) -> Result<Option<DropRecord>> {
         self.registers.shared().quarantines().require_clear(&self.cell, db).await?;
-        Ok(self.registers.shared().drops().dropped(pool, db).await?.filter(|record| record.origin == *origin))
+        Ok(self.registers.control_records().dropped(pool, db).await?.filter(|record| record.origin == *origin))
     }
 
     async fn attach(

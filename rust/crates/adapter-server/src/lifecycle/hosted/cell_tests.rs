@@ -391,7 +391,7 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
     assert!(matches!(backend.read_suspension(read).await, Err(Reason::Gone(_))));
     assert!(matches!(backend.suspend(suspend).await, Err(Reason::Gone(_))));
     assert!(matches!(backend.drop_database(scoped_drop(db, epoch, 4)).await, Err(Reason::Gone(_))));
-    assert!(registers.shared().drops().dropped(&pool("p"), db).await.unwrap().is_none());
+    assert!(registers.control_records().dropped(&pool("p"), db).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -413,7 +413,7 @@ async fn a_suspended_drop_binds_the_original_epoch_through_an_erase_only_wake() 
     let erase_only = local.node.lifecycle.version(db).unwrap().0;
     assert!(erase_only > epoch);
     assert!(matches!(backend.drop_database(scoped_drop(db, erase_only, 4)).await, Err(Reason::WriterEpochStale(_))));
-    assert!(registers.shared().drops().dropped(&pool("p"), db).await.unwrap().is_none());
+    assert!(registers.control_records().dropped(&pool("p"), db).await.unwrap().is_none());
 
     assert_eq!(backend.drop_database(drop).await.unwrap().database_id, created.database_id);
     assert!(matches!(head(&local.node.log, db).await.value, Head::End { .. }));
@@ -421,7 +421,7 @@ async fn a_suspended_drop_binds_the_original_epoch_through_an_erase_only_wake() 
 
 #[tokio::test]
 async fn a_bound_drop_with_a_different_origin_cannot_report_the_first_receipt() {
-    use rtdb_store::directory::registers::dropped::{DropOrigin, DropRecord};
+    use rtdb_cell::records::{DropOrigin, DropRecord};
 
     let registers = registers();
     let (api, _) = local(&registers);
@@ -436,9 +436,9 @@ async fn a_bound_drop_with_a_different_origin_cannot_report_the_first_receipt() 
             scope_epoch: Some(epoch),
         },
     };
-    registers.shared().drops().record_drop(&pool("p"), db, &record).await.unwrap();
+    registers.control_records().record_drop(&pool("p"), db, &record).await.unwrap();
     assert!(matches!(api.bind("bob").drop_database(scoped_drop(db, epoch, 2)).await, Err(Reason::Gone(_))));
-    assert_eq!(registers.shared().drops().dropped(&pool("p"), db).await.unwrap(), Some(record));
+    assert_eq!(registers.control_records().dropped(&pool("p"), db).await.unwrap(), Some(record));
 }
 
 fn gone_with(cause: GoneCause, pool: Option<&str>, database: Option<Db>) -> Reason {
@@ -882,7 +882,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     let runner = local.node.lifecycle.due_timers(100);
     cell::fire_disposals(&registers, &runner, &pool, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
-    let record = registers.shared().drops().dropped(&pool, db).await.unwrap().unwrap();
+    let record = registers.control_records().dropped(&pool, db).await.unwrap().unwrap();
     assert_eq!(record.origin.caller_label.as_slice(), caller_label.as_ref());
     assert_eq!(record.origin.retry, Some(retry));
     assert_eq!(record.origin.scope_epoch, request.scope.as_ref().map(|scope| scope.writer_epoch));
@@ -903,7 +903,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     assert_eq!(replayed.caller_label, Some(caller_label));
     assert_ne!(replacement.database_id, replayed.database_id);
 
-    registers.shared().drops().forget_drop(&pool, db).await.unwrap();
+    registers.control_records().forget_drop(&pool, db).await.unwrap();
     assert_eq!(backend.drop_database(request.clone()).await, Ok(replayed));
     assert_eq!(backend.drop_database(proto::DropRequest { caller_label: Bytes::new(), ..request }).await,
         Err(Reason::KeyConflict(Empty {})));
@@ -923,7 +923,7 @@ async fn a_drop_rejects_an_oversized_caller_label_before_ending_the_database() {
             limit: Some(256),
         }))
     );
-    assert!(registers.shared().drops().dropped(&pool("p"), db).await.unwrap().is_none());
+    assert!(registers.control_records().dropped(&pool("p"), db).await.unwrap().is_none());
     assert_eq!(registers.control_records().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
 }
 
@@ -1859,7 +1859,7 @@ async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry()
     let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
         panic!("expected the deployment dropped");
     };
-    let recorded = registers.shared().drops().dropped(&pool("p"), db_of(&LEDGER)).await.unwrap().expect("the drop's record");
+    let recorded = registers.control_records().dropped(&pool("p"), db_of(&LEDGER)).await.unwrap().expect("the drop's record");
     assert_eq!(dropped.unreadable_by_micros, recorded.unreadable_by_micros);
     assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Ok(Done::Dropped(dropped.clone())));
 
@@ -1948,7 +1948,7 @@ async fn an_admin_drops_proof_deadline_is_the_one_its_drop_act_recorded() {
     let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
         panic!("expected the deployment dropped");
     };
-    let recorded = registers.shared().drops().dropped(&pool("p"), db_of(&LEDGER)).await.unwrap().expect("the drop's record");
+    let recorded = registers.control_records().dropped(&pool("p"), db_of(&LEDGER)).await.unwrap().expect("the drop's record");
     let proof = erasure_proof("ledger".into(), &dropped);
     assert_eq!(proof.unreadable_by_micros, recorded.unreadable_by_micros);
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap().unreadable_by_micros, recorded.unreadable_by_micros);
@@ -1961,9 +1961,9 @@ async fn an_operators_drop_records_the_deadline_its_disposal_pages_against() {
     let orders = db_of(&api.bind("alice").create(create("orders", 1)).await.expect("create").database_id);
     assert_eq!(drop_named(&registers, local.as_ref(), &pool("p"), "orders").await.expect("drop"),
         rtdb_cell::decide::Outcome::Done);
-    let recorded = registers.shared().drops().dropped(&pool("p"), orders).await.unwrap().expect("an operator's drop records its deadline");
+    let recorded = registers.control_records().dropped(&pool("p"), orders).await.unwrap().expect("an operator's drop records its deadline");
     local.node.lifecycle.end(orders).await.expect("a second drop of the ended database");
-    assert_eq!(registers.shared().drops().dropped(&pool("p"), orders).await.unwrap(), Some(recorded), "the first drop's deadline stands");
+    assert_eq!(registers.control_records().dropped(&pool("p"), orders).await.unwrap(), Some(recorded), "the first drop's deadline stands");
 }
 
 #[tokio::test]
@@ -1998,9 +1998,9 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
     let request = delete_deployment("ledger");
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     let original = api.delete_deployment(&Caller::Control, &request).await.expect("delete");
-    let id = registers.shared().drops().dropped(&pool, db).await.unwrap().unwrap().origin.retry.unwrap();
+    let id = registers.control_records().dropped(&pool, db).await.unwrap().unwrap().origin.retry.unwrap();
     let mut record = registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().unwrap().value;
-    registers.shared().drops().forget_drop(&pool, db).await.unwrap();
+    registers.control_records().forget_drop(&pool, db).await.unwrap();
 
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Ok(original));
     expire_retry_timers(&api, &local, &registers, record.expires_at).await;
@@ -2009,7 +2009,7 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     local.node.lifecycle.end(db).await.unwrap();
     local.node.lifecycle.end_unbound(db, None).await.unwrap();
-    assert_eq!(registers.shared().drops().dropped(&pool, db).await.unwrap(), None);
+    assert_eq!(registers.control_records().dropped(&pool, db).await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -2021,7 +2021,7 @@ async fn a_timers_end_of_an_unbound_database_records_the_deadline_its_disposal_p
     let id = RetryId::new("alice", &retry_key(1));
     let unbound = registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().unwrap().value.planned.expect("the planned head");
     local.node.lifecycle.end_unbound(unbound, Some("orders")).await.expect("the unbound timer ends it");
-    assert!(registers.shared().drops().dropped(&pool("p"), unbound).await.unwrap().is_some(), "a timer's drop records its deadline");
+    assert!(registers.control_records().dropped(&pool("p"), unbound).await.unwrap().is_some(), "a timer's drop records its deadline");
 }
 
 #[tokio::test]

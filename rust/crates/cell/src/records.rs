@@ -278,13 +278,37 @@ pub struct NameBindingRecord {
     pub parent: Option<Db>,
 }
 
-/// Create-only drop evidence (`ControlFamily::DropEvidence`): its existence replaces `Sealed -> Dropped`.
+/// Maximum byte length of the opaque caller label on a database drop.
+pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
+
+/// Create-only drop record (`ControlFamily::DropEvidence`): written before a drop seal; its
+/// existence replaces `Sealed -> Dropped` and holds the first drop's deadline and caller origin.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct DropEvidenceRecord {
-    pub database: Db,
-    pub dropped_at_micros: i64,
-    pub legal_erasure_by_micros: Option<i64>,
+pub struct DropRecord {
+    /// By when the dropped database's data is unreadable, in microseconds: the lower bound of the
+    /// keepers' witnessed time when the drop was admitted, plus the legal erasure bound.
+    pub unreadable_by_micros: i64,
+    pub origin: DropOrigin,
+}
+
+/// The admitted caller metadata of a drop, empty for an operator or timer drop.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropOrigin {
+    #[serde(deserialize_with = "drop_caller_label")]
+    pub caller_label: Vec<u8>,
+    pub retry: Option<rtdb_store::directory::registers::retry::RetryId>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub scope_epoch: Option<u64>,
+}
+
+fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {
+    let label = Vec::<u8>::deserialize(deserializer)?;
+    if label.len() > MAX_DROP_CALLER_LABEL_BYTES {
+        return Err(serde::de::Error::custom("A drop caller label may contain at most 256 bytes"));
+    }
+    Ok(label)
 }
 
 /// Create-only terminal-seal evidence written before the `End{Terminal}` seal (`ControlFamily::TerminalSealEvidence`).
@@ -667,7 +691,7 @@ impl ControlRecords {
     pub fn routes(&self) -> Register<RouteRecord> { self.store.family(ControlFamily::Route.declaration()) }
     pub fn names(&self) -> Register<NameRecord> { self.store.family(ControlFamily::Name.declaration()) }
     pub fn name_bindings(&self) -> Register<NameBindingRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
-    pub fn drops(&self) -> Register<DropEvidenceRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
+    pub fn drops(&self) -> Register<DropRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
     pub fn quarantine_evidence(&self) -> Register<QuarantineEvidenceRecord> { self.store.family(ControlFamily::QuarantineEvidence.declaration()) }
     pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
@@ -682,6 +706,34 @@ impl ControlRecords {
 
     pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
         self.route_key_str(cell, name.as_str())
+    }
+
+    pub fn drop_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
+        ControlFamily::DropEvidence.key(pool.as_str(), &[&db.to_string()])
+    }
+
+    /// `db`'s recorded drop in `pool`, read now.
+    pub async fn dropped(&self, pool: &Pool, db: Db) -> Result<Option<DropRecord>> {
+        Ok(self.drops().read(&self.drop_key(pool, db)?).await?.map(|record| record.value))
+    }
+
+    /// Records `record` create-only and answers the drop that stands: `record`, or an earlier drop's.
+    pub async fn record_drop(&self, pool: &Pool, db: Db, record: &DropRecord) -> Result<DropRecord> {
+        let key = self.drop_key(pool, db)?;
+        match self.drops().create(&key, record).await? {
+            PutOutcome::Applied(_) => Ok(record.clone()),
+            PutOutcome::Conflict => self
+                .drops()
+                .read(&key)
+                .await?
+                .map(|recorded| recorded.value)
+                .ok_or_else(|| rtdb_store::directory::outcome_unknown("A recorded drop vanished; retry")),
+        }
+    }
+
+    /// Forgets `db`'s drop record once disposal and the retention window are complete.
+    pub async fn forget_drop(&self, pool: &Pool, db: Db) -> Result<()> {
+        self.store.delete(&self.drop_key(pool, db)?).await
     }
 
     pub fn route_key_str(&self, cell: &Cell, name: &str) -> Result<RegisterKey> {
@@ -1501,5 +1553,41 @@ mod tests {
         let old_bytes = br#"{"format":99,"value":{"pool":"a","tier":"standard"}}"#;
         records.store().put_if(old_key.as_str(), old_bytes.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
         assert_eq!(records.read_route(&cell, "legacy").await.unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn a_deadline_only_drop_record_from_the_previous_format_is_refused() {
+        assert!(serde_json::from_str::<DropRecord>(r#"{"unreadable_by_micros":10}"#).is_err());
+    }
+
+    #[test]
+    fn a_drop_record_without_its_scope_field_is_refused() {
+        assert!(serde_json::from_str::<DropRecord>(
+            r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null}}"#,
+        ).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_first_recorded_drop_stands() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p");
+        let db1 = Db(Uuid::from_u128(1));
+        let db2 = Db(Uuid::from_u128(2));
+        let first = DropRecord {
+            unreadable_by_micros: 10,
+            origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
+        };
+        assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);
+        assert_eq!(
+            records
+                .record_drop(&pool, db1, &DropRecord { unreadable_by_micros: 20, origin: DropOrigin::default() })
+                .await
+                .unwrap(),
+            first
+        );
+        assert_eq!(records.dropped(&pool, db1).await.unwrap(), Some(first));
+        assert_eq!(records.dropped(&pool, db2).await.unwrap(), None);
+        records.forget_drop(&pool, db1).await.unwrap();
+        assert_eq!(records.dropped(&pool, db1).await.unwrap(), None);
     }
 }

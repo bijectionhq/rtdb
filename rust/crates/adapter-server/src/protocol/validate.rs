@@ -1364,9 +1364,9 @@ pub(super) fn created(created: &proto::Created, request: &proto::CreateRequest) 
 pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
     scope(request.scope.as_ref())?;
     require_limit(
-        request.caller_label.len() <= rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES,
+        request.caller_label.len() <= rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES,
         proto::refusal::LimitKind::CallerLabelBytes,
-        rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES as u64,
+        rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES as u64,
         "drop caller label exceeds 256 bytes",
     )?;
     retry_key(&request.retry_key)

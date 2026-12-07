@@ -81,8 +81,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         request: "create".into(), planned: Some(db), outcome: None, expires_at: retry.at, fork: None,
     }).await.unwrap();
 
-    let drop = DropRecord { unreadable_by_micros: 10, origin: Default::default() };
-    shared.drops().record_drop(&pool, db, &drop).await.unwrap();
+    let drop = crate::records::DropRecord { unreadable_by_micros: 10, origin: Default::default() };
+    let drop_key = registers.control_records().drop_key(&pool, db).unwrap().into_string();
+    registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
     fixture_logs.log().lock().unwrap().set_time(crate::timers::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
     let runner = DisposalRunner::new(rtdb_testkit::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
@@ -110,6 +111,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(before.contains(&former_name) && !after.contains(&former_name));
     assert!(before.contains(&local_name) && !after.contains(&local_name));
     assert!(before.contains(&current_route) && !after.contains(&current_route));
+    assert!(before.contains(&drop_key) && !after.contains(&drop_key));
 
     let db = db.to_string();
     let catalog = include_str!("../../registers.rs").lines()

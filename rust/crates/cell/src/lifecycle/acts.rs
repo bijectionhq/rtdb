@@ -19,7 +19,7 @@ use rtdb_writer::EquivocationReport;
 
 use crate::due::{DueReporter, DueSet, ReportPosition};
 use crate::records::{
-    ControlFamily, ControlRecords, DropEvidenceRecord, LifecycleOutcome, QuarantineEvidenceRecord,
+    ControlFamily, ControlRecords, DropRecord, LifecycleOutcome, QuarantineEvidenceRecord,
     TerminalSealEvidenceRecord,
 };
 use crate::residency::{Residency, Tenancy, TenancyState};
@@ -107,7 +107,7 @@ pub enum SealOp {
 /// Record writes executed after the seal confirms and before the exact report lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostSealRecord {
-    DropEvidence(DropEvidenceRecord),
+    DropEvidence(DropRecord),
     TerminalSealEvidence(TerminalSealEvidenceRecord),
     QuarantineEvidence(QuarantineEvidenceRecord),
 }

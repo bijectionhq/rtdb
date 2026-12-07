@@ -15,7 +15,6 @@ pub mod named;
 pub mod terminal;
 pub mod suspension;
 pub mod quarantine;
-pub mod dropped;
 pub mod parked_seal;
 pub mod retry;
 
@@ -137,10 +136,6 @@ impl Registers {
 
     pub fn quarantines(&self) -> quarantine::QuarantineRegisters<'_> {
         quarantine::QuarantineRegisters { store: &self.store }
-    }
-
-    pub fn drops(&self) -> dropped::DropRegisters<'_> {
-        dropped::DropRegisters { store: &self.store }
     }
 
     pub fn parked_seals(&self) -> parked_seal::ParkedSealRegisters<'_> {

@@ -302,7 +302,7 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         },
         Verb::Drop | Verb::DeleteDeployment => match proto::DropReply::decode(bytes).ok()?.outcome? {
             proto::drop_reply::Outcome::Dropped(dropped) => {
-                dropped.caller_label.as_ref().filter(|label| label.len() <= rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES)?;
+                dropped.caller_label.as_ref().filter(|label| label.len() <= rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES)?;
                 Ok(Done::Dropped(dropped))
             }
             proto::drop_reply::Outcome::Refusal(refusal) => reason(refusal),

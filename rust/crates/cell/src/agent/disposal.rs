@@ -65,7 +65,7 @@ impl DisposalRunner {
     async fn page_unfinished_drop(&self, db: uuid::Uuid) {
         let storage = self.databases.storage();
         let time = KeeperTime::new(&self.log.database(db));
-        match self.registers.shared().drops().dropped(&self.pool, Db(db)).await {
+        match self.registers.control_records().dropped(&self.pool, Db(db)).await {
             Ok(Some(record)) => {
                 storage.page_unfinished_drop(&time, db, Some(Timestamp(record.unreadable_by_micros))).await;
             }
@@ -141,7 +141,7 @@ pub(super) const DISPOSAL_RETRY_MS: Millis = 30_000;
 pub(super) async fn collect_drop_record(
     registers: &Registers, pool: &Pool, db: Db, now: Millis, time: &KeeperTime,
 ) -> Result<Option<Millis>> {
-    let drops = registers.shared().drops();
+    let drops = registers.control_records();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
     if registers.shared().named_records().fork_disposition(pool, db).await?.is_some_and(|state| {
         matches!(state.value, rtdb_store::directory::registers::named::ForkDisposition::Discarding { fence: None, .. })

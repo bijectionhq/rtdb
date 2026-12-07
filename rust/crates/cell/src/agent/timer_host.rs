@@ -148,7 +148,8 @@ mod drop_record_tests {
     use logkeeper_contract::{BoxFuture, CellId, Clock, NodeId, NoRoots, PoolId, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
     use logkeeper_testkit::MemoryLog;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::directory::{Db, Pool, registers::{dropped::DropRecord}};
+    use rtdb_store::directory::{Db, Pool};
+    use crate::records::DropRecord;
     use crate::registers::{Registers, due::DueKind};
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime};
 
@@ -172,7 +173,7 @@ mod drop_record_tests {
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
-        let drops = registers.shared().drops();
+        let drops = registers.control_records();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
         let world = MemoryLog::world(Duration::from_millis(100));
@@ -211,7 +212,7 @@ mod drop_record_tests {
         let other_pool = Pool::new("other");
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
-        registers.shared().drops().record_drop(&pool, db, &record).await.unwrap();
+        registers.control_records().record_drop(&pool, db, &record).await.unwrap();
         let expiry = crate::timers::drop_expiry_marker(&pool, db, &record);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
@@ -516,7 +517,7 @@ mod tests {
         let db = Db(uuid::Uuid::new_v4());
         x.log.heads.birth(&x.db(db).db, logkeeper_contract::Birth::empty(x.db(db).db.db, bytes::Bytes::from_static(b"empty"))).await.expect("head");
         x.lifecycle.end_unbound(db, None).await.expect("a create abandoned before its name bound ends its head");
-        let record = registers.shared().drops().dropped(&p, db).await.unwrap().expect("the drop recorded its deadline");
+        let record = registers.control_records().dropped(&p, db).await.unwrap().expect("the drop recorded its deadline");
         let expiry = crate::timers::drop_expiry_marker(&p, db, &record);
         let dispose = |registers: &Registers| {
             let (registers, p) = (registers.clone(), p.clone());

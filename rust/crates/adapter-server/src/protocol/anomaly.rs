@@ -88,7 +88,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         KEY_EXPIRED => Some(Reason::KeyExpired(Empty {})),
         "rtdb.multi/drop-caller-label" => Some(Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::CallerLabelBytes.into(),
-            limit: Some(rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES as u64),
+            limit: Some(rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES as u64),
         })),
         "rtdb.adapter/row-deadline-edit" => Some(match error.context.get("kind").and_then(|kind| kind.as_str()) {
             Some("limit") => Reason::LimitExceeded(LimitExceeded {
