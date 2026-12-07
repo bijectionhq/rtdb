@@ -13,13 +13,14 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, 
 use super::{OpenTransaction, SqlResolve};
 use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use rtdb_tx::{TxOp, transact::{Op, session_ops, unnamed_entities}};
+use crate::lower::{session_ops, unnamed_entities};
+use rtdb_tx::{TxOp, transact::Op};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::resolution::{ShardBase, ResolutionBatch, Resolver};
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
 /// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.
-/// Its system time stands in for the writer's: `rtdb_tx::transact::session_ops` makes a valid-time bound at it relative.
+/// Its system time stands in for the writer's: `session_ops` makes a valid-time bound at it relative.
 ///
 /// Across shards (SHARD-v1 §4, §6.2) the read is every shard's part at one version, read as one database: each
 /// operation reads every part with the writes before it, each part serving the rows its shard owns. Its rows may lie on

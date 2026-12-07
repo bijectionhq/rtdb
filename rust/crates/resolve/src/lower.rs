@@ -1,5 +1,5 @@
 //! The operations a session transaction's resolved writes stand for, decided by the database's writer as one
-//! [`Transact`](super::Transact) like any other.
+//! [`Transact`](rtdb_tx::transact::Transact) like any other.
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,7 +13,11 @@ use {
     rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
 };
 
-use super::{Cell, Declaration, IndexDefinition, Op, PlacedEntity, RankedIndexDefinition, RankedIndexKind, Row};
+use rtdb_fold_persisted::meta::{IndexDefinition, RankedIndexDefinition, RankedIndexKind};
+use rtdb_tx::{
+    transact::{Cell, Declaration, Op, PlacedEntity, Row},
+    transaction_api::submission::is_reserved_write_schema,
+};
 
 /// The schema a write's declared columns declare. Every row names its `_id`, so the schema's key is the declared type
 /// without its null leg: SQL's `CREATE TABLE … (_id BIGINT …)` binds every column nullable, `_id` included.
@@ -28,10 +32,10 @@ fn declared_schema(columns: &StructFields<LogicalType>) -> StructFields<LogicalT
 
 /// The entities whose deletes or erases `staged` names by iid alone, by table: the caller names them by id.
 /// An entity the same write puts is named by its document.
-pub fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
+pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
     let mut unnamed = BTreeMap::new();
     for (table, write) in staged.tables() {
-        if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) && !is_index_catalog(table) { continue; }
+        if is_reserved_write_schema(&table.schema) && !is_index_catalog(table) { continue; }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let iids: BTreeSet<Iid> = events.iter()
@@ -50,7 +54,7 @@ pub fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTree
 /// (SHARD-v1 §7), names it by `_id` and that value in an [`Op::DeletePlaced`] or an [`Op::ErasePlaced`], so the writer
 /// deletes or erases it at its place. A delete of a row the same write puts is named by `_id` alone: the writer keys it
 /// where the put keyed it.
-pub fn session_ops(
+pub(super) fn session_ops(
     staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
     index_table: impl Fn(&str) -> Option<TableRef>,
 ) -> Result<Vec<Op>> {
@@ -61,7 +65,7 @@ pub fn session_ops(
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/session-identity", format!("A write to {table} names an entity by its iid alone")));
-        if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) {
+        if is_reserved_write_schema(&table.schema) {
             for event in &events {
                 ops.push(match &event.operation {
                     StoredOperation::Delete if is_index_catalog(table) => {

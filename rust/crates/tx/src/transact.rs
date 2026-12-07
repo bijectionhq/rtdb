@@ -59,8 +59,6 @@ mod store_bound_group;
 mod store_clock;
 pub use store_clock::sample_store_clock;
 mod store_resolve;
-mod session_ops;
-pub use session_ops::{session_ops, unnamed_entities};
 mod store_writer;
 mod source;
 pub mod system_tables;

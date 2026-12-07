@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 mod funded_control;
+mod lower;
 mod resolver;
 mod submission;
 
