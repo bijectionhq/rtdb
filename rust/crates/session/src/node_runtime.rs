@@ -312,6 +312,7 @@ impl crate::connection::NativeSessionHost for Node {
     type Backend = NativeSessionService<Self>;
 
     fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog().database(database) }
+    fn database_id(&self, database: &str) -> Result<[u8; 16]> { self.catalog().database(database).map(|db| db.database_id()) }
 
     fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
         self.session(database, identity)
@@ -323,6 +324,7 @@ impl crate::connection::NativeSessionHost for Node {
     fn query_memory(&self) -> Arc<MemoryBudget> { Node::query_memory(self) }
     fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Node::monotonic(self) }
+    fn wall_now(&self) -> Timestamp { Node::now(self) }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
 }
 

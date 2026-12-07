@@ -15,8 +15,6 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 #[derive(Default)]
 pub struct PlacedOptions {
     pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
-    /// Accepts capabilities minted by the cell's gateways in place of a password.
-    pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier<rtdb_session::node_runtime::Database>>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
     #[cfg(feature = "multi")]
@@ -102,7 +100,7 @@ impl ServerDriver {
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let PlacedOptions {
-            decision_clock, capabilities, flight_peer, exact_replicas,
+            decision_clock, flight_peer, exact_replicas,
             #[cfg(feature = "multi")]
             adapter_ingress,
         } = placed;
@@ -134,9 +132,13 @@ impl ServerDriver {
             let tls = settings.ssl.as_ref().map(|settings| crate::tls::load(settings, node.memory())).transpose()?;
             for (port, read_only) in [(settings.port, false), (settings.read_only_port, true)] {
                 if port < 0 { continue; }
+                let transport = match tls.clone() {
+                    Some(tls) => rtdb_pgwire::ListenerTransport::Tls(tls),
+                    None => rtdb_pgwire::ListenerTransport::Plain,
+                };
                 let mut configuration = rtdb_pgwire::ServerConfig { address: address(&settings.host, port).await?, maximum_connections: settings.connections,
-                    pending_connections: settings.connections, read_only, tls: tls.clone(),
-                    capabilities: capabilities.clone(), gateway_session_state: true, ..Default::default() };
+                    pending_connections: settings.connections, read_only, transport,
+                    gateway_listener: true, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::bind(configuration, node.clone(), auth.clone()).await?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?)?);

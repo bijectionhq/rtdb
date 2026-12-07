@@ -17,9 +17,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallClock;
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Code, ForbiddenKind, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 use rtdb_trust::rights::{Right, RightSet};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -48,6 +49,153 @@ impl std::fmt::Debug for Secret {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Method { Trust, Password, DeviceAuth, ClientCredentials }
+
+pub const PLAIN_LISTENER_SECRET: Code = Code::new(
+    "rtdb.auth/plain-listener-secret",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+
+pub const CHAIN_REQUIRES_KEY: Code = Code::new(
+    "rtdb.auth/chain-requires-key",
+    Kind::Forbidden(ForbiddenKind::NoMatchingRule),
+);
+
+/// Authentication methods permitted on a plaintext (non-TLS) listener.
+/// No method carrying a reusable secret on the wire exists in this enum (N-4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlainMethod { Trust, DeviceAuth }
+
+impl TryFrom<Method> for PlainMethod {
+    type Error = Anomaly;
+    fn try_from(method: Method) -> Result<Self> {
+        match method {
+            Method::Trust => Ok(Self::Trust),
+            Method::DeviceAuth => Ok(Self::DeviceAuth),
+            Method::Password | Method::ClientCredentials => Err(Anomaly::from_code(
+                PLAIN_LISTENER_SECRET,
+                "Password and client-credentials authentication require a TLS listener",
+            )),
+        }
+    }
+}
+
+impl From<PlainMethod> for Method {
+    fn from(method: PlainMethod) -> Self {
+        match method {
+            PlainMethod::Trust => Self::Trust,
+            PlainMethod::DeviceAuth => Self::DeviceAuth,
+        }
+    }
+}
+
+/// Authentication methods permitted on a TLS listener (N-4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TlsMethod { Trust, DeviceAuth, Password, ClientCredentials }
+
+impl From<Method> for TlsMethod {
+    fn from(method: Method) -> Self {
+        match method {
+            Method::Trust => Self::Trust,
+            Method::DeviceAuth => Self::DeviceAuth,
+            Method::Password => Self::Password,
+            Method::ClientCredentials => Self::ClientCredentials,
+        }
+    }
+}
+
+impl From<TlsMethod> for Method {
+    fn from(method: TlsMethod) -> Self {
+        match method {
+            TlsMethod::Trust => Self::Trust,
+            TlsMethod::DeviceAuth => Self::DeviceAuth,
+            TlsMethod::Password => Self::Password,
+            TlsMethod::ClientCredentials => Self::ClientCredentials,
+        }
+    }
+}
+
+/// A listener authentication rule typed by its transport method set.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListenerRule<M> {
+    pub method: M,
+    pub user: Option<String>,
+    pub remote_address: Option<AddressBlock>,
+}
+
+impl<M> ListenerRule<M> {
+    pub fn any(method: M) -> Self {
+        Self { method, user: None, remote_address: None }
+    }
+}
+
+impl TryFrom<MethodRule> for ListenerRule<PlainMethod> {
+    type Error = Anomaly;
+    fn try_from(rule: MethodRule) -> Result<Self> {
+        Ok(Self {
+            method: PlainMethod::try_from(rule.method)?,
+            user: rule.user,
+            remote_address: rule.remote_address,
+        })
+    }
+}
+
+impl From<MethodRule> for ListenerRule<TlsMethod> {
+    fn from(rule: MethodRule) -> Self {
+        Self {
+            method: TlsMethod::from(rule.method),
+            user: rule.user,
+            remote_address: rule.remote_address,
+        }
+    }
+}
+
+/// Transport-typed listener authentication rules (N-4).
+/// Reusable-secret rules are unrepresentable under `Plain`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListenerAuth {
+    Plain { rules: Vec<ListenerRule<PlainMethod>> },
+    Tls { rules: Vec<ListenerRule<TlsMethod>> },
+}
+
+impl ListenerAuth {
+    pub fn plain_from_rules(rules: &[MethodRule]) -> Result<Self> {
+        let rules = rules
+            .iter()
+            .cloned()
+            .map(ListenerRule::<PlainMethod>::try_from)
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self::Plain { rules })
+    }
+
+    pub fn tls_from_rules(rules: &[MethodRule]) -> Self {
+        let rules = rules.iter().cloned().map(ListenerRule::<TlsMethod>::from).collect();
+        Self::Tls { rules }
+    }
+
+    pub fn is_tls(&self) -> bool {
+        matches!(self, Self::Tls { .. })
+    }
+
+    pub fn method_for(&self, user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
+        let caller = remote_address.and_then(|address| address.parse::<IpAddr>().ok());
+        match self {
+            Self::Plain { rules } => match_typed_rule(rules, user, caller).map(Method::from),
+            Self::Tls { rules } => match_typed_rule(rules, user, caller).map(Method::from),
+        }
+    }
+}
+
+fn match_typed_rule<M: Copy>(rules: &[ListenerRule<M>], user: Option<&str>, caller: Option<IpAddr>) -> Option<M> {
+    for rule in rules {
+        if rule.user.as_deref().is_some_and(|required| Some(required) != user) { continue; }
+        let Some(block) = &rule.remote_address else { return Some(rule.method) };
+        let caller = caller?;
+        if block.contains(caller) { return Some(rule.method); }
+    }
+    None
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MethodRule {
@@ -274,6 +422,55 @@ impl Authenticator {
         }, &self.memory)
     }
 
+    /// Admits a login from the matched rule's [`MethodOutcome`], an optional capability chain,
+    /// and the transport's non-optional [`ConnectionProof`] (N-7).
+    ///
+    /// A chain on `ConnectionProof::Anonymous` is refused before the verifier runs.
+    /// `Proved` + chain yields account-capability authority; `Named | NoRule` + chain yields
+    /// key-only authority (`mtls:sha256:<leaf key>`); no chain yields configured authority
+    /// for `Proved | Named` and refuses `NoRule` with `ForbiddenKind::NoMatchingRule`.
+    pub fn admit_login(
+        &self,
+        outcome: MethodOutcome,
+        chain: Option<&[u8]>,
+        proof: ConnectionProof,
+        now: Timestamp,
+    ) -> Result<Arc<Principal>> {
+        match chain {
+            Some(raw) => {
+                let key = proof.key().ok_or_else(|| {
+                    Anomaly::from_code(CHAIN_REQUIRES_KEY, "A capability chain requires a TLS client key proof")
+                })?;
+                let grant = VerifiedWorkloadGrant::from_capability_chain(raw, Some(key), now)?;
+                match outcome {
+                    MethodOutcome::Proved(account) => Principal::admit(
+                        Authority::Scoped {
+                            bearer: ScopedBearer::Account(account),
+                            scope: Scope::Workload(grant),
+                        },
+                        &self.memory,
+                    ),
+                    MethodOutcome::Named(_) | MethodOutcome::NoRule => {
+                        let leaf_key = grant.client_certificate().unwrap_or(key);
+                        let key_identity = format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode(leaf_key));
+                        Principal::admit(
+                            Authority::Scoped {
+                                bearer: ScopedBearer::Certificate(key_identity),
+                                scope: Scope::Workload(grant),
+                            },
+                            &self.memory,
+                        )
+                    }
+                }
+            }
+            None => match outcome {
+                MethodOutcome::Proved(account) => self.configured(account),
+                MethodOutcome::Named(name) => self.configured(AccountIdentity::Local(name)),
+                MethodOutcome::NoRule => Err(authentication_required()),
+            },
+        }
+    }
+
     pub async fn verify_password(&self, user: &str, password: &str) -> Result<Arc<Principal>> {
         match &self.authentication {
             Authentication::SingleRootUser { password: configured } => {
@@ -458,6 +655,18 @@ impl Principal {
         }
     }
 
+    pub fn proved_account(&self) -> Option<AccountIdentity> {
+        match &self.authority {
+            Authority::Configured { account, .. }
+            | Authority::Scoped { bearer: ScopedBearer::Account(account), .. } => Some(account.clone()),
+            Authority::Scoped { bearer: ScopedBearer::Certificate(_), .. } => None,
+        }
+    }
+
+    pub fn is_keyed_only(&self) -> bool {
+        matches!(self.authority, Authority::Scoped { bearer: ScopedBearer::Certificate(_), .. })
+    }
+
     pub fn label_scope(&self) -> Option<&VerifiedLabelScope> {
         match &self.authority {
             Authority::Scoped { scope: Scope::Labels(scope), .. } => Some(scope),
@@ -515,8 +724,80 @@ mod tests {
         assert!(!principal.may_handoff_writer("catalog"));
         assert!(!principal.may_handoff_writer("read-only"));
     }
+
+    #[test]
+    fn plain_listener_refuses_reusable_secret_methods_at_decode() {
+        assert!(ListenerAuth::plain_from_rules(&[MethodRule::any(Method::Trust), MethodRule::any(Method::DeviceAuth)]).is_ok());
+        for forbidden_method in [Method::Password, Method::ClientCredentials] {
+            let error = ListenerAuth::plain_from_rules(&[MethodRule::any(forbidden_method)]).unwrap_err();
+            assert_eq!(error.typed_kind(), &Kind::Incorrect(IncorrectKind::Invalid));
+            assert_eq!(error.code, PLAIN_LISTENER_SECRET.name);
+        }
+        let tls = ListenerAuth::tls_from_rules(&[MethodRule::any(Method::Password), MethodRule::any(Method::ClientCredentials)]);
+        assert!(tls.is_tls());
+        assert_eq!(tls.method_for(Some("alice"), None), Some(Method::Password));
+    }
+
+    #[tokio::test]
+    async fn admit_login_refuses_chain_on_anonymous_connection_and_maps_outcomes() {
+        struct FixedWall;
+        impl WallClock for FixedWall {
+            fn now(&self) -> rtdb_effects::WallTime {
+                rtdb_effects::WallTime::from_secs(1_700_000_000).unwrap()
+            }
+        }
+        struct NoHttp;
+        #[async_trait]
+        impl HttpTransport for NoHttp {
+            async fn request(&self, _: HttpRequest) -> Result<HttpResponse> {
+                Err(Anomaly::fault("test/http", "Unexpected HTTP request"))
+            }
+        }
+        let memory = MemoryBudget::new(1 << 20);
+        let auth = Authenticator::open(
+            AuthConfig::SingleRootUser { password: None },
+            Arc::clone(&memory),
+            Arc::new(FixedWall),
+            Arc::new(NoHttp),
+        ).await.unwrap();
+
+        let err = auth.admit_login(
+            MethodOutcome::Named(UserName::new("alice").unwrap()),
+            Some(b"chain-bytes"),
+            ConnectionProof::Anonymous,
+            Timestamp(10),
+        ).unwrap_err();
+        assert_eq!(err.code, CHAIN_REQUIRES_KEY.name);
+        assert_eq!(err.typed_kind(), &Kind::Forbidden(ForbiddenKind::NoMatchingRule));
+
+        let named = auth.admit_login(
+            MethodOutcome::Named(UserName::new("alice").unwrap()),
+            None,
+            ConnectionProof::Anonymous,
+            Timestamp(10),
+        ).unwrap();
+        assert_eq!(named.user_id(), Some("alice"));
+
+        let no_rule = auth.admit_login(
+            MethodOutcome::NoRule,
+            None,
+            ConnectionProof::Anonymous,
+            Timestamp(10),
+        ).unwrap_err();
+        assert_eq!(no_rule.typed_kind(), &Kind::Forbidden(ForbiddenKind::NoMatchingRule));
+    }
 }
 
-fn authentication_required() -> Anomaly { forbidden("xtdb.authn/no-matching-rule", "Authentication is required") }
-fn password_failed(user: &str) -> Anomaly { forbidden("xtdb.authn/failed", format!("password authentication failed for user: {user}")) }
+fn authentication_required() -> Anomaly {
+    Anomaly::from_code(
+        Code::new("rtdb.auth/no-matching-rule", Kind::Forbidden(ForbiddenKind::NoMatchingRule)),
+        "Authentication is required",
+    )
+}
+fn password_failed(user: &str) -> Anomaly {
+    Anomaly::from_code(
+        Code::new("xtdb.authn/failed", Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
+        format!("password authentication failed for user: {user}"),
+    )
+}
 fn forbidden(code: &str, message: impl Into<String>) -> Anomaly { Anomaly::new(AnomalyCategory::Forbidden, code, message) }

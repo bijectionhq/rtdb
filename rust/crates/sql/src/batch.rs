@@ -125,8 +125,6 @@ impl BatchPrepareSource<'_> {
 pub enum ExecutableSyntax<'input> {
     Sql(DeferredStatementSyntax<'input>),
     Control(ParsedControl<'input>),
-    /// The unparsed statement source selected for a frontend response.
-    FrontendResponse(&'input str),
 }
 
 impl<'input> ExecutableSyntax<'input> {
@@ -134,7 +132,6 @@ impl<'input> ExecutableSyntax<'input> {
         match self {
             Self::Sql(syntax) => syntax.source(),
             Self::Control(syntax) => syntax.source(),
-            Self::FrontendResponse(source) => source,
         }
     }
 }
@@ -219,7 +216,6 @@ impl SqlPrepareSyntax {
         let leaf = match syntax {
             ExecutableSyntax::Sql(syntax) => SqlPrepareLeaf::Sql(syntax.into_retained()),
             ExecutableSyntax::Control(syntax) => SqlPrepareLeaf::Control(syntax.into_retained()),
-            ExecutableSyntax::FrontendResponse(_) => unreachable!("PREPARE body grammar"),
         };
         let end = leaf.span().end;
         let layers = layers
@@ -304,15 +300,6 @@ pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<Memory
 
 /// Parses every statement before returning. Inline XTQL text and option values remain unresolved.
 pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>) -> Result<StatementBatch<'input>> {
-    parse_statement_batch_with_frontend_response(source, memory, |_| false)
-}
-
-/// Validates the full batch lexically before classifying statement ranges.
-pub fn parse_statement_batch_with_frontend_response<'input>(
-    source: &'input str,
-    memory: &'input Arc<MemoryBudget>,
-    is_frontend_response: impl Fn(&str) -> bool,
-) -> Result<StatementBatch<'input>> {
     let _lexical = memory.reserve(boundary_lexical_bytes(source).ok_or_else(batch_size)?)?;
     let mut budget = ParseBudget::new(Arc::clone(memory));
     let mut tokens = Lexer::new(source)
@@ -347,14 +334,8 @@ pub fn parse_statement_batch_with_frontend_response<'input>(
         };
         let start = first.span.start;
         let end = last.span.end;
-        let range_source = &source[start..end];
-        let frontend_response = is_frontend_response(range_source);
         let allocation = memory.reserve(end - start)?;
-        let (preparations, command) = if frontend_response {
-            (Vec::new(), ExecutableSyntax::FrontendResponse(range_source))
-        } else {
-            parse_batch_statement(source, range, end, memory)?
-        };
+        let (preparations, command) = parse_batch_statement(source, range, end, memory)?;
         statements.push(BatchStatement { preparations, command, allocation });
         next += range.len() + 1;
     }

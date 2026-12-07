@@ -125,13 +125,10 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver<N: NativeSessionHost> { listener: TcpListener, pooled: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr, ConnectionProof)>, config: Arc<ServerConfig<N::Attachment>>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver<N: NativeSessionHost> { listener: TcpListener, pooled: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr, ConnectionProof)>, config: Arc<ServerConfig>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl<N: NativeSessionHost> ServerDriver<N> {
-    pub async fn bind(config: ServerConfig<N::Attachment>, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+    pub async fn bind(config: ServerConfig, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("xtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
-        if config.require_tls && config.tls.is_none() {
-            return Err(Anomaly::incorrect("xtdb.pgwire/configuration", "This listener requires a TLS identity"));
-        }
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         let address = listener.local_addr().map_err(network)?;
         let shutdown = node.cancellation().child_token();
@@ -181,7 +178,7 @@ impl<N: NativeSessionHost> ServerDriver<N> {
                         // An inspecting connection holds a pending place, so inspection
                         // is bounded by the same capacity that refuses connections.
                         let pending_places = pending.len() + inspections.len();
-                        if !self.config.gateway_session_state {
+                        if !self.config.gateway_listener {
                             if let Err(error) = stream.set_nodelay(true) { failure = Some(network(error)); break; }
                             Some((Box::new(Rewound::new(stream)) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous))
                         } else if tasks.len() + pending_places < self.config.maximum_connections.saturating_add(self.config.pending_connections) {

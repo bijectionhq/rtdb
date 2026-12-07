@@ -21,6 +21,7 @@ pub trait NativeSessionHost: Clone + Send + Sync + 'static {
     >;
 
     fn attachment(&self, database: &str) -> Result<Arc<Self::Attachment>>;
+    fn database_id(&self, database: &str) -> Result<[u8; 16]>;
     fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<Self::Backend>>;
     async fn reopen_settled(&self, database: &str);
 
@@ -28,5 +29,6 @@ pub trait NativeSessionHost: Clone + Send + Sync + 'static {
     fn query_memory(&self) -> Arc<MemoryBudget>;
     fn cancellation(&self) -> &CancellationToken;
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
+    fn wall_now(&self) -> rtdb_value::timestamp::Timestamp;
     fn execution_observer(&self) -> Option<Arc<dyn ExecutionObserver>>;
 }

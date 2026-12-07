@@ -1,17 +1,21 @@
 #![recursion_limit = "256"]
 
+pub mod compat;
 mod config;
 mod connection;
+mod copy;
 mod error;
+pub mod handoff;
 mod protocol;
 mod server;
+pub mod signature;
 pub mod sqlstate;
+pub mod startup;
 mod wire;
+
+pub use config::{ListenerTransport, ServerConfig};
+pub use handoff::{GATEWAY_SESSION_STATE_TAG, PgHandoff, PreparedPgStatement};
+pub use server::{SERVING_PROBE, SERVING_REPLY, SERVING_STARTUP, ServerDriver, ServerHandle, ServerStatus};
+pub use signature::PgSignature;
+pub use startup::{CAPABILITY_CHAIN_PARAMETER, PgStartup, REQUIRE_INSTALLATION_PARAMETER};
 pub use wire::ANOMALY_CODE_FIELD;
-mod copy;
-
-pub use config::{CapabilityVerifier, DELEGABLE_PARAMETER, GATEWAY_ANSWER_DEADLINE_KIND, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_NAMED_PARSE_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SETTINGS_PARAMETER, GATEWAY_SQL_PREPARE_KIND, ServerConfig, VerifiedCapability};
-pub use config::CHECKPOINT_STAGE_PARAMETER;
-pub use server::{ServerDriver, ServerHandle, ServerStatus};
-
-pub use server::{SERVING_PROBE, SERVING_REPLY, SERVING_STARTUP};

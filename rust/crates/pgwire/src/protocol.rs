@@ -17,7 +17,15 @@ use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, value::Value};
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
-use crate::{GATEWAY_NAMED_PARSE_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SQL_PREPARE_KIND, ServerConfig, connection::{Startup, apply_startup, display_parameter}, error::{cancelled, protocol}, server::CancellationSlot, wire::{Column, Frame, Input, Writer}};
+use crate::{
+    GATEWAY_SESSION_STATE_TAG, ServerConfig,
+    compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
+    connection::{Startup, apply_startup, display_parameter},
+    error::{cancelled, protocol},
+    handoff::{PgHandoff, PreparedPgStatement, decode_gateway_restore, open_handoff, seal_handoff},
+    server::CancellationSlot,
+    wire::{Column, Frame, Input, Writer},
+};
 
 fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<MemoryBudget>) -> Result<Option<ControlArguments>> {
     arguments.map(|args| {
@@ -217,12 +225,14 @@ impl CopyMode {
 pub(crate) struct ProtocolSession<N: NativeSessionHost> {
     session: NativeSession<N::Backend>,
     node: N,
-    config: Arc<ServerConfig<N::Attachment>>,
+    config: Arc<ServerConfig>,
     startup: Startup,
     cancellations: Arc<CancellationSlot>,
     extended: bool,
     skip_until_sync: bool,
     implicit: bool,
+    first_message_received: bool,
+    handoff_dirty: bool,
     transaction_generation: u64,
     reported_await_token: u64,
     reported_settings: u64,
@@ -235,9 +245,9 @@ pub(crate) struct ProtocolSession<N: NativeSessionHost> {
     environment_cache: Option<(rtdb_session::connection::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
 impl<N: NativeSessionHost> ProtocolSession<N> {
-    pub fn new(session: NativeSession<N::Backend>, node: N, config: Arc<ServerConfig<N::Attachment>>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
+    pub fn new(session: NativeSession<N::Backend>, node: N, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         let reported_settings = session.state().settings_revision();
-        Self { session, node, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
+        Self { session, node, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, first_message_received: false, handoff_dirty: false, transaction_generation: 0,
             reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
     }
     pub fn extended(&self) -> bool { self.extended }
@@ -272,20 +282,81 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle | TransactionStatus::Closed => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
     async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Result<()> {
         let status = self.ready();
-        if status == b'I' && self.startup.gateway_session_state {
-            let (revision, token) = self.session.state().connection_await_token();
-            if revision != self.reported_await_token {
-                writer.gateway_await_token(token).await?;
-                self.reported_await_token = revision;
-            }
-            let revision = self.session.state().settings_revision();
-            if self.startup.gateway_settings && revision != self.reported_settings {
-                let (encoded, _reservation) = self.session.state().encode_gateway_settings()?;
-                writer.gateway_settings(&encoded).await?;
-                self.reported_settings = revision;
+        if status == b'I' && self.startup.gateway_listener {
+            let await_rev = self.session.state().connection_await_token().0;
+            let settings_rev = self.session.state().settings_revision();
+            if self.handoff_dirty || await_rev != self.reported_await_token || settings_rev != self.reported_settings {
+                if let Some(keyring) = &self.config.session_state_keyring {
+                    let handoff = self.capture_handoff();
+                    let sealed = seal_handoff(&handoff, keyring, None)?;
+                    writer.gateway_state(&sealed).await?;
+                }
+                self.reported_await_token = await_rev;
+                self.reported_settings = settings_rev;
+                self.handoff_dirty = false;
             }
         }
         writer.ready(status).await
+    }
+
+    fn capture_handoff(&self) -> PgHandoff {
+        let state = self.session.state();
+        let search_path_vec = state
+            .parameter("search_path")
+            .unwrap_or("public")
+            .split(',')
+            .map(|part| part.trim().to_owned())
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut user_gucs = BTreeMap::new();
+        for (k, v) in state.parameter_entries() {
+            if !matches!(k.as_str(), "timezone" | "search_path" | "application_name") {
+                user_gucs.insert(k, v);
+            }
+        }
+        let image = rtdb_session::portable::SessionImage {
+            settings: rtdb_session::portable::PortableSettings {
+                database: state.database().to_owned(),
+                timezone: state.effective_timezone().to_owned(),
+                search_path: search_path_vec,
+                default_read_only: self.config.read_only,
+                statement_timeout_micros: None,
+                pinned_clock: None,
+                application_name: state.parameter("application_name").map(str::to_owned),
+                user_gucs,
+            },
+            read_floor: rtdb_session::portable::ReadFloor::default(),
+            prepared: Vec::new(),
+        };
+        let statements = self
+            .statements
+            .iter()
+            .filter(|(name, _)| !name.is_empty())
+            .filter_map(|(name, registered)| {
+                let text = match &registered.prepared.body {
+                    PreparedBody::Ordinary { source, .. } => source.clone(),
+                    PreparedBody::SqlPrepare(syntax) => syntax.source().to_owned(),
+                };
+                let result_types = registered
+                    .prepared
+                    .columns
+                    .as_ref()
+                    .map(|cols| cols.iter().map(|c| c.ty).collect())
+                    .unwrap_or_default();
+                Some(PreparedPgStatement {
+                    name: name.clone(),
+                    text,
+                    declared_oids: registered.prepared.oids.clone(),
+                    result_types,
+                })
+            })
+            .collect();
+        PgHandoff {
+            database_id: self.startup.database_id,
+            principal: state.user().unwrap_or_default().to_owned(),
+            image,
+            statements,
+        }
     }
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(search_path(self.session.state().parameter("search_path").unwrap_or("public"))) }
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::connection::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::connection::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::connection::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
@@ -345,6 +416,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 
     async fn message<W: AsyncWrite + Unpin>(&mut self, frame: &Frame, writer: &mut Writer<W>) -> Result<()> {
+        let was_first = !self.first_message_received;
+        self.first_message_received = true;
         let mut input = Input::new(&frame.body);
         match frame.tag {
             b'Q' => { let sql = input.string()?; input.end()?; Box::pin(self.simple(sql, writer)).await?; }
@@ -355,9 +428,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 Self::planning_warnings(&prepared, writer).await?;
                 self.register_statement(Cow::Borrowed(name), prepared)?;
                 writer.empty(b'1').await?;
-                if self.startup.gateway_settings && !name.is_empty() {
-                    writer.gateway_named_parse(name, self.session.state().parameter("search_path").unwrap_or("public"),
-                        self.session.state().effective_timezone(), &frame.body).await?;
+                if self.startup.gateway_listener && !name.is_empty() {
+                    self.handoff_dirty = true;
                 }
             }
             b'B' => {
@@ -499,42 +571,38 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 if self.extended { return Err(protocol("COPY input was cancelled")); }
                 self.report_ready(writer).await?;
             }
-            GATEWAY_SESSION_STATE_TAG if self.startup.gateway_session_state => {
-                if self.copy.is_streaming() || self.ready() != b'I' {
-                    return Err(protocol("A gateway can restore state only on an idle session"));
+            GATEWAY_SESSION_STATE_TAG => {
+                if !self.startup.gateway_listener {
+                    return Err(protocol("Gateway frames are only accepted on a gateway listener"));
                 }
-                match input.byte()? {
-                    0 => {
-                        input.end()?;
-                        self.session.state_mut().set_await_token(None)?;
-                        self.reported_await_token = self.session.state().connection_await_token().0;
-                    }
-                    1 => {
-                        let token = std::str::from_utf8(input.remaining()).map_err(|_| protocol("The gateway await token is not UTF-8"))?.to_owned();
-                        self.session.state_mut().set_await_token(Some(token))?;
-                        self.reported_await_token = self.session.state().connection_await_token().0;
-                    }
-                    GATEWAY_SETTINGS_KIND if self.startup.gateway_settings => {
-                        self.session.state_mut().restore_gateway_settings(input.remaining())?;
-                        self.reported_settings = self.session.state().settings_revision();
-                    }
-                    GATEWAY_SQL_PREPARE_KIND if self.startup.gateway_settings => {
-                        let name = input.string()?;
-                        let source = input.string()?;
-                        let settings = PreparationSettings { search_path: input.string()?, timezone: input.string()? };
-                        input.end()?;
-                        Box::pin(self.restore_sql_prepare(name, source, settings)).await?;
-                    }
-                    GATEWAY_NAMED_PARSE_KIND if self.startup.gateway_settings => {
-                        let expected = input.string()?;
-                        let settings = PreparationSettings { search_path: input.string()?, timezone: input.string()? };
-                        let (name, sql, oids) = parse_frontend_definition(input.remaining())?;
-                        if name != expected || name.is_empty() { return Err(protocol("The gateway's Parse name does not match its definition")); }
-                        let prepared = Box::pin(self.prepare_client(sql, oids, Some(settings))).await?;
-                        self.register_statement(Cow::Borrowed(name), prepared)?;
-                    }
-                    _ => return Err(protocol("Invalid gateway session state")),
+                if !was_first || self.copy.is_streaming() || self.ready() != b'I' {
+                    return Err(protocol("Gateway restore is only admitted as the first post-authentication message on an idle session"));
                 }
+                let Some(sealed) = decode_gateway_restore(&frame.body)? else {
+                    return Ok(());
+                };
+                let keyring = self.config.session_state_keyring.as_ref().ok_or_else(|| {
+                    protocol("Gateway listener has no session state keyring configured")
+                })?;
+                let expected_principal = self.session.state().user().unwrap_or_default().to_owned();
+                let handoff = open_handoff(&sealed, keyring, self.startup.database_id, &expected_principal)?;
+                self.session.state_mut().set_timezone(&handoff.image.settings.timezone)?;
+                if !handoff.image.settings.search_path.is_empty() {
+                    self.session.state_mut().set_parameter("search_path", Some(handoff.image.settings.search_path.join(",")))?;
+                }
+                if let Some(app_name) = handoff.image.settings.application_name {
+                    self.session.state_mut().set_parameter("application_name", Some(app_name))?;
+                }
+                for (key, value) in handoff.image.settings.user_gucs {
+                    self.session.state_mut().set_parameter(&key, Some(value))?;
+                }
+                for statement in handoff.statements {
+                    let prepared = Box::pin(self.prepare_client(&statement.text, statement.declared_oids, None)).await?;
+                    self.register_statement(Cow::Owned(statement.name), prepared)?;
+                }
+                self.reported_settings = self.session.state().settings_revision();
+                self.reported_await_token = self.session.state().connection_await_token().0;
+                self.handoff_dirty = false;
             }
             b'p' => (),
             _ => return Err(Anomaly::unsupported("xtdb.pgwire/unknown-client-msg", format!("unknown client message: {}", frame.tag))),
@@ -561,7 +629,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             ExtendedStatement::Multiple => {
                 drop(input);
                 let memory = self.node.memory();
-                StatementBatch::parse(original, memory, |_| false)
+                StatementBatch::parse(original, memory)
                     .map_err(|error| extended_syntax_error(original, error, memory))?;
                 return Err(protocol("A prepared statement must contain exactly one statement"));
             }
@@ -598,7 +666,6 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let query = command.is_query();
         let (statement, allocation) = command.bind(&options)?;
         let shape = match statement {
-            BatchStatement::FrontendResponse => keyword_shape(),
             BatchStatement::Control(control) => match control.statement().kind() {
                 ControlKind::CopyOut { query, format } if executing => {
                     if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
@@ -664,26 +731,13 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         Ok(Arc::new(Prepared { body: PreparedBody::SqlPrepare(syntax), oids, columns: None, _reservation: reservation }))
     }
 
-    async fn install_sql_prepare<W: AsyncWrite + Unpin>(&mut self, name: Cow<'_, str>, source: &str, prepared: Arc<Prepared>, writer: &mut Writer<W>) -> Result<()> {
+    async fn install_sql_prepare<W: AsyncWrite + Unpin>(&mut self, name: Cow<'_, str>, _source: &str, prepared: Arc<Prepared>, writer: &mut Writer<W>) -> Result<()> {
         Self::planning_warnings(&prepared, writer).await?;
-        if self.startup.gateway_settings && !name.is_empty() {
-            self.register_statement(Cow::Borrowed(&name), prepared)?;
-            writer.gateway_sql_prepare(&name, source,
-                self.session.state().parameter("search_path").unwrap_or("public"), self.session.state().effective_timezone()).await?;
-        } else {
-            self.register_statement(name, prepared)?;
+        if self.startup.gateway_listener && !name.is_empty() {
+            self.handoff_dirty = true;
         }
+        self.register_statement(name, prepared)?;
         writer.string(b'C', "PREPARE").await
-    }
-
-    async fn restore_sql_prepare(&mut self, name: &str, source: &str, settings: PreparationSettings<'_>) -> Result<()> {
-        let memory = Arc::clone(self.node.memory());
-        let mut parsed = ExtendedParse::parse(source, &memory)?;
-        let ExtendedStatement::Prepare(syntax) = parsed.take_statement() else { return Err(protocol("The gateway's statement is not a PREPARE")); };
-        if syntax.name() != name { return Err(protocol("The gateway's PREPARE name does not match its definition")); }
-        let _admission = self.session.admit_frontend_prepare(&[], &self.token()).await?;
-        let prepared = self.prepare_sql_child(syntax.child(&memory)?, Some(settings)).await?;
-        self.register_statement(Cow::Borrowed(name), prepared)
     }
 
     async fn planning_warnings<W: AsyncWrite + Unpin>(prepared: &Prepared, writer: &mut Writer<W>) -> Result<()> {
@@ -990,7 +1044,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             let allocation = memory.reserve(normalized.0.len() + normalized.1.len())?;
             (Cow::Owned([normalized.0, normalized.1].concat()), Some(allocation))
         };
-        let parsed = StatementBatch::parse(&source, &memory, |_| false);
+        let parsed = StatementBatch::parse(&source, &memory);
         let mut batch = parsed.map_err(|error| SimpleQueryFailure::from_batch(error, &source, original, &memory))?;
         let single_autocommit = batch.is_single() && self.session.state().status() == TransactionStatus::Idle;
         while let Some(statement) = batch.next_for_execution() {
@@ -1133,53 +1187,6 @@ impl SimpleQueryFailure {
             Self::Statement(report) => report.anomaly(),
         }
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum SimpleQueryMarker {
-    Empty,
-    Semicolon,
-}
-
-fn simple_query_marker((body, suffix): (&str, &str)) -> Option<SimpleQueryMarker> {
-    if body.starts_with(';') {
-        return Some(SimpleQueryMarker::Semicolon);
-    }
-    let mut chars = body.chars().chain(suffix.chars());
-    while let Some(character) = chars.next() {
-        if java_whitespace(character) {
-            continue;
-        }
-        if character != '-' || chars.next() != Some('-') {
-            return None;
-        }
-        let _ = chars.by_ref().find(|&character| matches!(character, '\r' | '\n'));
-    }
-    Some(SimpleQueryMarker::Empty)
-}
-
-fn normalized_simple_text(source: &str) -> (&str, &str) {
-    let source = source.trim_start_matches(java_whitespace);
-    if let Some(body) = source.trim_end_matches(java_regex_whitespace).strip_suffix(';') {
-        return (body, "");
-    }
-    if let Some(last @ ('\u{85}' | '\u{2028}' | '\u{2029}')) = source.chars().next_back() {
-        let (head, suffix) = source.split_at(source.len() - last.len_utf8());
-        if let Some(body) = head.trim_end_matches(java_regex_whitespace).strip_suffix(';') {
-            return (body, suffix);
-        }
-    }
-    (source, "")
-}
-
-fn java_whitespace(character: char) -> bool {
-    matches!(character, '\u{9}'..='\u{d}' | '\u{1c}'..=' '
-        | '\u{1680}' | '\u{2000}'..='\u{2006}' | '\u{2008}'..='\u{200a}'
-        | '\u{2028}' | '\u{2029}' | '\u{205f}' | '\u{3000}')
-}
-
-fn java_regex_whitespace(character: char) -> bool {
-    matches!(character, '\u{9}'..='\u{d}' | ' ')
 }
 
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
@@ -1777,7 +1784,7 @@ mod tests {
         let placement = rtdb_cell::PlacementAt { database, version: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), multi, placement, permit).await.unwrap();
         let session = node.session("xtdb", identity).unwrap();
-        let startup = Startup { parameters: BTreeMap::new(), gateway_session_state: false, gateway_settings: false, _reservation: node.memory().reserve(0).unwrap() };
+        let startup = Startup { parameters: BTreeMap::new(), gateway_listener: false, database_id: *database.as_bytes(), _reservation: node.memory().reserve(0).unwrap() };
         let frontend = ProtocolSession::new(session, node, Arc::new(ServerConfig::default()), startup, Arc::new(CancellationSlot::default()));
         (frontend, driver, cell)
     }

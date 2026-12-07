@@ -26,7 +26,6 @@ pub use control::{AdmittedControl, ParsedControl, parse_admitted_control_in, par
 pub use batch::{
     BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, ExtendedParse, ExtendedStatement, PrepareSyntax,
     SqlPrepareChild, SqlPrepareSyntax, StatementBatch, parse_extended_statement, parse_statement_batch,
-    parse_statement_batch_with_frontend_response,
 };
 
 use std::{collections::BTreeMap, sync::Arc};

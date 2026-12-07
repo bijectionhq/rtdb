@@ -11,10 +11,8 @@ use crate::{PreparedSql, connection::SessionControl, SharedPlans, StatementOptio
 pub struct StatementBatch<'sql>(sql::StatementBatch<'sql>);
 
 impl<'sql> StatementBatch<'sql> {
-    pub fn parse(
-        source: &'sql str, memory: &'sql Arc<MemoryBudget>, frontend_response: impl Fn(&str) -> bool,
-    ) -> Result<Self> {
-        sql::parse_statement_batch_with_frontend_response(source, memory, frontend_response).map(Self)
+    pub fn parse(source: &'sql str, memory: &'sql Arc<MemoryBudget>) -> Result<Self> {
+        sql::parse_statement_batch(source, memory).map(Self)
     }
 
     pub fn is_single(&self) -> bool {
@@ -71,7 +69,6 @@ impl<'sql> BatchCommand<'sql> {
     pub fn bind(self, options: &StatementOptions) -> Result<(BatchStatement<'sql>, Arc<MemoryReservation>)> {
         let Self { syntax, _allocation } = self;
         let statement = match syntax {
-            ExecutableSyntax::FrontendResponse(_) => BatchStatement::FrontendResponse,
             ExecutableSyntax::Control(syntax) => BatchStatement::Control(BatchControl(syntax.bind(&options.0)?)),
             ExecutableSyntax::Sql(syntax) => BatchStatement::Sql(StatementSyntax(syntax)),
         };
@@ -80,7 +77,6 @@ impl<'sql> BatchCommand<'sql> {
 }
 
 pub enum BatchStatement<'sql> {
-    FrontendResponse,
     Control(BatchControl),
     Sql(StatementSyntax<'sql>),
 }
@@ -174,7 +170,7 @@ mod tests {
     fn batch_prepares_one_wrapper_at_a_time() {
         let memory = MemoryBudget::new(1 << 20);
         let mut batch = StatementBatch::parse(
-            "PREPARE outer_query AS PREPARE inner_query AS SELECT 1; SELECT 2", &memory, |_| false,
+            "PREPARE outer_query AS PREPARE inner_query AS SELECT 1; SELECT 2", &memory,
         ).unwrap();
         let Some(BatchExecution::Prepare(outer)) = batch.next_for_execution() else { panic!("outer PREPARE") };
         let (name, child) = outer.into_child().unwrap();

@@ -521,9 +521,9 @@ async fn a_transaction_that_never_read_is_resolved_again_over_a_concurrent_write
 }
 
 #[tokio::test]
-async fn simple_queries_password_authentication_and_transaction_visibility() {
-    let running = Running::start(ServerConfig::default(), Some("correct")).await;
-    let mut client = Client::connect(&running.server, Some("correct")).await;
+async fn simple_queries_and_transaction_visibility() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
     let frames = client.query("BEGIN READ WRITE; INSERT INTO docs (_id, n) VALUES (1, 10); COMMIT;").await;
     assert_eq!(tags(&frames), b"CCCZ");
     let frames = client.query("SELECT n FROM docs WHERE _id = 1").await;
@@ -680,7 +680,7 @@ async fn ssl_decline_can_continue_to_startup_and_oversized_preauth_frame_is_reje
 
 #[tokio::test]
 async fn startup_inspection_routes_by_the_first_bytes_however_slow_the_sender_or_many_the_inspections() {
-    let config = ServerConfig { gateway_session_state: true, ..Default::default() };
+    let config = ServerConfig { gateway_listener: true, ..Default::default() };
     let capacity = config.maximum_connections + config.pending_connections;
     let running = Running::start(config, None).await;
     let address = running.server.address();
@@ -703,12 +703,12 @@ async fn startup_inspection_routes_by_the_first_bytes_however_slow_the_sender_or
 }
 
 #[tokio::test]
-async fn a_placed_server_refuses_the_retired_gateway_startup_protocol() {
-    let running = Running::start(ServerConfig { gateway_session_state: true, ..Default::default() }, None).await;
+async fn a_placed_server_refuses_unknown_rtdb_startup_parameters() {
+    let running = Running::start(ServerConfig { gateway_listener: true, ..Default::default() }, None).await;
     let mut stream = TcpStream::connect(running.server.address()).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec();
     startup.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
-    startup.extend_from_slice(&cstring(rtdb_pgwire::GATEWAY_AWAIT_TOKEN_PARAMETER));
+    startup.extend_from_slice(&cstring("rtdb.gateway_await_token"));
     startup.extend_from_slice(b"bounded-replay-v1\0\0");
     stream.write_i32((startup.len() + 4) as i32).await.unwrap();
     stream.write_all(&startup).await.unwrap();
@@ -716,7 +716,7 @@ async fn a_placed_server_refuses_the_retired_gateway_startup_protocol() {
     let mut client = Client { stream, process: 0 };
     let (tag, body) = client.receive().await;
     assert_eq!(tag, b'E');
-    assert!(body.split(|byte| *byte == 0).any(|field| field == b"MUnsupported gateway session protocol"));
+    assert!(body.split(|byte| *byte == 0).any(|field| field == b"C08P01"));
     drop(client);
     running.stop().await;
 }
@@ -1137,7 +1137,7 @@ async fn ssl_upgrade_authenticates_and_queries_over_the_owned_tls_transport() {
     let certificate = CertificateDer::from_pem_slice(include_bytes!("fixtures/xtdb.example.com.crt")).unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("fixtures/xtdb.example.com.key")).unwrap();
     let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![certificate.clone()], key).unwrap();
-    let running = Running::start(ServerConfig { tls: Some(Arc::new(tls)), ..Default::default() }, None).await;
+    let running = Running::start(ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() }, None).await;
     let client = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate))).with_no_client_auth();
     let mut socket = TcpStream::connect(running.server.address()).await.unwrap();
     socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap(); assert_eq!(socket.read_u8().await.unwrap(), b'S');

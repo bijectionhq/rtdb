@@ -83,11 +83,11 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
         if self.gateway && let Some(deadline) = rtdb_cell::database_handle::delivery::current_answer_cutoff() {
             let cutoff = deadline.wire_nanos().ok_or_else(|| network("The answer deadline cannot be relayed"))?;
-            let mut stamp = [0; 9];
-            stamp[0] = crate::GATEWAY_ANSWER_DEADLINE_KIND;
-            stamp[1..].copy_from_slice(&cutoff.to_be_bytes());
-            self.packet_header(crate::GATEWAY_SESSION_STATE_TAG, 13).await?;
-            self.output.write_all(&stamp).await.map_err(network)?;
+            let frame = crate::handoff::encode_answer_deadline(cutoff);
+            let frame_len = i32::try_from(frame.len().checked_add(4).ok_or_else(|| protocol("Gateway deadline frame too large"))?)
+                .map_err(|_| protocol("Gateway deadline frame too large"))?;
+            self.packet_header(crate::GATEWAY_SESSION_STATE_TAG, frame_len).await?;
+            self.output.write_all(&frame).await.map_err(network)?;
         }
         self.packet_header(tag, length).await
     }
@@ -112,38 +112,9 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     pub async fn auth(&mut self, method: i32) -> Result<()> { self.send(b'R', &method.to_be_bytes()).await?; self.flush().await }
     pub async fn parameter(&mut self, key: &str, value: &str) -> Result<()> { self.record(b'S', key.len() + value.len() + 2, |bytes| { cstring(bytes, key)?; cstring(bytes, value) }).await?; self.flush().await }
-    pub async fn gateway_await_token(&mut self, token: Option<&str>) -> Result<()> {
-        self.record(crate::GATEWAY_SESSION_STATE_TAG, 1 + token.map_or(0, str::len), |body| {
-            body.push(u8::from(token.is_some()));
-            if let Some(token) = token { body.extend_from_slice(token.as_bytes()); }
-            Ok(())
-        }).await
-    }
-    pub async fn gateway_settings(&mut self, encoded: &[u8]) -> Result<()> {
-        self.record(crate::GATEWAY_SESSION_STATE_TAG, 1 + encoded.len(), |body| {
-            body.push(crate::GATEWAY_SETTINGS_KIND);
-            body.extend_from_slice(encoded);
-            Ok(())
-        }).await
-    }
-    pub async fn gateway_sql_prepare(&mut self, name: &str, source: &str, search_path: &str, timezone: &str) -> Result<()> {
-        let length = [name, source, search_path, timezone].into_iter().try_fold(1usize, |length, field| length.checked_add(field.len())?.checked_add(1))
-            .ok_or_else(|| protocol("Gateway PREPARE state is too large"))?;
-        self.record(crate::GATEWAY_SESSION_STATE_TAG, length, |body| {
-            body.push(crate::GATEWAY_SQL_PREPARE_KIND);
-            for field in [name, source, search_path, timezone] { cstring(body, field)?; }
-            Ok(())
-        }).await
-    }
-    pub async fn gateway_named_parse(&mut self, name: &str, search_path: &str, timezone: &str, parse: &[u8]) -> Result<()> {
-        let length = [name, search_path, timezone].into_iter().try_fold(1usize, |length, field| length.checked_add(field.len())?.checked_add(1))
-            .and_then(|length| length.checked_add(parse.len())).ok_or_else(|| protocol("Gateway Parse state is too large"))?;
-        self.record(crate::GATEWAY_SESSION_STATE_TAG, length, |body| {
-            body.push(crate::GATEWAY_NAMED_PARSE_KIND);
-            for field in [name, search_path, timezone] { cstring(body, field)?; }
-            body.extend_from_slice(parse);
-            Ok(())
-        }).await
+    pub async fn gateway_state(&mut self, sealed: &rtdb_session::portable::Sealed<crate::handoff::PgHandoff>) -> Result<()> {
+        let encoded = crate::handoff::encode_node_state(sealed);
+        self.send(crate::GATEWAY_SESSION_STATE_TAG, &encoded).await
     }
     pub async fn ready(&mut self, status: u8) -> Result<()> { self.send(b'Z', &[status]).await?; self.flush().await }
     pub async fn backend_key(&mut self, process: i32) -> Result<()> { self.record(b'K', 8, |bytes| { bytes.extend_from_slice(&process.to_be_bytes()); bytes.extend_from_slice(&0i32.to_be_bytes()); Ok(()) }).await }
