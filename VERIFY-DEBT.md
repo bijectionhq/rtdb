@@ -2602,3 +2602,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(search): build live postings at read time` (kx-index, Pass K K-09, K-10 and K-29). Built: no. From `rust/`, run `cargo test --locked -p rtdb-search live_coverage_tests`, `cargo test --locked -p rtdb-fold-persisted --test live_index`, `cargo test --locked -p rtdb-format --test xtdb_refusal the_retired_search_delta_is_refused_when_decoding`, `cargo test --locked -p rtdb-format --test term_sequence`, and `cargo test --locked -p rtdb-format predates_search_delta_removal`.
 
 - Per commit: `refactor(fold-persisted): fund concatenation of live event runs` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted --lib pending_runs_preserve_nested_intervals`.
+
+- Per commit: `refactor(resolve): fund alternating mutation document gathers` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-resolve --lib alternating_mutation_run`.

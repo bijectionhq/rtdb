@@ -309,110 +309,6 @@ fn mutation_layout_batch(
     Ok(Some((batch, declared)))
 }
 
-fn interleave_slot_bytes(ty: &DataType) -> Result<usize> {
-    let children = match ty {
-        DataType::Struct(fields) => fields.iter().try_fold(0usize, |bytes, field| {
-            bytes.checked_add(interleave_slot_bytes(field.data_type())?).ok_or_else(overflow)
-        })?,
-        DataType::Union(fields, _) => fields.iter().try_fold(0usize, |bytes, (_, field)| {
-            bytes.checked_add(interleave_slot_bytes(field.data_type())?).ok_or_else(overflow)
-        })?,
-        DataType::List(field) | DataType::LargeList(field) | DataType::ListView(field)
-        | DataType::LargeListView(field) | DataType::Map(field, _) => interleave_slot_bytes(field.data_type())?,
-        DataType::FixedSizeList(field, width) => interleave_slot_bytes(field.data_type())?
-            .checked_mul(usize::try_from(*width).map_err(|_| overflow())?).ok_or_else(overflow)?,
-        DataType::RunEndEncoded(ends, values) => interleave_slot_bytes(ends.data_type())?
-            .checked_add(interleave_slot_bytes(values.data_type())?).ok_or_else(overflow)?,
-        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| overflow())?,
-        ty => ty.primitive_width().unwrap_or_default(),
-    };
-    children.checked_add(32).ok_or_else(overflow)
-}
-
-fn interleave_offsets<O: arrow_buffer::ArrowNativeType>(offsets: &[O], row: usize) -> std::ops::Range<usize> {
-    offsets[row].as_usize()..offsets[row + 1].as_usize()
-}
-
-fn interleave_cell_payload(array: &dyn Array, row: usize) -> Result<usize> {
-    use arrow_array::types::{Int16Type, Int32Type, Int64Type};
-    use arrow_schema::UnionMode;
-
-    let payload = |array: &dyn Array, mut rows: std::ops::Range<usize>, initial| {
-        if array.data_type().primitive_width().is_some() || matches!(array.data_type(),
-            DataType::Null | DataType::Boolean | DataType::FixedSizeBinary(_) | DataType::Dictionary(..)
-            | DataType::Utf8View | DataType::BinaryView) {
-            return Ok(initial);
-        }
-        rows.try_fold(initial, |bytes: usize, row| {
-            bytes.checked_add(interleave_cell_payload(array, row)?).ok_or_else(overflow)
-        })
-    };
-    let list = |values: &dyn Array, rows: std::ops::Range<usize>| {
-        let bytes = interleave_slot_bytes(values.data_type())?.checked_mul(rows.len()).ok_or_else(overflow)?;
-        payload(values, rows, bytes)
-    };
-    // Arrow interleave can copy variable-width payload under a null mask.
-    match array.data_type() {
-        DataType::Utf8 => Ok(interleave_offsets(array.as_string::<i32>().value_offsets(), row).len()),
-        DataType::LargeUtf8 => Ok(interleave_offsets(array.as_string::<i64>().value_offsets(), row).len()),
-        DataType::Binary => Ok(interleave_offsets(array.as_binary::<i32>().value_offsets(), row).len()),
-        DataType::LargeBinary => Ok(interleave_offsets(array.as_binary::<i64>().value_offsets(), row).len()),
-        DataType::Struct(_) => array.as_struct().columns().iter().try_fold(0usize, |bytes, column| {
-            bytes.checked_add(interleave_cell_payload(column.as_ref(), row)?).ok_or_else(overflow)
-        }),
-        DataType::List(_) => {
-            let array = array.as_list::<i32>();
-            list(array.values().as_ref(), interleave_offsets(array.value_offsets(), row))
-        }
-        DataType::LargeList(_) => {
-            let array = array.as_list::<i64>();
-            list(array.values().as_ref(), interleave_offsets(array.value_offsets(), row))
-        }
-        DataType::ListView(_) => {
-            let array = array.as_list_view::<i32>();
-            let start = array.value_offset(row) as usize;
-            let end = start.checked_add(array.value_size(row) as usize).ok_or_else(overflow)?;
-            list(array.values().as_ref(), start..end)
-        }
-        DataType::LargeListView(_) => {
-            let array = array.as_list_view::<i64>();
-            let start = array.value_offset(row) as usize;
-            let end = start.checked_add(array.value_size(row) as usize).ok_or_else(overflow)?;
-            list(array.values().as_ref(), start..end)
-        }
-        DataType::FixedSizeList(_, width) => {
-            let array = array.as_fixed_size_list();
-            let start = array.value_offset(row) as usize;
-            let end = start.checked_add(*width as usize).ok_or_else(overflow)?;
-            payload(array.values().as_ref(), start..end, 0)
-        }
-        DataType::Map(..) => {
-            let array = array.as_map();
-            list(array.entries(), interleave_offsets(array.value_offsets(), row))
-        }
-        DataType::Union(_, UnionMode::Dense) => {
-            let array = array.as_union();
-            interleave_cell_payload(array.child(array.type_id(row)).as_ref(), array.value_offset(row))
-        }
-        DataType::Union(fields, UnionMode::Sparse) => {
-            let array = array.as_union();
-            fields.iter().try_fold(0usize, |bytes, (id, _)| {
-                bytes.checked_add(interleave_cell_payload(array.child(id).as_ref(), array.value_offset(row))?).ok_or_else(overflow)
-            })
-        }
-        DataType::RunEndEncoded(ends, _) => {
-            let (values, index) = match ends.data_type() {
-                DataType::Int16 => { let array = array.as_run::<Int16Type>(); (array.values(), array.get_physical_index(row)) }
-                DataType::Int32 => { let array = array.as_run::<Int32Type>(); (array.values(), array.get_physical_index(row)) }
-                DataType::Int64 => { let array = array.as_run::<Int64Type>(); (array.values(), array.get_physical_index(row)) }
-                _ => unreachable!("Arrow run ends are signed integers"),
-            };
-            interleave_cell_payload(values.as_ref(), index)
-        }
-        _ => Ok(0),
-    }
-}
-
 fn mutation_run_batch(
     input: &dyn Array, document: &arrow_array::StructArray, rows: std::ops::Range<usize>,
     read_header: impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
@@ -435,49 +331,49 @@ fn mutation_run_batch(
             Arc::new(document.slice(first, rows.len())), &headers, memory,
         ).map(Some);
     }
-    let (content, _copy) = if same_source {
+    if same_source {
         let field = arrow_schema::Field::new("doc", document.data_type().clone(), false);
         let bound = rows.clone().try_fold(4096usize, |bytes, row| {
             rtdb_columnar::estimate_event_copy_cell_bytes(&field, document, locate(row).1)?
                 .checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
         })?;
-        let copy = memory.reserve(bound)?;
+        let _copy = memory.reserve(bound)?;
         let picks = rows.map(|row| Some((0, locate(row).1))).collect::<Vec<_>>();
-        (rtdb_columnar::copy_event_cells(&[document], &picks)?, copy)
-    } else {
-        let inventory = rows.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-        let mut inventory = memory.reserve(inventory)?;
-        let mut sources = Vec::<&dyn Array>::new();
-        let mut slots = std::collections::HashMap::new();
-        let mut picks = Vec::with_capacity(rows.len());
-        for row in rows {
-            let (source, offset) = locate(row);
-            let entry = slots.entry(std::ptr::from_ref(source));
-            let slot = match entry {
-                std::collections::hash_map::Entry::Occupied(slot) => *slot.get(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    let source_bytes = source.get_array_memory_size();
-                    // A single put of a larger retained array can compact its masked payload cells.
-                    if source_bytes > 4096 { return Ok(None); }
-                    // Arrow interleave can rebuild the full source dictionaries.
-                    let lease = Arc::get_mut(&mut inventory).expect("The mutation gather owns its source inventory");
-                    lease.grow_to(source_bytes.checked_mul(4).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?)?;
-                    let index = sources.len();
-                    sources.push(source);
-                    *slot.insert(index)
-                }
-            };
-            picks.push((slot, offset));
+        let content = rtdb_columnar::copy_event_cells(&[document], &picks)?;
+        return rtdb_format::data::owned_put_batch(content, &headers, None, memory).map(Some);
+    }
+    use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_push};
+    let credit = Credit::with_chunk(memory, 0);
+    let mut selections = try_funded_vec_with_capacity(rows.len(), credit.allocator())?;
+    for (position, row) in rows.enumerate() {
+        let (source, offset) = locate(row);
+        selections.push((std::ptr::from_ref(source).addr(), position, source as &dyn Array, offset));
+    }
+    selections.sort_unstable_by_key(|&(address, position, _, _)| (address, position));
+    let mut by_first_use = try_funded_vec_with_capacity(selections.len(), credit.allocator())?;
+    for group in selections.chunk_by(|left, right| left.0 == right.0) {
+        let (_, first, source, _) = group[0];
+        // A single put of a larger retained array can compact its masked payload cells.
+        if source.get_array_memory_size() > 4096 { return Ok(None); }
+        by_first_use.push((first, source, group));
+    }
+    by_first_use.sort_unstable_by_key(|&(first, _, _)| first);
+    let mut sources = try_funded_vec_with_capacity(by_first_use.len(), credit.allocator())?;
+    let mut picks = try_funded_vec_with_capacity(selections.len(), credit.allocator())?;
+    picks.resize(selections.len(), (0, 0));
+    for (index, (_, source, group)) in by_first_use.iter().enumerate() {
+        try_push(&mut sources, *source)?;
+        for &(_, row, _, offset) in *group {
+            picks[row] = (index, offset);
         }
-        let slots_bytes = interleave_slot_bytes(document.data_type())?.checked_mul(picks.len()).ok_or_else(overflow)?;
-        let payload = picks.iter().try_fold(slots_bytes, |bytes, &(source, offset)| {
-            bytes.checked_add(interleave_cell_payload(sources[source], offset)?).ok_or_else(overflow)
-        })?;
-        let copy = memory.reserve(payload.checked_mul(4).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
-        let Ok(array) = arrow_select::interleave::interleave(&sources, &picks) else { return Ok(None); };
-        (array, copy)
+    }
+    let content = match rtdb_columnar::kernel::interleave_from_arrays(&sources, &picks, memory) {
+        Ok(content) => content,
+        Err(error) if error.kind == Some(rtdb_value::error::AnomalyKind::ResourceExhausted)
+            || error.category == rtdb_value::error::AnomalyCategory::Fault => return Err(error),
+        Err(_) => return Ok(None),
     };
-    rtdb_format::data::owned_put_batch(content, &headers, None, memory).map(Some)
+    rtdb_format::data::owned_put_batch(Arc::clone(content.array()), &headers, None, memory).map(Some)
 }
 
 /// A put's output with the `_iid` its rows' document `_id`s have in their table, at the place of their locality value

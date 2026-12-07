@@ -512,10 +512,13 @@ fn projected_timed_puts(
 fn selected_argument_column(
     pages: &[&RecordBatch], index: usize, field: &arrow_schema::Field, cells: &[Option<(usize, usize)>], memory: &Arc<MemoryBudget>,
 ) -> Result<ArrayRef> {
-    let base = pages.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-    let bound = cells.iter().flatten().try_fold(base, |bytes, &(page, row)| {
-        bytes.checked_add(rtdb_columnar::estimate_copy_cell_bytes(field, pages[page].column(index).as_ref(), row)?)
-            .ok_or_else(overflow)
+    let base = pages.len().checked_mul(std::mem::size_of::<&dyn Array>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
+    let bound = cells.iter().try_fold(base, |bytes, cell| {
+        let cell = match *cell {
+            Some((page, row)) => rtdb_columnar::estimate_copy_cell_bytes(field, pages[page].column(index).as_ref(), row)?,
+            None => rtdb_columnar::estimate_null_copy_cell_bytes(field)?,
+        };
+        bytes.checked_add(cell).ok_or_else(overflow)
     })?;
     let mut reservation = memory.reserve(bound)?;
     let sources = pages.iter().map(|page| page.column(index).as_ref()).collect::<Vec<_>>();

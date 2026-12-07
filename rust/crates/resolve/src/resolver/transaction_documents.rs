@@ -36,7 +36,12 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
     pub(super) async fn put_arrow_documents(&mut self, table: &TableRef, documents: &rtdb_tx::ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
         let array = documents.array();
         let memory = Arc::clone(&self.reads.context.memory);
-        let bytes = array.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
+        let header_bytes = rtdb_fold_persisted::live::IndexBatch::header_bytes(array.len())?;
+        let fields = array.fields().len();
+        let column_bytes = fields.checked_mul(
+            2 * (std::mem::size_of::<arrow_schema::FieldRef>() + std::mem::size_of::<arrow_array::ArrayRef>()),
+        ).ok_or_else(overflow)?;
+        let bytes = header_bytes.checked_add(column_bytes).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
         let _scratch = memory.reserve(bytes)?;
         let id = documents.id_reader()?;
         let endpoint = |name: &str| -> Result<_> {
