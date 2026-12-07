@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 pub mod decision_clock;
+pub mod decide;
 pub mod scheduled_operation;
 pub mod resolution;
 pub mod transact;

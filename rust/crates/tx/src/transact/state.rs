@@ -88,13 +88,13 @@ pub struct TransactState {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Settlement {
+pub(crate) enum Settlement {
     Ready,
     AwaitingTerminal,
 }
 
 impl Settlement {
-    pub(super) fn require_ready(self) -> Result<()> {
+    pub(crate) fn require_ready(self) -> Result<()> {
         match self {
             Self::Ready => Ok(()),
             Self::AwaitingTerminal => Err(pending_error()),
@@ -107,7 +107,7 @@ pub(crate) struct View<'a> {
     pub(crate) head: &'a HeadState,
     pub(crate) cut: Cut,
     pub(crate) reads: &'a Reads<'a>,
-    pub(super) settlement: Settlement,
+    pub(crate) settlement: Settlement,
 }
 
 impl View<'_> {
@@ -656,22 +656,22 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
 
 /// Everything one resolve takes besides the state it reads.
 #[derive(Clone, Copy)]
-pub(super) struct Input<'a> {
-    pub(super) request: &'a Transact,
-    pub(super) position: u64,
+pub(crate) struct Input<'a> {
+    pub(crate) request: &'a Transact,
+    pub(crate) position: u64,
     /// The time the grant of `position` assigned, which the decision takes as its own; `None` where no grant assigned
     /// one, and the decision assigns its time after the head's.
-    pub(super) time: Option<super::pipeline::GrantedTime>,
+    pub(crate) time: Option<super::pipeline::GrantedTime>,
     /// The keeper-witnessed commit time recorded for the batch.
-    pub(super) commit_ts: Option<Timestamp>,
-    pub(super) now: Timestamp,
-    pub(super) features: &'a [&'a str],
-    pub(super) claims: &'a dyn ClaimVerifier,
-    pub(super) authority: Option<ScopedTransact<'a>>,
-    pub(super) workload: Option<&'a workload::Admission>,
-    pub(super) funding: Option<FundingInput>,
-    pub(super) timed_store: Option<TimedStoreEvidence>,
-    pub(super) derive_work_capacity: u64,
+    pub(crate) commit_ts: Option<Timestamp>,
+    pub(crate) now: Timestamp,
+    pub(crate) features: &'a [&'a str],
+    pub(crate) claims: &'a dyn ClaimVerifier,
+    pub(crate) authority: Option<ScopedTransact<'a>>,
+    pub(crate) workload: Option<&'a workload::Admission>,
+    pub(crate) funding: Option<FundingInput>,
+    pub(crate) timed_store: Option<TimedStoreEvidence>,
+    pub(crate) derive_work_capacity: u64,
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
@@ -685,7 +685,7 @@ pub(super) fn resolve(
     })
 }
 
-pub(super) fn prepare(
+pub(crate) fn prepare(
     head: &HeadState, settlement: Settlement, memory: &Arc<MemoryBudget>, set: &ReadSet,
     decide: impl FnOnce(&View<'_>) -> Result<super::decide::Decision>,
 ) -> Result<Resolved> {
@@ -802,7 +802,7 @@ pub(super) fn read_keys(
     keys
 }
 
-pub(super) fn source_read_keys(
+pub(crate) fn source_read_keys(
     head: &HeadState, step: &crate::request::SourceStep, retry: &crate::request::SourceRetry,
 ) -> BTreeSet<ReadKey> {
     use crate::external_source::SourceWrite;
@@ -818,6 +818,44 @@ pub(super) fn source_read_keys(
             keys.insert(ReadKey::Point { table: table.clone(), iid });
         }
         constrained(&head.meta, table, &mut keys);
+    }
+    keys
+}
+
+pub(crate) fn erasure_read_keys(
+    head: &HeadState, request: &crate::request::ErasureRequest,
+) -> BTreeSet<ReadKey> {
+    use crate::request::EraseForm;
+
+    let lineage_keys = head.snapshot.lineage_keys();
+    let rows = |table: &TableRef| {
+        rtdb_keys::lineage::RowIids::new(lineage_keys.table(table), head.snapshot.placement(table).clone())
+    };
+    let mut keys = BTreeSet::from([TransactState::receipt_read_key(&request.key, None)]);
+    match &request.form {
+        EraseForm::Entities { table, ids } => {
+            keys.extend(ids.iter().filter_map(|id| {
+                rows(table).of(id, None).map(|iid| ReadKey::Point { table: table.clone(), iid })
+            }));
+            constrained(&head.meta, table, &mut keys);
+        }
+        EraseForm::Placed { table, rows: placed } => {
+            keys.extend(placed.iter().filter_map(|row| {
+                rows(table)
+                    .of(&row.id, Some(&row.locality))
+                    .map(|iid| ReadKey::Point { table: table.clone(), iid })
+            }));
+            constrained(&head.meta, table, &mut keys);
+        }
+        EraseForm::Iids { table, iids } => {
+            if *table == store_table()
+                || head.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
+            {
+                keys.extend(iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }));
+            }
+            constrained(&head.meta, table, &mut keys);
+        }
+        EraseForm::Scope { .. } => {}
     }
     keys
 }

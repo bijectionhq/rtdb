@@ -52,6 +52,12 @@ impl PublicationRequest {
 
     pub fn record(&self) -> &PublishRecord { &self.record }
 
+    pub fn planned(&self) -> &LedgerMark { &self.planned }
+
+    pub fn planned_record(&self) -> Result<PublishRecord> {
+        self.record.clone().planned_under(&self.planned.0)
+    }
+
     pub fn into_planned(self) -> Result<(PublishRecord, LedgerMark)> {
         Ok((self.record.planned_under(&self.planned.0)?, self.planned))
     }

@@ -111,6 +111,9 @@ pub(crate) fn receipt_is_after_rotation(erase_at: u64, rotation_cut: u64, receip
 }
 
 #[cfg(not(verus_keep_ghost))]
+pub mod decide;
+
+#[cfg(not(verus_keep_ghost))]
 pub mod state;
 
 #[cfg(not(verus_keep_ghost))]

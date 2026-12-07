@@ -62,6 +62,7 @@
 -- Replay prunes superseded plain byte-entry versions strictly below the floor while preserving the value or deletion at the retained boundary, newer events and exact retry receipts.
 -- A permission-only record can be consumed by a new checked authorization at the same floor.
 -- Checkpoints preserve the authorized floor and retained history boundary at their captured cut.
+-- The writer's input is a closed Request enum of four kernel kinds (Write, Source, Erasure, Publication), dispatched by one exhaustive match in rtdb_tx::decide to pure deciders beside their owning state (reclaim for erasure, trie catalog for publication).
 -- The writer decides requests in log order and stamps each logged transaction decision with its own admission time.
 -- Each logged transaction decision carries the scoped key, canonical request and decided outcome with its effects.
 -- The canonical request is the request's deterministic binary encoding, and a decoder refuses bytes that do not re-encode to themselves.

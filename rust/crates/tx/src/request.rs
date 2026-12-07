@@ -1,15 +1,87 @@
-//! Requests that only kernel subsystems can construct.
+//! The closed set of kernel requests admitted at the database's ordering point.
+
+use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::meta::Reinstated;
+pub use rtdb_fold_persisted::table_catalog::{
+    Decision as PublicationDecision, PublicationRequest, PublicationView,
+};
 use rtdb_format::source::{PgPosition, SourceBinding, SourceCursor};
+pub use rtdb_reclaim::erase::decide::{
+    EraseForm, ErasureDecision, ErasureRequest, PendingEraseState, PlacedEraseRow,
+};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
     external_source::{IngestBatch, SourceWrite},
-    transact::{encoding, TxKey},
+    transact::{Transact, TxKey, encoding},
 };
+
+/// Which kernel family a [`Request`] belongs to, for writer admission checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestKind {
+    Write,
+    Source,
+    Erasure,
+    Publication,
+}
+
+/// The closed set of requests admitted by the database writer.
+/// Dispatched by one exhaustive `match` in [`crate::decide`].
+pub enum Request {
+    Write(Box<Transact>),
+    Source(SourceStep),
+    Erasure(ErasureRequest),
+    Publication(PublicationRequest),
+}
+
+impl Request {
+    pub fn kind(&self) -> RequestKind {
+        match self {
+            Self::Write(_) => RequestKind::Write,
+            Self::Source(_) => RequestKind::Source,
+            Self::Erasure(_) => RequestKind::Erasure,
+            Self::Publication(_) => RequestKind::Publication,
+        }
+    }
+
+    pub fn tables(&self) -> BTreeSet<TableRef> {
+        match self {
+            Self::Write(write) => write.tables(),
+            Self::Source(step) => step.tables().cloned().collect(),
+            Self::Erasure(erasure) => BTreeSet::from([erasure.table().clone()]),
+            Self::Publication(_) => BTreeSet::new(),
+        }
+    }
+
+    pub fn admission_bytes(&self) -> Result<u64> {
+        match self {
+            Self::Write(write) => write.admission_bytes(),
+            Self::Source(step) => step.admission_bytes(),
+            Self::Erasure(erasure) => erasure_admission_bytes(erasure),
+            Self::Publication(_) => Ok(0),
+        }
+    }
+}
+
+pub fn erasure_fingerprint(request: &ErasureRequest) -> Result<[u8; 32]> {
+    let bytes = encoding::encode(request).map_err(|error| {
+        Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
+    })?;
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb/erasure-request/v1\0");
+    digest.update(bytes);
+    Ok(digest.finalize().into())
+}
+
+pub fn erasure_admission_bytes(request: &ErasureRequest) -> Result<u64> {
+    let length = encoding::encode(request)
+        .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?
+        .len();
+    Ok(u64::try_from(length).unwrap_or(u64::MAX))
+}
 
 /// A source transition submitted at the database's ordering point.
 pub enum SourceStep {

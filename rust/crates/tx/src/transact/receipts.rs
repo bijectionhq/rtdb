@@ -201,6 +201,56 @@ impl TransactState {
         lookup_view(set, self.head(), |view| super::decide::source::retry_receipt(view, retry))
     }
 
+    /// Reads the durable receipt for an erasure request before admission, settling its armed deadline.
+    pub fn erasure_retry(
+        &self,
+        set: &ReadSet,
+        request: &crate::request::ErasureRequest,
+    ) -> Result<Lookup<Option<Receipt>>> {
+        let pending = self.pending_erasure();
+        lookup_view(set, self.head(), |view| {
+            super::decide::erasure::retry_receipt(view, request, pending)
+        })
+    }
+
+    /// The receipt read key for any closed kernel request that records a receipt in `rtdb$receipts`.
+    pub fn receipt_read_key_for(
+        request: &crate::request::Request,
+        namespace: Option<[u8; 32]>,
+    ) -> Result<Option<rtdb_fold_persisted::persisted::ReadKey>> {
+        use crate::request::Request;
+        Ok(match request {
+            Request::Write(write) => Some(Self::anchored_receipt_read_key(
+                &write.key,
+                write.receipt_namespace(namespace),
+                write.anchor,
+            )),
+            Request::Source(step) => {
+                let retry = step.retry()?;
+                let key = retry.key();
+                Some(Self::receipt_read_key(&key.key, key.namespace))
+            }
+            Request::Erasure(erasure) => Some(Self::receipt_read_key(&erasure.key, None)),
+            Request::Publication(_) => None,
+        })
+    }
+
+    /// Looks up a durable retry receipt for any closed kernel request.
+    pub fn retry_for(
+        &self,
+        set: &ReadSet,
+        request: &crate::request::Request,
+        namespace: Option<[u8; 32]>,
+    ) -> Result<Lookup<Option<Receipt>>> {
+        use crate::request::Request;
+        match request {
+            Request::Write(write) => self.retry_receipt(set, write, namespace),
+            Request::Source(step) => self.source_retry(set, &step.retry()?),
+            Request::Erasure(erasure) => self.erasure_retry(set, erasure),
+            Request::Publication(_) => Ok(Lookup::Found(None)),
+        }
+    }
+
     /// Reads the durable receipt for a row write, catalog write or erase before admission.
     pub fn retry_receipt(
         &self, set: &ReadSet, request: &Transact, namespace: Option<[u8; 32]>,

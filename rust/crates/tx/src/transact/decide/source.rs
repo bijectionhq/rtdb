@@ -30,7 +30,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     Ok(())
 }
 
-pub(in crate::transact) fn decide_source(
+pub(crate) fn decide_source(
     view: &View<'_>, step: &SourceStep, retry: &SourceRetry, frame: Frame, now: Timestamp,
 ) -> Result<Decision> {
     if let Some(receipt) = retry_receipt(view, retry)? {

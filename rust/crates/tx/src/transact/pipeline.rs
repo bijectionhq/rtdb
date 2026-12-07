@@ -56,6 +56,29 @@ pub enum Decision {
     NeedReads(BTreeSet<ReadKey>),
 }
 
+/// The outcome of dispatching any closed [`crate::request::Request`] through [`TransactPipeline::decide_kernel`].
+#[derive(Debug)]
+pub enum PipelineDecision {
+    /// Reply now: a replayed receipt for an acknowledged key, or a validation answered at the durable head.
+    Answer(Receipt),
+    /// Append `record` at `position`, in position order.
+    Append { position: u64, record: Bytes },
+    /// The trie-catalog decision for a [`crate::request::Request::Publication`].
+    Publication(crate::request::PublicationDecision),
+    /// Prefetch these keys at the decision head and decide again.
+    NeedReads(BTreeSet<ReadKey>),
+}
+
+impl From<Decision> for PipelineDecision {
+    fn from(decision: Decision) -> Self {
+        match decision {
+            Decision::Answer(receipt) => Self::Answer(receipt),
+            Decision::Append { position, record } => Self::Append { position, record },
+            Decision::NeedReads(keys) => Self::NeedReads(keys),
+        }
+    }
+}
+
 /// The system time a grant assigned a decision (SHARD-v1 §5): the sequencer's `assign` against the database-wide
 /// predecessor and the grant's floor, or the refusal `assign` answered, which the decision reports where it would have
 /// assigned its time.
@@ -580,6 +603,104 @@ impl TransactPipeline {
         let head = self.speculative()?;
         let keys = state::source_read_keys(&head, step, retry);
         Ok((head, keys))
+    }
+
+    /// Any pending erase position in the durable state or the speculative in-flight suffix.
+    pub fn pending_erasure(&self) -> Option<Basis> {
+        if let Some(basis) = self.durable.pending_erasure() {
+            return Some(basis);
+        }
+        self.in_flight.iter().find_map(|entry| match &entry.entry {
+            Entry::Untimed { tx, .. } if tx.receipt.erasure == Some(Erasure::Pending) => Some(tx.receipt.basis),
+            _ => None,
+        })
+    }
+
+    /// The head and first-round read keys for any closed [`crate::request::Request`].
+    pub fn read_keys_for(
+        &self,
+        request: &crate::request::Request,
+        authority: Option<ScopedTransact<'_>>,
+    ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
+        use crate::request::Request;
+        match request {
+            Request::Write(write) => Ok((self.read_head(write)?, self.read_keys(write, authority))),
+            Request::Source(step) => self.source_reads(step, &step.retry()?),
+            Request::Erasure(erasure) => {
+                let head = self.speculative()?;
+                let keys = state::erasure_read_keys(&head, erasure);
+                Ok((head, keys))
+            }
+            Request::Publication(_) => Ok((self.durable_read()?, BTreeSet::new())),
+        }
+    }
+
+    /// Dispatches any closed [`crate::request::Request`] through the single exhaustive
+    /// [`crate::decide::dispatch`] and stages transaction decisions on the speculative head.
+    pub fn decide_kernel(
+        &mut self,
+        request: &crate::request::Request,
+        reads: &ReadSet,
+        mut context: crate::decide::DecisionContext<'_>,
+    ) -> Result<PipelineDecision> {
+        use crate::decide::DispatchOutcome;
+        use crate::request::Request;
+
+        context.pending_erasure = self.pending_erasure();
+        context.write.adapter_receipt_retention = self.durable.adapter_receipt_retention();
+
+        if let Request::Publication(_) = request {
+            let head = self.durable_read()?;
+            let reads = db_writer::Reads::new(reads, &head);
+            let view = state::View { head: &head, cut: head.cut(), reads: &reads, settlement: Settlement::Ready };
+            return match crate::decide::dispatch(&view, request, context)? {
+                DispatchOutcome::Publication(decision) => Ok(PipelineDecision::Publication(decision)),
+                DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
+            };
+        }
+
+        let identity = match request {
+            Request::Write(write) => {
+                let namespace = context.write.authority.map(|authority| authority.receipt_namespace);
+                TxKey { namespace: write.receipt_namespace(namespace), key: write.key.clone() }
+            }
+            Request::Source(step) => step.retry()?.key,
+            Request::Erasure(erasure) => TxKey { namespace: None, key: erasure.key.clone() },
+            Request::Publication(_) => unreachable!("handled above"),
+        };
+        if self.deciding.contains_key(&identity) {
+            return Err(pending_error());
+        }
+        if let Request::Write(write) = request
+            && write.validates_only()
+        {
+            let position = self.durable.cut().basis.position();
+            context.frame = Frame::at(Version(position));
+            let resolved = state::prepare(&self.durable_read()?, Settlement::Ready, self.durable.memory(), reads, |view| {
+                match crate::decide::dispatch(view, request, context)? {
+                    DispatchOutcome::Transaction(decision) => Ok(decision),
+                    DispatchOutcome::Publication(_) => Err(order_error("Write dispatch produced a publication")),
+                }
+            })?;
+            return match resolved {
+                Resolved::Answered(receipt) => Ok(PipelineDecision::Answer(receipt)),
+                Resolved::NeedReads(keys) => Ok(PipelineDecision::NeedReads(keys)),
+                Resolved::Decided(..) => Err(order_error("A validation cannot append")),
+            };
+        }
+
+        self.require_append_room()?;
+        self.require_after_decided(context.frame.position.0)?;
+        let frame = context.frame;
+        let scoped = matches!(request, Request::Write(_)) && context.write.authority.is_some();
+        let head = self.speculative()?;
+        let resolved = state::prepare(&head, Settlement::Ready, self.durable.memory(), reads, |view| {
+            match crate::decide::dispatch(view, request, context)? {
+                DispatchOutcome::Transaction(decision) => Ok(decision),
+                DispatchOutcome::Publication(_) => Err(order_error("Transaction dispatch produced a publication")),
+            }
+        })?;
+        self.stage_resolved(frame, identity, resolved, None, scoped, false).map(PipelineDecision::from)
     }
 
     fn require_append_room(&self) -> Result<()> {
