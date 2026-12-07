@@ -5,7 +5,7 @@ use std::{
 };
 
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs, log_registers::LogRegisters, pool_watch};
-use rtdb_fold_persisted::placed_roots::ColdRoot;
+use rtdb_fold_persisted::placed_roots::cold_root_time;
 use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};
 use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, AdvanceRouting, AdvanceStream, CellId, FeedKeyRange, HeadReads, IdentityVerifier, OwnerCursor, OwnerRoute, PoolFeed, PoolId, ReadResult, Refusal, RootFetch, Scope, SegmentKeys};
@@ -16,7 +16,7 @@ use rtdb_identity::NodeIdentity;
 use rtdb_budget::runtime::HostClock;
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 #[cfg(test)]
 mod tests;
@@ -270,15 +270,6 @@ fn tier_error(error: std::io::Error) -> Anomaly {
         _ => AnomalyCategory::Unavailable,
     };
     Anomaly::new(category, "rtdb.multi/log-tier", error.to_string())
-}
-
-fn cold_root_time(bytes: &[u8]) -> Option<i64> {
-    let time = match ColdRoot::decode(bytes).ok()? {
-        ColdRoot::Root(root) => Some(root.root_publish.t_through),
-        ColdRoot::Fork(root) => root.as_of(),
-        ColdRoot::Empty { .. } => None,
-    };
-    time.filter(|time| *time != Timestamp::MIN).map(|time| time.0)
 }
 
 /// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity

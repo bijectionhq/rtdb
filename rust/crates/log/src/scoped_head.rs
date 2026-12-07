@@ -288,7 +288,7 @@ impl AdoptedHead {
     }
 }
 
-pub type RootTime = fn(&[u8]) -> Option<i64>;
+pub type RootTime = fn(&[u8]) -> rtdb_value::error::Result<Option<i64>>;
 
 pub(crate) type PublicationClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
@@ -824,7 +824,10 @@ impl ScopedHeadRegisters {
                 let segment = current.head.segment().ok_or_else(malformed)?;
                 recovered_cut(&log, &segment, at, *cut).await
             }
-            (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => Ok(RecordedCut { time_micros: root_time(root), ..RecordedCut::default() }),
+            (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
+                let time_micros = root_time(root).map_err(|error| RegisterError::Failed(error.to_string()))?;
+                Ok(RecordedCut { time_micros, ..RecordedCut::default() })
+            }
             _ => Ok(RecordedCut::default()),
         }
     }

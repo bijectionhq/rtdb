@@ -177,6 +177,17 @@ pub enum ColdRoot {
     Fork(ForkRoot),
 }
 
+/// Decodes a `Cold` head's root bytes through [`ColdRoot::decode`] and returns its committed system time,
+/// propagating decode errors instead of swallowing them.
+pub fn cold_root_time(bytes: &[u8]) -> Result<Option<i64>> {
+    let time = match ColdRoot::decode(bytes)? {
+        ColdRoot::Root(root) => Some(root.root_publish.t_through),
+        ColdRoot::Fork(root) => root.as_of(),
+        ColdRoot::Empty { .. } => None,
+    };
+    Ok(time.filter(|time| *time != Timestamp::MIN).map(|time| time.0))
+}
+
 /// A root object as the store holds it: the root bytes a head names, digested by its checkpoint, and the basis that
 /// makes them checkable.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -920,6 +931,15 @@ mod tests {
         for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped() }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
+    }
+
+    #[test]
+    fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
+        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
+        assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
+        let empty = ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped() };
+        assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
+        assert!(cold_root_time(&[0, 1, 2]).is_err());
     }
 
     #[test]
