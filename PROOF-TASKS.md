@@ -1673,7 +1673,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V7: the version lease and the beacon
 
-- status: todo
+- status: claimed RT-B 2026-12-08 00:10
 - files: `rust/crates/writer/src/multi/shard/home/own.rs` (`Home::{check_lease, renew_lease, beacon, admit_own, landed_own, refused_own, lost_own, reopened_own}`, `next_lease`), `rust/crates/writer/src/multi/shard/home.rs` (`Home::{open, take, begin_record, append_group, queue_due, in_home_log, below_lost_lease, grant_for, grant_slot_for}`, `ShardPort::completeness` for `Home`, `HomeResume::of_frames`), `rust/crates/writer/src/multi/shard/own_log.rs` (`OwnLogPort`, `move_to_own`).
 - obligation: (a) no version above, and no time above, the newest `VersionLease` durable in home's log goes to a shard whose stream lives in its own database; (b) a home that resumes over a log holding a lease grants nothing at or below either bound again, so V1 and the monotone `t` hold across the failover; (c) after a takeover, a moved shard counts as complete through a version at or below the old lease only once its stream holds a frame above that bound (the beacon or any later frame), so a version the old home granted and the new one never saw is a hole only then (V5); (d) the frames home owes a moved participant (§6.8) land in its own log at the versions home chose, in version order with the shard's own frames, exactly once each; (e) home's log holds no frame of a moved shard above its `Stream`.
 - maps-to: SHARD-v1 V7, V5, V1, V9, §6.8, §9 "Moving a shard to stage 2"; `ShardedOrder.tla` leases.
