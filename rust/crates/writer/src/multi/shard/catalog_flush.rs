@@ -10,6 +10,16 @@
 //!   that a replay of home's multiplexed log folds the same catalog and finds the beacon right before the root. The
 //!   `RootPublish` carries the frame chain at the beacon, linked from the newest root's as today's flush links it.
 //!
+//! Before a root is written its catalog drops the column sketches of every table the lineage chain's erasures name
+//! past its last drop, and of every table whose sketch page it cannot read, as today's root does
+//! (`drop_inherited_sketches`): a shard other than home folds the drop into the image its root names, and home appends
+//! a `SketchesDropped` in its root's group, so a replay of its log folds it at the same version.
+//!
+//! No publication of a shard's flush can be planned before an erase of its table that it does not absorb, which today's
+//! cut re-uploads for (`absorbing_later_erases`): today's upload runs while its writer goes on appending, but a shard
+//! flushes over its writer at rest, and folds each publication into the head it planned it at, home's under the log to
+//! itself, so no erase lands between. The catalog's own check refuses the fold, failing the flush, if one ever did.
+//!
 //! Each root returned is the root of roots' entry for its shard: `frontier`, the version its image covers, and
 //! `through`, the log position of the shard's last frame it covers, where its replay resumes and trim keeps.
 
@@ -93,6 +103,15 @@ impl CatalogFlush {
         *self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = (erased, mark);
     }
 
+    /// The lineage chain's erasures as the database last read its ledgers.
+    fn erased(&self) -> Arc<LineageErasures> {
+        Arc::clone(&self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0)
+    }
+
+    /// Whether `catalog` must drop sketches before a root names it: the tables the lineage chain's erasures, as the
+    /// database last read them, name past their last drop, or whose sketch page it cannot read.
+    pub(crate) fn drops_sketches(&self, catalog: &BoundedCatalog) -> bool { !catalog.sketch_drops(&self.erased()).is_empty() }
+
     /// Takes the earliest mark the files written since the last take were masked under.
     pub(crate) fn take_unrooted(&self) -> Option<LedgerMark> {
         self.unrooted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
@@ -168,6 +187,13 @@ impl CatalogFlush {
         }
         let hi = written.hi;
         let head = Self::fold(head, &written.records, |_| hi.unwrap_or(Version(0))).await?;
+        // No sketch page the root names was taken from an erased value, and every page it names is one it encoded.
+        let drops = head.catalog.sketch_drops(&self.erased());
+        let head = if drops.is_empty() { head } else {
+            let event = CatalogEvent::DropSketches(drops);
+            let head = head.make_event_resident(&event).await?;
+            head.step(hi.unwrap_or(Version(0)).max(writer.applied_through()), &event)?
+        };
         // The root covers the shard's last frame: a transaction, or its `Adopted`, whose version the frontier is.
         let (frontier, through) = match writer.last_frame() {
             Some((version, lsn)) => (version.max(writer.applied_through()), Lsn(lsn.0)),
@@ -195,14 +221,25 @@ impl CatalogFlush {
         }
         let since = self.since(ShardId::HOME, &head.catalog);
         let publication = self.publications.publication();
-        let count = written.records.len() + 2;
+        // Home's sketch drop is a record of its stream, after its `Publish` records, as today's root appends it. It is
+        // read off the head with the publications folded, as the root will name it: a publication registers its table
+        // and folds the statistics of the rows it moved, whose sketches may hold a value an inherited erase names.
+        let hi = written.hi.unwrap_or(Version(0));
+        let drops = Self::fold(head.clone(), &written.records, |_| hi).await?.catalog.sketch_drops(&self.erased());
+        let dropping = usize::from(!drops.is_empty());
+        let count = written.records.len() + dropping + 2;
         let records = written.records.clone();
         let chain = (*self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
             .ok_or_else(|| Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root"))?;
         // Home seals the chain into the `RootPublish` once the records before it are durable (`append_exclusive`).
         let (bound, (published, root), sealed) = self.home.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
             let folded = Self::fold(head, &records, |index| slots[index].0).await?;
-            let (beacon, beacon_at) = slots[records.len()];
+            let folded = if drops.is_empty() { folded } else {
+                let event = CatalogEvent::DropSketches(drops.clone());
+                let folded = folded.make_event_resident(&event).await?;
+                folded.step(slots[records.len()].0, &event)?
+            };
+            let (beacon, beacon_at) = slots[records.len() + dropping];
             let through = Lsn(beacon_at.0);
             let meta = folded.meta.compact_writer_history(0)?;
             let catalog = folded.catalog.with_fold_meta(&meta)?;
@@ -221,6 +258,9 @@ impl CatalogFlush {
             let catalog = image.with_fold(floor).with_published(root_publish.t_through, meta.readable_window(), folded.meta.oldest_pin());
             let published = HeadState { catalog: Arc::new(catalog), meta: Arc::new(meta), ..folded };
             let mut appended: Vec<Record> = records.into_iter().map(Record::Publish).collect();
+            if !drops.is_empty() {
+                appended.push(Record::SketchesDropped { tables: drops });
+            }
             appended.push(Record::Beacon);
             appended.push(Record::RootPublish(root_publish));
             Ok((appended, (published, (root, image))))

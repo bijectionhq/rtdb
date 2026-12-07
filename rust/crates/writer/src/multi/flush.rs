@@ -46,7 +46,7 @@ const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
 pub(crate) const CATALOG_CODEC: u64 = 1;
 
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
-const DROP_ATTEMPTS: usize = 4;
+pub(super) const DROP_ATTEMPTS: usize = 4;
 
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]

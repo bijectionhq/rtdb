@@ -2218,6 +2218,66 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
 }
 
 
+/// A shard's flush masks a row the lineage chain erased out of the file it writes, while a row no erase names stays,
+/// and its root's catalog drops the column sketches of a table an inherited erase names, by a `SketchesDropped` of home's
+/// stream in the root's own group, as today's root does: no sketch page the root names was taken from an erased value.
+#[tokio::test]
+async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_the_erased_table_s_sketches() {
+    use crate::multi::shard::CatalogFlush;
+    use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+    use rtdb_format::log_record::Record;
+    use rtdb_value::{id::{EntityId, Place, TableRef}, timestamp::Timestamp};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    for key in [b"erased".as_slice(), b"kept"] {
+        runtime.home_writer.transact(&[shard_delete(key, Place::Home)]).await.remove(0).unwrap();
+    }
+    let docs = TableRef::new("public", "docs");
+    let (erased_id, kept_id) = (EntityId::Binary(b"erased".to_vec()), EntityId::Binary(b"kept".to_vec()));
+    let head = runtime.home_writer.head().clone();
+    let rows = rtdb_keys::lineage::RowIids::new(head.snapshot.lineage_keys().table(&docs), head.snapshot.placement(&docs).clone());
+    let iid = rows.of(&erased_id, None).unwrap();
+    // Another database of the chain erased the row through every version: the erase is inherited, so it names the
+    // table's sketches too.
+    let mut inherited = LineageErasures::default();
+    inherited.erase_through(&docs, iid, EraseMark { time: Timestamp::MAX, ordinal: u64::MAX });
+    let mut erased = LineageErasures::default();
+    erased.extend_inherited(&inherited);
+    let erased = Arc::new(erased);
+
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    flush.erasures(Arc::clone(&erased), None);
+    let before = writer.db_log.head().await.unwrap();
+    flush.publish_roots(&mut runtime.home_writer, Vec::new()).await.unwrap();
+    assert!(runtime.home_writer.head().live().last_writes().is_empty(), "home's rows are in its file");
+
+    let memory = Arc::clone(&writer.options.memory);
+    let masked = runtime.home_writer.read_point(&docs, &erased_id, None, &memory).await.unwrap();
+    assert!(masked.is_empty(), "the erased row is masked out of the file: {masked:?}");
+    let kept = runtime.home_writer.read_point(&docs, &kept_id, None, &memory).await.unwrap();
+    assert!(matches!(kept.first().map(|event| &event.operation), Some(rtdb_format::data::StoredOperation::Delete)),
+        "a row no erase names stays: {kept:?}");
+
+    assert!(!flush.drops_sketches(&runtime.home_writer.head().catalog), "the root's catalog dropped the erased table's sketches");
+    let end = writer.db_log.head().await.unwrap();
+    let mut records = writer.db_log.records(Lsn(before.0 + 1)..=end);
+    let mut group = Vec::new();
+    while let Some(record) = futures::StreamExt::next(&mut records).await {
+        let (at, bytes) = record.unwrap();
+        group.push(writer.db_log.decode(at, &bytes).unwrap().record);
+    }
+    let dropped = group.iter().position(|record| matches!(record, Record::SketchesDropped { .. }))
+        .expect("home's root group drops the erased table's sketches");
+    assert!(matches!(group[dropped + 1], Record::Beacon) && matches!(group[dropped + 2], Record::RootPublish(_)),
+        "the drop precedes the beacon the root names: {group:?}");
+}
+
 /// `put(key, id, text)` anchored at `anchor`, so a database of shards routes it to the shard that owns `anchor`.
 fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
     rtdb_tx::transact::Transact { anchor, ..put(key, id, text) }

@@ -121,6 +121,15 @@ impl Sharded {
         self.flush.erasures(erased, mark);
     }
 
+    /// Whether a shard's catalog, at rest, must drop sketches before a root names it, under the lineage chain's
+    /// erasures as the database last read them: an erase entry overtook the roots just written.
+    /// A shard that owns no place publishes no root of its own, so it is not looked at.
+    pub(crate) fn roots_overtaken(&self) -> bool {
+        self.writers.iter()
+            .filter(|(shard, writer)| **shard == ShardId::HOME || !writer.places().is_empty())
+            .any(|(_, writer)| self.flush.drops_sketches(&writer.head().catalog))
+    }
+
     /// Takes the earliest mark the shards' files written since the last take were masked under.
     pub(crate) fn take_unrooted(&self) -> Option<rtdb_fold_core::erase_mask::LedgerMark> { self.flush.take_unrooted() }
 
@@ -213,17 +222,17 @@ impl Sharded {
     pub(crate) fn trim_pending(&self) -> bool { !self.trim.must_flush().is_empty() }
 
     /// Flushes each shard whose own frames above its root exceed `U` (SHARD-v1 §8 "Trim, stage 1"), over writers at
-    /// rest, and publishes the root of roots listing the new roots. Returns whether it published one.
-    pub(crate) async fn enforce_trim(&mut self) -> Result<bool> {
+    /// rest, and publishes the root of roots listing the new roots. Returns home's entry of the root it published.
+    pub(crate) async fn enforce_trim(&mut self) -> Result<Option<ShardRoot>> {
         let due = self.trim.must_flush();
         if due.is_empty() {
-            return Ok(false);
+            return Ok(None);
         }
         self.rest().await?;
         for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME) {
             self.flush_shard(shard).await?;
         }
-        self.publish().await.map(|_| true)
+        self.publish().await.map(Some)
     }
 
     /// Flushes `shard`, other than home, into its own catalog, and records its root for home's next root.
@@ -536,7 +545,8 @@ impl MultiDatabase {
         // A flush re-reads the lineage chain's ledgers, as today's cut does, so no version an entry written before it
         // erases reaches the shards' files; the refresh hands them to the flush.
         self.erasure_work().refresh_ledgers_now().await?;
-        let root = self.sharded_or_refuse()?.flush_all().await?;
+        let mut root = self.sharded_or_refuse()?.flush_all().await?;
+        root = self.cut_overtaken_roots(root).await?;
         self.shards_rooted().await;
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
     }
@@ -550,10 +560,27 @@ impl MultiDatabase {
             return Ok(());
         }
         self.erasure_work().refresh_ledgers_now().await?;
-        if self.sharded_or_refuse()?.enforce_trim().await? {
+        if let Some(root) = self.sharded_or_refuse()?.enforce_trim().await? {
+            self.cut_overtaken_roots(root).await?;
             self.shards_rooted().await;
         }
         Ok(())
+    }
+
+    /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where
+    /// an erase entry landed meanwhile that a shard's catalog must drop sketches for, every shard is flushed again,
+    /// dropping them, and home publishes a newer root of roots, up to today's attempts. Returns home's newest entry.
+    async fn cut_overtaken_roots(&mut self, root: ShardRoot) -> Result<ShardRoot> {
+        let mut root = root;
+        for _ in 0..super::super::flush::DROP_ATTEMPTS {
+            self.erasure_work().refresh_ledgers_now().await?;
+            if !self.sharded_or_refuse()?.roots_overtaken() {
+                return Ok(root);
+            }
+            root = self.sharded_or_refuse()?.flush_all().await?;
+        }
+        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/root-overtaken",
+            "Erase ledger entries kept landing while the shards' roots were written; the roots are cut again later"))
     }
 
     /// What today's publish runs once its root is appended, run once home's root of roots is: every erase newer than
