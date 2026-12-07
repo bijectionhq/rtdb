@@ -3,6 +3,10 @@
 # encoding may reach is skipped while serializing, or if a Verus area's bindings to source no longer resolve.
 # Logkeeper's and Bijection's own names (`journal_contract`, `journal_history`, Logkeeper's `JournalId`, the store's
 # `place_journal_at` and `owned.journal`, the `signed-journal-v2` capability) and third-party text are not ours to rename.
+# Runs only under bash: process substitution and [[ ]] below are bash-only, and under sh they print syntax errors
+# while the script still exits 0, silently skipping checks. Re-exec under bash when started by another shell.
+# (macOS /bin/sh is bash in POSIX mode, which also rejects process substitution.)
+if [ -z "${BASH_VERSION:-}" ] || shopt -oq posix 2>/dev/null; then exec bash "$0" "$@"; fi
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
