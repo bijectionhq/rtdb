@@ -496,8 +496,7 @@ The surviving strict score cutoff must conservatively keep a tied frontier until
 Goal: every production effect passes through its owning admission and decision.
 
 For placed audit coverage, model provisional intake, durable scope-owned credit, exact receiver admission, terminal effect or fence, and authentic succession.
-The source model [PlacedReceiverSlots](tla/PlacedReceiverSlots.tla) covers expiry with pending receiver debt and fair settlement after recovery.
-Its configurations are unexecuted.
+The placed receiver slots TLA model, retired with the Bijection funded settlement restatement (J27, J32), covered expiry with pending receiver debt and fair settlement after recovery.
 Fail controls for use of volatile admission, split terminal append, late copies after a fence, reclaim of pending credit on expiry, and reissue from a stale cut.
 Trace native and hosted paths through intake, the resolver, replica decoding and apply, checkpoint installation, status and causal redemption.
 A parent or exporter's offer supplies evidence only for its own boundary.

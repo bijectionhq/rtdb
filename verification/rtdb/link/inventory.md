@@ -21,7 +21,6 @@ Area owners can register additional links as the source definitions and projecti
 | `codec` | `Recovery.Image` checkpoint and restore | Differential for full round trip and canonical serialized bytes. | Reuse frame and digest projections. Codec, compression and storage parsers have native contracts. |
 | `system_time` | `Core.History.Time.assign` | Ready over Int for recorded time and request enum. | Check signed wire bounds explicitly, including the reserved ceiling. |
 | `temporal` | `Core.Temporal` window, basis admission, step and answer | Ready for windows and admission with basis, selectors and outcome carrier. Project step to the affected entity and answer to point selection. | Resolver indexes and row construction by differential. |
-| `idempotency_window` | `Core.Resolve` retry decisions and redacted receipt outcomes | Ready over position, time, body digest and receipt/outcome enum. | Project lookup of the scoped retry key from a finite map. |
 | `sql_resolution_candidate` | `Core.Resolve` resolution basis and eligible guards | Ready for comparisons over the candidate's applied and observed cuts. | SQL plan execution and proof of predicate evaluation are outside the first-order emitter. |
 | `apply_before_observe` | `Core.Fold` and `Read.Ack` application before publication | Ready for an explicit applied/observed pair and transition guards. | Host-level ordering needs the I/O trace check. |
 | `label_projection` | `Read.Visibility.project` | Ready over finite label sets, projected rows and outcomes. | Project labels from canonical sets and finite maps before comparison. |
@@ -33,7 +32,6 @@ Area owners can register additional links as the source definitions and projecti
 | `trie_leaf_merge` | `Repr.Layout` leaf emission | Project the selected child and row rank. | Arrow rows and the mutable leaf cursor by differential. |
 | `trie_leaf_load` | `Repr.Layout` row and path validity | Ready for index bounds and range membership. | Project Arrow lengths, slices and run-end tables. |
 | `reclaim_kernel` | `Reclaim` reach, owner/edge steps, grant, settle, trim and interval queries | Ready for finite pass and settlement checks, edge/name variants and interval overlap. Project reach to a bounded executable enumeration. | Transitive closure and mutable ledger maps need checked ordered projections or differential. CAS is a shell premise. |
-| `erase_kernel` | `Erase` taint, arm, admit, clip, fork, plan, withhold and receipt decisions | Ready for cut/interval decisions and sum-type projections. Project planner effects to a finite ledger delta and receipt coordinates. | Map/graph composition by differential. Use only explicit clock samples at the timed boundary. |
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
 | `envelope` | `Erase.Keys` and `Erase.Receipts` authenticated binding | Ready for first-order AAD field projections and version guards. | Serialization and randomized authenticated encryption by differential and native crypto contracts. |
 | `writer_session` | `Writer.Session` admission, session step and next epoch | Project the session decisions as tagged values. | Keepers decide admission after a committed release. The native withdrawal regression checks release effect order and fresh re-claim. |
@@ -78,10 +76,8 @@ These names come from the current area manifests and their matching equivalence 
 | `compaction_heap` | `link_all_heads` |
 | `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |
 | `envelope` | `link_context_suffix` |
-| `erase_kernel` | `link_arm_timely_spec`, `link_withheld_decision`, `link_inherited_bound_spec`, `link_rearm_due_spec`, `link_publication_tag_spec`, `link_receipt_order_spec` |
 | `fold` | `link_may_acknowledge`, `link_published_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
 | `framing_decoders` | `link_bounded_field_end` |
-| `idempotency_window` | `link_redacted_retry`, `link_advance_retry_clock` |
 | `iid_partition` | `link_valid_path` |
 | `interval_intersection` | `link_intersects`, `link_project` |
 | `key_state` | `link_creation_tag`, `link_destruction_tag` |

@@ -302,7 +302,7 @@ The authorization transaction checks the specific owner revision validated durin
 A change to that record before authorization leaves the existing reservation available for revalidation.
 The same owner check covers immutable version removal and never-versioned tombstones.
 The shared directory contract exercises missing fences, incomplete fences and stale owner revisions across local, network and DynamoDB directories.
-TLC explored 31 states, rejected both unsafe authorization mutations and reached settlement after revalidation (the historical `OwnedRetirementAuthorization` TLA model retired with the Pass A boundary exit).
+TLC explored 31 states, rejected both unsafe authorization mutations and reached settlement after revalidation (the historical owned retirement authorization TLA model retired with the Pass A boundary exit).
 Only a reservation that has issued no provider effect may be abandoned.
 After authorization, retries use the same stored provider version until a fresh inventory confirms it absent.
 The hosted retirement model explored 47 states and rejected four unsafe protocol mutations.

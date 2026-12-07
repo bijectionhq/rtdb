@@ -28,7 +28,7 @@ Each rule is classified as:
 | 8 | `writer/src/multi/sequencer.rs` | `every production ask takes the observed time at its floor with no lead` | **MOVED BACK** | Restored in `funded-clock-range.json` on `writer/src/multi/sequencer.rs`. |
 | 9 | `writer/src/multi/sequencer.rs` | `a transaction with a terminal takes the framed slots` | **MOVED BACK** | Restored in `funded-clock-range.json` on `writer/src/multi/sequencer.rs`. |
 | 10 | `writer/src/multi/sequencer.rs` | `a grant's observation is replaced by its batch's floor` | **MOVED BACK** | Restored in `funded-clock-range.json` on `writer/src/multi/sequencer.rs`. |
-| 11 | `writer/src/multi/sequencer.rs` | `the owner of every global record has no ceiling` | **MOVED BACK** | Restored in `funded-clock-range.json` on `writer/src/multi/sequencer.rs`. |
+| 11 | `writer/src/multi/sequencer.rs` | "the owner of every global record has no ceiling" | **MOVED BACK** | Restored in `funded-clock-range.json` on `writer/src/multi/sequencer.rs`. |
 | 12 | `writer/src/multi/sequencer.rs` | `a grant's last version is its terminal's, else its own` | **MOVED BACK** | Restored in `funded-clock-range.json` on `writer/src/multi/sequencer.rs`. |
 | 13 | `writer/src/multi/sequencer.rs` | `a grant's frame carries its versions and its time` | **MOVED BACK** | Restored in `funded-clock-range.json` on `Grant::frame` in `writer/src/multi/sequencer.rs` (`Frame::at(self.version).granted(self.time)`, adapted for `9d2d9492d5` removing `Frame.terminal`) + `shell_gate.py` mutant. |
 | 14 | `writer/src/multi/sequencer.rs` | `taking a grant raises the last version to the grant's last` | **MOVED BACK** | Restored in `funded-clock-range.json` on `Sequencer::took` in `writer/src/multi/sequencer.rs` + `shell_gate.py` mutant. |

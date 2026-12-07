@@ -77,7 +77,10 @@ def references(path, lines, patterns):
     suffix = file.suffix
     documentation = suffix in {".adoc", ".md"}
     verus_manifest = file.is_relative_to("verification/verus") and file.name == "area.json"
-    shell_manifest = file.is_relative_to("verification/rtdb/shells") and suffix == ".json"
+    # The shell gate quotes the same law names and source snippets as the shell manifests, so it is read like them:
+    # a retired file path or file name in it still counts, a word in a law name or a Rust snippet does not.
+    shell_manifest = (file.is_relative_to("verification/rtdb/shells") and suffix == ".json"
+                      or file == Path("verification/rtdb/shell_gate.py"))
     module_pattern = alloy_modules if suffix == ".als" else modules
     for number, line in enumerate(lines, 1):
         if documentation:
@@ -268,6 +271,15 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual(list(references("use.lean", ["import FixtureClock"], patterns)), [(1, "FixtureClock")])
         self.assertEqual(list(references("case.json", ['{"module": "FixtureClock"}'], patterns)), [(1, "FixtureClock")])
         self.assertEqual(list(references("case.json", [f'{{"source": "{path}"}}'], patterns)), [(1, path)])
+
+    def test_shell_gate_law_names_are_read_like_shell_manifests(self):
+        path = "verification/verus/fixture_bound/area.json"
+        rows = [dict(path=path, area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        gate = "verification/rtdb/shell_gate.py"
+        self.assertEqual(list(references(gate, ['("a failing item escalates at the required fixture_bound",'], patterns)), [])
+        self.assertEqual(list(references(gate, [f'manifest = "{path}"'], patterns)), [(1, path)])
+        self.assertEqual(list(references("other_gate.py", ['("the required fixture_bound",'], patterns)), [(1, "fixture_bound")])
 
 
 def main():

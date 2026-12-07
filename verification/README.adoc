@@ -412,7 +412,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `verus/key_enrollment` checks the production decision to enroll a missing key under current writer authority in a pristine original residence.
   Its single and joint controls cover authority, residence identity, and durable history.
 * `RTDB.Writer.AppendWitness` and `rtdb/shells/append-witness.json` follow the placed timed append through its keeper witness, terminal decision, acknowledgement, and replay.
-  The historical `guarded_append_sample` area checked the classic writer's rounded local sample and staging cutoff.
+  The historical guarded append sample area checked the classic writer's rounded local sample and staging cutoff.
 * `verus/catalog_reader_admission` checks the Rust directory's serving-owner, residence and journal predicates.
   Each guard has a production-only and a jointly weakened contract control.
 * The fragment residence configuration checks exact storage and journal identity when a database moves or changes journal. link:tla/RTDBReclaim-fragment-residence.cfg[Fragment residence], link:rtdb/evidence/W3-reset-receipt-fragment-landed.md[Checked fragment and reset cases].
@@ -453,7 +453,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The earlier native replay reopened the repair anchor and rejected omission of the persisted boundary check.
   The release runner checks event order in a single capture and joins split captures by exact repair identity.
   Its routing controls reject a changed inventory, missing verification and a capture without replay. link:rtdb/RTDB/Reclaim/NativeRepair.lean[Typed repair checker] · link:rtdb/evidence/W3-native-repair-runner-landed.md[Routing evidence]
-  The merged reclamation area checks the adopted block, naming epoch and withdrawal of every retired trie in the retained reset predicate. link:verus/reclaim_kernel/reset_retirement_laws.rs[Reset retirement laws].
+  The merged reclamation area checked the adopted block, naming epoch and withdrawal of every retired trie in the retained reset predicate until its reset retirement laws left with their input at 111ca4971e.
   The reset retirement configuration checks restart, an installed receipt and the catalog floor before release. Its controls bypass adoption, reader drain and the floor. link:tla/RTDBReclaim-reset-retirement.cfg[Reset retirement].
   The archived native reset control checks for premature deletion while the old catalog is held. link:rtdb/evidence/W9-block-era-runner-retirement.md[Archived native cases].
   The replayed reset area checks the separate filename namespace for reconstructed compacted pairs.
