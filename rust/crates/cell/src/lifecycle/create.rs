@@ -30,12 +30,6 @@ impl Planned {
     }
 }
 
-pub(crate) enum CreateHistory {
-    Unrecorded,
-    SelfId,
-    Explicit { history: Db, census: CensusRegister },
-}
-
 impl CellLifecycle {
     /// Create (born `Cold{empty}` keeping `window` from its first cut): `unbound` timer, then the head, then the name,
     /// then a re-read of the head. Storage refuses a window of zero or past 35 days before the head; the tier's cap is
@@ -56,11 +50,11 @@ impl CellLifecycle {
     /// it, a head, a birth root or a tombstone of it refuses, and so does a head another claim creates first, so of two
     /// claims of one id exactly one is born.
     pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>) -> Result<Outcome> {
-        self.create_routed_as(name, window, planned, source, None, CreateHistory::Unrecorded).await
+        self.create_routed_as(name, window, planned, source, None, CensusRegister::ungrouped()).await
     }
 
     pub(crate) async fn create_routed_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>,
-        tier: Option<crate::registers::route::Tier>, history: CreateHistory,
+        tier: Option<crate::registers::route::Tier>, census: CensusRegister,
     ) -> Result<Outcome> {
         if source.is_some() && planned.is_none() {
             return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
@@ -83,12 +77,7 @@ impl CellLifecycle {
             Some(existing) if claimed => return Err(claim_refused(name, db, &existing.value)),
             Some(existing) => unended(name, existing)?,
             None => {
-                let (history, census) = match history {
-                    CreateHistory::Unrecorded => (None, CensusRegister::ungrouped()),
-                    CreateHistory::SelfId => (Some(db.0), CensusRegister::ungrouped()),
-                    CreateHistory::Explicit { history, census } => (Some(history.0), census),
-                };
-                let root = self.storage.birth.empty_root(db, window, history, census).await?;
+                let root = self.storage.birth.empty_root(db, window, census).await?;
                 let log = self.db_log(db);
                 match log.create(root).await {
                     Ok(created) => created,

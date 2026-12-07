@@ -134,7 +134,7 @@ impl ControlFamily {
             Self::DueItemState => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
             Self::RowDeadlinePages => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateThenDelete, "row-deadlines", 1),
             Self::SourceWatch => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "source-watch", 1),
-            Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 1),
+            Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 1),
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
@@ -429,7 +429,6 @@ pub enum DueItemState {
 pub enum LifecycleOutcome {
     Created {
         database: Db,
-        history: Db,
         writer_epoch: u64,
         pool: Pool,
         birth_bytes: Vec<u8>,
@@ -900,6 +899,14 @@ mod tests {
         let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 50, members: vec![node, worker, control] };
         assert_eq!(snap.format_minimum(50), Some(227));
         assert_eq!(snap.format_minimum(100), None);
+    }
+
+    #[test]
+    fn a_receipt_from_before_history_label_removal_is_refused() {
+        let old = br#"{"format":1,"value":{}}"#;
+        let error = rtdb_store::register::decode_envelope::<ReceiptRecord>(ControlFamily::Receipt.declaration().format(), old)
+            .unwrap_err();
+        assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]

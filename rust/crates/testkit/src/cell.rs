@@ -618,11 +618,11 @@ async fn restore_end(log: &DatabaseLog, head: &Head) -> Result<u64> {
 }
 
 impl BirthStorage for FakeStorage {
-    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>, census: rtdb_format::census::CensusRegister) -> Fut<'_, Bytes> {
+    fn empty_root(&self, db: Db, window: Duration, census: rtdb_format::census::CensusRegister) -> Fut<'_, Bytes> {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
         Box::pin(async move {
-            let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty_birth(window?, history, census)?;
+            let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty_birth(window?, census)?;
             rtdb_fold_persisted::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
@@ -669,7 +669,8 @@ impl SeatStorage for FakeStorage {
                         };
                         Some(Birth::Forked(ForkedBirth::new(db.0.into(), origin)?))
                     }
-                    ColdRoot::Empty { history: Some(_), lost: None, .. } => Some(Birth::Created {
+                    ColdRoot::Empty { lost: None, .. }
+                        if matches!(writer.segment().genesis.predecessor, logkeeper_contract::Predecessor::Empty) => Some(Birth::Created {
                         database: db.0.into(), writer_epoch: WriterEpoch(won.version.0),
                     }),
                     _ => None,

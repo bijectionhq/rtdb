@@ -175,6 +175,8 @@ contract DomainCollection {
         -- The database's scoped head retains the verified birth opening and Exact seal independently of segment pack collection and restorable floor advances.
         -- A created database's first writer signs a genesis birth at position 1 carrying the database id and writer epoch.
         -- A created genesis has an empty entry body and folds its keeper witness.
+        -- A cold birth root belongs to its database.
+        -- The name reservation and create receipt use that same database id.
         -- Create, Attach, and head replies carry the one signed genesis birth as `BirthEvidence`.
 
     @invariant FilteredForkInheritsItsSelection

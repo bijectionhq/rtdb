@@ -419,7 +419,6 @@ mod tests {
             match act {
                 LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
                     database: db,
-                    history: db,
                     writer_epoch: 1,
                     pool: pool.clone(),
                     birth_bytes: vec![1, 2, 3],

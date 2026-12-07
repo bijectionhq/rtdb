@@ -365,9 +365,9 @@ impl CellLifecycle {
             }
             Birth::Reserved { feed_key, grants, census, .. } => {
                 let birth = BirthReservation { database: db, feed_key, owner: id, request: fingerprint, pool: pool.clone(), tier };
-                self.reserve_birth(birth, ReservedBirth::Named { name, history: db, grants }).await?;
+                self.reserve_birth(birth, ReservedBirth::Named { name, grants }).await?;
                 (rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved {
-                    name: name.to_owned(), db, history: db, census: census.clone(), tier, window_secs, source, claimed: false,
+                    name: name.to_owned(), db, census: census.clone(), tier, window_secs, source, claimed: false,
                 })
             }
         };
@@ -549,7 +549,7 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String], format: &impl ReceiptFormat,
     ) -> ServingResult<Outcome> {
         crate::DatabaseName::parse(name)?;
-        let ForkPlacement { pool, tier, binding, attached_epoch, .. } = self.attach(caller, child, id, name, grants,
+        let ForkPlacement { pool, tier, binding, attached_epoch } = self.attach(caller, child, id, name, grants,
             |outcome| format.admits_fork(outcome, child)).await??;
         if let Some(writer_epoch) = attached_epoch {
             let scope = ServingScope { r#ref: ScopeRef { database_id: child, writer_epoch }, pool: pool.clone(), cell: self.cell.clone() };

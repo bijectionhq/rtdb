@@ -16,7 +16,6 @@ use rtdb_store::directory::registers::dropped::DropRecord;
 use crate::registers::name::NameRecord;
 use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock, rtdb_store::directory::registers::named::TenantAccess};
-use uuid::Uuid;
 
 use crate::control::{Acts, RETRY_FOR, name_database};
 use crate::decide::{CLAIMED_ID_TAKEN, Outcome};
@@ -103,7 +102,6 @@ pub enum LifecycleRefusal {
 struct ForkPlacement {
     pool: Pool,
     tier: Tier,
-    history: Uuid,
     binding: ForkName,
     attached_epoch: Option<u64>,
 }
@@ -125,7 +123,7 @@ struct BirthReservation<'a> {
 }
 
 enum ReservedBirth<'a> {
-    Named { name: &'a str, history: Db, grants: &'a [String] },
+    Named { name: &'a str, grants: &'a [String] },
     Fork(ForkSource),
 }
 
@@ -193,7 +191,7 @@ impl CellLifecycle {
         if !provisioned.owner.same_fork_reservation(id) || !provisioned.is_fork || !caller.admits(&provisioned.pool) {
             return Ok(Err(LifecycleRefusal::Forbidden));
         }
-        let Provisioned { pool, tier, history, .. } = provisioned;
+        let Provisioned { pool, tier, .. } = provisioned;
         let state = match records.fork_disposition(&pool, db).await? {
             Some(existing) => existing.value,
             None => {
@@ -220,13 +218,12 @@ impl CellLifecycle {
             ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => return Ok(Err(LifecycleRefusal::DiscardSelected)),
             ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(Err(LifecycleRefusal::KeyConflict)),
         };
-        Ok(Ok(ForkPlacement { pool, tier, history, binding, attached_epoch }))
+        Ok(Ok(ForkPlacement { pool, tier, binding, attached_epoch }))
     }
 
     async fn reserve_restore(&self, id: &RetryId, target: &Resolved, kept: Db, keep_as: &str) -> Result<bool> {
         let Some(mut provisioned) = target.named.provisioned.clone() else { return Ok(true); };
         provisioned.owner = id.clone();
-        provisioned.history = kept.0;
         provisioned.is_fork = false;
         let birth = NamedRecord { provisioned: Some(provisioned), ..NamedRecord::new(keep_as) };
         let records = self.registers.shared().named_records();
@@ -331,13 +328,13 @@ impl CellLifecycle {
 
     async fn reserve_birth(&self, birth: BirthReservation<'_>, kind: ReservedBirth<'_>) -> Result<()> {
         let BirthReservation { database, feed_key, owner, request, pool, tier } = birth;
-        let (name, history, access, fork_source) = match kind {
-            ReservedBirth::Named { name, history, grants } => {
-                (name.to_owned(), history.0, TenantAccess::Granted { principals: grant_principals(grants)? }, None)
+        let (name, access, fork_source) = match kind {
+            ReservedBirth::Named { name, grants } => {
+                (name.to_owned(), TenantAccess::Granted { principals: grant_principals(grants)? }, None)
             }
-            ReservedBirth::Fork(source) => (database.to_string(), database.0, TenantAccess::Hidden, Some(source)),
+            ReservedBirth::Fork(source) => (database.to_string(), TenantAccess::Hidden, Some(source)),
         };
-        let provisioned = Provisioned { owner: owner.clone(), request: request.to_owned(), pool, tier, history, access, is_fork: fork_source.is_some() };
+        let provisioned = Provisioned { owner: owner.clone(), request: request.to_owned(), pool, tier, access, is_fork: fork_source.is_some() };
         self.reserve(database, &name, feed_key, provisioned, fork_source).await
     }
 

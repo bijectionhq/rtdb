@@ -1005,7 +1005,7 @@ async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() 
         PutOutcome::Applied(_)));
     let named = NamedRecord {
         feed_key: sibling.feed_key.to_vec(),
-        provisioned: Some(Provisioned { owner: id, request, pool, tier, history: child.0, access: TenantAccess::Hidden, is_fork: true }),
+        provisioned: Some(Provisioned { owner: id, request, pool, tier, access: TenantAccess::Hidden, is_fork: true }),
         ..NamedRecord::new(child.to_string())
     };
     assert!(matches!(registers.shared().named_records().create_named(&Cell::new("c"), child, &named).await.unwrap(),

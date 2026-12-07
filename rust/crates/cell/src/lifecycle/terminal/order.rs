@@ -563,7 +563,7 @@ mod tests {
         let named = NamedRecord {
             provisioned: Some(Provisioned {
                 owner: RetryId::new("tenant", &[2; 16]), request: "fork".into(),
-                pool: Pool::new("pool"), tier: Tier::Standard, history: child.0, access: TenantAccess::Hidden, is_fork: true,
+                pool: Pool::new("pool"), tier: Tier::Standard, access: TenantAccess::Hidden, is_fork: true,
             }),
             ..NamedRecord::new(child.to_string())
         };

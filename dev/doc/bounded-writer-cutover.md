@@ -710,6 +710,7 @@ The register of formats:
 | 238 | Frame header v8 carries the canonical history Birth protobuf in Genesis. Create and Attach expose the signed database birth and reserve the former history id fields. Readers refuse format 237 stores, v7 frame headers and acknowledgements carrying those headers. Upgrade Adapter clients and servers together. |
 | 239 | The retired Commissioned record and fresh-restore predicate are removed. Restore uses signed genesis evidence. Readers refuse format 238 and the retired record tag 14. |
 | 240 | Created genesis writes an empty history entry and takes its database and writer epoch from the signed header. Readers refuse format 239, remainder bytes in a created genesis entry, and the retired Created body tag 52. |
+| 241 | Cold roots (format 19), name reservations (format 6) and typed lifecycle receipts (format 2) omit the retired application history label. `Act::CreateReserved` carries its census declaration directly. Readers refuse format 240, cold root format 18, named envelope format 5 and typed receipt format 1. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

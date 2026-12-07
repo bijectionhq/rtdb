@@ -13,7 +13,7 @@ use crate::directory::RegisterObjects;
 use crate::{PutOutcome, Tag};
 
 
-const NAMED_FORMAT: u32 = 5;
+const NAMED_FORMAT: u32 = 6;
 const FORK_DISPOSITION_FORMAT: u32 = 1;
 
 /// `named/<cell>/<db>`: a database's birth name and reservation, and the operator's declarations of loss.
@@ -48,7 +48,6 @@ pub struct Provisioned {
     pub request: String,
     pub pool: Pool,
     pub tier: Tier,
-    pub history: uuid::Uuid,
     pub access: TenantAccess,
     pub is_fork: bool,
 }
@@ -226,6 +225,12 @@ mod tests {
     #[test]
     fn a_birth_record_from_before_pool_scoped_attachments_is_refused() {
         let old = br#"{"format":3,"value":{"name":"orders","feed_key":[1]}}"#;
+        assert_eq!(super::super::decode_at::<NamedRecord>(NAMED_FORMAT, old).unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn a_named_record_with_the_retired_history_label_is_refused() {
+        let old = br#"{"format":5,"value":{"name":"orders","feed_key":[1]}}"#;
         assert_eq!(super::super::decode_at::<NamedRecord>(NAMED_FORMAT, old).unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 

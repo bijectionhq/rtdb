@@ -478,7 +478,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let db = Db(Uuid::from_u128(43));
     let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone()).unwrap();
     put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
     from_db.create(birth.root).await.unwrap();
 
@@ -538,7 +538,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let empty_db = Db(Uuid::from_u128(44));
     let (empty_from_db, empty_to_db) = (from_log.database(empty_db.0), to_log.database(empty_db.0));
-    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
+    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone()).unwrap();
     put_birth_root(objects.as_ref(), empty_db.0, &empty_birth).await.unwrap();
     let empty_parked = empty_from_db.create(empty_birth.root).await.unwrap();
     let empty_scope = ScopeRef { database_id: empty_db, writer_epoch: empty_parked.version.0 };
