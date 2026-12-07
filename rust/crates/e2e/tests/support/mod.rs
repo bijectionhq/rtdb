@@ -734,7 +734,7 @@ impl Node {
     /// Fires every PinExpiry timer of this node's pool once, whatever time the node's clock says: the timer itself
     /// judges expiry by witnessed time. Returns the databases whose timer settled (fired and was not re-armed).
     pub async fn pin_expiry(&self) -> Result<Vec<Db>> {
-        let runner = self.agent.timers().runner();
+        let runner = self.agent.due_timers();
         let pool = self.pool();
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();
@@ -755,7 +755,7 @@ impl Node {
     /// Fires every Dispose timer of this node's pool once. Returns the databases whose timer settled: their disposal
     /// finished, so no Dispose marker of theirs is left.
     pub async fn dispose_due(&self) -> Result<Vec<Db>> {
-        let runner = self.agent.timers().runner();
+        let runner = self.agent.due_timers();
         let pool = self.pool();
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();

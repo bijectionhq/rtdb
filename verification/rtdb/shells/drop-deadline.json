@@ -33,7 +33,8 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/agent/timer_host.rs"
+        "rust/crates/cell/src/agent.rs",
+        "rust/crates/cell/src/due_runner.rs"
       ],
       "forbid": {
         "node startup does not scan drop records to restore timers": "restore_drop_timers|restore_drop_timer_page|drop_ids"

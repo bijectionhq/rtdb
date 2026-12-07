@@ -163,3 +163,98 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         assert!(!after.contains(pattern), "disposal left {layout}");
     }
 }
+
+mod drop_record_tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use logkeeper_contract::{BoxFuture, CellId, Clock, NodeId, NoRoots, PoolId, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
+    use logkeeper_testkit::MemoryLog;
+    use rtdb_log::{CellLimits, DatabaseLog, KeeperTime};
+    use rtdb_store::directory::{Db, Pool};
+    use rtdb_testkit::memory_store::MemoryStore;
+
+    use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
+    use crate::control::RETRY_FOR;
+    use crate::records::DropRecord;
+    use crate::registers::{Registers, due::DueKind};
+
+    struct UnreachableClock;
+
+    impl Clock for UnreachableClock {
+        fn witness<'a>(&'a self, _scope: &'a Scope, _challenge: [u8; 32]) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
+            Box::pin(async { Err(Refusal::Unreachable) })
+        }
+        fn bounded_time<'a>(&'a self, _scope: &'a Scope) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
+            Box::pin(async { Err(Refusal::Unreachable) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_drop_record_waits_for_the_witnessed_deadline_plus_the_retry_window() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p");
+        let db = Db(uuid::Uuid::from_u128(1));
+        let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
+        let drops = registers.control_records();
+        drops.record_drop(&pool, db, &record).await.unwrap();
+
+        let world = MemoryLog::world(Duration::from_millis(100));
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("p").unwrap() };
+        let verifier = world.lock().unwrap().identities();
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
+        let log = DatabaseLog::open(handle, verifier, CellLimits::TEST_DEFAULT, &scope, db.0);
+        let keeper_time = KeeperTime::new(&log);
+        let mut unreachable_log = log;
+        unreachable_log.clock = Arc::new(UnreachableClock);
+        let unavailable = KeeperTime::new(&unreachable_log);
+
+        let retain_through = record.unreadable_by_micros + i64::try_from(RETRY_FOR.as_micros()).unwrap();
+        let next = retain_through / 1_000 + 1;
+        assert_eq!(collect_drop_record(&registers, &pool, db, next - 1, &unavailable).await.unwrap(), Some(next));
+        assert!(collect_drop_record(&registers, &pool, db, next, &unavailable).await.is_err());
+        world.lock().unwrap().set_time(retain_through);
+        assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(),
+            Some(next + DISPOSAL_RETRY_MS));
+        assert_eq!(drops.dropped(&pool, db).await.unwrap(), Some(record));
+        let retire = crate::registers::due::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+        assert!(!registers.timers().armed(&retire).await.unwrap());
+
+        world.lock().unwrap().set_time(retain_through + 1);
+        assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(), None);
+        assert_eq!(drops.dropped(&pool, db).await.unwrap(), None);
+        assert!(registers.timers().armed(&retire).await.unwrap());
+        assert_eq!(collect_drop_record(&registers, &pool, db, next, &unavailable).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn drop_expiry_marker_matches_collection_deadline_and_rebuilds_from_the_durable_shard_index() {
+        let store = Arc::new(MemoryStore::default());
+        let registers = Registers::new(store.clone());
+        let pool = Pool::new("p");
+        let other_pool = Pool::new("other");
+        let db = Db(uuid::Uuid::from_u128(1));
+        let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
+        registers.control_records().record_drop(&pool, db, &record).await.unwrap();
+        let expiry = crate::timers::drop_expiry_marker(&pool, db, &record);
+        registers.timers().arm(&expiry, "node").await.unwrap();
+
+        let world = MemoryLog::world(Duration::from_millis(100));
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("p").unwrap() };
+        let verifier = world.lock().unwrap().identities();
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
+        let mut unreachable_log = DatabaseLog::open(handle, verifier, CellLimits::TEST_DEFAULT, &scope, db.0);
+        unreachable_log.clock = Arc::new(UnreachableClock);
+        let unavailable = KeeperTime::new(&unreachable_log);
+
+        let next = collect_drop_record(&registers, &pool, db, expiry.at - 1, &unavailable).await.unwrap();
+        assert_eq!(next, Some(expiry.at));
+        assert_eq!(expiry.at, 10 + crate::lifecycle::millis(RETRY_FOR) + 1);
+
+        let restarted = Registers::new(store);
+        let rebuilt = restarted.timers().rebuild(&pool, &expiry.prefix()).await.unwrap();
+        assert_eq!(rebuilt.into_iter().map(|work| work.marker).collect::<Vec<_>>(), vec![expiry.clone()]);
+        assert_eq!(restarted.timers().markers_of(&pool, &db.to_string()).await.unwrap(), vec![expiry]);
+        assert!(restarted.timers().markers_of(&other_pool, &db.to_string()).await.unwrap().is_empty());
+    }
+}

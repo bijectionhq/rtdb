@@ -376,6 +376,42 @@ class ShellTests(unittest.TestCase):
             conflict, (conflict.replace("recorded.value", "record.clone()"),),
         )
 
+    def test_drop_startup_cannot_scan_drop_records_to_restore_timers(self):
+        manifest_path = RULES / "drop-deadline.json"
+        check = next(
+            check for check in json.loads(manifest_path.read_text())["checks"]
+            if "node startup does not scan drop records to restore timers" in check.get("forbid", {})
+        )
+        for relative, anchor, injected in (
+            (
+                "rust/crates/cell/src/agent.rs",
+                "self.run_writer_tick(cancellation.clone()),",
+                "self.restore_drop_timers().await; self.run_writer_tick(cancellation.clone()),",
+            ),
+            (
+                "rust/crates/cell/src/due_runner.rs",
+                "pub const TIMER_FAILURE_SERIES: usize =",
+                "fn restore_drop_timers() {} pub const TIMER_FAILURE_SERIES: usize =",
+            ),
+        ):
+            with self.subTest(path=relative):
+                self.assertIn(relative, check["paths"])
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    for path in check["paths"]:
+                        target = root / path
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text((ROOT / path).read_text())
+                    trial = root / "drop-deadline.json"
+                    trial.write_text(json.dumps({"checks": [{"paths": check["paths"], "forbid": check["forbid"]}]}))
+                    self.assertEqual(check_shell(root, trial), [])
+                    source = (root / relative).read_text()
+                    self.assertEqual(source.count(anchor), 1)
+                    (root / relative).write_text(source.replace(anchor, injected, 1))
+                    failures = check_shell(root, trial)
+                    self.assertEqual(len(failures), 1, failures)
+                    self.assertIn("forbidden node startup does not scan drop records to restore timers", failures[0])
+
     def test_drop_reply_cannot_recompute_its_deadline(self):
         deadline = "unreadable_by_micros: record.unreadable_by_micros"
         self.check_rejected_replacements(

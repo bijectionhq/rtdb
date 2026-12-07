@@ -6,7 +6,6 @@ pub mod mover;
 mod node_ports;
 pub mod pool_acts;
 pub mod residency;
-pub mod timer_host;
 
 use std::sync::{
     Arc, OnceLock, Weak,
@@ -26,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
-    lifecycle::{CellLifecycle, Options as CellOptions, Timing},
+    lifecycle::{CellLifecycle, DueTimers, Options as CellOptions, Timing},
     membership::{
         self, Membership, MembershipClient,
         agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState},
@@ -45,7 +44,6 @@ use mover::Mover;
 use node_ports::{NodeSeat, NodeStorage};
 use pool_acts::PoolActs;
 use residency::{JOB_BACKSTOP, LocalAttachments, Residency};
-use timer_host::TimerHost;
 
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
 
@@ -339,11 +337,17 @@ impl Default for AgentOptions {
 }
 
 pub struct Agent {
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn WallClock>,
     presence: Arc<NodePresence>,
     membership_client: crate::membership::MembershipClient,
     residency: Arc<Residency>,
+    disposal: Arc<DisposalRunner>,
     mover: Mover,
-    timers: TimerHost,
+    due_timers: DueTimers,
+    timer_dialer: crate::peer::Dialer,
+    timers_every: Duration,
+    audit_every: Duration,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
 }
@@ -407,8 +411,25 @@ impl Agent {
         let exit = CancellationToken::new();
         let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::clone(&wall))?;
         let mover = Mover::new(identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
-        let timers = TimerHost::new(monotonic, wall, presence.clone(), residency.clone(), disposal, retries, &options, exit.clone(), timer_dialer);
-        let agent = Arc::new(Self { presence, membership_client, residency, mover, timers, exit });
+        let cell = residency.cell();
+        let control = crate::control::ControlDisposal {
+            registers: cell.registers().clone(), dialer: timer_dialer.clone(), wall: Arc::clone(&wall),
+        };
+        let due_timers = cell.due_timers_as(presence.key(), 64, retries, Some(control));
+        let agent = Arc::new(Self {
+            monotonic,
+            wall,
+            presence,
+            membership_client,
+            residency,
+            disposal,
+            mover,
+            due_timers,
+            timer_dialer,
+            timers_every: options.timers_every,
+            audit_every: options.collection_every,
+            exit,
+        });
         Ok(agent)
     }
 
@@ -418,7 +439,7 @@ impl Agent {
     pub fn cell(&self) -> &Arc<CellLifecycle> { self.residency.cell() }
     pub fn residency(&self) -> &Residency { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
-    pub fn timers(&self) -> &TimerHost { &self.timers }
+    pub fn due_timers(&self) -> &DueTimers { &self.due_timers }
 
     pub fn bind_pool_acts(&self, acts: &PoolActs) {
         acts.install(self.cell(), &self.presence);
@@ -429,9 +450,73 @@ impl Agent {
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
-            self.timers.run(cancellation),
+            self.due_timers.run(
+                self.timers_every,
+                Arc::clone(&self.monotonic),
+                Arc::clone(&self.wall),
+                self.presence.membership(),
+                &self.timer_dialer,
+                cancellation.clone(),
+            ),
+            self.run_writer_tick(cancellation.clone()),
+            self.run_audit(cancellation),
         );
     }
+
+    async fn run_writer_tick(&self, cancellation: CancellationToken) {
+        loop {
+            let next = self.residency.next_deadline();
+            let due_at = async move {
+                match next {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                () = self.residency.rescheduled() => continue,
+                () = due_at => {}
+            }
+            for db_id in self.residency.take_due() {
+                if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
+                self.residency.visit(db_id).await;
+            }
+        }
+    }
+
+    async fn run_audit(&self, cancellation: CancellationToken) {
+        let every = jittered(self.audit_every);
+        let mut cursor = None;
+        loop {
+            let delay = audit_delay(every, self.residency.holding_count());
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tokio::time::sleep(delay) => {}
+            }
+            if self.presence.is_draining() { return; }
+            let next = self.residency.next_audit(cursor);
+            cursor = next;
+            let Some(id) = next else { continue };
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                () = self.disposal.audit(id) => {}
+            }
+        }
+    }
+}
+
+fn audit_delay(every: Duration, holdings: usize) -> Duration {
+    let holdings = u32::try_from(holdings).unwrap_or(u32::MAX).max(1);
+    (every / holdings).max(Duration::from_millis(1))
+}
+
+/// `base` scaled by a factor drawn from [0.5, 1.5), so auditors of different pools do not list in step.
+fn jittered(base: Duration) -> Duration {
+    let fraction = (uuid::Uuid::new_v4().as_u128() % 1_000) as u32;
+    base / 2 + base * fraction / 1_000
 }
 
 #[cfg(test)]
@@ -470,5 +555,13 @@ mod tests {
         assert!(!draining.load(Ordering::Acquire));
         drain.stop_admitting_and_park_all(Duration::from_secs(5)).await;
         assert!(draining.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn the_audit_interval_is_spread_over_the_current_holdings() {
+        let every = Duration::from_secs(60);
+        assert_eq!(audit_delay(every, 0), every);
+        assert_eq!(audit_delay(every, 3), Duration::from_secs(20));
+        assert_eq!(audit_delay(every, usize::MAX), Duration::from_millis(1));
     }
 }

@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,6 +44,35 @@ use crate::records::{
 
 /// The shortest wait the writer tick schedules, so failing chores never spin.
 pub(crate) const MIN_TICK: Duration = Duration::from_millis(100);
+
+const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
+pub const TIMER_FAILURE_SERIES: usize = crate::registers::due::DueKind::ALL.len() * FAILURE_BUCKETS.len();
+
+/// Owner-held failure counters for one node's timer runner.
+pub struct TimerFailureCounters {
+    totals: [AtomicU64; TIMER_FAILURE_SERIES],
+}
+
+impl Default for TimerFailureCounters {
+    fn default() -> Self {
+        Self { totals: [const { AtomicU64::new(0) }; TIMER_FAILURE_SERIES] }
+    }
+}
+
+impl TimerFailureCounters {
+    pub(crate) fn record(&self, kind: crate::registers::due::DueKind, attempt: u8) {
+        let bucket = usize::from(attempt >= crate::registers::due::CAPPED_ATTEMPT);
+        self.totals[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn totals(&self) -> impl Iterator<Item = (&'static str, &'static str, u64)> + '_ {
+        crate::registers::due::DueKind::ALL
+            .into_iter()
+            .flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
+            .zip(&self.totals)
+            .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
+    }
+}
 
 /// In-memory deadline queue owned by the node's due runner, kept in step with per-key slots.
 #[derive(Debug)]
@@ -805,5 +835,19 @@ mod tests {
         assert_eq!(next_visit(start, Left { park: Some(park), ..idle }, second, quiet), park);
         assert_eq!(next_visit(start, idle, second, quiet), start + quiet);
         assert_eq!(next_visit(start, Left { again: true, ..idle }, second, quiet), start + second);
+    }
+
+    #[test]
+    fn timer_failure_counters_are_owner_held_and_isolated() {
+        use crate::registers::due::DueKind;
+
+        let first = TimerFailureCounters::default();
+        let second = TimerFailureCounters::default();
+        first.record(DueKind::Erasure, 1);
+        first.record(DueKind::Erasure, crate::registers::due::CAPPED_ATTEMPT);
+        let first_erasure: Vec<_> = first.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
+        let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
+        assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1)]);
+        assert_eq!(second_erasure, vec![("erasure", "backoff", 0), ("erasure", "capped", 0)]);
     }
 }

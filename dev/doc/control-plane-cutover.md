@@ -28,7 +28,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
 | P6 identity | `rtdb-identity` (`NodeIdentity`, `Trust`, `Renewal`, issuance function, fake authority) |
 | §5.1 activate | `cell/src/agent/residency.rs` (`Residency::wake`, A5 to A9), `relay.rs`, `ingress.rs` |
-| §5.5 to §5.6 move, drain, park | `agent/mover.rs` (move, drain, certificate standing), `agent/residency.rs` (park), `agent/timer_host.rs` (writer tick) |
+| §5.5 to §5.6 move, drain, park | `agent/mover.rs` (move, drain, certificate standing), `agent/residency.rs` (park), `agent.rs` (writer tick) |
 | §5.7 to §5.13 name lifecycle | `rtdb-lineage` (pure `plan`) and `multi/src/application/lifecycle.rs` (driven on a pool node) |
 | OD-SP10 RT reconciler | `multi/src/reconcile.rs` (`deadlines` and `drill` classes) |
 | Peer requests | `cell/src/peer.rs`: mTLS with node certificates, role-checked per request |
