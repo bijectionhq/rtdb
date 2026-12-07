@@ -1,0 +1,468 @@
+//! Every lifecycle verb [`LifecycleActs`] executes on the holding node (Pass C §3.2, §3.3).
+//!
+//! Each verb reads the committed head, steps `Standing` purely, plans one [`SealPlan`] and runs it
+//! under the database's single [`Tenancy`](crate::residency::Tenancy) turn in the fixed order
+//! cover report → seal → record writes → exact report → hygiene. A verb whose seal already stands
+//! (a retry after a crash between the seal and its exact report) runs only the post-seal steps and
+//! answers the outcome the head records, so the exact report lands before the request's receipt.
+
+use std::time::Duration;
+
+use rtdb_history::lineage::ForkFilter;
+use rtdb_store::register::{Db, Pool};
+use rtdb_store::PutOutcome;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+
+use super::{BirthPlan, Born, LifecycleActs, PostSealRecord, SealOp, SealOutcome, SealPlan};
+use crate::due::{Disposition, DueSet, EndDisposition};
+use crate::lifecycle::admit_fork_filter;
+use crate::lifecycle::desk::LifecycleAct;
+use crate::name::DatabaseName;
+use crate::records::{
+    ControlFamily, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
+    NamedRecord, TerminalSealEvidenceRecord,
+};
+use crate::residency::TenancyState;
+use crate::standing::{Standing, StandingEvent, TerminalDecision};
+
+fn quarantined_during(verb: &str) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        rtdb_value::error::WRITER_QUARANTINED,
+        format!("Writer equivocated during {verb}; database quarantined"),
+    )
+}
+
+fn ended(db: Db) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended"))
+}
+
+fn birth_conflict(db: Db) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        crate::decide::CLAIMED_ID_TAKEN,
+        format!("{db} is already bound to another name"),
+    )
+}
+
+impl LifecycleActs {
+    /// Runs one admitted [`LifecycleAct`] dispatched by the control process's `LifecycleDesk`.
+    pub async fn act(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        match act {
+            LifecycleAct::Create { name, db, window } => self.create(db, &name, window).await,
+            LifecycleAct::Fork { child, db, parent, cut_position, filter, window } => {
+                self.fork(parent, db, &child, cut_position, filter, window).await
+            }
+            LifecycleAct::DiscardFork { child, order } => self.discard_fork(child, order).await,
+            LifecycleAct::Drop { db, record, .. } => self.drop_database(db, record).await,
+            LifecycleAct::Restore { db, target_position, keep_as, window, .. } => {
+                self.restore(db, target_position, keep_as, window).await
+            }
+            LifecycleAct::Suspend { db, identity, .. } => {
+                let parked = self.heads.derive(db, Disposition::Parked).await?;
+                self.suspend(db, identity, parked).await
+            }
+            LifecycleAct::Resume { db, expected_head, .. } => {
+                let serving = self.heads.derive(db, Disposition::Serving).await?;
+                self.resume(db, expected_head, serving).await
+            }
+            LifecycleAct::MovePool { db, to_pool, .. } => self.move_out(db, to_pool).await,
+            LifecycleAct::Adopt { db, from_pool, .. } => self.adopt(db, from_pool).await,
+            LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
+            LifecycleAct::ClearQuarantine { db, .. } => self.clear_quarantine(db).await,
+            LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
+            LifecycleAct::DeclareLost { db, successor, window, .. } => self.declare_lost(db, successor, window).await,
+        }
+    }
+
+    /// The disposition `db` stands in on this node: `Serving` while a seat is held, else `Parked`.
+    fn standing_disposition(&self, db: Db) -> Disposition {
+        match self.residency.get(db).map(|tenancy| tenancy.state()) {
+            Some(TenancyState::Held { .. }) => Disposition::Serving,
+            _ => Disposition::Parked,
+        }
+    }
+
+    /// Births `db` under its turn, writes `records` create-only, then the exact report of the
+    /// `Cold` birth and hygiene. There is no cover: nothing stood before a birth.
+    async fn execute_birth(&self, db: Db, plan: BirthPlan, named: NamedRecord) -> Result<Born> {
+        let born = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.birth_under_turn(db, plan, named).await
+        };
+        self.residency.prune_if_released(db);
+        born
+    }
+
+    async fn birth_under_turn(&self, db: Db, plan: BirthPlan, named: NamedRecord) -> Result<Born> {
+        let born = self.heads.birth(db, plan).await?;
+        match self.records.create_named(&self.cell, db, &named).await? {
+            PutOutcome::Applied(_) => {}
+            PutOutcome::Conflict => {
+                let bound = self.records.binding(&self.cell, db).await?;
+                if bound.as_ref().is_none_or(|bound| bound.name != named.name || bound.fork_source != named.fork_source) {
+                    return Err(birth_conflict(db));
+                }
+            }
+        }
+        let exact = self.heads.derive(db, Disposition::Parked).await?;
+        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, born.lsn), &exact).await?;
+        self.heads.run_hygiene(db).await?;
+        Ok(born)
+    }
+
+    /// Runs the post-seal steps of a seal that already stands (a retried plan): record writes,
+    /// the exact report at the standing version, and hygiene.
+    async fn finish_standing_seal(
+        &self,
+        db: Db,
+        version: u64,
+        lsn: u64,
+        exact: &DueSet,
+        records: Vec<PostSealRecord>,
+    ) -> Result<()> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        tenancy.swap_state(TenancyState::Released);
+        self.residency.prune_if_released(db);
+        self.write_post_seal_records(db, records).await?;
+        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(version, lsn), exact).await?;
+        self.heads.run_hygiene(db).await
+    }
+
+    /// Create: births `db` `Cold(Empty)` under `window` and binds `name` to it.
+    pub async fn create(&self, db: Db, name: &DatabaseName, window: Duration) -> Result<LifecycleOutcome> {
+        let born = self.execute_birth(db, BirthPlan::Created { window }, NamedRecord::new(name.as_str())).await?;
+        Ok(LifecycleOutcome::Created {
+            database: db,
+            writer_epoch: born.writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes: born.birth_bytes,
+        })
+    }
+
+    /// Fork: births `child` `Cold{ForkRoot}` from `parent` at `cut_position`, filtered to admitted
+    /// key ranges, and binds `name` with the fork source. A fork child gets no source watch.
+    pub async fn fork(
+        &self,
+        parent: Db,
+        child: Db,
+        name: &DatabaseName,
+        cut_position: u64,
+        filter: Option<ForkFilter>,
+        window: Duration,
+    ) -> Result<LifecycleOutcome> {
+        if let Some(filter) = &filter {
+            admit_fork_filter(filter)?;
+        }
+        let named = NamedRecord {
+            fork_source: Some(ForkSource {
+                parent,
+                cut: rtdb_store::directory::registers::terminal::TerminalCut { position: cut_position, time_micros: None },
+            }),
+            ..NamedRecord::new(name.as_str())
+        };
+        let plan = BirthPlan::Forked { parent, cut_position, filter, window };
+        let born = self.execute_birth(child, plan, named).await?;
+        Ok(LifecycleOutcome::Forked {
+            child,
+            parent,
+            writer_epoch: born.writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes: born.birth_bytes,
+        })
+    }
+
+    /// Discards a reserved fork that was never attached: retires the unborn child under its turn
+    /// and records the discard with the keepers' fence, create-only, before answering.
+    pub async fn discard_fork(&self, child: Db, order: ForkDiscard) -> Result<LifecycleOutcome> {
+        let discarded = {
+            let tenancy = self.residency.tenancy(child);
+            let _turn = tenancy.lock_turn().await;
+            self.discard_under_turn(child, order).await
+        };
+        self.residency.prune_if_released(child);
+        discarded
+    }
+
+    async fn discard_under_turn(&self, child: Db, order: ForkDiscard) -> Result<LifecycleOutcome> {
+        let observed = self.records.fork_disposition(&self.pool, child).await?;
+        let fence_bytes = match observed.as_ref().map(|tagged| &tagged.value) {
+            Some(ForkDisposition::Discarded { order: recorded, fence: ForkDiscardFence::Unborn(bytes) })
+                if *recorded == order => bytes.clone(),
+            Some(ForkDisposition::Attached { .. } | ForkDisposition::Discarded { .. }) => {
+                return Err(Anomaly::new(
+                    AnomalyCategory::Conflict,
+                    "rtdb.multi/fork-disposition",
+                    format!("{child}'s fork was already settled otherwise"),
+                ));
+            }
+            _ => {
+                let bytes = self.heads.retire_unborn(child).await?;
+                let next = ForkDisposition::Discarded { order, fence: ForkDiscardFence::Unborn(bytes.clone()) };
+                match self.records.put_fork_disposition(&self.pool, child, observed.as_ref().map(|tagged| &tagged.tag), &next).await? {
+                    PutOutcome::Applied(_) => bytes,
+                    PutOutcome::Conflict => {
+                        return Err(Anomaly::new(
+                            AnomalyCategory::Busy,
+                            "rtdb.multi/fork-disposition",
+                            format!("{child}'s fork disposition moved under the discard; retry"),
+                        ));
+                    }
+                }
+            }
+        };
+        self.heads.run_hygiene(child).await?;
+        Ok(LifecycleOutcome::ForkDiscarded { child, pool: self.pool.clone(), fence_bytes })
+    }
+
+    /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
+    /// report, and records the drop evidence after the seal.
+    pub async fn drop_database(&self, db: Db, record: DropRecord) -> Result<LifecycleOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
+            self.finish_standing_seal(db, version, end_position, &dropped, vec![PostSealRecord::DropEvidence(record)]).await?;
+            return Ok(LifecycleOutcome::Dropped { database: db, end_position });
+        }
+        let decision = TerminalDecision::Dropped { end_position: lsn };
+        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let plan = SealPlan::for_drop(
+            &standing,
+            dropped,
+            SealOp::End { expected_version: version, decision },
+            version + 1,
+            lsn,
+        );
+        match self.execute_seal_plan(db, plan, vec![PostSealRecord::DropEvidence(record)]).await? {
+            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: lsn }),
+            SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
+        }
+    }
+
+    /// Terminal seal: writes the create-only terminal-seal evidence BEFORE the `End{Terminal}` seal
+    /// that references its digest; refused by the plan while quarantined.
+    pub async fn seal_terminal(&self, db: Db, evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let evidence_digest = evidence.digest();
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        if let Standing::Ended(TerminalDecision::Sealed { successor, evidence_digest: sealed, end_position, .. }) = &current {
+            if *sealed != evidence_digest {
+                return Err(ended(db));
+            }
+            self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
+            return Ok(LifecycleOutcome::TerminalSealed { database: db, successor: *successor, end_position: *end_position });
+        }
+        let decision = TerminalDecision::Sealed {
+            successor: evidence.successor,
+            capture_digest: evidence.capture_digest,
+            end_position: lsn,
+            evidence_digest,
+        };
+        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+        let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        if let PutOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
+            let recorded = self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value);
+            if recorded.as_ref() != Some(&evidence) {
+                return Err(ended(db));
+            }
+        }
+        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let plan = SealPlan::bracketed(
+            &standing,
+            after,
+            SealOp::End { expected_version: version, decision },
+            version + 1,
+            lsn,
+        );
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::TerminalSealed {
+                database: db,
+                successor: evidence.successor,
+                end_position: lsn,
+            }),
+            SealOutcome::Equivocated(_) => Err(quarantined_during("terminal seal")),
+        }
+    }
+
+    /// Declared loss: waits the non-zero quiet window, births the successor from the lost
+    /// database's newest durable root, then seals `End{Lost{successor}}`.
+    pub async fn declare_lost(
+        &self,
+        db: Db,
+        successor: (DatabaseName, Db),
+        window: Duration,
+    ) -> Result<LifecycleOutcome> {
+        let (name, successor) = successor;
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        if let Standing::Ended(TerminalDecision::Lost { successor: sealed, end_position }) = &current {
+            if *sealed != successor.0 {
+                return Err(ended(db));
+            }
+            let born = self.heads.birth(successor, BirthPlan::LossSuccessor { lost: db, window }).await?;
+            self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
+            return Ok(LifecycleOutcome::Lost { database: db, successor, end_position: *end_position, birth_bytes: born.birth_bytes });
+        }
+        let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
+        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+        self.heads.await_quiet(db).await?;
+        let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(name.as_str()) };
+        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window }, named).await?;
+        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let plan = SealPlan::bracketed(
+            &standing,
+            after,
+            SealOp::End { expected_version: version, decision },
+            version + 1,
+            lsn,
+        );
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Lost {
+                database: db,
+                successor,
+                end_position: lsn,
+                birth_bytes: born.birth_bytes,
+            }),
+            SealOutcome::Equivocated(_) => Err(quarantined_during("declared loss")),
+        }
+    }
+
+    /// Restore: when `keep_as` is named, first forks the current state to it; then restores `db`
+    /// to `target_position`, bracketed by both reports (restore leaves `Cold` with no writer seated).
+    pub async fn restore(
+        &self,
+        db: Db,
+        target_position: u64,
+        keep_as: Option<(DatabaseName, Db)>,
+        window: Duration,
+    ) -> Result<LifecycleOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        if let Standing::Ended(_) = current {
+            return Err(ended(db));
+        }
+        if target_position > lsn {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/restore-target",
+                format!("{db} cannot restore to {target_position}, past its head at {lsn}"),
+            ));
+        }
+        let kept = match keep_as {
+            Some((name, kept)) => {
+                self.fork(db, kept, &name, lsn, None, window).await?;
+                Some(kept)
+            }
+            None => None,
+        };
+        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let after = self.heads.derive(db, Disposition::Parked).await?;
+        let plan = SealPlan {
+            cover: Some(standing.join(&after)),
+            seal: SealOp::Restore { expected_version: version, target_position, next_standing: current },
+            exact: after,
+            successor_version: version + 1,
+            sealed_lsn: target_position,
+        };
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { writer_epoch, lsn: marker_position, .. } => {
+                Ok(LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position })
+            }
+            SealOutcome::Equivocated(_) => Err(quarantined_during("restore")),
+        }
+    }
+
+    /// Pool move, source side: seals `End{Moved{to_pool}}` with the empty exact set (the
+    /// destination derives the whole set). Admitted while suspended (Amendment 8).
+    pub async fn move_out(&self, db: Db, to_pool: Pool) -> Result<LifecycleOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        if let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = &current {
+            if moved != to_pool.as_str() {
+                return Err(ended(db));
+            }
+            self.finish_standing_seal(db, version, *end_position, &DueSet::empty(), Vec::new()).await?;
+            return Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: *end_position });
+        }
+        let decision = TerminalDecision::Moved { to_pool: to_pool.as_str().to_owned(), end_position: lsn };
+        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+        let moved = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
+        let plan = SealPlan::unbracketed(SealOp::End { expected_version: version, decision }, moved, version + 1, lsn);
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
+            SealOutcome::Equivocated(_) => Err(quarantined_during("pool move")),
+        }
+    }
+
+    /// Pool move, destination side: adopts the head the source ended, carrying the source's
+    /// `Live` standing stepped through `PoolMove` (a suspension keeps its identity), bracketed by
+    /// both reports of the destination's derivation.
+    pub async fn adopt(&self, db: Db, from_pool: Pool) -> Result<LifecycleOutcome> {
+        let (version, lsn, _) = self.heads.read_standing(db).await?;
+        let carried = self.heads.moved_standing(db, &from_pool).await?;
+        let next_standing = carried
+            .step(StandingEvent::PoolMove { next_head_version: version + 1 })
+            .map_err(|refusal| refusal.into_anomaly())?;
+        let after = self.heads.derive(db, Disposition::Parked).await?;
+        let plan = SealPlan::bracketed(
+            &DueSet::empty(),
+            after,
+            SealOp::Adopt { from_pool, next_standing },
+            version + 1,
+            lsn,
+        );
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { lsn, .. } => {
+                Ok(LifecycleOutcome::Moved { database: db, to_pool: self.pool.clone(), end_position: lsn })
+            }
+            SealOutcome::Equivocated(_) => Err(quarantined_during("pool adopt")),
+        }
+    }
+
+    /// Idle park of a held database: the plan writes both cover and exact (its cover equals its
+    /// exact set) after the serving region ended, and releases the tenancy once the seal lands.
+    pub async fn park(&self, db: Db) -> Result<SealOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        if let Standing::Ended(_) = current {
+            return Err(ended(db));
+        }
+        let parked = self.heads.derive(db, Disposition::Parked).await?;
+        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, next_standing: current }, version + 1, lsn);
+        self.execute_seal_plan(db, plan, Vec::new()).await
+    }
+
+    /// Clears an admitted quarantine in `Standing`; the cover adds nothing to the standing set.
+    pub async fn clear_quarantine(&self, db: Db) -> Result<LifecycleOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        if !current.is_quarantined() {
+            return Ok(LifecycleOutcome::QuarantineCleared { database: db });
+        }
+        let next_standing = current.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
+        let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, version + 1, lsn);
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::QuarantineCleared { database: db }),
+            SealOutcome::Equivocated(_) => Err(quarantined_during("quarantine clearance")),
+        }
+    }
+
+    /// An admitted history-window edit: pass B's `Record::HistoryWindow` appended under the turn.
+    pub async fn edit_history_window(&self, db: Db, window: Duration) -> Result<LifecycleOutcome> {
+        let edited = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.edit_window_under_turn(db, window).await
+        };
+        self.residency.prune_if_released(db);
+        edited
+    }
+
+    async fn edit_window_under_turn(&self, db: Db, window: Duration) -> Result<LifecycleOutcome> {
+        let (_, _, current) = self.heads.read_standing(db).await?;
+        if let Standing::Ended(_) = current {
+            return Err(ended(db));
+        }
+        self.heads.append_history_window(db, window).await?;
+        Ok(LifecycleOutcome::HistoryWindowEdited { database: db, window_secs: window.as_secs() })
+    }
+}

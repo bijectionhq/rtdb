@@ -525,6 +525,34 @@ pub struct TerminalSealEvidenceRecord {
     pub sealed_batch: Option<Vec<u8>>,
 }
 
+impl TerminalSealEvidenceRecord {
+    /// Content digest the `End{Terminal}` seal's `TerminalDecision::Sealed::evidence_digest` references.
+    pub fn digest(&self) -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        hasher.update(b"rtdb/terminal-seal-evidence/v1\0");
+        hasher.update(self.database.0.as_bytes());
+        hasher.update(self.successor.as_bytes());
+        hasher.update(self.cut_position.to_be_bytes());
+        match self.cut_time_micros {
+            Some(micros) => {
+                hasher.update([1]);
+                hasher.update(micros.to_be_bytes());
+            }
+            None => hasher.update([0]),
+        }
+        hasher.update(self.capture_digest);
+        match &self.sealed_batch {
+            Some(batch) => {
+                hasher.update([1]);
+                hasher.update((batch.len() as u64).to_be_bytes());
+                hasher.update(batch);
+            }
+            None => hasher.update([0]),
+        }
+        hasher.finalize().into()
+    }
+}
+
 /// Create-only quarantine evidence referenced by `Standing::Live { quarantine }` (`ControlFamily::QuarantineEvidence`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -837,6 +865,19 @@ pub enum LifecycleOutcome {
         database: Db,
         successor: Uuid,
         end_position: u64,
+    },
+    /// A pool move: the source's `End{Moved}` at `end_position`, adopted by `to_pool`.
+    Moved {
+        database: Db,
+        to_pool: Pool,
+        end_position: u64,
+    },
+    /// A declared loss: `End{Lost}` at `end_position`, continued by the born `successor`.
+    Lost {
+        database: Db,
+        successor: Db,
+        end_position: u64,
+        birth_bytes: Vec<u8>,
     },
     HistoryWindowEdited {
         database: Db,

@@ -11,13 +11,15 @@
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use rtdb_history::lineage::ForkFilter;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
 
-use crate::due::{DueReporter, DueSet, ReportPosition};
+use crate::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use crate::records::{
     ControlFamily, ControlRecords, DropRecord, LifecycleOutcome, QuarantineEvidenceRecord,
     TerminalSealEvidenceRecord,
@@ -102,6 +104,34 @@ pub enum SealOp {
     Park { expected_version: u64, next_standing: Standing },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
+    /// Restore the database to `target_position` under `next_standing`: an append under the seated
+    /// writer when hot, `Cold{R} -> Cold{R'}` when parked.
+    Restore { expected_version: u64, target_position: u64, next_standing: Standing },
+    /// Adopt into this pool the head a pool move ended in `from_pool`, carrying `next_standing`
+    /// (the source's `Live` standing, so a suspension keeps its identity across the move). A
+    /// retry finds the head already adopted here and answers it.
+    Adopt { from_pool: Pool, next_standing: Standing },
+}
+
+/// What a birth seals: the database is born `Cold` with no writer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BirthPlan {
+    /// A new empty database.
+    Created { window: Duration },
+    /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
+    Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
+    /// The successor of a database declared lost, inheriting its newest durable root.
+    LossSuccessor { lost: Db, window: Duration },
+}
+
+/// A confirmed birth.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Born {
+    pub version: u64,
+    pub lsn: u64,
+    pub writer_epoch: u64,
+    /// The signed birth (created or forked) as Create, Attach and head evidence carry it.
+    pub birth_bytes: Vec<u8>,
 }
 
 /// Record writes executed after the seal confirms and before the exact report lands.
@@ -115,23 +145,40 @@ pub enum PostSealRecord {
 /// Result of attempting a seal against [`HeadAuthority`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealOutcome {
-    Sealed { version: u64, lsn: u64 },
+    Sealed { version: u64, lsn: u64, writer_epoch: u64 },
     /// Writer equivocation detected during the act: abort before an `End` seal and record
     /// quarantine in `Standing` + create-only `QuarantineEvidenceRecord` (Pass C §3.2).
     Equivocated(EquivocationReport),
 }
 
-/// Passive head-authority port backing [`LifecycleActs`] (keeps `LifecycleActs` testable over
-/// in-memory or real Logkeeper heads without a 18-trait `seam`).
+/// The one injected storage port backing [`LifecycleActs`] (Pass C §4: `seam` deleted, one
+/// injected storage port stays). It keeps `LifecycleActs` testable over in-memory or real
+/// Logkeeper heads.
 #[async_trait]
 pub trait HeadAuthority: Send + Sync {
+    /// The committed head's version, log position and `Standing`.
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)>;
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
+    /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
+    async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born>;
+    /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.
+    async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet>;
+    /// Appends pass B's `Record::HistoryWindow` (an admitted window edit), answering its position.
+    async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64>;
+    /// Retires an unborn reserved child, answering the keepers' fence receipt bytes.
+    async fn retire_unborn(&self, child: Db) -> Result<Vec<u8>>;
+    /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
+    /// required limits (never 0 ms).
+    async fn await_quiet(&self, db: Db) -> Result<()>;
+    /// The `Live` standing the source pool's head carried when a pool move ended it in `from_pool`.
+    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<Standing>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
 }
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
 /// [`Tenancy`] turn inside [`Residency`] (Pass C §1.3, §3.2).
+mod verbs;
+
 pub struct LifecycleActs {
     cell: Cell,
     pool: Pool,
@@ -217,7 +264,20 @@ impl LifecycleActs {
         }
 
         // 3. Create-only post-seal record writes.
-        for record in post_seal_records {
+        self.write_post_seal_records(db, post_seal_records).await?;
+
+        // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
+        self.due_reporter.report(db.0, plan.exact_position(), &plan.exact).await?;
+
+        // 5. Hygiene (read errors propagate; I05-07, I05-08).
+        self.heads.run_hygiene(db).await?;
+
+        Ok(outcome)
+    }
+
+    /// Writes the create-only records a confirmed seal carries; a retry finds them written.
+    async fn write_post_seal_records(&self, db: Db, records: Vec<PostSealRecord>) -> Result<()> {
+        for record in records {
             match record {
                 PostSealRecord::DropEvidence(ev) => {
                     let key = ControlFamily::DropEvidence.key(self.pool.as_str(), &[&db.to_string()])?;
@@ -233,14 +293,7 @@ impl LifecycleActs {
                 }
             }
         }
-
-        // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
-        self.due_reporter.report(db.0, plan.exact_position(), &plan.exact).await?;
-
-        // 5. Hygiene (read errors propagate; I05-07, I05-08).
-        self.heads.run_hygiene(db).await?;
-
-        Ok(outcome)
+        Ok(())
     }
 
     /// Amendment 8 suspension act: transitions `Standing` -> `Suspending` -> `Suspended`, releases
@@ -340,7 +393,7 @@ impl LifecycleActs {
             outcome
         };
         let (seated_version, seated_lsn) = match seat_outcome {
-            SealOutcome::Sealed { version, lsn } => (version, lsn),
+            SealOutcome::Sealed { version, lsn, .. } => (version, lsn),
             SealOutcome::Equivocated(_) => {
                 return Err(Anomaly::new(
                     AnomalyCategory::Conflict,
@@ -385,6 +438,9 @@ mod tests {
 
     use super::*;
     use crate::due::{DuePurpose, PendingRelease, Release};
+    use crate::lifecycle::desk::LifecycleAct;
+    use crate::records::{ForkDiscard, ForkDisposition};
+    use crate::standing::Quarantine;
 
     #[derive(Default)]
     struct Trace {
@@ -394,6 +450,13 @@ mod tests {
         fail_next_seat: Mutex<bool>,
         fail_next_exact_report: Mutex<bool>,
         fail_next_hygiene: Mutex<bool>,
+        epoch: Mutex<u64>,
+        births: Mutex<Vec<(Db, BirthPlan)>>,
+        windows: Mutex<Vec<(Db, Duration)>>,
+        retired: Mutex<Vec<Db>>,
+        quiet_waits: Mutex<usize>,
+        derived: Mutex<Vec<(Db, Disposition)>>,
+        carried: Mutex<Standing>,
     }
 
     impl DueReporter for Trace {
@@ -460,8 +523,61 @@ mod tests {
                     state.2 = Standing::Ended(decision);
                     self.events.lock().push(format!("end:v{}", state.0));
                 }
+                SealOp::Restore { expected_version, target_position, next_standing } => {
+                    assert_eq!(state.0, expected_version, "restore expected_version mismatch");
+                    state.0 += 1;
+                    state.1 = target_position;
+                    state.2 = next_standing;
+                    self.events.lock().push(format!("restore:v{}:@{target_position}", state.0));
+                }
+                SealOp::Adopt { from_pool, next_standing } => {
+                    state.0 += 1;
+                    state.2 = next_standing;
+                    self.events.lock().push(format!("adopt:v{}:{from_pool}", state.0));
+                }
             }
-            Ok(SealOutcome::Sealed { version: state.0, lsn: state.1 })
+            Ok(SealOutcome::Sealed { version: state.0, lsn: state.1, writer_epoch: *self.epoch.lock() })
+        }
+
+        async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born> {
+            let mut births = self.births.lock();
+            if let Some(index) = births.iter().position(|(born, _)| *born == db) {
+                assert_eq!(births[index].1, plan, "a retried birth replays the same plan");
+                self.events.lock().push(format!("birth-replayed:{db}"));
+            } else {
+                births.push((db, plan));
+                self.events.lock().push(format!("birth:{db}"));
+            }
+            Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec() })
+        }
+
+        async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
+            self.derived.lock().push((db, disposition));
+            Ok(DueSet::empty())
+        }
+
+        async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
+            self.windows.lock().push((db, window));
+            self.events.lock().push(format!("window:{}", window.as_secs()));
+            let mut state = self.standing.lock();
+            state.1 += 1;
+            Ok(state.1)
+        }
+
+        async fn retire_unborn(&self, child: Db) -> Result<Vec<u8>> {
+            self.retired.lock().push(child);
+            self.events.lock().push(format!("retire-unborn:{child}"));
+            Ok(b"fence".to_vec())
+        }
+
+        async fn await_quiet(&self, _db: Db) -> Result<()> {
+            *self.quiet_waits.lock() += 1;
+            self.events.lock().push("quiet".into());
+            Ok(())
+        }
+
+        async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<Standing> {
+            Ok(self.carried.lock().clone())
         }
 
         async fn run_hygiene(&self, _db: Db) -> Result<()> {
@@ -484,6 +600,7 @@ mod tests {
             fail_next_seat: Mutex::new(false),
             fail_next_exact_report: Mutex::new(false),
             fail_next_hygiene: Mutex::new(false),
+            ..Default::default()
         });
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let residency = Arc::new(Residency::new(8, 4));
@@ -553,6 +670,7 @@ mod tests {
             fail_next_seat: Mutex::new(false),
             fail_next_exact_report: Mutex::new(false),
             fail_next_hygiene: Mutex::new(false),
+            ..Default::default()
         });
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let residency = Arc::new(Residency::new(8, 4));
@@ -627,6 +745,7 @@ mod tests {
             fail_next_seat: Mutex::new(false),
             fail_next_exact_report: Mutex::new(true),
             fail_next_hygiene: Mutex::new(false),
+            ..Default::default()
         });
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let residency = Arc::new(Residency::new(8, 4));
@@ -670,5 +789,205 @@ mod tests {
         assert!(residency.held_databases().is_empty());
         assert!(residency.get(db2).is_none());
         assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact:v5", "hygiene-failed"]);
+    }
+
+    fn harness(standing: (u64, u64, Standing)) -> (Arc<Trace>, LifecycleActs, ControlRecords, Arc<Residency>) {
+        let trace = Arc::new(Trace { standing: Mutex::new(standing), epoch: Mutex::new(3), ..Default::default() });
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let residency = Arc::new(Residency::new(8, 4));
+        let acts = LifecycleActs::new(
+            Cell::new("c1"),
+            Pool::new("p1"),
+            residency.clone(),
+            records.clone(),
+            trace.clone(),
+            trace.clone(),
+        );
+        (trace, acts, records, residency)
+    }
+
+    fn name(text: &str) -> crate::name::DatabaseName { crate::name::DatabaseName::parse(text).unwrap() }
+
+    #[tokio::test]
+    async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_and_replays_on_retry() {
+        let (trace, acts, records, residency) = harness((0, 0, Standing::default()));
+        let db = Db(Uuid::from_u128(21));
+        let window = Duration::from_secs(3600);
+
+        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window }).await.unwrap();
+        assert_eq!(
+            created,
+            LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
+        );
+        assert_eq!(*trace.events.lock(), vec![format!("birth:{db}"), "exact:v1".into(), "hygiene".into()]);
+        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().name, "orders");
+        assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
+
+        trace.events.lock().clear();
+        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window }).await.unwrap();
+        assert_eq!(replayed, created);
+        assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
+
+        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window }).await.unwrap_err();
+        assert_eq!(other.code, crate::decide::CLAIMED_ID_TAKEN);
+    }
+
+    #[tokio::test]
+    async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_restores() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let parent = Db(Uuid::from_u128(30));
+        let kept = Db(Uuid::from_u128(31));
+
+        let restored = acts
+            .act(LifecycleAct::Restore {
+                name: name("orders"),
+                db: parent,
+                target_position: 6,
+                keep_as: Some((name("orders-before"), kept)),
+                window: Duration::from_secs(60),
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            restored,
+            LifecycleOutcome::Restored { database: parent, writer_epoch: 3, kept: Some(kept), marker_position: 6 }
+        );
+        let events = trace.events.lock().clone();
+        assert_eq!(
+            events,
+            vec![format!("birth:{kept}"), "exact:v1".into(), "hygiene".into(), "cover:v5".into(), "restore:v5:@6".into(), "exact:v5".into(), "hygiene".into()]
+        );
+        let bound = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
+        assert_eq!(bound.fork_source.map(|source| (source.parent, source.cut.position)), Some((parent, 10)));
+        assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p == parent));
+
+        let past = acts
+            .act(LifecycleAct::Restore { name: name("orders"), db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60) })
+            .await
+            .unwrap_err();
+        assert_eq!(past.code, "rtdb.multi/restore-target");
+    }
+
+    #[tokio::test]
+    async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_the_standing_seal() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(40));
+        let record = DropRecord { unreadable_by_micros: 77, origin: crate::records::DropOrigin::default() };
+
+        let dropped = acts.act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone() }).await.unwrap();
+        assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10 });
+        assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
+        assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record.clone()));
+
+        trace.events.lock().clear();
+        let retried = acts.act(LifecycleAct::Drop { name: name("orders"), db, record }).await.unwrap();
+        assert_eq!(retried, dropped);
+        assert_eq!(*trace.events.lock(), vec!["exact:v5", "hygiene"], "a retry seals nothing and only finishes");
+    }
+
+    #[tokio::test]
+    async fn terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined() {
+        let quarantined = Standing::default()
+            .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None }))
+            .unwrap();
+        let (trace, acts, records, _) = harness((4, 10, quarantined));
+        let db = Db(Uuid::from_u128(50));
+        let evidence = TerminalSealEvidenceRecord {
+            database: db,
+            successor: Uuid::from_u128(51),
+            cut_position: 10,
+            cut_time_micros: None,
+            capture_digest: [7; 32],
+            sealed_batch: None,
+        };
+        let key = ControlFamily::TerminalSealEvidence.key("c1", &[&db.to_string()]).unwrap();
+
+        let refused = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap_err();
+        assert_eq!(refused.code, crate::standing::StandingRefusal::Quarantined.into_anomaly().code);
+        assert!(records.terminal_evidence().read(&key).await.unwrap().is_none(), "a refused plan writes no evidence");
+        assert!(trace.events.lock().is_empty());
+
+        acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db }).await.unwrap();
+        trace.events.lock().clear();
+        let sealed = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap();
+        assert_eq!(sealed, LifecycleOutcome::TerminalSealed { database: db, successor: evidence.successor, end_position: 10 });
+        assert_eq!(records.terminal_evidence().read(&key).await.unwrap().unwrap().value, evidence);
+        let Standing::Ended(TerminalDecision::Sealed { evidence_digest, .. }) = trace.standing.lock().2.clone() else {
+            panic!("the End carries the terminal decision");
+        };
+        assert_eq!(evidence_digest, evidence.digest());
+    }
+
+    #[tokio::test]
+    async fn a_pool_move_ends_the_source_with_nothing_owed_and_the_destination_keeps_the_suspension_identity() {
+        let id = SuspensionId { database_id: Uuid::from_u128(60), writer_epoch: 4, retry_key: b"move".to_vec() };
+        let (source_trace, source, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(id.database_id);
+        source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+        let suspended = source_trace.standing.lock().2.clone();
+        source_trace.events.lock().clear();
+
+        let moved = source.act(LifecycleAct::MovePool { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap();
+        assert_eq!(moved, LifecycleOutcome::Moved { database: db, to_pool: Pool::new("p2"), end_position: 10 });
+        assert_eq!(*source_trace.events.lock(), vec!["end:v6", "exact:v6", "hygiene"], "move-out has no cover");
+        source_trace.events.lock().clear();
+        assert_eq!(source.act(LifecycleAct::MovePool { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap(), moved);
+        assert_eq!(*source_trace.events.lock(), vec!["exact:v6", "hygiene"]);
+
+        let (destination_trace, destination, _, _) = harness((0, 10, Standing::default()));
+        *destination_trace.carried.lock() = suspended;
+        destination.act(LifecycleAct::Adopt { name: name("orders"), db, from_pool: Pool::new("p1") }).await.unwrap();
+        let Standing::Live { service: Service::Suspended { identity, .. }, .. } = destination_trace.standing.lock().2.clone() else {
+            panic!("a suspended database stays suspended across a pool move");
+        };
+        assert_eq!(identity, id);
+    }
+
+    #[tokio::test]
+    async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the_lost_database() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let lost = Db(Uuid::from_u128(70));
+        let successor = Db(Uuid::from_u128(71));
+
+        let outcome = acts
+            .act(LifecycleAct::DeclareLost { name: name("orders"), db: lost, successor: (name("orders"), successor), window: Duration::from_secs(60) })
+            .await
+            .unwrap();
+        assert!(matches!(outcome, LifecycleOutcome::Lost { database, successor: s, end_position: 10, .. } if database == lost && s == successor));
+        let events = trace.events.lock().clone();
+        assert_eq!(events[0], "quiet");
+        assert_eq!(events[1], format!("birth:{successor}"));
+        assert!(events.iter().position(|event| event == "end:v5") > events.iter().position(|event| *event == format!("birth:{successor}")));
+        assert_eq!(records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().succeeds, Some(lost));
+    }
+
+    #[tokio::test]
+    async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
+        let (trace, acts, records, _) = harness((0, 0, Standing::default()));
+        let child = Db(Uuid::from_u128(80));
+        let order = ForkDiscard { reservation: [1; 32], decision: [2; 32] };
+
+        let discarded = acts.act(LifecycleAct::DiscardFork { child, order }).await.unwrap();
+        assert_eq!(discarded, LifecycleOutcome::ForkDiscarded { child, pool: Pool::new("p1"), fence_bytes: b"fence".to_vec() });
+        assert_eq!(acts.act(LifecycleAct::DiscardFork { child, order }).await.unwrap(), discarded);
+        assert_eq!(*trace.retired.lock(), vec![child], "a retry answers the recorded fence");
+        assert!(matches!(
+            records.fork_disposition(&Pool::new("p1"), child).await.unwrap().unwrap().value,
+            ForkDisposition::Discarded { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_history_window_edit_appends_under_the_turn_and_is_refused_once_ended() {
+        let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(90));
+        let edited = acts.act(LifecycleAct::EditHistoryWindow { name: name("orders"), db, window: Duration::from_secs(120) }).await.unwrap();
+        assert_eq!(edited, LifecycleOutcome::HistoryWindowEdited { database: db, window_secs: 120 });
+        assert_eq!(*trace.windows.lock(), vec![(db, Duration::from_secs(120))]);
+        assert!(residency.get(db).is_none());
+
+        trace.standing.lock().2 = Standing::Ended(TerminalDecision::Dropped { end_position: 11 });
+        let refused = acts.act(LifecycleAct::EditHistoryWindow { name: name("orders"), db, window: Duration::from_secs(60) }).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.multi/standing-state");
     }
 }

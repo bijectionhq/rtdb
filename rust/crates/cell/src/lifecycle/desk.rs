@@ -23,8 +23,10 @@ use sha2::{Digest, Sha256};
 
 use crate::name::DatabaseName;
 use crate::records::{
-    ControlRecords, HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord,
+    ControlRecords, DropRecord, ForkDiscard, HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord,
+    TerminalSealEvidenceRecord,
 };
+use rtdb_history::lineage::ForkFilter;
 use crate::standing::{ExpectedHead, SuspensionId};
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
@@ -59,6 +61,7 @@ impl CallerScope {
 pub enum LifecycleVerb {
     Create,
     Fork,
+    DiscardFork,
     Drop,
     Restore,
     Suspend,
@@ -67,6 +70,7 @@ pub enum LifecycleVerb {
     EditHistoryWindow,
     ClearQuarantine,
     SealTerminal,
+    DeclareLost,
 }
 
 /// Passive authorization port answered by Pass M (no control-plane copy of tenant access, T7).
@@ -86,15 +90,25 @@ pub enum LifecycleRequest {
     },
     Fork {
         parent: DatabaseName,
+        parent_db: Db,
+        cut_position: u64,
+        filter: Option<ForkFilter>,
         child: DatabaseName,
         pool: Pool,
         history_window: Option<Duration>,
         planned: Db,
     },
+    DiscardFork {
+        child: DatabaseName,
+        pool: Pool,
+        db: Db,
+        order: ForkDiscard,
+    },
     Drop {
         name: DatabaseName,
         pool: Pool,
         db: Db,
+        record: DropRecord,
     },
     Restore {
         name: DatabaseName,
@@ -102,6 +116,7 @@ pub enum LifecycleRequest {
         db: Db,
         target_position: u64,
         keep_as: Option<(DatabaseName, Db)>,
+        history_window: Option<Duration>,
     },
     Suspend {
         name: DatabaseName,
@@ -132,6 +147,19 @@ pub enum LifecycleRequest {
         pool: Pool,
         db: Db,
     },
+    SealTerminal {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+        evidence: TerminalSealEvidenceRecord,
+    },
+    DeclareLost {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+        successor: (DatabaseName, Db),
+        history_window: Option<Duration>,
+    },
 }
 
 impl LifecycleRequest {
@@ -144,8 +172,10 @@ impl LifecycleRequest {
             | Self::Resume { name, .. }
             | Self::MovePool { name, .. }
             | Self::EditHistoryWindow { name, .. }
-            | Self::ClearQuarantine { name, .. } => name,
-            Self::Fork { child, .. } => child,
+            | Self::ClearQuarantine { name, .. }
+            | Self::SealTerminal { name, .. }
+            | Self::DeclareLost { name, .. } => name,
+            Self::Fork { child, .. } | Self::DiscardFork { child, .. } => child,
         }
     }
 
@@ -153,12 +183,15 @@ impl LifecycleRequest {
         match self {
             Self::Create { pool, .. }
             | Self::Fork { pool, .. }
+            | Self::DiscardFork { pool, .. }
             | Self::Drop { pool, .. }
             | Self::Restore { pool, .. }
             | Self::Suspend { pool, .. }
             | Self::Resume { pool, .. }
             | Self::EditHistoryWindow { pool, .. }
-            | Self::ClearQuarantine { pool, .. } => pool,
+            | Self::ClearQuarantine { pool, .. }
+            | Self::SealTerminal { pool, .. }
+            | Self::DeclareLost { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
     }
@@ -167,6 +200,7 @@ impl LifecycleRequest {
         match self {
             Self::Create { .. } => LifecycleVerb::Create,
             Self::Fork { .. } => LifecycleVerb::Fork,
+            Self::DiscardFork { .. } => LifecycleVerb::DiscardFork,
             Self::Drop { .. } => LifecycleVerb::Drop,
             Self::Restore { .. } => LifecycleVerb::Restore,
             Self::Suspend { .. } => LifecycleVerb::Suspend,
@@ -174,6 +208,8 @@ impl LifecycleRequest {
             Self::MovePool { .. } => LifecycleVerb::MovePool,
             Self::EditHistoryWindow { .. } => LifecycleVerb::EditHistoryWindow,
             Self::ClearQuarantine { .. } => LifecycleVerb::ClearQuarantine,
+            Self::SealTerminal { .. } => LifecycleVerb::SealTerminal,
+            Self::DeclareLost { .. } => LifecycleVerb::DeclareLost,
         }
     }
 
@@ -181,14 +217,25 @@ impl LifecycleRequest {
         match self {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
             Self::Restore { keep_as: Some((_, kept)), .. } => Some(*kept),
+            Self::DeclareLost { successor: (_, successor), .. } => Some(*successor),
             _ => None,
         }
     }
 
     /// Deterministic SHA-256 fingerprint of the typed request for receipt idempotence.
-    pub fn fingerprint(&self) -> [u8; 32] {
+    pub fn fingerprint(&self) -> Result<[u8; 32]> {
+        fn json<T: serde::Serialize>(h: &mut Sha256, value: &T) -> Result<()> {
+            let bytes = serde_json::to_vec(value)
+                .map_err(|error| Anomaly::fault("rtdb.multi/request-fingerprint", error.to_string()))?;
+            h.update((bytes.len() as u64).to_be_bytes());
+            h.update(bytes);
+            Ok(())
+        }
+        fn window(h: &mut Sha256, window: Option<Duration>) {
+            h.update(window.map_or(0u64, |d| d.as_secs()).to_be_bytes());
+        }
         let mut h = Sha256::new();
-        h.update(b"rtdb/lifecycle-request/v1\0");
+        h.update(b"rtdb/lifecycle-request/v2\0");
         let tag: u8 = match self {
             Self::Create { .. } => 1,
             Self::Fork { .. } => 2,
@@ -199,6 +246,9 @@ impl LifecycleRequest {
             Self::MovePool { .. } => 7,
             Self::EditHistoryWindow { .. } => 8,
             Self::ClearQuarantine { .. } => 9,
+            Self::DiscardFork { .. } => 10,
+            Self::SealTerminal { .. } => 11,
+            Self::DeclareLost { .. } => 12,
         };
         h.update([tag]);
         h.update(self.name().as_str().as_bytes());
@@ -208,23 +258,40 @@ impl LifecycleRequest {
         match self {
             Self::Create { history_window, planned, .. } => {
                 h.update(planned.0.as_bytes());
-                h.update(history_window.map_or(0u64, |d| d.as_secs()).to_be_bytes());
+                window(&mut h, *history_window);
             }
-            Self::Fork { parent, history_window, planned, .. } => {
+            Self::Fork { parent, parent_db, cut_position, filter, history_window, planned, .. } => {
                 h.update(parent.as_str().as_bytes());
+                h.update([0]);
+                h.update(parent_db.0.as_bytes());
+                h.update(cut_position.to_be_bytes());
+                json(&mut h, filter)?;
                 h.update(planned.0.as_bytes());
-                h.update(history_window.map_or(0u64, |d| d.as_secs()).to_be_bytes());
+                window(&mut h, *history_window);
             }
-            Self::Drop { db, .. } | Self::ClearQuarantine { db, .. } => {
+            Self::DiscardFork { db, order, .. } => {
+                h.update(db.0.as_bytes());
+                json(&mut h, order)?;
+            }
+            Self::Drop { db, record, .. } => {
+                h.update(db.0.as_bytes());
+                json(&mut h, record)?;
+            }
+            Self::ClearQuarantine { db, .. } => {
                 h.update(db.0.as_bytes());
             }
-            Self::Restore { db, target_position, keep_as, .. } => {
+            Self::Restore { db, target_position, keep_as, history_window, .. } => {
                 h.update(db.0.as_bytes());
                 h.update(target_position.to_be_bytes());
                 if let Some((keep_name, kept)) = keep_as {
+                    h.update([1]);
                     h.update(keep_name.as_str().as_bytes());
+                    h.update([0]);
                     h.update(kept.0.as_bytes());
+                } else {
+                    h.update([0]);
                 }
+                window(&mut h, *history_window);
             }
             Self::Suspend { db, identity, .. } => {
                 h.update(db.0.as_bytes());
@@ -238,14 +305,26 @@ impl LifecycleRequest {
             }
             Self::MovePool { to_pool, db, .. } => {
                 h.update(to_pool.as_str().as_bytes());
+                h.update([0]);
                 h.update(db.0.as_bytes());
             }
-            Self::EditHistoryWindow { db, window, .. } => {
+            Self::EditHistoryWindow { db, window: edited, .. } => {
                 h.update(db.0.as_bytes());
-                h.update(window.as_secs().to_be_bytes());
+                h.update(edited.as_secs().to_be_bytes());
+            }
+            Self::SealTerminal { db, evidence, .. } => {
+                h.update(db.0.as_bytes());
+                h.update(evidence.digest());
+            }
+            Self::DeclareLost { db, successor: (successor_name, successor), history_window, .. } => {
+                h.update(db.0.as_bytes());
+                h.update(successor_name.as_str().as_bytes());
+                h.update([0]);
+                h.update(successor.0.as_bytes());
+                window(&mut h, *history_window);
             }
         }
-        h.finalize().into()
+        Ok(h.finalize().into())
     }
 }
 
@@ -253,14 +332,20 @@ impl LifecycleRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LifecycleAct {
     Create { name: DatabaseName, db: Db, window: Duration },
-    Fork { parent: DatabaseName, child: DatabaseName, db: Db, window: Duration },
-    Drop { name: DatabaseName, db: Db },
-    Restore { name: DatabaseName, db: Db, target_position: u64, keep_as: Option<(DatabaseName, Db)> },
+    Fork { child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
+    DiscardFork { child: Db, order: ForkDiscard },
+    Drop { name: DatabaseName, db: Db, record: DropRecord },
+    Restore { name: DatabaseName, db: Db, target_position: u64, keep_as: Option<(DatabaseName, Db)>, window: Duration },
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
     Resume { name: DatabaseName, db: Db, expected_head: ExpectedHead },
+    /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { name: DatabaseName, db: Db, to_pool: Pool },
+    /// The destination pool's half of a pool move: adopt what `from_pool` ended.
+    Adopt { name: DatabaseName, db: Db, from_pool: Pool },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     ClearQuarantine { name: DatabaseName, db: Db },
+    SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
+    DeclareLost { name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration },
 }
 
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
@@ -326,21 +411,38 @@ impl LifecycleDesk {
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create { name: name.clone(), db: *planned, window }
             }
-            LifecycleRequest::Fork { parent, child, history_window, planned, .. } => {
+            LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, .. } => {
+                if let Some(filter) = filter {
+                    super::admit_fork_filter(filter)?;
+                }
                 let window = self.policy.resolve(*history_window)?;
-                LifecycleAct::Fork { parent: parent.clone(), child: child.clone(), db: *planned, window }
+                LifecycleAct::Fork {
+                    child: child.clone(),
+                    db: *planned,
+                    parent: *parent_db,
+                    cut_position: *cut_position,
+                    filter: filter.clone(),
+                    window,
+                }
             }
+            LifecycleRequest::DiscardFork { db, order, .. } => LifecycleAct::DiscardFork { child: *db, order: *order },
             LifecycleRequest::EditHistoryWindow { name, db, window, .. } => {
                 self.policy.check(*window)?;
                 LifecycleAct::EditHistoryWindow { name: name.clone(), db: *db, window: *window }
             }
-            LifecycleRequest::Drop { name, db, .. } => LifecycleAct::Drop { name: name.clone(), db: *db },
-            LifecycleRequest::Restore { name, db, target_position, keep_as, .. } => LifecycleAct::Restore {
-                name: name.clone(),
-                db: *db,
-                target_position: *target_position,
-                keep_as: keep_as.clone(),
-            },
+            LifecycleRequest::Drop { name, db, record, .. } => {
+                LifecycleAct::Drop { name: name.clone(), db: *db, record: record.clone() }
+            }
+            LifecycleRequest::Restore { name, db, target_position, keep_as, history_window, .. } => {
+                let window = self.policy.resolve(*history_window)?;
+                LifecycleAct::Restore {
+                    name: name.clone(),
+                    db: *db,
+                    target_position: *target_position,
+                    keep_as: keep_as.clone(),
+                    window,
+                }
+            }
             LifecycleRequest::Suspend { name, db, identity, .. } => {
                 LifecycleAct::Suspend { name: name.clone(), db: *db, identity: identity.clone() }
             }
@@ -353,6 +455,19 @@ impl LifecycleDesk {
             LifecycleRequest::ClearQuarantine { name, db, .. } => {
                 LifecycleAct::ClearQuarantine { name: name.clone(), db: *db }
             }
+            LifecycleRequest::SealTerminal { name, db, evidence, .. } => {
+                if evidence.database != *db {
+                    return Err(Anomaly::incorrect(
+                        "rtdb.multi/terminal-evidence",
+                        "Terminal-seal evidence names another database",
+                    ));
+                }
+                LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }
+            }
+            LifecycleRequest::DeclareLost { name, db, successor, history_window, .. } => {
+                let window = self.policy.resolve(*history_window)?;
+                LifecycleAct::DeclareLost { name: name.clone(), db: *db, successor: successor.clone(), window }
+            }
         };
 
         // Check receipt key against the single per-pool `expired_through` watermark and skew (T37).
@@ -364,7 +479,7 @@ impl LifecycleDesk {
             .map_or(i64::MIN, |t| t.value);
         receipt_key.check_admission(now_millis, self.max_future_skew_millis, watermark)?;
 
-        let fingerprint = request.fingerprint();
+        let fingerprint = request.fingerprint()?;
         let initial = ReceiptRecord {
             request_fingerprint: fingerprint,
             planned: request.planned(),
@@ -429,7 +544,7 @@ impl LifecycleDesk {
 
         // Dispatch typed Act to the holding pool node; if a concurrent retry won `finish_receipt`,
         // answer from the recorded receipt rather than the losing caller's outcome.
-        let outcome = self.dispatcher.dispatch(&pool, act).await?;
+        let outcome = self.dispatch(&pool, act).await?;
         let finish = self
             .records
             .finish_receipt(&pool, receipt_key, fingerprint, outcome.clone())
@@ -475,6 +590,25 @@ impl LifecycleDesk {
                 ))
             }
         }
+    }
+}
+
+impl LifecycleDesk {
+    /// Sends `act` to the node holding `pool`. A pool move is two acts: the source seals
+    /// `End{Moved}`, then the destination adopts it; a retry re-drives both, each idempotent
+    /// against the head it finds.
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        let LifecycleAct::MovePool { name, db, to_pool } = act else {
+            return self.dispatcher.dispatch(pool, act).await;
+        };
+        let moved = self
+            .dispatcher
+            .dispatch(pool, LifecycleAct::MovePool { name: name.clone(), db, to_pool: to_pool.clone() })
+            .await?;
+        if !matches!(&moved, LifecycleOutcome::Moved { to_pool: moved_to, .. } if *moved_to == to_pool) {
+            return Ok(moved);
+        }
+        self.dispatcher.dispatch(&to_pool, LifecycleAct::Adopt { name, db, from_pool: pool.clone() }).await
     }
 }
 
@@ -747,6 +881,68 @@ mod tests {
         let err2 = desk.admit(&caller, &expired_key, 6_001, req).await.unwrap_err();
         assert_eq!(err2.code, "rtdb.multi/receipt-expired");
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_pool_move_dispatches_the_source_end_then_the_destination_adopt_and_records_one_receipt() {
+        struct MoveDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleAct)>>);
+        #[async_trait]
+        impl ActDispatcher for MoveDispatcher {
+            async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+                self.0.lock().push((pool.clone(), act.clone()));
+                match act {
+                    LifecycleAct::MovePool { db, to_pool, .. } => {
+                        Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
+                    }
+                    LifecycleAct::Adopt { db, .. } => {
+                        Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 10 })
+                    }
+                    other => panic!("unexpected act {other:?}"),
+                }
+            }
+        }
+
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(MoveDispatcher(parking_lot::Mutex::new(Vec::new())));
+        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let db = Db(Uuid::from_u128(5));
+        let request = LifecycleRequest::MovePool {
+            name: DatabaseName::parse("orders").unwrap(),
+            from_pool: Pool::new("p1"),
+            to_pool: Pool::new("p2"),
+            db,
+        };
+        let key = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "move-1".into() };
+        let outcome = desk.admit(&CallerScope::Control { principal: "op".into() }, &key, 3_000, request).await.unwrap();
+
+        assert_eq!(outcome, LifecycleOutcome::Moved { database: db, to_pool: Pool::new("p2"), end_position: 10 });
+        let sent = dispatcher.0.lock().clone();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].0, Pool::new("p1"));
+        assert!(matches!(&sent[0].1, LifecycleAct::MovePool { to_pool, .. } if *to_pool == Pool::new("p2")));
+        assert_eq!(sent[1].0, Pool::new("p2"));
+        assert!(matches!(&sent[1].1, LifecycleAct::Adopt { from_pool, .. } if *from_pool == Pool::new("p1")));
+    }
+
+    #[test]
+    fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
+        let base = LifecycleRequest::Fork {
+            parent: DatabaseName::parse("orders").unwrap(),
+            parent_db: Db(Uuid::from_u128(1)),
+            cut_position: 10,
+            filter: None,
+            child: DatabaseName::parse("orders-copy").unwrap(),
+            pool: Pool::new("p1"),
+            history_window: None,
+            planned: Db(Uuid::from_u128(2)),
+        };
+        let LifecycleRequest::Fork { parent, parent_db, filter, child, pool, history_window, planned, .. } = base.clone() else {
+            unreachable!()
+        };
+        let moved_cut = LifecycleRequest::Fork { parent, parent_db, cut_position: 11, filter, child, pool, history_window, planned };
+        assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
+        assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
     }
 
     #[test]
