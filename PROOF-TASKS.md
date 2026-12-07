@@ -1116,7 +1116,7 @@ No prover runs until the final pass: a written task names its checker command in
 - status (proof rebindings and mutation runs, drop arm): written 0cabf49b36
 - status (loss-path disposal order): blocked: source
 - ruling: (coordinator 2026-12-07) re-scoped to the pass D pure kernel (d2aee7a227): CheckedEnding (a loss without a successor constructs none) and disposal_verdict. It binds once dx-erasure binds the kernel; status blocked: source.
-- status (pass-D-kernel-loss): todo (unblocked: kernel bound in d32114ef7d and 16e14987a5)
+- status (pass-D-kernel-loss): written 35b6087588 (`RTDB.Reclaim.Kernel`: `a_loss_without_a_successor_constructs_no_ending`, `a_loss_retires_after_its_successor_roots`, `a_loss_is_gone_only_after_its_successor_roots_and_it_retires`; control `a_loss_without_a_successor_retires_its_roots`; shell rule "a declared loss without a successor constructs no CheckedEnding")
 - context (moot after 300d2f8016): Pass D N9 deleted `placed_reclaim`, `authorize_disposal` and `certify_loss_disposal`; `release_lost` now resolves and releases with no placed disposal record, and the lost-roots rule is GONE BY DESIGN
 - ruling: (coordinator 2026-12-07, on RT-A's question) the obligation is universal, not only for drops.
   A source fix is routed so the loss path records an uncertified, Unknown-coverage placed disposal before predicate resolution, final retirement and the tombstone.
@@ -2034,7 +2034,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass A: prove `adapter_submit_judge` in Verus (`rtdb_tx::adapter::SubmitJudge`)
 
-- status: blocked: source (pure judge_step.rs / retired_basis extraction routed)
+- status: claimed RT-A 2026-12-07T21:50Z (todo since bd7a4e3b96: pure `tx/src/adapter/judge_step.rs`; the `table_changes` head-as-floor refusal is ruled intended, modelled as an explicit reset anchor)
 - files: `rust/crates/tx/src/adapter/judge.rs`, `rust/crates/tx/src/adapter/mod.rs`, `rust/crates/tx/src/adapter/window.rs`, `verification/verus/adapter_submit_judge/` (new)
 - obligation: Replace the retired Store judge areas (`store_append_judge`, `store_append_application`, `retained_store_watch`, `replayed_store_row`, `hosted_store_read_clock`, `hosted_transaction_evidence`, deleted in `f8392ecb2a`, `cfe4648e61`, and `3006f24173`) with a Verus proof over the passive `SubmitJudge` covering: witnessed-clock time assignment via `rtdb_tx::time::assign`; `within: Option<HistoryWindow>` refusal (`Outside(Early | Late)`) before guard evaluation with no alternative selection; `Guard::{Unchanged, Absent}` evaluation against one predecessor and retired-evidence refusal when `Unchanged.since` is below the retention floor; and one receipt rule (`Applied | Refused(kind)`) under `(principal, retry_key)`.
 - maps-to: Pass A `RECONCILED.md` §5, §7 (`I13-54`), §8 (P); `dev/architecture/transaction.md`.
@@ -2168,7 +2168,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass D reclaim decision kernel (coordinator; d32114ef7d, 16e14987a5)
 
-- status: claimed RT-A 2026-12-07T21:36Z
+- status: written 35b6087588 (Lean sequence laws and controls for obligations 3, 4, 5, 6 and 8 in `RTDB.Reclaim.Kernel`; the shell rule for `CheckedEnding::lost`); the Verus contracts for all eight obligations are not written, see the question
 - files: `rust/crates/reclaim/src/{evidence,reach,removal,disposal,due,physical,history}.rs` (pure kernel, d2aee7a227).
 - obligation (Verus on the pure functions; Lean only where a sequence matters):
   1. `decide_object_removal` returns Delete only when no kept root reaches the object, with complete evidence; missing evidence aborts.
@@ -2185,6 +2185,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - the conjunction in 2 weakened to a disjunction;
   - Gone with a lapsed hold judged on local time.
 
+- status (Verus contracts): blocked: source (a self-contained kernel extraction is needed; see the question)
+- question: (RT-A 2026-12-07) The Verus half cannot be written with ghost-only annotations. (1) None of the seven files can be mounted in an area: `evidence.rs`, `reach.rs`, `removal.rs`, `disposal.rs`, `due.rs` and `physical.rs` import `uuid::Uuid`, `rtdb_blob::key::ObjectKey`, `rtdb_value::timestamp::Timestamp` and `rtdb_budget::kernel::{DatabaseId, RetirementGrant}`, which the area crate cannot resolve, and they compute over `BTreeMap`/`BTreeSet` ranges, `sort_by`, `rposition`/`find_map` and `is_some_and`/`is_none_or` closures, which vstd does not specify; `history.rs` mounts only because everything but `below_history_floor` is gated `cfg(not(verus_keep_ghost))`, an executable-code change a proof lane may not make. (2) Recommendation, as for C3/C4 (6745f4187b) and Pass A (bd7a4e3b96): extract a self-contained `reclaim/src/kernel_step.rs` over plain integers and `bool`s, called by the current functions: `project_step(after, through, certified_prefix, covered: u64) -> bool`; `compact_through(retained_from, punctured_through, settled_through, pin: Option<u64>) -> u64`; `retention_hold_step(dropped_until: Option<i64>, tombstone, destroyed, witness_lower: Option<i64>) -> Option<i64>`; `skips_coverage_step` and the `disposal_verdict` decision over an enum of the ending kind and the evidence booleans; `own_roots_withheld(has_final_retirement, ending_names_database: bool)`; `removal_step(known, unsettled, reached: Result<Option<u64>, ()>, unrooted_tail, live_claim)`; `claim_collectable_step`; and `lost_step<T>(successor: Option<T>) -> Option<T>`. Obligation 1's evidence completeness and obligation 7's reachability-only protection need `reach`'s loop over a `Vec`/`Seq` worklist with membership answers supplied by the caller. Then the contracts and the three named Verus controls bind there. (3) Finding: the kernel's coverage and hold gates are not on any production path. `decide_object_removal`, `rank_root_objects`, `CertifiedGenerations::{project, compact}` and `retention_hold_pin` have no caller outside `rtdb-reclaim`; every production `DisposalEvidence` (`erasure/src/passes/collector.rs` `drive_disposal`, `collection.rs` near line 1269, `collection/loss.rs` `SuccessorRooted::read`) hard-codes `coverage: Coverage::Known`, and the collector builds `CheckedEnding::dropped(.., None)` with `witness: None`, judging the hold beforehand in `Collector::retained_disposal_until` (on `KeeperTime::bounded().lower()`, which matches the kernel). So obligation 4 ("Unknown is Keep") and the kernel's Await(UncertifiedCoverage) hold for the kernel but bind no production deletion today: production collection deletes through `erasure/src/passes/collection.rs`, which the reverse-birth shell binds separately. Either wire the projection into the collection and disposal callers, or record that coverage is enforced elsewhere and bind that.
 ## Pass K: link `bound_cutoff` (`sort/bound_cutoff.rs`) to `RTDB.Query.RankCutoff`
 
 - status: todo
