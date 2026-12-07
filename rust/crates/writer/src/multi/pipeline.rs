@@ -805,9 +805,7 @@ async fn run(
                     continue;
                 }
                 () = async { trim_due.as_ref().expect("guarded by the branch condition").notified().await }, if trim_due.is_some() => {
-                    if let Some(sharded) = database.sharded.as_deref_mut()
-                        && let Err(error) = Box::pin(sharded.enforce_trim()).await
-                    {
+                    if let Err(error) = Box::pin(database.shard_enforce_trim()).await {
                         tracing::warn!(code = %error.code, "A shard's flush the trim gate asked did not finish; the next batch asks it again");
                     }
                     status.publish(&database);

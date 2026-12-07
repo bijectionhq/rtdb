@@ -209,18 +209,21 @@ impl Sharded {
         failed.map_or(Ok(()), Err)
     }
 
+    /// Whether the trim gate asks a shard's flush ([`Sharded::enforce_trim`]).
+    pub(crate) fn trim_pending(&self) -> bool { !self.trim.must_flush().is_empty() }
+
     /// Flushes each shard whose own frames above its root exceed `U` (SHARD-v1 §8 "Trim, stage 1"), over writers at
-    /// rest, and publishes the root of roots listing the new roots.
-    pub(crate) async fn enforce_trim(&mut self) -> Result<()> {
+    /// rest, and publishes the root of roots listing the new roots. Returns whether it published one.
+    pub(crate) async fn enforce_trim(&mut self) -> Result<bool> {
         let due = self.trim.must_flush();
         if due.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         self.rest().await?;
         for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME) {
             self.flush_shard(shard).await?;
         }
-        self.publish().await.map(drop)
+        self.publish().await.map(|_| true)
     }
 
     /// Flushes `shard`, other than home, into its own catalog, and records its root for home's next root.
@@ -536,6 +539,21 @@ impl MultiDatabase {
         let root = self.sharded_or_refuse()?.flush_all().await?;
         self.shards_rooted().await;
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
+    }
+
+    /// The flush the trim gate asks (SHARD-v1 §8 "Trim, stage 1"), as [`Self::shard_flush`] runs one: it re-reads
+    /// the lineage chain's ledgers first, as today's cut does, so no version an entry written before it erases reaches
+    /// a shard's file, and runs what a root runs once home's root of roots is appended. Nothing is read while the gate
+    /// asks no flush.
+    pub(crate) async fn shard_enforce_trim(&mut self) -> Result<()> {
+        if !self.sharded_or_refuse()?.trim_pending() {
+            return Ok(());
+        }
+        self.erasure_work().refresh_ledgers_now().await?;
+        if self.sharded_or_refuse()?.enforce_trim().await? {
+            self.shards_rooted().await;
+        }
+        Ok(())
     }
 
     /// What today's publish runs once its root is appended, run once home's root of roots is: every erase newer than

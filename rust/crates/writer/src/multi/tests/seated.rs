@@ -2270,6 +2270,29 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     assert_eq!(super::visible_docs(&woken).await, 2);
 }
 
+/// The flush the trim gate asks reads the lineage chain's ledgers only when the gate asks one: under `U` it reads and
+/// appends nothing, and a later flush of every shard still publishes.
+#[tokio::test]
+async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    assert!(!writer.sharded().unwrap().trim_pending(), "one write is far under U");
+    let before = writer.db_log.head().await.unwrap();
+    writer.shard_enforce_trim().await.unwrap();
+    assert_eq!(writer.db_log.head().await.unwrap(), before, "no flush was due, so no root was published");
+    let published = writer.shard_flush().await.unwrap().unwrap();
+    assert!(published > before);
+}
+
 #[tokio::test]
 async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
     use rtdb_format::log_record::shard::ShardId;
