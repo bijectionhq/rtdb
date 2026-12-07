@@ -493,9 +493,6 @@ fn stage_over(
                 }
                 system.observe(change);
                 meta = meta.apply_above(change.clone(), base.catalog.fold().read_floor(), &addresses)?;
-                if let FoldMetaEffect::RevokeCustodyGroup { group } = change {
-                    meta.census_fold_mut().revoke_custody_group(*group)?;
-                }
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
@@ -527,6 +524,11 @@ fn stage_over(
             for row in 0..batch.len() {
                 census.apply_event(table, definition.as_ref(), table_id, cut.system_time, batch.view().read_event(row)?)?;
             }
+        }
+    }
+    for effect in effects {
+        if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect {
+            meta.census_fold_mut().revoke_custody_group(*group)?;
         }
     }
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta) })

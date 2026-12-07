@@ -16,7 +16,7 @@ use super::{PageRef, PageStore, WireRef, corrupt, decode, delta_page, encode, he
 
 const LEAF_ROWS: usize = 64;
 const KEY_BYTES: usize = 32;
-const SNAPSHOT_FORMAT: u32 = 1;
+const SNAPSHOT_FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CensusPages {

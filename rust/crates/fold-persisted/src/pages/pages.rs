@@ -2092,7 +2092,7 @@ mod tests {
 
         let root_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::database_id(db).0), hex(&keys.name(&digest))))?;
         let mut wrong = raw_store.read_object(&root_key, rtdb_store::ObjectRead::Whole).await?.to_vec();
-        wrong[4] = 2;
+        wrong[4] = 1;
         let wrong_digest = sha256(&wrong);
         let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
         raw_store.put(&wrong_key, Bytes::from(wrong)).await?;

@@ -32,6 +32,11 @@ impl RowTimeline {
         self.current.is_some_and(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
     }
 
+    pub(super) fn in_revoked_group(&self, groups: &std::collections::BTreeSet<[u8; 16]>) -> bool {
+        self.current.and_then(|contribution| contribution.custody_group)
+            .is_some_and(|group| groups.contains(&group))
+    }
+
     pub fn next_change(&self) -> Option<Timestamp> { self.changes.first_key_value().map(|(time, _)| *time) }
 
     fn value_at(&self, time: Timestamp) -> Option<Contribution> {

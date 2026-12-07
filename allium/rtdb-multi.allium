@@ -1595,7 +1595,7 @@ rule HeadsReadNeverWakes {
     -- A census or HeadChanged carries the register version and digest of its observed cut.
     -- Writer quarantine returns the whole-census unknown with the observed head version and cut.
     -- A census reads exact aggregate live key counts and logical key, value and index bytes (ordered Store keys and native ordered and ranked secondary indexes) for every group and its ungrouped remainder.
-    -- Each visible contribution carries the event's system time and ordinal, so a census excludes rows covered by erases inherited from its lineage.
+    -- Each visible contribution carries the event's system time, ordinal, and custody group, so a census excludes rows covered by erases and custody revocations inherited from its lineage.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.
     -- A parked checkpoint with a verified fence certificate can carry FenceBacked evidence of its fenced end.
     -- The evidence matches the database, parked epoch, cut and chain of the head observation.

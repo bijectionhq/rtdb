@@ -321,6 +321,82 @@ fn census_custody_group_revocation_removes_protected_rows() -> Result<()> {
 
     census.revoke_custody_group(group)?;
     let clear_size = measure(&table, None, clear_doc)?.1;
-    assert_recount(census.aggregate(), &vec![(b"d/c".as_slice(), clear_size)]);
+    assert_recount(census.aggregate(), &BTreeMap::from([(b"d/c".as_slice(), clear_size)]));
+    Ok(())
+}
+
+#[test]
+fn census_inherited_custody_revocation_recounts_through_overwrites_and_valid_time_cuts() -> Result<()> {
+    use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_value::{id::{EntityId, Iid, TableRef}, position::TxId, time::EventPosition};
+
+    let table = TableRef::new("public", "docs");
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let table_id = table_id(&keys, &table);
+    let iid = |key: &[u8]| keys.table(&table).of(&EntityId::Binary(key.to_vec()));
+    let (revoked_only, other_group, plain, replaced, both_masked) = (
+        iid(b"d/r"), iid(b"d/k"), iid(b"other"), iid(b"s/x"), iid(b"d/both"),
+    );
+    let group_revoked = [5u8; 16];
+    let group_kept = [6u8; 16];
+    let at = Timestamp(1);
+    let later = Timestamp(3);
+    let entries = [
+        (revoked_only, b"d/r".as_slice(), 1, Interval::ALL, Some(group_revoked), "revoked"),
+        (other_group, b"d/k".as_slice(), 2, Interval::ALL, Some(group_kept), "kept-group"),
+        (plain, b"other".as_slice(), 3, Interval::ALL, None, "plain"),
+        (replaced, b"s/x".as_slice(), 4, Interval::ALL, Some(group_revoked), "old-secret"),
+        (replaced, b"s/x".as_slice(), 5, Interval::new(later, Timestamp::MAX)?, None, "new-plain"),
+        (both_masked, b"d/both".as_slice(), 6, Interval::ALL, Some(group_revoked), "erased-and-revoked"),
+    ];
+    let document = |key: &[u8], group: Option<[u8; 16]>, value: &str| {
+        let mut cells = StructFields::from([
+            ("_id".into(), Value::Binary(key.to_vec())),
+            ("v".into(), Value::Utf8(value.to_owned())),
+        ]);
+        if let Some(group) = group {
+            cells.insert(CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()));
+        }
+        cells
+    };
+    let mut census = CensusFold::empty(register(1));
+    census.advance(at)?;
+    for (row_iid, key, ordinal, valid_time, group, value) in entries {
+        census.apply_event(&table, None, table_id, at, StoredEvent {
+            position: Some(EventPosition { transaction: TxId(1), ordinal }), origin: None,
+            iid: row_iid, system_from: at, commit_position: 0, valid_time, entity_key: None,
+            operation: StoredOperation::Put(document(key, group, value)), recency: None,
+        })?;
+    }
+
+    let mut encoded = Vec::new();
+    ciborium::into_writer(&census, &mut encoded).unwrap();
+    let mut inherited: CensusFold = ciborium::from_reader(encoded.as_slice()).unwrap();
+    let mut own = inherited.clone();
+
+    let mut masks = LineageErasures::default();
+    masks.mask_revoked_group(group_revoked);
+    masks.erase_through(&table, both_masked, EraseMark { time: at, ordinal: 6 });
+
+    own.revoke_custody_group(group_revoked)?;
+    for time in [at, later] {
+        inherited.advance(time)?;
+        own.advance(time)?;
+        let mut visible = BTreeMap::<Iid, (&[u8], RowSize)>::new();
+        for (row_iid, key, _, valid, group, value) in entries {
+            if valid.contains(time) {
+                if group == Some(group_revoked) {
+                    visible.remove(&row_iid);
+                } else {
+                    visible.insert(row_iid, (key, measure(&table, None, document(key, group, value))?.1));
+                }
+            }
+        }
+        let expected: BTreeMap<&[u8], RowSize> = visible.into_values().collect();
+        let totals = inherited.aggregate_with_erases(&keys, std::iter::once(&table), &masks)?;
+        assert_recount(&totals, &expected);
+        assert_recount(own.aggregate(), &expected);
+    }
     Ok(())
 }

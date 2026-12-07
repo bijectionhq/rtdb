@@ -1414,6 +1414,68 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
 }
 
 #[tokio::test]
+async fn a_parked_fork_census_recounts_an_inherited_custody_revocation_with_row_reads_disabled() {
+    let group = [5; 16];
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    parent.token_authority().custody_vault().create(group).await.unwrap();
+    parent.apply_transaction(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    parent.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    let expected = parent.head().meta.census_aggregate().clone();
+
+    let sealed = parent.token_authority().custody_vault().seal(group, [9; 32], b"protected").await.unwrap();
+    let mut parent_protected = put(2, 2, "revoked inherited");
+    let Op::Put { rows, .. } = &mut parent_protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed.clone() });
+    parent.apply_transaction(&parent_protected).await.unwrap();
+    assert_eq!(parent.head().meta.census_aggregate().ungrouped().live_keys, 2);
+
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await.with_row_custody().unwrap();
+    let mut child_protected = put(3, 3, "child row in inherited group");
+    let Op::Put { rows, .. } = &mut child_protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed });
+    child.apply_transaction(&child_protected).await.unwrap();
+    assert_eq!(child.head().meta.census_aggregate().ungrouped().live_keys, 3);
+    child.park().await.unwrap();
+    let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
+
+    let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+    parent.apply_transaction(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    assert_eq!(parent.head().meta.census_aggregate(), &expected);
+
+    let log = cell.logs.observer(CHILD);
+    let mut stale_reader = cell.storage.recorded_reader_at_head(log, before.head.clone()).await.unwrap();
+    assert!(!stale_reader.confirm_recorded_masks(before.head.value.recorded().0).await.unwrap(),
+        "an inherited custody revocation cannot change census totals at the child's unadvanced head version");
+
+    let mut child = cell.writer(CHILD, 1).await.with_row_custody().unwrap();
+    assert!(child.apply_lineage_masks().await.unwrap());
+    child.park().await.unwrap();
+    let after = cell.logs.observer(CHILD).observe_head().await.unwrap();
+    assert!(after.head.version > before.head.version, "applying the inherited custody revocation advances the child head version");
+
+    cell.past_lease();
+    let reader = cell.reader(CHILD).await;
+    assert_eq!(visible_docs(&reader).await, expected.ungrouped().live_keys);
+    drop(reader);
+    cell.store.disable_row_reads();
+
+    let log = cell.logs.observer(CHILD);
+    let observed = log.observe_head().await.unwrap();
+    let mut reader = cell.storage.recorded_reader_at_head(log, observed.head.clone()).await.unwrap();
+    assert_eq!(reader.recorded_census(observed.cut.time_micros.map(Timestamp)).await.unwrap(), expected);
+    assert!(reader.confirm_recorded_masks(observed.head.value.recorded().0).await.unwrap());
+}
+
+#[tokio::test]
 async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_masked_rewrite() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

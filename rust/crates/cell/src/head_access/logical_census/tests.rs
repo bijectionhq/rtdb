@@ -676,8 +676,10 @@ async fn parent_custody_revocation_masking_a_suspended_child_advances_version_wi
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
+    let mut envelope = b"RTDBH\x01".to_vec();
+    envelope.resize(6 + 12 + 16 + 9, 0xaa);
     rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload {
-        binding: [9; 32], envelope: b"envelope".to_vec(),
+        binding: [9; 32], envelope,
     });
     parent_writer.apply_transaction(&protected).await.unwrap();
 

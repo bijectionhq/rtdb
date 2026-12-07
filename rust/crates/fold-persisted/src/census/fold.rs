@@ -108,6 +108,7 @@ impl CensusFold {
         self.put_version(id, key, at, valid, size, (at, 0), None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn put_version(
         &mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize,
         written: (Timestamp, u64), custody_group: Option<[u8; 16]>,
@@ -152,13 +153,24 @@ impl CensusFold {
         erasures: &rtdb_fold_core::erase_mask::LineageErasures,
     ) -> Result<Aggregate> {
         let mut totals = self.aggregate.clone();
+        let revoked_groups = erasures.revoked_groups();
+        let mut excluded = std::collections::BTreeSet::new();
         for table in tables {
             let Some(erased) = erasures.table(table) else { continue; };
             let table_id = super::table_id(keys, table);
             for (iid, mark) in erased.marks() {
-                if let Some(row) = self.rows.get(&(table_id, iid))
+                let id = (table_id, iid);
+                if let Some(row) = self.rows.get(&id)
                     && row.timeline.covered_by(mark)
+                    && (revoked_groups.is_empty() || excluded.insert(id))
                 {
+                    totals.replace_in(row.bucket, row.timeline.current(), None)?;
+                }
+            }
+        }
+        if !revoked_groups.is_empty() {
+            for (&id, row) in &self.rows {
+                if row.timeline.in_revoked_group(revoked_groups) && excluded.insert(id) {
                     totals.replace_in(row.bucket, row.timeline.current(), None)?;
                 }
             }

@@ -635,7 +635,7 @@ impl MultiDatabase {
     pub async fn recorded_census(
         &self, time: Option<rtdb_value::timestamp::Timestamp>,
     ) -> Result<rtdb_fold_persisted::census::Aggregate> {
-        use rtdb_fold_persisted::census::Aggregate;
+        use rtdb_fold_persisted::{census::Aggregate, meta::FoldMetaView};
         use rtdb_value::timestamp::Timestamp;
 
         let state = self.state();
@@ -665,7 +665,10 @@ impl MultiDatabase {
         }
         let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
-        let masks = self.ledger_reads.current();
+        let mut masks = (*self.ledger_reads.current()).clone();
+        for (group, _) in home.meta.custody_revocations() {
+            masks.mask_revoked_group(group);
+        }
         for head in shard_heads {
             let mut fold = head.meta.census_fold().clone();
             fold.advance(time)?;
