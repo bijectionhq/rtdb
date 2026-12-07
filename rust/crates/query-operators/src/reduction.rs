@@ -5,19 +5,15 @@ use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
 use rtdb_plan::{EmissionMode, OwnedRow};
-use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
-
-/// Scalar evaluation used when a reducer cannot operate directly on an Arrow cell.
-pub trait ScalarEvaluation {
-    fn cast(value: &Value, output: &LogicalType, timezone: &str) -> Result<Value>;
-    fn compare(left: &Value, right: &Value, timezone: &str) -> Result<Ordering>;
-    fn decimal_sum(
-        previous: Option<&rtdb_value::decimal_text::DecimalValue>, input: Option<&rtdb_value::decimal_text::DecimalValue>,
-        precision: i32, scale: i32, bit_width: u16,
-    ) -> Result<rtdb_value::decimal_text::DecimalValue>;
-    fn decimal_text(value: &rtdb_value::decimal_text::DecimalValue) -> String;
-    fn decimal_to_f64(value: &rtdb_value::decimal_text::DecimalValue) -> f64;
-}
+use rtdb_value::{
+    decimal_float::decimal_bytes_to_f64,
+    decimal_text::decimal_text,
+    error::Result,
+    logical::{LogicalType, ScalarType, TimeUnit},
+    order::{Direction, compare_values},
+    value::Value,
+    zone::ZoneId,
+};
 
 pub struct AggregateTypes { input: LogicalType, declared_output: LogicalType, output: LogicalType }
 
@@ -326,10 +322,10 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    pub fn scalar_extremum<S: ScalarEvaluation>(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+    pub fn scalar_extremum(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
         let _value = memory.reserve(value.retained_bytes()?)?;
-        let value = S::cast(value, output, timezone)?;
+        let value = rtdb_expr::cast(value, output, timezone)?;
         let numeric = match value {
             Value::I8(value) => Some(NumericCell::Integer(i64::from(value))),
             Value::I16(value) => Some(NumericCell::Integer(i64::from(value))),
@@ -380,7 +376,10 @@ impl ScalarAccumulator {
         if let Some(previous) = previous {
             let order = match (&value, previous) {
                 (Value::Uri(left), Value::Uri(right)) => left.as_bytes().cmp(right.as_bytes()),
-                _ => S::compare(&value, previous, timezone)?,
+                _ => {
+                    let zone = ZoneId::parse(timezone)?;
+                    compare_values(&value, previous, Direction::ASC_NULLS_LAST, zone)?
+                }
             };
             if order != if minimum { Ordering::Less } else { Ordering::Greater } { return Ok(()); }
         }
@@ -508,7 +507,7 @@ impl<'a> SumFactory<'a> {
         validate_sum_factory(input,without_nullability(output))?;
         Ok(Self { input,output: without_nullability(output) })
     }
-    pub fn add<E: ScalarEvaluation>(&self, state: &mut ScalarAccumulator, value: &Value, index: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+    pub fn add(&self, state: &mut ScalarAccumulator, value: &Value, index: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         use ScalarType as S;
         let null = matches!(value,Value::Null | Value::Undefined);
         if null && matches!(without_nullability(self.input),LogicalType::Scalar(S::Duration(_))) {
@@ -520,10 +519,10 @@ impl<'a> SumFactory<'a> {
             LogicalType::Scalar(S::I32 | S::I64) =>
                 return state.add_numeric(NumericCell::Integer(signed_integer(value)?), self.output),
             LogicalType::Scalar(S::F32) => {
-                return state.add_numeric(NumericCell::Float32(vector_float::<E>(value)?), self.output);
+                return state.add_numeric(NumericCell::Float32(vector_float(value)?), self.output);
             }
             LogicalType::Scalar(S::F64) => {
-                return state.add_numeric(NumericCell::Float64(vector_double::<E>(value)?), self.output);
+                return state.add_numeric(NumericCell::Float64(vector_double(value)?), self.output);
             }
             LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
                 let input = if null { None } else { Some(decimal_value(value)?) };
@@ -545,7 +544,7 @@ impl<'a> SumFactory<'a> {
                     }
                     _ => state.accumulator.retained().map(decimal_value).transpose()?,
                 };
-                Value::Decimal(E::decimal_sum(previous, input, *precision, *scale, *bit_width)?)
+                Value::Decimal(rtdb_expr::decimal_sum(previous, input, *precision, *scale, *bit_width)?)
             }
             LogicalType::Scalar(S::Duration(output)) => match value {
                 Value::Duration { value, unit } => return state.add_duration(*value, *unit, *output),
@@ -593,16 +592,16 @@ fn signed_integer(value: &Value) -> Result<i64> {
         _ => return Err(sum_state()),
     })
 }
-pub fn vector_float<E: ScalarEvaluation>(value: &Value) -> Result<f32> {
+pub fn vector_float(value: &Value) -> Result<f32> {
     match value {
         Value::F32(value) => Ok(*value),Value::F64(value) => Ok(*value as f32),
-        Value::Decimal(value) => E::decimal_text(value).parse().map_err(|_|sum_state()),
+        Value::Decimal(value) => decimal_text(value).parse().map_err(|_|sum_state()),
         _ => Ok(signed_integer(value)? as f32),
     }
 }
-pub fn vector_double<E: ScalarEvaluation>(value: &Value) -> Result<f64> {
+pub fn vector_double(value: &Value) -> Result<f64> {
     match value {
-        Value::F32(value) => Ok(f64::from(*value)),Value::F64(value) => Ok(*value),Value::Decimal(value) => Ok(E::decimal_to_f64(value)),
+        Value::F32(value) => Ok(f64::from(*value)),Value::F64(value) => Ok(*value),Value::Decimal(value) => Ok(decimal_bytes_to_f64(&value.unscaled, value.scale)),
         _ => Ok(signed_integer(value)? as f64),
     }
 }

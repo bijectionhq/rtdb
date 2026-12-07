@@ -1,9 +1,6 @@
-use std::{cmp::Ordering, collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
+use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 
-use arrow_array::{Array, cast::AsArray, types::*};
-use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
-use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_expr::{is_true, sql_eq_in_timezone};
 use rtdb_value::numeric::number;
@@ -13,13 +10,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
 use rtdb_query_columnar::keys::KeyWork;
 use crate::{
-    AggregateTypes, NumericCell, percentile_ranks, validate_aggregate_input, without_nullability,
-};
-use crate::arrow_reduction::{
-    fixed_scalar_results, byte_scalar_results, double_results, direct_rank_type,
-    admits_discrete_winners, unsigned_discrete_winner_type, copy_unsigned_winners, ranked_arrow_cell,
-    copy_ranked_cells, count_layout, decimal_leaf, accepts_masked_count, accepts_typed_column,
-    admits_reduction_column, present_column_position, present_column_cells, NumericColumn,
+    AggregateTypes, percentile_ranks, validate_aggregate_input,
 };
 use crate::grouped::{GroupMapping, GroupStates, Rows, ScalarGroups, count_is_present};
 use rtdb_query_columnar::PredicateSelection;
@@ -30,7 +21,6 @@ use crate::{decimal128_value, vector_float};
 use rtdb_plan::EmissionMode;
 use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
 use rtdb_query_columnar::gather::{SelectionCustody, project_columns};
-use rtdb_query_columnar::ordered_keys::NativeKeyKind;
 use crate::{invalid, sort::{SortOptions, SortWork}};
 use rtdb_query_columnar::BatchWork;
 
@@ -120,10 +110,6 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates);
         while let Some(batch) = batches.next_batch().await? {
             let mapping = GroupMapping::Global(batch.len);
-            if positions.is_some() && self.accepts_typed_aggregates(&batch)? {
-                self.reduce_typed(&batch, mapping, 1, &mut columns)?;
-                continue;
-            }
             let positions = positions.as_ref().ok_or_else(|| invalid("aggregate-input", "A batch input reached an aggregate that reads whole rows"))?;
             let rows = Rows::columns(&batch, positions, projected, &self.execution)?;
             self.execution.check_cancelled()?;
@@ -168,10 +154,6 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 Ok(())
             })?;
             let mapping = GroupMapping::Grouped(&mapping);
-            if self.accepts_typed_aggregates(&batch)? {
-                self.reduce_typed(&batch, mapping, index.len(), &mut columns)?;
-                continue;
-            }
             let rows = Rows::columns(&batch, arguments, projected, context)?;
             for ((column, aggregate), types) in columns.iter_mut().zip(&self.aggregates).zip(self.runtime.aggregates()?) {
                 column.aggregate(rows, mapping, index.len(), aggregate, types, &self.schema, &self.execution).await?;
@@ -239,14 +221,6 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 }
             };
             states.ensure(batch.len)?;
-            if let Some((column, charge)) = fixed_scalar_results(&states.values, &aggregate.function, field, context.memory(), &|row| context.check_cancelled_at(row))? {
-                batch.append_column(column, charge, context.memory())?;
-                continue;
-            }
-            if let Some((column, charge)) = byte_scalar_results(&states.values, &aggregate.function, field, context.memory(), &|row| context.check_cancelled_at(row))? {
-                batch.append_column(column, charge, context.memory())?;
-                continue;
-            }
             let bytes = batch.len.checked_mul(std::mem::size_of::<Value>().max(40)).and_then(|bytes| bytes.checked_add(field.name.len()))
                 .and_then(|bytes| bytes.checked_add(512)).ok_or_else(|| invalid("aggregate-size", "Aggregate output exceeds addressable memory"))?;
             let reservation = context.memory().reserve(bytes)?;
@@ -267,187 +241,6 @@ impl<W: AggregateWork> AggregateCursor<W> {
             batch.append_column(column, scratch, context.memory())?;
         }
         Ok(Some(batch))
-    }
-}
-
-enum PercentileKey {
-    Native(NativeKeyKind),
-    Decimal,
-    Number,
-}
-
-impl PercentileKey {
-    fn bind(ty: &LogicalType, batches: &[ColumnBatch], reservation: &mut MemoryReservation)
-        -> Result<Option<(Self, ArrowField)>> {
-        use ScalarType as S;
-        if batches.is_empty() { return Ok(None); }
-        let ty = without_nullability(ty);
-        let key = match ty {
-            LogicalType::Scalar(S::Decimal { .. }) => Self::Decimal,
-            LogicalType::Scalar(S::Timestamp { .. } | S::Time { .. } | S::Duration(_) | S::DateDay | S::DateMilli
-                | S::Uuid | S::Interval(rtdb_value::logical::IntervalUnit::YearMonth)) =>
-                Self::Native(NativeKeyKind::of(ty).expect("Fixed-width percentile key has a native sort reader")),
-            _ => return Ok(None),
-        };
-        let previous_bytes = reservation.bytes();
-        let bytes = ty.retained_bytes()?.checked_mul(8).and_then(|bytes| bytes.checked_add(512))
-            .and_then(|bytes| bytes.checked_add(previous_bytes))
-            .ok_or_else(|| invalid("aggregate-size", "Percentile field exceeds addressable memory"))?;
-        reservation.grow_to(bytes)?;
-        let Ok(field) = rtdb_columnar::to_field("value", ty) else {
-            reservation.shrink_to(previous_bytes)?;
-            return Ok(None);
-        };
-        let accepts = |array: &dyn Array, source: &ArrowField, logical: Option<&LogicalType>| {
-            source.data_type() == array.data_type() && (if source.data_type() == &DataType::Null {
-                source.is_nullable() && logical.is_none_or(|ty| *ty == LogicalType::Null)
-            } else {
-                source.data_type() == field.data_type() && source.metadata() == field.metadata()
-                    && logical.is_none_or(|logical| without_nullability(logical) == ty)
-            })
-        };
-        let matches = batches.iter().all(|batch| match &batch.columns[0] {
-            Column::Arrow { array, field, logical } => accepts(array.as_ref(), field, logical.as_ref()),
-            Column::Selected(selected) => selected.source_layouts().all(|(array, field, logical)| accepts(array, field, logical)),
-            Column::Values(_) => false,
-        });
-        if !matches {
-            drop(field);
-            reservation.shrink_to(previous_bytes)?;
-            return Ok(None);
-        }
-        if matches!(key, Self::Decimal) {
-            reservation.grow_to(bytes.checked_add(4096)
-                .ok_or_else(|| invalid("aggregate-size", "Percentile decimal conversion exceeds addressable memory"))?)?;
-        }
-        Ok(Some((key, field)))
-    }
-
-    fn decimal(position: (&Column, usize)) -> Result<f64> {
-        let ArrowCell { array, field, row } = ranked_arrow_cell(position);
-        rtdb_columnar::decimal_cell_as_f64(field, array, row)
-    }
-
-    fn compatible(ty: &LogicalType, batches: &[ColumnBatch]) -> Option<Self> {
-        if let Some(kind) = NativeKeyKind::of(ty)
-            && batches.iter().all(|batch| {
-                let column = &batch.columns[0];
-                admits_reduction_column(column, |field, logical| {
-                    !matches!(field.data_type(), DataType::Union(..))
-                        && logical.is_none_or(|ty| rtdb_query_columnar::stable_read_layout(ty, field))
-                }) && kind.accepts(column)
-            })
-        {
-            return Some(Self::Native(kind));
-        }
-        if ty.legs().iter().all(|ty| matches!(ty, LogicalType::Null | LogicalType::Scalar(
-            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
-            | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64
-            | ScalarType::F32 | ScalarType::F64 | ScalarType::Decimal { .. }
-        ))) && batches.iter().all(|batch| admits_reduction_column(&batch.columns[0], |field, logical| {
-            NumericColumn::admits_leaf(field, logical, None) || decimal_leaf(field, logical)
-        })) {
-            return Some(Self::Number);
-        }
-        None
-    }
-
-    fn number((column, row): (&Column, usize)) -> Result<NumericCell> {
-        let Some(cell) = present_column_position(column, row)? else {
-            return Err(invalid("percentile-input", "A ranked numeric cell must be present"));
-        };
-        NumericCell::read_number_arrow(cell)
-    }
-
-    fn compare(&self, left: (&Column, usize), right: (&Column, usize)) -> Result<Ordering> {
-        match self {
-            Self::Native(kind) => kind.compare(left, right, false, false),
-            Self::Decimal => Ok(Self::decimal(left)?.total_cmp(&Self::decimal(right)?)),
-            Self::Number => Ok(Self::number(left)?.ordered_compare(Self::number(right)?)),
-        }
-    }
-}
-
-impl<W: AggregateWork> AggregateCursor<W> {
-    fn accepts_typed_aggregates(&self, batch: &ColumnBatch) -> Result<bool> {
-        use AggregateFunction as A;
-        let types = self.runtime.aggregates()?;
-        let float = LogicalType::Scalar(ScalarType::F64);
-        for (aggregate,types) in self.aggregates.iter().zip(types) {
-            if aggregate.filter.is_some() || aggregate.distinct { return Ok(false); }
-            let argument = aggregate.argument.as_ref().map(|argument|argument_position(argument,&self.schema)).transpose()?;
-            let fits = match (&aggregate.function,argument) {
-                (A::CountStar,_) => true,
-                (A::Count,Some(position)) => accepts_typed_column(&batch.columns[position], count_layout),
-                (A::Sum | A::Average,Some(position)) =>
-                    without_nullability(types.input()) == &float && without_nullability(types.output_type()) == &float
-                        && accepts_typed_column(&batch.columns[position], |ty| *ty == DataType::Float64),
-                _ => false,
-            };
-            if !fits { return Ok(false); }
-        }
-        Ok(true)
-    }
-
-    fn reduce_typed(&self, batch: &ColumnBatch, mapping: GroupMapping<'_>, group_count: usize, columns: &mut [AggregateColumn]) -> Result<()> {
-        use AggregateFunction as A;
-        let types = self.runtime.aggregates()?;
-        let float = LogicalType::Scalar(ScalarType::F64);
-        for ((column,aggregate),types) in columns.iter_mut().zip(&self.aggregates).zip(types) {
-            validate_aggregate_input(aggregate,types)?;
-            let argument = aggregate.argument.as_ref().map(|argument|argument_position(argument,&self.schema)).transpose()?;
-            match (&aggregate.function, argument, &mut column.accumulation) {
-                (A::CountStar, _, Accumulation::Counts(counts)) => {
-                    counts.ensure(group_count)?;
-                    for (row, group) in mapping.iter().enumerate() {
-                        self.execution.check_cancelled_at(row)?;
-                        counts.values[group] = counts.values[group].wrapping_add(1);
-                    }
-                }
-                (A::Count, Some(position), Accumulation::Counts(counts)) => {
-                    counts.ensure(group_count)?;
-                    let column = &batch.columns[position];
-                    let mut cells = present_column_cells(column);
-                    let direct = match column {
-                        Column::Arrow { array, .. } if array.len() >= batch.len && count_layout(array.data_type()) => Some(array.as_ref()),
-                        _ => None,
-                    };
-                    for (row, group) in mapping.iter().enumerate() {
-                        self.execution.check_cancelled_at(row)?;
-                        let present = match direct {
-                            Some(array) => !array.is_null(row),
-                            None => cells.next().expect("The reader reports missing cells")?.is_some(),
-                        };
-                        if present { counts.values[group] = counts.values[group].wrapping_add(1); }
-                    }
-                }
-                (A::Sum | A::Average, Some(position), Accumulation::Scalar(states)) => {
-                    states.ensure(group_count)?;
-                    let column = &batch.columns[position];
-                    let mut cells = present_column_cells(column);
-                    let direct = match column {
-                        Column::Arrow { array, .. } if array.len() >= batch.len =>
-                            array.as_any().downcast_ref::<arrow_array::Float64Array>(),
-                        _ => None,
-                    };
-                    let average = aggregate.function == A::Average;
-                    for (row, group) in mapping.iter().enumerate() {
-                        self.execution.check_cancelled_at(row)?;
-                        let value = match direct {
-                            Some(array) => (!array.is_null(row)).then(|| array.value(row)),
-                            None => cells.next().expect("The reader reports missing cells")?
-                                .map(|(array, offset)| array.as_primitive::<Float64Type>().value(offset)),
-                        };
-                        let Some(value) = value else { continue; };
-                        let state = &mut states.values[group];
-                        state.add_numeric(NumericCell::Float64(value), &float)?;
-                        if average { state.count = state.count.wrapping_add(1); }
-                    }
-                }
-                _ => return Err(invalid("aggregate-input","A typed aggregate has no typed accumulator")),
-            }
-        }
-        Ok(())
     }
 }
 
@@ -586,10 +379,9 @@ impl AggregateColumn {
             Accumulation::Counts(counts) => {
                 counts.ensure(group_count)?;
                 let all = aggregate.function == AggregateFunction::CountStar;
-                let typed = input.arrow_column(argument).filter(|column| accepts_masked_count(column));
                 for (row, group) in mapping.iter().enumerate() {
                     execution.check_cancelled_at(row)?;
-                    if mask.contains(row) && (all || count_is_present(input, typed, row, argument)?) {
+                    if mask.contains(row) && (all || count_is_present(input, row, argument)?) {
                         counts.values[group] = counts.values[group].wrapping_add(1);
                     }
                 }
@@ -601,10 +393,9 @@ impl AggregateColumn {
                 let Rows { batch, projected, .. } = input;
                 let argument = argument.ok_or_else(|| invalid("aggregate-state", "Collected aggregate argument is absent"))?;
                 if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
-                    let typed = input.arrow_column(Some(argument)).filter(|column| accepts_masked_count(column));
                     for (row, selected) in mask.flags(input.len(), &scope)?.iter_mut().enumerate() {
                         execution.check_cancelled_at(row)?;
-                        if *selected { *selected = count_is_present(input, typed, row, Some(argument))?; }
+                        if *selected { *selected = count_is_present(input, row, Some(argument))?; }
                     }
                 }
                 vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, projected, execution)?;
@@ -722,70 +513,26 @@ impl CollectionVectors {
     }
 
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
-        output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
-        use rtdb_query_columnar::ScalarKey;
+        _output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
         let context = execution;
         let memory = context.memory();
         let bytes = groups.checked_mul(2 * std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid("aggregate-size", "Percentile results exceed addressable memory"))?;
         let mut reservation = memory.reserve(bytes)?;
-        let typed = PercentileKey::bind(&input_type, &self.batches,
-            Arc::get_mut(&mut reservation).expect("The percentile aggregate owns its result reservation"))?;
-        let mut compatible = typed.is_none().then(|| PercentileKey::compatible(&input_type, &self.batches)).flatten();
-        if matches!(compatible, Some(PercentileKey::Number)) {
-            let lease = Arc::get_mut(&mut reservation).expect("The percentile aggregate owns its result reservation");
-            let bytes = lease.bytes().checked_add(4096)
-                .ok_or_else(|| invalid("aggregate-size", "Percentile decimal conversion exceeds addressable memory"))?;
-            match lease.grow_to(bytes) {
-                Ok(()) => {},
-                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => compatible = None,
-                Err(error) => return Err(error),
-            }
-        }
-        let comparison_key = typed.as_ref().map(|(key, _)| key).or(compatible.as_ref());
-        let copy_typed = kind == PercentileKind::Discrete && typed.is_some()
-            && without_nullability(&input_type) == without_nullability(&output.data_type);
-        let direct_gather = kind == PercentileKind::Discrete && direct_rank_type(&output.data_type);
-        let borrow_winners = kind == PercentileKind::Discrete && !copy_typed && !direct_gather
-            && admits_discrete_winners(&output.data_type, &self.batches);
-        let unsigned_winners = if kind == PercentileKind::Discrete && !copy_typed && !direct_gather && !borrow_winners {
-            unsigned_discrete_winner_type(&output.data_type, &self.batches)
-        } else { None };
-        let gather = copy_typed || borrow_winners || direct_gather || unsigned_winners.is_some();
-        let mut values = Vec::with_capacity(if kind == PercentileKind::Discrete && !gather { groups } else { 0 });
-        let mut picks = Vec::with_capacity(if gather { groups } else { 0 });
-        let mut interpolated = Vec::with_capacity(if kind == PercentileKind::Continuous { groups } else { 0 });
+        let mut values = Vec::with_capacity(groups);
         let batches = Arc::new(self.batches);
         let mut positions = self.groups.into_iter();
         let read = |(batch, row): (usize, usize)| Rows { batch: &batches[batch], projected: self.projected, memory }.value(row, Some(0));
-        let source = |(batch, row): (usize, usize)| (&batches[batch].columns[0], row);
         let read_number = |position: (usize, usize)| -> Result<f64> {
-            if let Some((PercentileKey::Decimal, _)) = &typed {
-                return PercentileKey::decimal(source(position));
-            }
-            if matches!(&compatible, Some(PercentileKey::Number | PercentileKey::Native(NativeKeyKind::Number))) {
-                return Ok(PercentileKey::number(source(position))?.as_f64());
-            }
-            let (column, row) = source(position);
-            match column.arrow_cell(row).and_then(ScalarKey::read) {
-                Some(ScalarKey::Signed(value)) => return Ok(value as f64),
-                Some(ScalarKey::Float(value)) => return Ok(value),
-                _ => {}
-            }
             let cell = read(position)?;
             number(cell.as_ref()).ok_or_else(|| invalid("percentile-input", "Continuous percentile requires numeric values"))
         };
+        let zone = rtdb_value::zone::ZoneId::parse(context.timezone())?;
         for group in 0..groups {
             context.check_cancelled_at(group)?;
             let rows = positions.next().unwrap_or_default();
             if rows.is_empty() {
-                if gather {
-                    picks.push(None);
-                } else if kind == PercentileKind::Continuous {
-                    interpolated.push(None);
-                } else {
-                    values.push(Value::Null);
-                }
+                values.push(Value::Null);
                 continue;
             }
             let (low, high, weight) = percentile_ranks(kind, fraction, rows.len() as i32)?;
@@ -799,15 +546,8 @@ impl CollectionVectors {
                 };
                 Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type, self.projected, execution).await?
             } else {
-                let key = |(batch, row): (usize, usize)| batches[batch].columns[0].arrow_cell(row).and_then(ScalarKey::read);
                 let indices = crate::sort::sort_ordinals(rows.len(), context, |left, right| {
                     let (left, right) = if descending { (rows[right], rows[left]) } else { (rows[left], rows[right]) };
-                    if let Some(key) = comparison_key {
-                        return key.compare(source(left), source(right));
-                    }
-                    if let (Some(left), Some(right)) = (key(left), key(right))
-                        && let Some(order) = left.ordered_compare(right) { return Ok(order); }
-                    let zone = rtdb_value::zone::ZoneId::parse(context.timezone())?;
                     rtdb_value::order::compare_values(
                         read(left)?.as_ref(),
                         read(right)?.as_ref(),
@@ -817,21 +557,6 @@ impl CollectionVectors {
                 })?;
                 (rows[indices.values[low as usize]], rows[indices.values[high as usize]])
             };
-            if gather {
-                if copy_typed || borrow_winners {
-                    context.check_cancelled()?;
-                    if borrow_winners || matches!(&typed, Some((PercentileKey::Decimal, _))) {
-                        ranked_arrow_cell(source(lower)).validate_decimal_precision()?;
-                    }
-                }
-                if unsigned_winners.is_some() {
-                    context.check_cancelled()?;
-                    let lease = Arc::get_mut(&mut reservation).expect("The percentile aggregate owns its result reservation");
-                    lease.grow_to(lease.bytes().checked_add(size_of::<Value>()).ok_or_else(|| invalid("aggregate-size", "Percentile output overflow"))?)?;
-                }
-                picks.push(Some(lower));
-                continue;
-            }
             if kind == PercentileKind::Continuous {
                 let lower = read_number(lower)?;
                 let value = if low == high {
@@ -840,7 +565,7 @@ impl CollectionVectors {
                     let upper = read_number(upper)?;
                     lower + weight * (upper - lower)
                 };
-                interpolated.push(Some(value));
+                values.push(Value::F64(value));
                 continue;
             }
             let scope = execution.scope()?;
@@ -852,19 +577,7 @@ impl CollectionVectors {
             lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?).ok_or_else(|| invalid("aggregate-size", "Percentile output overflow"))?)?;
             values.push(value);
         }
-        if copy_typed {
-            let (_, field) = typed.expect("A typed percentile result has a field");
-            return copy_ranked_cells(&batches, &picks, field, memory);
-        }
-        if let Some(signed) = unsigned_winners {
-            return copy_unsigned_winners(&batches, &picks, signed, memory, &|row| context.check_cancelled_at(row));
-        }
-        if gather {
-            return rtdb_query_columnar::gather_nullable_column(|batch| &batches[batch], &picks, 0, memory);
-        }
-        if kind == PercentileKind::Continuous {
-            return double_results(interpolated, reservation);
-        }
+        drop(reservation);
         rtdb_query_columnar::pack_evaluated_column(&values, memory)
     }
 

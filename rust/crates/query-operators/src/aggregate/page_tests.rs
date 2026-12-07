@@ -1,8 +1,7 @@
 use super::*;
 use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
 use crate::{ScalarAccumulator, ScalarState, SumFactory};
-use crate::arrow_reduction::admits_dense_temporal;
-use crate::grouped::{AggregateScalars, square_column};
+use crate::grouped::square_column;
 use rtdb_plan::PageBuilder;
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_budget::memory::MemoryBudget;
@@ -1349,7 +1348,7 @@ fn numeric_winner_keeps_nan_bits_and_signed_zero_across_input_routes() {
     ] {
         let mut state = ScalarAccumulator::default();
         state.numeric_extremum(NumericCell::Float64(typed), &output, minimum).unwrap();
-        state.scalar_extremum::<AggregateScalars>(&Value::F64(generic), &output, minimum, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
+        state.scalar_extremum(&Value::F64(generic), &output, minimum, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
         let ScalarState::F64(winner) = state.accumulator else { panic!("Expected an inline numeric winner"); };
         assert_eq!(winner.to_bits(), expected.to_bits());
     }
@@ -1415,7 +1414,7 @@ fn date64_extremum_keeps_the_first_tick_on_a_calendar_day() {
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(2).unwrap();
     states.values[0].date_extremum(-1, true, true);
-    states.values[0].scalar_extremum::<AggregateScalars>(&Value::DateMilli(-3), &output.data_type, true, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
+    states.values[0].scalar_extremum(&Value::DateMilli(-3), &output.data_type, true, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
     let (column, _charge) = fixed_scalar_results(&states.values, &AggregateFunction::Min, &output, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).unwrap().unwrap();
     assert_eq!(column.value(0).unwrap(), Value::DateMilli(-1));
     assert_eq!(column.value(1).unwrap(), Value::Null);
@@ -1652,7 +1651,7 @@ fn decimal_sum_to_f32_rounds_once_at_the_logical_scale() {
         (rtdb_value::decimal_text::DecimalValue::new(negative.to_be_bytes().to_vec(), 60, 40, 256).unwrap(), -upper),
         (decimal128_value(-123, 20, 400).unwrap(), -0.0),
     ] {
-        let scalar = vector_float::<AggregateScalars>(&Value::Decimal(decimal.clone())).unwrap();
+        let scalar = vector_float(&Value::Decimal(decimal.clone())).unwrap();
         assert_eq!(scalar.to_bits(), expected.to_bits());
         let values = [Value::Decimal(decimal), Value::Null, Value::Null];
         let input = values[0].logical_type().maybe();
@@ -1814,9 +1813,6 @@ async fn temporal_extrema_read_dense_union_ticks_like_the_scalar_path() {
     ];
     for (legs, union, values, min, max) in cases {
         let ty = LogicalType::from_legs(legs.iter().cloned());
-        let output = LogicalType::least_upper_bound(std::slice::from_ref(&ty)).unwrap();
-        let Column::Arrow { field, .. } = union() else { unreachable!() };
-        assert!(admits_dense_temporal(&field, None, &output), "Canonical temporal unions are read as ticks");
         for (function, expected) in [(AggregateFunction::Min, min), (AggregateFunction::Max, max)] {
             let ticks = page_extremum(&execution, function.clone(), &ty, union(), 4).await.unwrap();
             let evaluated = page_extremum(&execution, function, &ty, values(), 4).await.unwrap();
@@ -2205,10 +2201,10 @@ fn decimal_and_duration_group_sums_fit_in_the_reserved_state() {
     durations.ensure(1024).unwrap();
     let _pressure = memory.reserve(memory.available_bytes()).unwrap();
     for (decimal, duration) in decimals.values.iter_mut().zip(&mut durations.values) {
-        decimal_sum.add::<AggregateScalars>(decimal, &Value::Null, 0, memory).unwrap();
+        decimal_sum.add(decimal, &Value::Null, 0, memory).unwrap();
         for index in [1, 2] {
-            decimal_sum.add::<AggregateScalars>(decimal, &nine, index, memory).unwrap();
-            duration_sum.add::<AggregateScalars>(duration, &millis, index, memory).unwrap();
+            decimal_sum.add(decimal, &nine, index, memory).unwrap();
+            duration_sum.add(duration, &millis, index, memory).unwrap();
         }
         assert!(matches!(decimal.accumulator, ScalarState::Decimal128(bytes) if i128::from_ne_bytes(bytes) == 18));
         assert!(matches!(duration.accumulator, ScalarState::Duration(-2, TimeUnit::Millisecond)));
@@ -2225,13 +2221,13 @@ fn decimal_sum_switches_to_scale_alignment_and_reports_physical_overflow() {
     let sum = SumFactory::new(&input, &decimal).unwrap();
     let number = |coefficient, scale| Value::Decimal(decimal128_value(coefficient, 4, scale).unwrap());
     let mut mixed = ScalarAccumulator::default();
-    sum.add::<AggregateScalars>(&mut mixed, &number(5, 2), 0, memory).unwrap();
-    sum.add::<AggregateScalars>(&mut mixed, &number(2, 1), 1, memory).unwrap();
+    sum.add(&mut mixed, &number(5, 2), 0, memory).unwrap();
+    sum.add(&mut mixed, &number(2, 1), 1, memory).unwrap();
     assert_eq!(mixed.accumulator.retained(), Some(&number(25, 2)));
 
     let mut wide = ScalarAccumulator::default();
-    sum.add::<AggregateScalars>(&mut wide, &number(i128::MAX, 2), 0, memory).unwrap();
-    assert_eq!(sum.add::<AggregateScalars>(&mut wide, &number(1, 2), 1, memory).unwrap_err().code, "xtdb.expression/overflow-error");
+    sum.add(&mut wide, &number(i128::MAX, 2), 0, memory).unwrap();
+    assert_eq!(sum.add(&mut wide, &number(1, 2), 1, memory).unwrap_err().code, "xtdb.expression/overflow-error");
 }
 
 #[tokio::test]

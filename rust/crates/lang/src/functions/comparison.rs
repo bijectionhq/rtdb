@@ -73,7 +73,7 @@ fn eval_cmp(args: &[Value], ctx: &EvalContext<'_>, pred: fn(Ordering) -> bool) -
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
     }
-    let ord = compare_values(a, b, ctx.timezone)?;
+    let ord = compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)?;
     Ok(Value::Bool(pred(ord)))
 }
 
@@ -100,7 +100,7 @@ fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
     }
-    let ord = compare_values(a, b, ctx.timezone)?;
+    let ord = compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)?;
     Ok(Value::I32(match ord {
         Ordering::Less => -1,
         Ordering::Equal => 0,
@@ -116,7 +116,7 @@ fn eval_compare_nulls(args: &[Value], ctx: &EvalContext<'_>, nulls_first: bool) 
         (true, true) => Ordering::Equal,
         (true, false) => if nulls_first { Ordering::Less } else { Ordering::Greater },
         (false, true) => if nulls_first { Ordering::Greater } else { Ordering::Less },
-        (false, false) => compare_values(a, b, ctx.timezone)?,
+        (false, false) => compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)?,
     };
     Ok(Value::I32(match ord {
         Ordering::Less => -1,

@@ -42,7 +42,6 @@ impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
 
 pub mod keys;
 mod scalar_key;
-pub mod ordered_keys;
 pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};
 
 pub mod result;

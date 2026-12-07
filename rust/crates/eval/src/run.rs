@@ -830,7 +830,7 @@ fn sql_cmp(
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
     }
-    let ord = compare_values(a, b, ctx.timezone)?;
+    let ord = compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)?;
     Ok(Value::Bool(pred(ord)))
 }
 

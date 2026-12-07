@@ -4,13 +4,10 @@ use rtdb_plan::{Schema, SortExpr};
 use rtdb_value::{
     error::Result,
     logical::{LogicalType, ScalarType},
-    order::{Direction, compare_values},
     value::Value,
-    zone::ZoneId,
 };
 
 mod batches;
-mod select_prefix;
 mod work;
 
 pub use batches::BatchSort;
@@ -21,12 +18,6 @@ const BLOCK_ROWS: usize = 102_400;
 const MERGE_FAN_IN: usize = 4;
 
 struct SortPlan { schema: Schema, order: Vec<SortExpr>, limit: u64, work: Arc<dyn SortWork> }
-impl SortPlan {
-    fn compare_cell(&self, left: &Value, right: &Value, order: &SortExpr) -> Result<Ordering> {
-        let zone = ZoneId::parse(self.work.timezone())?;
-        compare_values(left, right, Direction::new(order.descending, order.nulls_first), zone)
-    }
-}
 
 pub(crate) fn sort_scratch_bytes(len: usize) -> Result<usize> {
     len.checked_mul(std::mem::size_of::<usize>()).ok_or_else(sort_size_error)
