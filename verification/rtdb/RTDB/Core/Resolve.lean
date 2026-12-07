@@ -221,6 +221,48 @@ theorem bounded_add_exact (spec : BoundedAdd) (current result : Int64) :
   · simp [allowed]
     exact fun lower upper _ => allowed ⟨lower, upper⟩
 
+def saturatingDelta (current requested minimum maximum : Int) : Int :=
+  if 0 < requested then min requested (max 0 (maximum - current))
+  else max requested (min 0 (minimum - current))
+
+/-- A signed 64-bit value. -/
+def fitsInt64 (x : Int) : Prop := -9223372036854775808 ≤ x ∧ x < 9223372036854775808
+
+/-- `effective_delta` widens to `i128`, so its delta and the counter it produces fit signed 64 bits for every
+signed 64-bit input: a positive request moves toward `maximum` and never past it or past the request, and a
+nonpositive one moves toward `minimum` likewise. -/
+theorem saturating_delta_fits_int64 {current requested minimum maximum : Int}
+    (inCurrent : fitsInt64 current) (inRequested : fitsInt64 requested)
+    (inMinimum : fitsInt64 minimum) (inMaximum : fitsInt64 maximum) :
+    fitsInt64 (saturatingDelta current requested minimum maximum) ∧
+      fitsInt64 (current + saturatingDelta current requested minimum maximum) := by
+  obtain ⟨c1, c2⟩ := inCurrent
+  obtain ⟨r1, r2⟩ := inRequested
+  obtain ⟨n1, n2⟩ := inMinimum
+  obtain ⟨x1, x2⟩ := inMaximum
+  unfold saturatingDelta fitsInt64
+  simp only [Int.min_def, Int.max_def]
+  repeat' split
+  all_goals omega
+
+/-- A positive request never moves the counter past `maximum` unless it already was, nor past the request. -/
+theorem saturating_delta_stops_at_the_bound {current requested minimum maximum : Int} (positive : 0 < requested) :
+    0 ≤ saturatingDelta current requested minimum maximum ∧
+      saturatingDelta current requested minimum maximum ≤ requested ∧
+      current + saturatingDelta current requested minimum maximum ≤ max current maximum := by
+  unfold saturatingDelta
+  rw [if_pos positive]
+  simp only [Int.min_def, Int.max_def]
+  repeat' split
+  all_goals omega
+
+/-- The mutant that subtracts in signed 64 bits: with `current = minimum` and `maximum` the largest value,
+the true headroom exceeds the 64-bit range. -/
+theorem the_64_bit_headroom_overflows :
+    ¬ fitsInt64 (9223372036854775807 - (-9223372036854775808 : Int)) := by
+  unfold fitsInt64
+  omega
+
 structure CounterCell where
   table : TableRef
   iid : Iid

@@ -776,6 +776,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_saturating_adds_read_the_right_state_and_record_every_result(self):
+        shell = "saturating-adds"
+        select = "eligibility reads the predecessor while headroom and crossing read the evolving state"
+        record = "every selected saturating add records its result, including a zero delta, before its write"
+        for law, original, replacement in (
+            ("the effective delta is saturatingDelta computed in 128 bits",
+             "requested.min((i128::from(max) - current).max(0))",
+             "requested.min(i128::from(max.wrapping_sub(current as i64)).max(0))"),
+            (select, "Some(floor) => counter_value(view.value(&spec.key)?, mutation)? >= floor,",
+             "Some(floor) => counter_value(current(&spec.key)?, mutation)? >= floor,"),
+            (select, "before < crossing.at && after >= crossing.at", "(before < crossing.at) != (after < crossing.at)"),
+            (record, "                saturating_adds.push(SaturatingAddResult {",
+             "                if delta != 0 { saturating_adds.push(SaturatingAddResult {"),
+            ("a decoded frame keeps ordered results and only forward crossings",
+             "\n                    || saturating_adds.iter().any(|add| add.crossed && add.effective_delta <= 0)", ""),
+            ("replay returns the committed frame's recorded results",
+             "saturating_adds: saturating_adds.clone(), row_deadlines: row_deadlines.clone(),",
+             "saturating_adds: Vec::new(), row_deadlines: row_deadlines.clone(),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "the writer refuses an erase without a matching ledger entry or notice"
         for original, replacement in (

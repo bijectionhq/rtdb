@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "the effective delta is saturatingDelta computed in 128 bits": "fn\\s+effective_delta\\(current:\\s*i64,\\s*requested:\\s*i64,\\s*min:\\s*i64,\\s*max:\\s*i64\\)\\s*\\->\\s*i64\\s*\\{\\s*let\\s+current\\s*=\\s*i128::from\\(current\\);\\s*let\\s+requested\\s*=\\s*i128::from\\(requested\\);\\s*let\\s+delta\\s*=\\s*if\\s+requested\\s*>\\s*0\\s*\\{\\s*requested\\.min\\(\\(i128::from\\(max\\)\\s*\\-\\s*current\\)\\.max\\(0\\)\\)\\s*\\}\\s*else\\s*\\{\\s*requested\\.max\\(\\(i128::from\\(min\\)\\s*\\-\\s*current\\)\\.min\\(0\\)\\)\\s*\\};\\s*delta\\s+as\\s+i64\\s*\\}",
+        "eligibility reads the predecessor while headroom and crossing read the evolving state": "let\\s+before\\s*=\\s*counter_value\\(current\\(\\&spec\\.key\\)\\?,\\s*mutation\\)\\?;\\s*let\\s+eligible\\s*=\\s*match\\s+spec\\.if_predecessor_at_least\\s*\\{\\s*Some\\(floor\\)\\s*=>\\s*counter_value\\(view\\.value\\(\\&spec\\.key\\)\\?,\\s*mutation\\)\\?\\s*>=\\s*floor,\\s*None\\s*=>\\s*true,\\s*\\};\\s*let\\s+delta\\s*=\\s*if\\s+eligible\\s*\\{\\s*effective_delta\\(before,\\s*spec\\.requested_delta,\\s*spec\\.min,\\s*spec\\.max\\)\\s*\\}\\s*else\\s*\\{\\s*0\\s*\\};\\s*let\\s+after\\s*=\\s*before\\s*\\+\\s*delta;\\s*let\\s+crossing\\s*=\\s*spec\\.crossing\\.as_ref\\(\\)\\.filter\\(\\|crossing\\|\\s*before\\s*<\\s*crossing\\.at\\s*\\&\\&\\s*after\\s*>=\\s*crossing\\.at\\);",
+        "every selected saturating add records its result, including a zero delta, before its write": "byte_write\\(\\&crossing\\.put,\\s*\\&crossing\\.value,\\s*current\\(\\&crossing\\.put\\)\\?,\\s*mutation\\)\\s*\\}\\)\\.transpose\\(\\)\\?;\\s*saturating_adds\\.push\\(SaturatingAddResult\\s*\\{\\s*mutation_ordinal:\\s*u32::try_from\\(mutation\\)\\.map_err\\(\\|_\\|\\s*Refusal::EvidenceUnavailable\\)\\?,\\s*effective_delta:\\s*delta,\\s*crossed:\\s*crossing\\.is_some\\(\\),\\s*\\}\\);\\s*let\\s+write\\s*=\\s*\\(delta\\s*!=\\s*0\\)\\.then\\(\\|\\|\\s*Write\\s*\\{\\s*key:\\s*spec\\.key\\.clone\\(\\),\\s*value:\\s*Some\\(Value::Counter\\(after\\)\\)\\s*\\}\\);",
+        "inverted bounds are refused": "if\\s+spec\\.min\\s*>\\s*spec\\.max\\s*\\{\\s*return\\s+Err\\(Refusal::CounterBound\\s*\\{\\s*mutation\\s*\\}\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter/frame.rs"
+      ],
+      "require": {
+        "a decoded frame keeps ordered results and only forward crossings": "\\|\\|\\s*saturating_adds\\.windows\\(2\\)\\.any\\(\\|adds\\|\\s*adds\\[0\\]\\.mutation_ordinal\\s*>=\\s*adds\\[1\\]\\.mutation_ordinal\\)\\s*\\|\\|\\s*saturating_adds\\.iter\\(\\)\\.any\\(\\|add\\|\\s*add\\.crossed\\s*\\&\\&\\s*add\\.effective_delta\\s*<=\\s*0\\)",
+        "replay returns the committed frame's recorded results": "BatchOutcome::Writes\\s*\\{\\s*branch,\\s*saturating_adds,\\s*row_deadlines,\\s*\\.\\.\\s*\\}\\s*=>\\s*Evidence::Applied\\s*\\{\\s*branch:\\s*\\*branch,\\s*batch_digest:\\s*frame_digest,\\s*saturating_adds:\\s*saturating_adds\\.clone\\(\\),\\s*row_deadlines:\\s*row_deadlines\\.clone\\(\\),"
+      }
+    }
+  ]
+}

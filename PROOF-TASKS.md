@@ -1148,6 +1148,11 @@ No prover runs until the final pass: a written task names its checker command in
 ## Saturating adapter counters
 
 - status: claimed RT-A 2026-12-07T17:23:38+0100
+- status (saturatingDelta binding, 64-bit fit and materialize shell): written PENDING
+- status (runProgram threading and replay outcomes): todo (see question)
+- question: (RT-A) Threading the original state and the saturating results through `runProgram` changes its result type from `List (Op V)`, and `runProgram` is stated over in 31 places across `Core/Resolve.lean`, `Core/Controls.lean` and `System/Default/Validation.lean`.
+  Should `runProgram` itself return the writes with their ordered results (restating every existing theorem over the writes projection), or should a `runProgramWithResults` refine it and leave `runProgram` as its writes projection?
+  The delta, the 64-bit fit, the predecessor eligibility read, the forward-only crossing, zero-delta results and the replayed frame evidence are bound in `shells/saturating-adds.json` with their controls.
 - files: `rust/crates/tx/src/adapter.rs` (`effective_delta`, `materialize`), `rust/crates/tx/src/adapter/frame.rs` (`SubmitFrame`), and `verification/rtdb/RTDB/Core/Resolve.lean`.
 - binding: in `Resolve.lean`, replace `structure CounterCell where` with the following definition followed by the original `structure CounterCell where`.
 
