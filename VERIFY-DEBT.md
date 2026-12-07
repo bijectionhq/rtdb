@@ -55,6 +55,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(columnar): document layout normalization lives with Arrow` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx nested_ingest` and `cargo test --locked -p rtdb-tx canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors`.
 - `refactor(store): add generic rtdb-store::register primitive with RegisterFamily and bounded CAS` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-store register`.
+- `fix(writer,log): key Restored puncture exemption on decoded Record::Restored kind` (puncture-kind). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer restore_digest_mismatch_is_a_writer_fault_and_restored_frames_are_never_punctured`, `cargo test --locked -p rtdb-writer non_restored_control_frame_carrying_restore_digest_is_quarantined_and_still_punctured`, and `cargo test --locked -p rtdb-reclaim placed_clip_excludes_restored_control_records_from_puncture`.
 
 - `tidy(log): the append monitor lives in seat` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log seat::tests` and `cargo test --locked -p rtdb-writer seated`.
 

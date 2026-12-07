@@ -1246,6 +1246,49 @@ class ShellTests(unittest.TestCase):
              "        if let Some(filter) = &birth.filter { bytes.extend(filter.split_bytes()?); }",),
         )
 
+    def test_restored_puncture_exemption_requires_decoded_record_kind(self):
+        decoded_check = (
+            "if opening.header.restore_digest.is_some() {\n"
+            "            let commit = opening.commitment()?;\n"
+            "            match self.open_payload(at, opening, &commit, sealed).await {\n"
+            "                Ok(None) => return Ok(()),\n"
+            "                Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),\n"
+            "                Ok(Some(_)) => {}\n"
+            "                Err(error) if error.category == AnomalyCategory::Unavailable => return Err(error),\n"
+            "                Err(_) => {}\n"
+            "            }\n"
+            "        }"
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "puncture uses the same record position",
+            decoded_check,
+            (
+                "if opening.header.restore_digest.is_some() {\n            return Ok(());\n        }",
+                decoded_check.replace(
+                    "Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),",
+                    "Ok(Some(_)) => return Ok(()),",
+                ),
+            ),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
+            "protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
+            (
+                "if frame.opening.header.restore_digest.is_some() { return Ok(()); }\n"
+                "        protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
+            ),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
+            "Err(error @ SegmentLogError::Equivocated { .. }) => Some(error),",
+            ("Err(error @ SegmentLogError::Equivocated { .. }) => return Err(segment_log_error(error)),",),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "segment puncture takes each original record with its batch",
+            "if !clip.excludes_from_puncture(at.0) {",
+            ("if !clip.excludes_from_puncture(at.0) && stored.opening.header.restore_digest.is_none() {",),
+        )
+
     def test_fork_filter_opening_requires_the_original_signed_birth_and_current_authority(self):
         for law, original, replacement in (
             ("the birth digest and leaf share the record salt", "fork_filter_digest(&fork_filter_salt(self.salt()), filter)",

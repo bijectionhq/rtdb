@@ -595,15 +595,22 @@ impl SegmentLog {
     }
 
     pub async fn puncture_frame(&self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch) -> Result<()> {
-        if self.open_frame(at, record, segment, batch).await.map_err(segment_log_error)?.is_none() {
-            return Ok(());
-        }
-        let frame = commitment::StoredFrame::decode(&record.bytes)?;
-        if frame.opening.header.restore_digest.is_some() {
-            return Ok(());
-        }
+        let fault = match self.open_frame(at, record, segment, batch).await {
+            Ok(None) => return Ok(()),
+            Ok(Some(_)) => None,
+            Err(error @ SegmentLogError::Equivocated { .. }) => Some(error),
+            Err(error) => return Err(segment_log_error(error)),
+        };
+        let frame = match commitment::StoredFrame::decode(&record.bytes) {
+            Ok(frame) if fault.is_none() || commitment::verify_opening(segment, at, record, batch).is_ok() => frame,
+            _ => return Err(segment_log_error(fault.unwrap_or(SegmentLogError::Corrupted))),
+        };
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
-        protection.puncture(at, &frame.opening, frame.ciphertext).await
+        protection.puncture(at, &frame.opening, frame.ciphertext).await?;
+        match fault {
+            Some(error) => Err(segment_log_error(error)),
+            None => Ok(()),
+        }
     }
 
     /// The one append path: `append(records)`, each at its position, the first after the acknowledged head.
