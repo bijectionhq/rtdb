@@ -1,7 +1,9 @@
 use std::{
+    collections::HashMap,
     fmt,
     future::Future,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use rtdb_value::error::{Anomaly, Result};
@@ -11,9 +13,20 @@ use crate::{Effects, Entropy, Monotonic, Pause, Tick, WallClock, WallTime};
 /// Default wall epoch for deterministic runs (2023-11-14T22:13:20Z).
 pub const DEFAULT_EPOCH: WallTime = WallTime::from_micros(1_700_000_000_000_000);
 
-/// Deterministic seed driving virtual entropy and fault selection.
+/// Deterministic seed driving virtual entropy, component derivation, and fault selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Seed(pub u64);
+
+impl Seed {
+    /// Derives an independent child seed for a numbered subsystem or actor.
+    pub fn component(self, component: u64) -> Self {
+        let seed = self.0.wrapping_add(component.wrapping_mul(0xA24B_AED4_963E_E407));
+        let mixed = (seed ^ 0x5DEE_CE66_D1CE_4E5B).wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Self(mixed ^ (mixed >> 31))
+    }
+}
 
 /// Identifies a process in a deterministic run for per-process fault consultation.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -41,15 +54,15 @@ impl fmt::Display for ProcessIdentity {
     }
 }
 
-/// Identifies one port fault site consulted by a deterministic decorator.
+/// Opaque port-minted site for request/reply port calls (store, registers, keys, keepers, sources).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct FaultSite {
-    pub domain: &'static str,
-    pub operation: &'static str,
-    pub detail: String,
+pub struct CallSite {
+    domain: &'static str,
+    operation: &'static str,
+    detail: String,
 }
 
-impl FaultSite {
+impl CallSite {
     pub fn new(domain: &'static str, operation: &'static str, detail: impl Into<String>) -> Self {
         Self {
             domain,
@@ -57,28 +70,127 @@ impl FaultSite {
             detail: detail.into(),
         }
     }
+
+    pub fn domain(&self) -> &'static str {
+        self.domain
+    }
+
+    pub fn operation(&self) -> &'static str {
+        self.operation
+    }
+
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
 }
 
-/// Decision returned by [`Consultation::consult`].
+/// Opaque port-minted site for network stream operations (`rtdb-net` only).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct StreamSite {
+    domain: &'static str,
+    operation: &'static str,
+    detail: String,
+}
+
+impl StreamSite {
+    pub fn new(domain: &'static str, operation: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            domain,
+            operation,
+            detail: detail.into(),
+        }
+    }
+
+    pub fn domain(&self) -> &'static str {
+        self.domain
+    }
+
+    pub fn operation(&self) -> &'static str {
+        self.operation
+    }
+
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+
+/// Which occurrence(s) of a matching `(process, domain, operation)` a fault rule fires on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Occurrence {
+    #[default]
+    Every,
+    /// Fires on the 0-based occurrence index `n` for that `(process, domain, operation)`.
+    At(usize),
+}
+
+impl Occurrence {
+    fn matches(self, seen: usize) -> bool {
+        match self {
+            Self::Every => true,
+            Self::At(target) => seen == target,
+        }
+    }
+}
+
+/// Fault injectable at a [`CallSite`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FaultDecision {
+pub enum CallFault {
+    Refuse(Anomaly),
+    Delay(Duration),
+    LoseAck,
+}
+
+/// Fault injectable at a [`StreamSite`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamFault {
+    Delay(Duration),
+    Sever,
+}
+
+/// Decision returned by [`Consultation::consult_call`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallDecision {
     Proceed,
-    Fail(Anomaly),
+    Delay(Duration),
+    Refuse(Anomaly),
+    LoseAck,
 }
 
-/// One scheduled fault injection rule in a [`FaultPlan`].
+/// Decision returned by [`Consultation::consult_stream`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FaultRule {
+pub enum StreamDecision {
+    Proceed,
+    Delay(Duration),
+    Sever,
+}
+
+/// Scheduled fault injection rule for request/reply [`CallSite`]s.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallRule {
     pub process: Option<ProcessIdentity>,
     pub domain: String,
     pub operation: Option<String>,
-    pub anomaly: Anomaly,
+    pub occurrence: Occurrence,
+    pub fault: CallFault,
+}
+
+/// Scheduled fault injection rule for [`StreamSite`]s.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamRule {
+    pub process: Option<ProcessIdentity>,
+    pub domain: String,
+    pub operation: Option<String>,
+    pub occurrence: Occurrence,
+    pub fault: StreamFault,
 }
 
 /// Fault plan handed to [`DeterministicEffects`] at construction.
+///
+/// Separates call rules from stream rules so an inapplicable fault cannot be written into a plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FaultPlan {
-    entries: Vec<FaultRule>,
+    call_rules: Vec<CallRule>,
+    stream_rules: Vec<StreamRule>,
 }
 
 impl FaultPlan {
@@ -86,13 +198,91 @@ impl FaultPlan {
         Self::default()
     }
 
-    pub fn with_rule(mut self, rule: FaultRule) -> Self {
-        self.entries.push(rule);
+    pub fn with_call_rule(mut self, rule: CallRule) -> Self {
+        self.call_rules.push(rule);
+        self
+    }
+
+    pub fn with_stream_rule(mut self, rule: StreamRule) -> Self {
+        self.stream_rules.push(rule);
         self
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.call_rules.is_empty() && self.stream_rules.is_empty()
+    }
+}
+
+/// Whether a recorded trace entry came from a call boundary or a stream boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TraceKind {
+    Call,
+    Stream,
+}
+
+/// Recorded outcome of one consulted port boundary decision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TraceOutcome {
+    Proceed,
+    Delay(Duration),
+    Refuse(String),
+    LoseAck,
+    Sever,
+}
+
+/// One recorded decision in the deterministic replay trace owned by [`DeterministicEffects`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraceEntry {
+    pub tick_micros: u128,
+    pub process: ProcessIdentity,
+    pub kind: TraceKind,
+    pub domain: &'static str,
+    pub operation: &'static str,
+    pub detail: String,
+    pub occurrence: usize,
+    pub outcome: TraceOutcome,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct OccurrenceKey {
+    kind: TraceKind,
+    process: ProcessIdentity,
+    domain: &'static str,
+    operation: &'static str,
+}
+
+struct SchedulerState {
+    plan: FaultPlan,
+    counts: HashMap<OccurrenceKey, usize>,
+    trace: Vec<TraceEntry>,
+}
+
+impl SchedulerState {
+    fn new(plan: FaultPlan) -> Self {
+        Self {
+            plan,
+            counts: HashMap::new(),
+            trace: Vec::new(),
+        }
+    }
+
+    fn next_occurrence(
+        &mut self,
+        kind: TraceKind,
+        process: &ProcessIdentity,
+        domain: &'static str,
+        operation: &'static str,
+    ) -> usize {
+        let key = OccurrenceKey {
+            kind,
+            process: process.clone(),
+            domain,
+            operation,
+        };
+        let slot = self.counts.entry(key).or_insert(0);
+        let current = *slot;
+        *slot += 1;
+        current
     }
 }
 
@@ -102,23 +292,179 @@ impl FaultPlan {
 /// can construct a fault decorator.
 #[derive(Clone)]
 pub struct Consultation {
-    plan: Arc<FaultPlan>,
+    state: Arc<Mutex<SchedulerState>>,
+    origin: tokio::time::Instant,
+    monotonic: Arc<dyn Monotonic>,
 }
 
 impl Consultation {
-    pub fn consult(&self, process: &ProcessIdentity, site: &FaultSite) -> FaultDecision {
-        for rule in &self.plan.entries {
+    /// Synchronously consults the fault plan for a port call site, increments its occurrence count,
+    /// and appends the decision to the replay trace.
+    pub fn consult_call(&self, process: &ProcessIdentity, site: &CallSite) -> CallDecision {
+        let tick_micros = self.elapsed_micros();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let occurrence =
+            state.next_occurrence(TraceKind::Call, process, site.domain(), site.operation());
+        let mut decision = CallDecision::Proceed;
+        for rule in &state.plan.call_rules {
             let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
-            let domain_ok = rule.domain == site.domain;
+            let domain_ok = rule.domain == site.domain();
             let op_ok = rule
                 .operation
                 .as_deref()
-                .is_none_or(|op| op == site.operation);
-            if process_ok && domain_ok && op_ok {
-                return FaultDecision::Fail(rule.anomaly.clone());
+                .is_none_or(|op| op == site.operation());
+            if process_ok && domain_ok && op_ok && rule.occurrence.matches(occurrence) {
+                decision = match &rule.fault {
+                    CallFault::Refuse(anomaly) => CallDecision::Refuse(anomaly.clone()),
+                    CallFault::Delay(duration) => CallDecision::Delay(*duration),
+                    CallFault::LoseAck => CallDecision::LoseAck,
+                };
+                break;
             }
         }
-        FaultDecision::Proceed
+        let outcome = match &decision {
+            CallDecision::Proceed => TraceOutcome::Proceed,
+            CallDecision::Delay(d) => TraceOutcome::Delay(*d),
+            CallDecision::Refuse(a) => TraceOutcome::Refuse(a.code.clone()),
+            CallDecision::LoseAck => TraceOutcome::LoseAck,
+        };
+        state.trace.push(TraceEntry {
+            tick_micros,
+            process: process.clone(),
+            kind: TraceKind::Call,
+            domain: site.domain(),
+            operation: site.operation(),
+            detail: site.detail().to_owned(),
+            occurrence,
+            outcome,
+        });
+        decision
+    }
+
+    /// Consults a call site and awaits any [`CallDecision::Delay`] on the deterministic monotonic clock,
+    /// returning `Ok(true)` if the caller should drop the acknowledgement after executing the call (`LoseAck`),
+    /// `Ok(false)` to proceed normally, or `Err(anomaly)` on [`CallDecision::Refuse`].
+    pub async fn consult_call_async(
+        &self,
+        process: &ProcessIdentity,
+        site: &CallSite,
+    ) -> Result<bool> {
+        match self.consult_call(process, site) {
+            CallDecision::Proceed => Ok(false),
+            CallDecision::Delay(duration) => {
+                self.monotonic.sleep(duration).await;
+                Ok(false)
+            }
+            CallDecision::Refuse(anomaly) => Err(anomaly),
+            CallDecision::LoseAck => Ok(true),
+        }
+    }
+
+    /// Synchronously consults the fault plan for a network stream site, increments its occurrence count,
+    /// and appends the decision to the replay trace.
+    pub fn consult_stream(&self, process: &ProcessIdentity, site: &StreamSite) -> StreamDecision {
+        let tick_micros = self.elapsed_micros();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let occurrence =
+            state.next_occurrence(TraceKind::Stream, process, site.domain(), site.operation());
+        let mut decision = StreamDecision::Proceed;
+        for rule in &state.plan.stream_rules {
+            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
+            let domain_ok = rule.domain == site.domain();
+            let op_ok = rule
+                .operation
+                .as_deref()
+                .is_none_or(|op| op == site.operation());
+            if process_ok && domain_ok && op_ok && rule.occurrence.matches(occurrence) {
+                decision = match &rule.fault {
+                    StreamFault::Delay(duration) => StreamDecision::Delay(*duration),
+                    StreamFault::Sever => StreamDecision::Sever,
+                };
+                break;
+            }
+        }
+        let outcome = match &decision {
+            StreamDecision::Proceed => TraceOutcome::Proceed,
+            StreamDecision::Delay(d) => TraceOutcome::Delay(*d),
+            StreamDecision::Sever => TraceOutcome::Sever,
+        };
+        state.trace.push(TraceEntry {
+            tick_micros,
+            process: process.clone(),
+            kind: TraceKind::Stream,
+            domain: site.domain(),
+            operation: site.operation(),
+            detail: site.detail().to_owned(),
+            occurrence,
+            outcome,
+        });
+        decision
+    }
+
+    /// Consults a stream site and awaits any [`StreamDecision::Delay`] on the deterministic monotonic clock,
+    /// returning `true` if the stream should be severed and `false` to proceed.
+    pub async fn consult_stream_async(
+        &self,
+        process: &ProcessIdentity,
+        site: &StreamSite,
+    ) -> bool {
+        match self.consult_stream(process, site) {
+            StreamDecision::Proceed => false,
+            StreamDecision::Delay(duration) => {
+                self.monotonic.sleep(duration).await;
+                false
+            }
+            StreamDecision::Sever => true,
+        }
+    }
+
+    /// Returns a snapshot of the recorded port-boundary replay trace.
+    pub fn trace(&self) -> Vec<TraceEntry> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .trace
+            .clone()
+    }
+
+    fn elapsed_micros(&self) -> u128 {
+        self.monotonic
+            .now()
+            .into_tokio()
+            .saturating_duration_since(self.origin)
+            .as_micros()
+    }
+}
+
+/// Generic sequence reduction for shrinking failing deterministic scenarios (Pass O §2, N10(a)).
+pub mod replay {
+    /// Shrinks `plan` by repeatedly removing any step whose removal still reproduces `first_failure`.
+    pub fn reduce<Step, Failure: PartialEq, Error>(
+        mut plan: Vec<Step>,
+        first_failure: &Failure,
+        mut replay: impl FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+    ) -> std::result::Result<Vec<Step>, Error> {
+        loop {
+            let previous_len = plan.len();
+            let mut index = 0;
+            while index < plan.len() {
+                let step = plan.remove(index);
+                let outcome = replay(&plan)?;
+                if outcome.as_ref() != Some(first_failure) {
+                    plan.insert(index, step);
+                    index += 1;
+                }
+            }
+            if plan.len() == previous_len {
+                return Ok(plan);
+            }
+        }
     }
 }
 
@@ -167,7 +513,10 @@ impl SeededEntropy {
     }
 
     fn next_u64(&self) -> u64 {
-        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = *state;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -195,13 +544,15 @@ impl Entropy for SeededEntropy {
     }
 }
 
-/// Active Object owning the sole paused single-threaded Tokio runtime and handing out a coherent virtual [`Effects`].
+/// Active Object owning the sole paused single-threaded Tokio runtime, the [`FaultPlan`],
+/// per-site occurrence counts, and the replay trace, and handing out a coherent virtual [`Effects`].
 /// Virtual time advances only through that runtime's auto-advance while futures sleep on [`Monotonic::sleep_until`].
 /// Deterministic effects carry no [`CpuMeter`](crate::CpuMeter).
 pub struct DeterministicEffects {
     runtime: tokio::runtime::Runtime,
     seed: Seed,
-    faults: Arc<FaultPlan>,
+    origin: tokio::time::Instant,
+    state: Arc<Mutex<SchedulerState>>,
     effects: Effects,
 }
 
@@ -255,7 +606,8 @@ impl DeterministicEffects {
         Ok(Self {
             runtime,
             seed,
-            faults: Arc::new(faults),
+            origin,
+            state: Arc::new(Mutex::new(SchedulerState::new(faults))),
             effects,
         })
     }
@@ -268,14 +620,21 @@ impl DeterministicEffects {
         self.seed
     }
 
-    pub fn faults(&self) -> &FaultPlan {
-        self.faults.as_ref()
+    /// Returns a snapshot of the recorded port-boundary replay trace.
+    pub fn trace(&self) -> Vec<TraceEntry> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .trace
+            .clone()
     }
 
     /// Returns the sole fault-consultation handle for deterministic per-port decorators.
     pub fn consultation(&self) -> Consultation {
         Consultation {
-            plan: Arc::clone(&self.faults),
+            state: Arc::clone(&self.state),
+            origin: self.origin,
+            monotonic: Arc::clone(self.effects.monotonic()),
         }
     }
 
@@ -294,41 +653,155 @@ mod tests {
     use rtdb_value::error::AnomalyCategory;
 
     #[test]
-    fn consultation_fires_matching_process_and_site_rules() {
+    fn seed_component_derivation_is_deterministic_and_distinct() {
+        let base = Seed(42);
+        assert_eq!(base.component(0), base.component(0));
+        assert_ne!(base.component(0), base.component(1));
+        assert_ne!(Seed(42).component(1), Seed(43).component(1));
+    }
+
+    #[test]
+    fn call_and_stream_rules_fire_on_matching_occurrences_and_record_trace() {
         let fault = Anomaly::new(
             AnomalyCategory::Unavailable,
             "rtdb.crypt/key-media-fault",
             "injected key media outage",
         );
-        let plan = FaultPlan::empty().with_rule(FaultRule {
-            process: Some(ProcessIdentity::new("node-a")),
-            domain: "key-service".into(),
-            operation: Some("state".into()),
-            anomaly: fault.clone(),
-        });
+        let plan = FaultPlan::empty()
+            .with_call_rule(CallRule {
+                process: Some(ProcessIdentity::new("node-a")),
+                domain: "key-service".into(),
+                operation: Some("state".into()),
+                occurrence: Occurrence::At(1),
+                fault: CallFault::Refuse(fault.clone()),
+            })
+            .with_call_rule(CallRule {
+                process: Some(ProcessIdentity::new("node-a")),
+                domain: "store".into(),
+                operation: Some("put".into()),
+                occurrence: Occurrence::Every,
+                fault: CallFault::LoseAck,
+            })
+            .with_stream_rule(StreamRule {
+                process: Some(ProcessIdentity::new("node-a")),
+                domain: "network".into(),
+                operation: Some("write".into()),
+                occurrence: Occurrence::At(0),
+                fault: StreamFault::Sever,
+            });
         let det = DeterministicEffects::new(Seed(7), plan).unwrap();
         let consultation = det.consultation();
+        let node_a = ProcessIdentity::new("node-a");
+        let node_b = ProcessIdentity::new("node-b");
 
-        let state_site = FaultSite::new("key-service", "state", "gen-1");
-        let wrap_site = FaultSite::new("key-service", "wrap", "gen-1");
+        let state_site = CallSite::new("key-service", "state", "gen-1");
+        let put_site = CallSite::new("store", "put", "k");
+        let stream_site = StreamSite::new("network", "write", "peer-1");
+
+        // Occurrence 0 proceeds; occurrence 1 fires Refuse.
         assert_eq!(
-            consultation.consult(&ProcessIdentity::new("node-a"), &state_site),
-            FaultDecision::Fail(fault)
+            consultation.consult_call(&node_a, &state_site),
+            CallDecision::Proceed
         );
         assert_eq!(
-            consultation.consult(&ProcessIdentity::new("node-b"), &state_site),
-            FaultDecision::Proceed
+            consultation.consult_call(&node_a, &state_site),
+            CallDecision::Refuse(fault)
+        );
+        // Other process unaffected.
+        assert_eq!(
+            consultation.consult_call(&node_b, &state_site),
+            CallDecision::Proceed
+        );
+        // LoseAck fires on every matching put.
+        assert_eq!(
+            consultation.consult_call(&node_a, &put_site),
+            CallDecision::LoseAck
+        );
+        // Stream sever fires on occurrence 0, then proceeds.
+        assert_eq!(
+            consultation.consult_stream(&node_a, &stream_site),
+            StreamDecision::Sever
         );
         assert_eq!(
-            consultation.consult(&ProcessIdentity::new("node-a"), &wrap_site),
-            FaultDecision::Proceed
+            consultation.consult_stream(&node_a, &stream_site),
+            StreamDecision::Proceed
         );
+
+        let trace = det.trace();
+        assert_eq!(trace.len(), 6);
+        assert_eq!(trace[0].outcome, TraceOutcome::Proceed);
+        assert_eq!(trace[0].occurrence, 0);
+        assert_eq!(
+            trace[1].outcome,
+            TraceOutcome::Refuse("rtdb.crypt/key-media-fault".into())
+        );
+        assert_eq!(trace[1].occurrence, 1);
+        assert_eq!(trace[3].outcome, TraceOutcome::LoseAck);
+        assert_eq!(trace[4].kind, TraceKind::Stream);
+        assert_eq!(trace[4].outcome, TraceOutcome::Sever);
+        assert_eq!(trace[5].outcome, TraceOutcome::Proceed);
+    }
+
+    #[test]
+    fn consult_async_delay_advances_virtual_time() {
+        let plan = FaultPlan::empty()
+            .with_call_rule(CallRule {
+                process: None,
+                domain: "store".into(),
+                operation: Some("get".into()),
+                occurrence: Occurrence::At(0),
+                fault: CallFault::Delay(Duration::from_millis(30)),
+            })
+            .with_stream_rule(StreamRule {
+                process: None,
+                domain: "network".into(),
+                operation: Some("dial".into()),
+                occurrence: Occurrence::At(0),
+                fault: StreamFault::Delay(Duration::from_millis(20)),
+            });
+        let det = DeterministicEffects::new(Seed(11), plan).unwrap();
+        let consultation = det.consultation();
+        let effects = det.effects();
+        det.block_on(async move {
+            let start = effects.wall().now();
+            let lose_ack = consultation
+                .consult_call_async(
+                    &ProcessIdentity::new("n1"),
+                    &CallSite::new("store", "get", "obj"),
+                )
+                .await
+                .unwrap();
+            assert!(!lose_ack);
+            assert_eq!(effects.wall().now().as_micros(), start.as_micros() + 30_000);
+
+            let sever = consultation
+                .consult_stream_async(
+                    &ProcessIdentity::new("n1"),
+                    &StreamSite::new("network", "dial", "n2"),
+                )
+                .await;
+            assert!(!sever);
+            assert_eq!(effects.wall().now().as_micros(), start.as_micros() + 50_000);
+        });
+    }
+
+    #[test]
+    fn replay_reduce_shrinks_any_step_type_to_minimal_reproducer() {
+        let plan = vec!["a", "b", "c", "d", "e"];
+        let reduced = replay::reduce::<&str, &'static str, ()>(plan, &"boom", |steps| {
+            if steps.contains(&"b") && steps.contains(&"d") {
+                Ok(Some("boom"))
+            } else {
+                Ok(None)
+            }
+        })
+        .unwrap();
+        assert_eq!(reduced, vec!["b", "d"]);
     }
 
     #[test]
     fn with_on_park_signals_park_and_advances_virtual_time() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::time::Duration;
 
         let parks = Arc::new(AtomicUsize::new(0));
         let det = DeterministicEffects::with_on_park(

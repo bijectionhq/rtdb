@@ -257,7 +257,10 @@ fn typed_wrap_context<S: KeySource>(name: KeyName, binding: &Binding) -> Vec<u8>
 mod tests {
     use super::*;
     use crate::local_key_service::LocalKeyService;
-    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, FaultRule, ProcessIdentity, Seed};
+    use rtdb_effects::deterministic::{
+        CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
+        TraceOutcome,
+    };
 
     struct SeriesGrant(DatabaseId);
     impl RetirementGrant for SeriesGrant {
@@ -326,39 +329,47 @@ mod tests {
         keys_a.destroy_series(&retirement, &SeriesGrant(domain_a)).await.unwrap();
     }
 
-    #[tokio::test]
-    async fn key_retirement_faulty_rebinds_service_while_keeping_destroy_undecorated() {
+    #[test]
+    fn key_retirement_faulty_rebinds_service_while_keeping_destroy_undecorated() {
         let process = ProcessIdentity::new("disposer-1");
-        let plan = FaultPlan::empty().with_rule(FaultRule {
+        let plan = FaultPlan::empty().with_call_rule(CallRule {
             process: Some(process.clone()),
             domain: "key-service".into(),
             operation: Some("wrap".into()),
-            anomaly: Anomaly::new(
+            occurrence: Occurrence::Every,
+            fault: CallFault::Refuse(Anomaly::new(
                 AnomalyCategory::Unavailable,
                 "rtdb.test/key-wrap-fault",
                 "injected wrap failure",
-            ),
+            )),
         });
         let det = DeterministicEffects::new(Seed(7), plan).unwrap();
         let consultation = det.consultation();
 
-        let (raw, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
-        let retirement = retirement.faulty(&consultation, process);
-        let decorated = Arc::clone(retirement.service());
-        let domain = DatabaseId([31; 32]);
-        let keys = DatabaseKeys::new(decorated, Uuid::from_bytes([31; 16]), domain);
+        det.block_on(async {
+            let (raw, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
+            let retirement = retirement.faulty(&consultation, process);
+            let decorated = Arc::clone(retirement.service());
+            let domain = DatabaseId([31; 32]);
+            let keys = DatabaseKeys::new(decorated, Uuid::from_bytes([31; 16]), domain);
 
-        keys.create_next().await.unwrap();
-        // Fault fires on the decorated service's wrap path.
-        let err = keys
-            .seal_log_frame(1, &Binding::new("log-frame").field("lsn", &1u64.to_be_bytes()), b"payload")
-            .await
-            .unwrap_err();
-        assert_eq!(err.code, "rtdb.test/key-wrap-fault");
+            keys.create_next().await.unwrap();
+            // Fault fires on the decorated service's wrap path.
+            let err = keys
+                .seal_log_frame(1, &Binding::new("log-frame").field("lsn", &1u64.to_be_bytes()), b"payload")
+                .await
+                .unwrap_err();
+            assert_eq!(err.code, "rtdb.test/key-wrap-fault");
 
-        // `belongs_to` matches the decorated service and destroy still runs on the undecorated provider.
-        keys.destroy_series(&retirement, &SeriesGrant(domain)).await.unwrap();
-        assert_eq!(raw.state(keys.name(1)).await.unwrap(), GenerationState::Destroyed);
+            // `belongs_to` matches the decorated service and destroy still runs on the undecorated provider.
+            keys.destroy_series(&retirement, &SeriesGrant(domain)).await.unwrap();
+            assert_eq!(raw.state(keys.name(1)).await.unwrap(), GenerationState::Destroyed);
+        });
+        assert!(det.trace().iter().any(|entry| {
+            entry.domain == "key-service"
+                && entry.operation == "wrap"
+                && entry.outcome == TraceOutcome::Refuse("rtdb.test/key-wrap-fault".into())
+        }));
     }
 
     #[tokio::test]

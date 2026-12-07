@@ -2,7 +2,7 @@ use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::kernel::{ErasureProfile, KeyName as ServiceGeneration, RetirementGrant};
-use rtdb_effects::deterministic::{Consultation, FaultDecision, FaultSite, ProcessIdentity};
+use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::{DataKey, aead, invalid_envelope};
@@ -143,12 +143,17 @@ impl FaultyKeyService {
         Self { inner, consultation, process }
     }
 
-    fn check(&self, operation: &'static str, generation: ServiceGeneration) -> Result<()> {
-        let site = FaultSite::new("key-service", operation, format!("gen-{}", generation.generation));
-        match self.consultation.consult(&self.process, &site) {
-            FaultDecision::Proceed => Ok(()),
-            FaultDecision::Fail(anomaly) => Err(anomaly),
-        }
+    async fn before(&self, operation: &'static str, generation: ServiceGeneration) -> Result<bool> {
+        let site = CallSite::new("key-service", operation, format!("gen-{}", generation.generation));
+        self.consultation.consult_call_async(&self.process, &site).await
+    }
+
+    fn lost_ack(operation: &'static str) -> Anomaly {
+        Anomaly::new(
+            AnomalyCategory::Unavailable,
+            "rtdb.crypt/key-service-ack-lost",
+            format!("Deterministic fault lost key-service {operation} acknowledgement"),
+        )
     }
 }
 
@@ -163,8 +168,12 @@ impl KeyService for FaultyKeyService {
     }
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()> {
-        self.check("create", generation)?;
-        self.inner.create(generation).await
+        let lose_ack = self.before("create", generation).await?;
+        self.inner.create(generation).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("create"));
+        }
+        Ok(())
     }
 
     async fn wrap(
@@ -173,8 +182,12 @@ impl KeyService for FaultyKeyService {
         key: &DataKey,
         context: &[u8],
     ) -> Result<Vec<u8>> {
-        self.check("wrap", generation)?;
-        self.inner.wrap(generation, key, context).await
+        let lose_ack = self.before("wrap", generation).await?;
+        let wrapped = self.inner.wrap(generation, key, context).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("wrap"));
+        }
+        Ok(wrapped)
     }
 
     async fn unwrap(
@@ -183,13 +196,21 @@ impl KeyService for FaultyKeyService {
         wrapped: &[u8],
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure> {
-        self.check("unwrap", generation).map_err(KeyFailure::Unavailable)?;
-        self.inner.unwrap(generation, wrapped, context).await
+        let lose_ack = self.before("unwrap", generation).await.map_err(KeyFailure::Unavailable)?;
+        let key = self.inner.unwrap(generation, wrapped, context).await?;
+        if lose_ack {
+            return Err(KeyFailure::Unavailable(Self::lost_ack("unwrap")));
+        }
+        Ok(key)
     }
 
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
-        self.check("state", generation)?;
-        self.inner.state(generation).await
+        let lose_ack = self.before("state", generation).await?;
+        let state = self.inner.state(generation).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("state"));
+        }
+        Ok(state)
     }
 }
 
