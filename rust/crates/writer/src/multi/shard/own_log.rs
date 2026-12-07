@@ -441,6 +441,7 @@ pub async fn adopt_own(
         super::topology::global_records(home_log, frontier.max(applied), handoff.place).await?
     };
     receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places).await?;
+    receiver.zero_census_moments()?;
     receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
 }
 
@@ -484,12 +485,16 @@ pub async fn merge_own_into_home(
     } else {
         let frames = tail_across(home_log, port.log().as_ref(), shard, Version(own.since), giver.head().catalog.frontier(), handoff.place).await?;
         let tail = copied_within(&frames, unpublished)?;
+        let before = home_writer.head().meta.census_fold().clone();
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
         let root = giver_root.as_ref().map(|root| root.root.digest);
-        home_writer.append_adopted(handoff.place, shard, root, tail).await?
+        let adopted = home_writer.append_adopted(handoff.place, shard, root, tail).await?;
+        let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
+        let mut merged_census = before;
+        merged_census.readmit(giver.head().meta.census_fold())?;
+        home_writer.readmit_with_census(at, giver.head(), merged_census).await?;
+        adopted
     };
-    let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
-    home_writer.readmit(at, giver.head()).await?;
     let ended = retire(giver, home_writer)?;
     home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;
     databases.dispose(port.database()).await?;

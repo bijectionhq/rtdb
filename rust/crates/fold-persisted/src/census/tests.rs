@@ -166,6 +166,60 @@ fn census_moment_merge_adds_the_integrals_at_a_common_cut() -> Result<()> {
 }
 
 #[test]
+fn census_fold_split_and_readmit_preserve_moments_even_when_receiver_deletes_inherited_rows() -> Result<()> {
+    let a = (Iid::MIN, Iid([1; 16]));
+    let b = (Iid::MIN, Iid([2; 16]));
+    let c = (Iid::MIN, Iid([3; 16]));
+    let size_a = row(b"d/a", b"kept", 2);
+    let size_b = row(b"d/b", b"moved", 4);
+    let size_c = row(b"d/c", b"after-split", 1);
+
+    let mut giver = CensusFold::empty(register(1));
+    giver.put(a, b"d/a", Timestamp(10), Interval::ALL, size_a)?;
+    giver.put(b, b"d/b", Timestamp(20), Interval::ALL, size_b)?;
+
+    let mut receiver = giver.clone();
+    giver.retain(|id| id == a)?;
+    receiver.retain(|id| id == b)?;
+    receiver.zero_moments();
+
+    let mut sum_after_split = giver.aggregate().clone();
+    sum_after_split.merge(receiver.aggregate())?;
+    let split_data = sum_after_split.group_moments().next().unwrap().1;
+    let total_ab = Totals::from(size_a).checked(Totals::from(size_b), u64::checked_add)?;
+    assert_eq!(split_data.totals, total_ab);
+    for (idx, moment) in split_data.moments.iter().enumerate() {
+        let expected = u128::from(Totals::from(size_a).values()[idx]) * 10
+            + u128::from(Totals::from(size_b).values()[idx]) * 20;
+        assert_eq!(moment.value(), expected);
+    }
+
+    // Receiver erases inherited row `b` at t = 35, leaving S = 0 and a wrapped-negative moment.
+    receiver.advance(Timestamp(35))?;
+    receiver.erase(b)?;
+    assert_eq!(receiver.aggregate().groups().next().unwrap().1, Totals::default());
+
+    // Giver writes `c` at t = 40 and erases `a` at t = 50.
+    giver.put(c, b"d/c", Timestamp(40), Interval::ALL, size_c)?;
+    giver.advance(Timestamp(50))?;
+    giver.erase(a)?;
+
+    // Merge receiver back into giver and check exact brute-force integral at t = 60.
+    giver.readmit(&receiver)?;
+    let merged = giver.aggregate().group_moments().next().unwrap().1;
+    assert_eq!(merged.totals, Totals::from(size_c));
+    for idx in 0..4 {
+        let integral = u128::from(merged.totals.values()[idx]).wrapping_mul(60)
+            .wrapping_sub(merged.moments[idx].value());
+        let expected = u128::from(Totals::from(size_a).values()[idx]) * (50 - 10)
+            + u128::from(Totals::from(size_b).values()[idx]) * (35 - 20)
+            + u128::from(Totals::from(size_c).values()[idx]) * (60 - 40);
+        assert_eq!(integral, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_census_counter_refuses_overflow_and_underflow_without_changing_the_totals() -> Result<()> {
     let mut aggregate = Aggregate::empty(register(1));
     let large = RowSize { key_bytes: u64::MAX, value_bytes: 0, index_bytes: 0 };

@@ -134,6 +134,7 @@ pub async fn adopt(
         global_records(log, frontier.max(applied), handoff.place).await?
     };
     receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places).await?;
+    receiver.zero_census_moments()?;
     receiver.append_adopted(handoff.place, handoff.giver, None, reference(&frames, handoff.place_lsn)).await
 }
 
@@ -176,16 +177,18 @@ pub async fn take_back(
         return Err(Anomaly::new(AnomalyCategory::Busy, GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; merge once it is complete"));
     }
-    let adopted = if receiver.adopted(handoff.place) {
-        None
-    } else {
-        let frames = log.tail(handoff.giver, giver.head().catalog.frontier(), handoff.place).await?;
-        receiver.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
-        let root = giver_root.map(|root| root.root.digest);
-        receiver.append_adopted(handoff.place, handoff.giver, root, reference(&frames, handoff.place_lsn)).await?
-    };
+    if receiver.adopted(handoff.place) {
+        return Ok(None);
+    }
+    let frames = log.tail(handoff.giver, giver.head().catalog.frontier(), handoff.place).await?;
+    let before = receiver.head().meta.census_fold().clone();
+    receiver.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
+    let root = giver_root.map(|root| root.root.digest);
+    let adopted = receiver.append_adopted(handoff.place, handoff.giver, root, reference(&frames, handoff.place_lsn)).await?;
     let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
-    receiver.readmit(at, giver.head()).await?;
+    let mut merged_census = before;
+    merged_census.readmit(giver.head().meta.census_fold())?;
+    receiver.readmit_with_census(at, giver.head(), merged_census).await?;
     Ok(adopted)
 }
 

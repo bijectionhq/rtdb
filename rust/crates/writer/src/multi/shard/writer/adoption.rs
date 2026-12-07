@@ -98,7 +98,7 @@ impl ShardWriter {
                 self.apply_global(&global).await?;
             }
             self.note_frame(frame.version, frame.lsn);
-            if let Record::Shard(ShardRecord::Adopted { place, tail, .. }) = &frame.record {
+            if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
                 self.adopted.insert(*place);
                 if let AdoptedTail::Copied(copied) = tail {
                     for bytes in copied {
@@ -107,6 +107,12 @@ impl ShardWriter {
                             self.fold_copied(held, &record)?;
                         }
                     }
+                }
+                let is_split = root.is_none() && self.shard != ShardId::HOME
+                    && (*from == ShardId::HOME || !self.pipeline.durable().head().meta.shard_placement().ranges_of(*from).is_empty());
+                if is_split {
+                    let head = self.pipeline.durable().head().with_zero_census_moments();
+                    self.pipeline.durable_mut().rebase(head)?;
                 }
                 continue;
             }
@@ -177,10 +183,18 @@ impl ShardWriter {
         Ok(bound)
     }
 
+    /// Zeroes this shard's census moments after adopting a split tail that the giver already folded into its moments.
+    pub(crate) fn zero_census_moments(&mut self) -> Result<()> {
+        let head = self.pipeline.durable().head().with_zero_census_moments();
+        self.rebase(head)
+    }
+
     /// Re-admits every live file of `giver`, the head of the shard merging into this one, as this catalog's own at `at`
-    /// (SHARD-v1 §8 step 3): the merge's catalog-only `Publish`.
-    pub(crate) async fn readmit(&mut self, at: Version, giver: &HeadState) -> Result<()> {
-        let head = self.pipeline.durable().head().readmitted(at, giver).await?;
+    /// (SHARD-v1 §8 step 3): the merge's catalog-only `Publish`, installing `census` as the merged census fold.
+    pub(crate) async fn readmit_with_census(
+        &mut self, at: Version, giver: &HeadState, census: rtdb_fold_persisted::census::CensusFold,
+    ) -> Result<()> {
+        let head = self.pipeline.durable().head().readmitted_with_census(at, giver, census).await?;
         self.rebase(head)
     }
 

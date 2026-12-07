@@ -258,7 +258,7 @@ impl Sharded {
         let base = giving.head().clone();
         let handoff = split(&self.home, giving, receiver, places.clone()).await?;
         let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
-        let base = base.census_for_places(|place| ranges.iter().any(|range| range.holds(place)))?;
+        let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
         let catalog = base.catalog.with_catalog_id(catalog_id(self.database, receiver))
             .with_places(Some(places))?
             .with_shard_roots(Vec::new())?;
@@ -450,7 +450,7 @@ impl Sharded {
         let base = giving.head().clone();
         let handoff = split(&self.home, giving, receiver, places.clone()).await?;
         let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
-        let base = base.census_for_places(|place| ranges.iter().any(|range| range.holds(place)))?;
+        let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
         let catalog = base.catalog.with_catalog_id(catalog_id(self.database, receiver))
             .with_places(Some(places))?
             .with_shard_roots(Vec::new())?;

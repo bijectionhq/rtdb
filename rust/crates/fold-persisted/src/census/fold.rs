@@ -264,21 +264,37 @@ impl CensusFold {
 
     pub(crate) fn retain(&mut self, keep: impl Fn(RowId) -> bool) -> Result<()> {
         let removed = self.rows.keys().copied().filter(|&id| !keep(id)).collect::<Vec<_>>();
-        for id in removed { self.erase(id)?; }
+        for id in removed {
+            let Some(row) = self.rows.remove(&id) else { continue; };
+            self.aggregate.remove_value_only(row.bucket, &row.counter_slots, row.timeline.contribution())?;
+            if let Some(time) = row.timeline.next_change() { self.due.remove(&(time, id)); }
+        }
         Ok(())
     }
 
-    pub(crate) fn readmit(&mut self, giver: &Self, at: Timestamp) -> Result<()> {
+    pub fn zero_moments(&mut self) {
+        self.aggregate.zero_moments();
+    }
+
+    pub fn readmit(&mut self, giver: &Self) -> Result<()> {
         if self.aggregate.register() != giver.aggregate.register() {
             return Err(register_mismatch());
         }
-        for (&id, row) in &giver.rows {
-            let before = self.rows.get(&id).cloned();
-            let mut row = row.clone();
-            if row.timeline.next_change().is_some_and(|change| change <= at) {
-                row.timeline.advance(at)?;
+        let target_time = self.time.max(giver.time);
+        let target_moment = self.moment_time.max(giver.moment_time);
+        self.advance_at(target_time, target_moment)?;
+        let mut given = giver.clone();
+        given.advance_at(target_time, target_moment)?;
+        self.aggregate.merge(&given.aggregate)?;
+        for (id, row) in given.rows {
+            if let Some(before) = self.rows.insert(id, row.clone())
+                && let Some(time) = before.timeline.next_change()
+            {
+                self.due.remove(&(time, id));
             }
-            self.replace(id, before.as_ref(), row, at)?;
+            if let Some(time) = row.timeline.next_change() {
+                self.due.insert((time, id));
+            }
         }
         Ok(())
     }

@@ -392,3 +392,134 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
     assert_eq!(ungrouped.totals.live_keys, 4);
     assert_eq!(ungrouped.moments[0].value(), 2u128 * 50_000 + 2u128 * 80_000);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_merge() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let keeper_clock = Arc::new(AtomicI64::new(10_000));
+    let clock_reader = Arc::clone(&keeper_clock);
+    let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
+    let home_handle = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+        FoldMeta::new([1; 16]));
+    let database = Database { home: home_handle, log, store: Arc::new(MemoryStore::default()) };
+    let registry = Arc::new(Registry::default());
+    let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, home_port(&database, ShardId::HOME), Arc::new(NoClaims)).await;
+    registry.join(&mut home);
+
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", Place::Home)
+    };
+    home.transact(&[declare]).await.remove(0).unwrap();
+
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    let moved_range = PlacedRange::from(&quarter(0x40));
+    let place_of = |writer: &ShardWriter, id: i64| writer.head().snapshot.lineage_keys().place_of(&class, &EntityId::Integer(id));
+    let id_stay = (0..).find(|&id| !moved_range.holds(place_of(&home, id))).unwrap();
+    let id_move = (0..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
+    let id_move2 = ((id_move + 1)..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
+    let id_on_s2 = ((id_move2 + 1)..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
+
+    // Write 2 rows at t = 10_000 and 1 row at t = 20_000 on Home before splitting.
+    home.transact(&[put(b"p1", Place::Home, &[id_stay, id_move])]).await.remove(0).unwrap();
+    keeper_clock.store(20_000, Ordering::SeqCst);
+    home.transact(&[put(b"p2", Place::Home, &[id_move2])]).await.remove(0).unwrap();
+
+    // Split quarter(0x40) off to ShardId(1): giver keeps its moments, receiver starts with M = 0.
+    let base = home.head().clone();
+    let frontier = home.applied_through();
+    let split_handoff = split(&database.home, &mut home, ShardId(1), vec![quarter(0x40)]).await.unwrap();
+    let receiver_head = base.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
+    let mut shard1 = ShardWriter::new(ShardWriterParts {
+        shard: ShardId(1), epoch: split_handoff.epoch, home_epoch: HOME_EPOCH,
+        durable: TransactState::new(receiver_head, MemoryBudget::new(1 << 24)),
+        unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
+        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, &rtdb_testkit::TestHostClock)),
+        port: home_port(&database, ShardId(1)),
+        claims: Arc::new(NoClaims),
+        clock: Arc::new(|| Timestamp(1_000)),
+        globals_through: frontier,
+    }).unwrap();
+    adopt(&database.home, database.log.as_ref(), &split_handoff, &mut shard1, frontier).await.unwrap();
+    registry.join(&mut shard1);
+
+    assert_eq!(home.head().meta.census_aggregate().ungrouped().live_keys, 1);
+    assert_eq!(shard1.head().meta.census_aggregate().ungrouped().live_keys, 2);
+    assert_eq!(shard1.head().meta.census_aggregate().ungrouped_moments().moments[0].value(), 0);
+    let mut after_split = rtdb_fold_persisted::census::Aggregate::empty(home.head().meta.census_register().clone());
+    after_split.merge(home.head().meta.census_aggregate()).unwrap();
+    after_split.merge(shard1.head().meta.census_aggregate()).unwrap();
+    assert_eq!(after_split.ungrouped().live_keys, 3);
+    assert_eq!(after_split.ungrouped_moments().moments[0].value(), 2u128 * 10_000 + 20_000);
+
+    // Erase both inherited rows on ShardId(1) at t = 35_000 (leaving S = 0 and wrapped-negative M != 0).
+    keeper_clock.store(35_000, Ordering::SeqCst);
+    let erase_moved = Transact {
+        ops: vec![Op::Erase {
+            table: orders(),
+            ids: vec![EntityId::Integer(id_move), EntityId::Integer(id_move2)],
+            permit_digest: None,
+        }],
+        ..delete(b"erase-s1", place_of(&shard1, id_move))
+    };
+    shard1.transact(&[erase_moved]).await.remove(0).unwrap();
+    assert_eq!(shard1.head().meta.census_aggregate().ungrouped().live_keys, 0);
+
+    // Merge ShardId(1) back into Home: Home absorbs ShardId(1)'s wrapped-negative moment even with S = 0.
+    let merge_handoff = give_back(&database.home, &mut shard1, &mut home).await.unwrap();
+    take_back(&database.home, database.log.as_ref(), &merge_handoff, &shard1, &mut home, None).await.unwrap().unwrap();
+    retire(shard1, &mut home).unwrap();
+
+    let after_merge = home.head().meta.census_aggregate().ungrouped_moments();
+    assert_eq!(after_merge.totals.live_keys, 1);
+    assert_eq!(
+        u128::from(after_merge.totals.live_keys).wrapping_mul(40_000).wrapping_sub(after_merge.moments[0].value()),
+        (40_000 - 10_000) + (35_000 - 10_000) + (35_000 - 20_000),
+    );
+
+    // Split quarter(0x40) again to ShardId(2) and perform a cross-shard row move at t = 50_000.
+    let base2 = home.head().clone();
+    let frontier2 = home.applied_through();
+    let split2 = split(&database.home, &mut home, ShardId(2), vec![quarter(0x40)]).await.unwrap();
+    let receiver2 = base2.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
+    let mut shard2 = ShardWriter::new(ShardWriterParts {
+        shard: ShardId(2), epoch: split2.epoch, home_epoch: HOME_EPOCH,
+        durable: TransactState::new(receiver2, MemoryBudget::new(1 << 24)),
+        unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
+        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, &rtdb_testkit::TestHostClock)),
+        port: home_port(&database, ShardId(2)),
+        claims: Arc::new(NoClaims),
+        clock: Arc::new(|| Timestamp(1_000)),
+        globals_through: frontier2,
+    }).unwrap();
+    adopt(&database.home, database.log.as_ref(), &split2, &mut shard2, frontier2).await.unwrap();
+    registry.join(&mut shard2);
+
+    keeper_clock.store(50_000, Ordering::SeqCst);
+    let move_row = Transact {
+        ops: vec![
+            Op::Delete { table: orders(), ids: vec![EntityId::Integer(id_stay)], valid: None },
+            Op::Put {
+                table: orders(), if_absent: false,
+                rows: vec![Row {
+                    id: EntityId::Integer(id_on_s2), valid: None, cells: Default::default(), custody_group: None,
+                    protected_columns: Vec::new(), custody_payload: None,
+                }],
+            },
+        ],
+        ..delete(b"move-row", Place::Home)
+    };
+    home.transact(&[move_row]).await.remove(0).unwrap();
+    shard2.catch_up().await.unwrap();
+
+    let mut final_merged = rtdb_fold_persisted::census::Aggregate::empty(home.head().meta.census_register().clone());
+    final_merged.merge(home.head().meta.census_aggregate()).unwrap();
+    final_merged.merge(shard2.head().meta.census_aggregate()).unwrap();
+    let final_ungrouped = final_merged.ungrouped_moments();
+    assert_eq!(final_ungrouped.totals.live_keys, 1);
+    assert_eq!(
+        u128::from(final_ungrouped.totals.live_keys).wrapping_mul(70_000).wrapping_sub(final_ungrouped.moments[0].value()),
+        (50_000 - 10_000) + (35_000 - 10_000) + (35_000 - 20_000) + (70_000 - 50_000),
+    );
+}

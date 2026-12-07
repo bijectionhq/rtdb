@@ -977,6 +977,11 @@ impl Committed {
                 let catalog = head.catalog.with_shard_roots(roots)?;
                 self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
             }
+        } else if own != ShardId::HOME
+            && (from == ShardId::HOME || !self.transactions.head().meta.shard_placement().ranges_of(from).is_empty())
+        {
+            let head = self.transactions.head().with_zero_census_moments();
+            self.transactions.rebase(head)?;
         }
         Ok(())
     }

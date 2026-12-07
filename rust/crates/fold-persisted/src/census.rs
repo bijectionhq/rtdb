@@ -201,6 +201,32 @@ impl Aggregate {
         Ok(())
     }
 
+    fn remove_value_only(&mut self, bucket: usize, counter_slots: &[u8], before: Option<Contribution>) -> Result<()> {
+        let Some(before) = before else { return Ok(()); };
+        let group = self.totals.get_mut(bucket).ok_or_else(register_mismatch)?;
+        let next = group.totals.checked(before.size.into(), u64::checked_sub)?;
+        let delta = -i128::from(before.counter);
+        let counters = counter_slots.iter().map(|&slot| {
+            let previous = self.counters.get(usize::from(slot)).ok_or_else(register_mismatch)?.value;
+            let next = i64::try_from(i128::from(previous) + delta).map_err(|_| register_mismatch())?;
+            Ok((usize::from(slot), next))
+        }).collect::<Result<Vec<_>>>()?;
+        group.totals = next;
+        for (slot, next) in counters {
+            self.counters[slot].value = next;
+        }
+        Ok(())
+    }
+
+    fn zero_moments(&mut self) {
+        for group in &mut self.totals {
+            group.moments = [Moment::default(); 4];
+        }
+        for counter in &mut self.counters {
+            counter.moment = Moment::default();
+        }
+    }
+
     pub fn merge(&mut self, shard: &Self) -> Result<()> {
         if self.register != shard.register {
             return Err(register_mismatch());

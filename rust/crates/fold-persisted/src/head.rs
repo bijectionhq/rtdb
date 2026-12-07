@@ -268,6 +268,16 @@ impl HeadState {
         self.census_for_places(|place| placement.owner(place).shard == shard)
     }
 
+    pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::id::Place) -> bool) -> Result<Self> {
+        Ok(self.census_for_places(keep)?.with_zero_census_moments())
+    }
+
+    pub fn with_zero_census_moments(&self) -> Self {
+        let mut meta = self.meta.as_ref().clone();
+        meta.census_fold_mut().zero_moments();
+        Self { meta: Arc::new(meta), ..self.clone() }
+    }
+
     pub async fn read_census_snapshot(&self, digest: rtdb_budget::kernel::Digest) -> Result<crate::census::CensusFold> {
         let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
         self.catalog.read_census_snapshot(database, digest).await
@@ -371,10 +381,18 @@ impl HeadState {
     /// ([`BoundedCatalog::readmit`]). A table of which the giver holds no live file is skipped, and so is one already
     /// re-admitted, so a replayed merge changes nothing. The giver's unflushed tail comes over as its `Adopted` frames.
     pub async fn readmitted(&self, at: Pos, giver: &HeadState) -> Result<Self> {
+        let mut census = self.meta.census_fold().clone();
+        census.readmit(giver.meta.census_fold())?;
+        self.readmitted_with_census(at, giver, census).await
+    }
+
+    pub async fn readmitted_with_census(&self, at: Pos, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
         let tables: Vec<TableRef> = giver.catalog.tables()
             .filter(|table| giver.catalog.flushed(table).is_some() && giver.catalog.retirement(table).is_none())
             .cloned().collect();
-        if tables.is_empty() { return Ok(self.clone()); }
+        if tables.is_empty() {
+            return Ok(self.clone().with_census(census));
+        }
         let own = self.make_resident(&tables).await?;
         let given = giver.make_resident(&tables).await?;
         let mut catalog = own.catalog.as_ref().clone();
@@ -394,8 +412,7 @@ impl HeadState {
             }
         }
         let snapshot = own.snapshot.clone().with_trie_catalog(Arc::new(view));
-        let mut meta = own.meta.as_ref().clone();
-        meta.census_fold_mut().readmit(giver.meta.census_fold(), own.cut().system_time)?;
+        let meta = own.meta.as_ref().clone().with_census_fold(census);
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) })
     }
 
