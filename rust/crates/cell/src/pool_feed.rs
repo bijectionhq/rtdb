@@ -345,12 +345,23 @@ pub enum Continuity {
     Reset { reason: ResetReason },
 }
 
-/// One page returned by [`PoolFeed`] for adapter-server to render directly (I09-50).
+/// Whether a [`FeedPage`] read every advance available at its `position`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedPageEnd {
+    /// Every live cursor reported no further advance: nothing is pending past `position`.
+    CaughtUp,
+    /// The read stopped early (its limit, or a gap it delivers on the next read): more is
+    /// pending past `position`, and the reader must read again from it.
+    More,
+}
+
+/// One page returned by [`PoolFeed`] for the cell API to render directly (I09-50).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedPage {
     pub changes: Vec<FeedChange>,
     pub position: FeedPosition,
     pub continuity: Continuity,
+    pub end: FeedPageEnd,
 }
 
 /// One raw advance entry returned by [`KeeperAdvanceSource::read`] or [`KeeperAdvanceSource::replay`].
@@ -556,6 +567,7 @@ impl PoolFeed {
                                     changes,
                                     position: pos,
                                     continuity: Continuity::Continuous,
+                                    end: FeedPageEnd::More,
                                 });
                             }
                             return Ok(FeedPage {
@@ -568,6 +580,7 @@ impl PoolFeed {
                                         to: gap.to,
                                     },
                                 },
+                                end: FeedPageEnd::More,
                             });
                         }
                         Err(ReadRangeError::MalformedFrame { detail }) => {
@@ -622,6 +635,7 @@ impl PoolFeed {
             changes,
             position: pos,
             continuity: Continuity::Continuous,
+            end: if remaining == 0 { FeedPageEnd::More } else { FeedPageEnd::CaughtUp },
         })
     }
 }
@@ -1631,6 +1645,7 @@ mod tests {
         // replay refusal, without advancing `right`'s cursor.
         let first = feed.read_page(&client_interval, Some(&start_pos), 10).await.unwrap();
         assert_eq!(first.continuity, Continuity::Continuous);
+        assert_eq!(first.end, FeedPageEnd::More);
         assert_eq!(first.changes.len(), 1);
         assert_eq!(first.changes[0].source_seq, 1);
         assert_eq!(first.position.cursors, vec![cursor(&left, 2), cursor(&right, 2)]);
@@ -1648,6 +1663,29 @@ mod tests {
                 }
             }
         );
+        assert_eq!(second.end, FeedPageEnd::More);
         assert_eq!(second.position.cursors, vec![cursor(&left, 2), cursor(&right, 2)]);
+    }
+
+    #[tokio::test]
+    async fn a_read_cut_by_its_limit_reports_more_and_the_read_that_drains_reports_caught_up() {
+        let client_interval = interval(b"\x00", None);
+        let only = range_id(b"\x00", None, 1);
+        let range = MockRange::new(
+            1,
+            vec![advance(b"\x10", 1, 1, 1), advance(b"\x20", 2, 1, 2), advance(b"\x30", 3, 1, 3)],
+        );
+        let src = Arc::new(MockSource::new(vec![range_ref(&only, 1)], BTreeMap::from([(only.clone(), range)])));
+        let feed = PoolFeed::new(src, Arc::new(Notify::new()));
+
+        let cut = feed.read_page(&client_interval, None, 2).await.unwrap();
+        assert_eq!(cut.end, FeedPageEnd::More);
+        assert_eq!(cut.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(cut.position.cursors, vec![cursor(&only, 3)]);
+
+        let rest = feed.read_page(&client_interval, Some(&cut.position), 10).await.unwrap();
+        assert_eq!(rest.end, FeedPageEnd::CaughtUp);
+        assert_eq!(rest.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![3]);
+        assert_eq!(rest.position.cursors, vec![cursor(&only, 4)]);
     }
 }

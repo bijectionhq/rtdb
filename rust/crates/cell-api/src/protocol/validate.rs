@@ -661,7 +661,12 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
             "replay requires positions for the exact pool head interval")?;
     }
     require(!through.feed_position.is_empty(),
-        "head replay through must be a sampled horizon")
+        "head replay through must be a sampled horizon")?;
+    if let Some(continuation) = &request.continuation {
+        rtdb_cell::pool_feed::FeedPosition::decode(continuation)
+            .map_err(|_| invalid_request_status("invalid head replay continuation"))?;
+    }
+    Ok(())
 }
 
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {

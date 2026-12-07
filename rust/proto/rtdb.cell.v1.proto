@@ -254,6 +254,8 @@ message FeedPositionReply {
 // rtdb.cell.v1.pool_head_replay. Unary, with no rows. Served by a node of pool.
 // Replay the retained public transitions in (after, through] for one exact interval.
 // Through is a sampled feed_position. Omit after to establish an initial baseline.
+// A keeper range of after that has expired is repaired server-side; the page's position carries the repaired cursor.
+// A lost span refuses with PoolHeadReplayHistoryLoss naming only the lost part of the interval.
 
 message PoolHeadReplayRequest {
   string pool = 1;
@@ -262,6 +264,7 @@ message PoolHeadReplayRequest {
   PoolWatchPosition through = 4;
   reserved 5;
   reserved "keeper_floor";
+  // The continuation of an earlier page of this replay; when set, the replay resumes there instead of at after.
   optional bytes continuation = 6;
 }
 
@@ -278,12 +281,17 @@ message PoolHeadReplayPage {
   // A database can appear more than once. Its transitions are in publication order.
   repeated PoolWatchChange changes = 3;
   oneof remainder {
+    // More remains: the opaque position after the last delivered change, sent back as the request's continuation.
     bytes continuation = 4;
+    // Every change through the sampled horizon has been delivered.
     rtdb.data.v1.Empty complete = 5;
   }
   rtdb.data.v1.FeedKeyInterval interval = 6;
   reserved 7;
   reserved "repaired_keeper";
+  // The position after the last delivered change, with any expired keeper range repaired.
+  // After a complete page, the watch resumes from it, never from after.
+  PoolWatchPosition position = 8;
 }
 
 // Opaque to clients. The binding covers the original request, point and floor.

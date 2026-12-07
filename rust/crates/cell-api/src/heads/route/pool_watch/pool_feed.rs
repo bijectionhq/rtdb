@@ -44,6 +44,7 @@ impl PoolWatch {
         let cancellation = CancellationToken::new();
         let cancel_on_drop = cancellation.clone().drop_guard();
 
+        let mut delivered_position = initial_position.clone();
         let subscription = FeedSubscription::new(feed, combined, initial_position, SubscriptionConfig::default());
         tokio::spawn(async move {
             let mut position_memory: Option<Arc<MemoryReservation>> = None;
@@ -59,6 +60,7 @@ impl PoolWatch {
                     let capability = &capability;
                     let cursors = &mut cursors;
                     let position_memory = &mut position_memory;
+                    let delivered = &mut delivered_position;
                     async move {
                         let Some(watch) = node.pool_watch.get() else {
                             let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
@@ -74,61 +76,43 @@ impl PoolWatch {
                         };
                         let mut changes = PageChanges::default();
                         for change in &feed_page.changes {
-                            match watch
-                                .apply_feed_change(verifier, capability, &ranges, change, cursors, &mut changes)
-                                .await
-                            {
-                                Ok(Applied::Consumed) => {}
-                                Ok(Applied::AwaitingPredecessor) => {
-                                    let _ = tx.send(Err(incomplete())).await;
-                                    return false;
-                                }
-                                Ok(Applied::PageFull) => break,
-                                Err(reason) => {
-                                    let _ = tx.send(Err(reason)).await;
-                                    return false;
+                            loop {
+                                match watch
+                                    .apply_feed_change(verifier, capability, &ranges, change, cursors, &mut changes)
+                                    .await
+                                {
+                                    Ok(Applied::Consumed) => break,
+                                    Ok(Applied::AwaitingPredecessor) => {
+                                        let _ = tx.send(Err(incomplete())).await;
+                                        return false;
+                                    }
+                                    Ok(Applied::PageFull) => {
+                                        // The rest of this feed page is undelivered: send what fits at the
+                                        // position the page was read from, never past the rest, and go on.
+                                        let full = std::mem::take(&mut changes);
+                                        let sent = deliver(Delivery {
+                                            watch, node: &node, pool: &pool, intervals: &intervals_wire, memory: &memory,
+                                            position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
+                                        }, full, delivered.as_ref()).await;
+                                        if !sent {
+                                            return false;
+                                        }
+                                    }
+                                    Err(reason) => {
+                                        let _ = tx.send(Err(reason)).await;
+                                        return false;
+                                    }
                                 }
                             }
                         }
-                        let encoded = match feed_page.position.encode() {
-                            Ok(bytes) => bytes,
-                            Err(err) => {
-                                let _ = tx.send(Err(refusal(&err))).await;
-                                return false;
-                            }
-                        };
-                        let position = proto::PoolWatchPosition {
-                            cell: node.access.cell().into(),
-                            pool,
-                            intervals: intervals_wire,
-                            root_set_version: watch.roots.version(),
-                            feed_position: encoded.into(),
-                        };
-                        let pos_bytes = position.encoded_len();
-                        let Ok(pos_mem) = memory.try_reserve(4 * pos_bytes).ok_or_else(watch_bytes_refusal) else {
-                            let _ = tx.send(Err(watch_bytes_refusal())).await;
-                            return false;
-                        };
-                        *position_memory = Some(pos_mem);
-                        let wire_changes: Vec<_> = changes.by_database.into_values().map(|c| c.value).collect();
-                        for cursor in wire_changes.iter().filter_map(|c| c.cursor.as_ref()) {
-                            let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
-                            let Ok(mem) = memory.try_reserve(bytes).ok_or_else(watch_bytes_refusal) else {
-                                let _ = tx.send(Err(watch_bytes_refusal())).await;
-                                return false;
-                            };
-                            cursors.insert(
-                                cursor.database_id.clone(),
-                                HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
-                            );
+                        let sent = deliver(Delivery {
+                            watch, node: &node, pool: &pool, intervals: &intervals_wire, memory: &memory,
+                            position_memory, cursors, tx: &tx,
+                        }, changes, Some(&feed_page.position)).await;
+                        if sent {
+                            *delivered = Some(feed_page.position.clone());
                         }
-                        let page = proto::PoolWatchPage {
-                            changes: wire_changes,
-                            position: Some(position),
-                            pool_lifecycle: Vec::new(),
-                            row_dues: Vec::new(),
-                        };
-                        tx.send(Ok(page)).await.is_ok()
+                        sent
                     }
                 })
                 .await;
@@ -148,4 +132,61 @@ impl PoolWatch {
         })
         .boxed())
     }
+}
+
+/// Where one wire page of a feed subscription goes, and the state its delivery updates.
+struct Delivery<'a> {
+    watch: &'a PoolWatch,
+    node: &'a NodeHeads,
+    pool: &'a str,
+    intervals: &'a [proto::FeedKeyInterval],
+    memory: &'a Arc<MemoryBudget>,
+    position_memory: &'a mut Option<Arc<MemoryReservation>>,
+    cursors: &'a mut DatabaseCursors,
+    tx: &'a mpsc::Sender<Reply<proto::PoolWatchPage>>,
+}
+
+/// Sends `changes` as one wire page at `position`, holding each delivered database cursor for
+/// the next page. Returns whether the subscription goes on.
+async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedPosition>) -> bool {
+    let Delivery { watch, node, pool, intervals, memory, position_memory, cursors, tx } = to;
+    let encoded = match position.map_or(Ok(Vec::new()), FeedPosition::encode) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            let _ = tx.send(Err(refusal(&err))).await;
+            return false;
+        }
+    };
+    let position = proto::PoolWatchPosition {
+        cell: node.access.cell().into(),
+        pool: pool.to_owned(),
+        intervals: intervals.to_vec(),
+        root_set_version: watch.roots.version(),
+        feed_position: encoded.into(),
+    };
+    let pos_bytes = position.encoded_len();
+    let Ok(pos_mem) = memory.try_reserve(4 * pos_bytes).ok_or_else(watch_bytes_refusal) else {
+        let _ = tx.send(Err(watch_bytes_refusal())).await;
+        return false;
+    };
+    *position_memory = Some(pos_mem);
+    let wire_changes: Vec<_> = changes.by_database.into_values().map(|c| c.value).collect();
+    for cursor in wire_changes.iter().filter_map(|c| c.cursor.as_ref()) {
+        let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
+        let Ok(mem) = memory.try_reserve(bytes).ok_or_else(watch_bytes_refusal) else {
+            let _ = tx.send(Err(watch_bytes_refusal())).await;
+            return false;
+        };
+        cursors.insert(
+            cursor.database_id.clone(),
+            HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
+        );
+    }
+    let page = proto::PoolWatchPage {
+        changes: wire_changes,
+        position: Some(position),
+        pool_lifecycle: Vec::new(),
+        row_dues: Vec::new(),
+    };
+    tx.send(Ok(page)).await.is_ok()
 }

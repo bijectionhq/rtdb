@@ -213,7 +213,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "pool-feed",
             "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
-            "if !changes.is_empty() {\n                                // Deliver continuous changes consumed prior to the gap first;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                });\n                            }",
+            "if !changes.is_empty() {\n                                // Deliver continuous changes consumed prior to the gap first;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,\n                                });\n                            }",
             ("",),
         )
         self.check_rejected_replacements(
@@ -221,6 +221,88 @@ class ShellTests(unittest.TestCase):
             "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
             "continuity: Continuity::Reset {\n                                    reason: ResetReason::Gap {\n                                        range: gap.range,\n                                        from: gap.from,\n                                        to: gap.to,\n                                    },\n                                },",
             ("continuity: Continuity::Continuous,",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
+            "continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,",
+            ("continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::CaughtUp,",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "a feed page reports More unless every live cursor reported no further advance",
+            "end: if remaining == 0 { FeedPageEnd::More } else { FeedPageEnd::CaughtUp },",
+            ("end: FeedPageEnd::CaughtUp,", "end: if changes.is_empty() { FeedPageEnd::CaughtUp } else { FeedPageEnd::More },"),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "replay never reports Complete while undelivered changes remain",
+            "FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),",
+            ("FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Complete(Empty {}),",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "replay never reports Complete while undelivered changes remain",
+            "limit = index.min(limit - 1);",
+            ("let _ = index;\n            return Ok(AppliedPage { changes, position: page.position, continuity: page.continuity, end: page.end });",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "replay never reports Complete while undelivered changes remain",
+            "Applied::AwaitingPredecessor => return Err(incomplete()),",
+            ("Applied::AwaitingPredecessor => {}", "Applied::AwaitingPredecessor => continue,"),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "replay refuses with history loss only on a Reset, naming only the lost range",
+            "let lost = lost.interval.intersect(&range).ok_or_else(incomplete)?;",
+            ("let lost = range.clone();",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "replay refuses with history loss only on a Reset, naming only the lost range",
+            "if let Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } = &page.continuity {",
+            ("if let Some(ResetReason::Gap { range: lost, .. }) = None::<ResetReason> {",),
+        )
+        self.check_forbidden_replacements(
+            "pool-feed",
+            "a second history-loss refusal in pool watch or replay",
+            "Applied::AwaitingPredecessor => return Err(incomplete()),",
+            ("Applied::AwaitingPredecessor => return Err(Reason::PoolHeadReplayHistoryLoss(Default::default())),",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "expired-range replay returns a resumable repaired position",
+            "position: Some(position),\n        })",
+            ("position: None,\n        })",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "expired-range replay returns a resumable repaired position",
+            "let encoded = Bytes::from(page.position.encode()",
+            ("let encoded = Bytes::from(start_pos.clone().unwrap_or_default().encode()",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "expired-range replay returns a resumable repaired position",
+            "Some(continuation) => Some(continuation),",
+            ("Some(_) => None,",),
+        )
+        full_law = "a full subscription page is delivered at the position it was read from, never past its undelivered changes"
+        self.check_rejected_replacements(
+            "pool-feed", full_law,
+            "}, full, delivered.as_ref()).await;",
+            ("}, full, Some(&feed_page.position)).await;",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", full_law,
+            "let full = std::mem::take(&mut changes);",
+            ("break;\n                                        #[allow(unreachable_code)]\n                                        let full = std::mem::take(&mut changes);",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", full_law,
+            "*delivered = Some(feed_page.position.clone());",
+            ("let _ = &delivered;",),
         )
         self.check_rejected_replacements(
             "pool-feed",

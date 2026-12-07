@@ -2020,7 +2020,7 @@ impl HeadsBackend for ParkedHeads {
     async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> {
         assert_eq!(request.pool, "p");
         Ok(proto::PoolHeadReplayPage {
-            from: request.after, through: request.through, interval: request.interval,
+            position: request.through.clone(), from: request.after, through: request.through, interval: request.interval,
             changes: Vec::new(), remainder: Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})),
         })
     }
@@ -2057,11 +2057,18 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     let mut invalid = request.clone();
     invalid.through.as_mut().unwrap().intervals[0].start = Bytes::from_static(b"0");
     assert!(validate::pool_head_replay(&invalid).is_err());
+    assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest {
+        continuation: Some(Bytes::from_static(b"not a feed position")), ..request.clone()
+    }).is_err());
+    assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest {
+        continuation: Some(through.feed_position.clone()), ..request.clone()
+    }).is_ok());
 
     let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request, Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::PoolHeadReplayReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     let Some(proto::pool_head_replay_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a replay page") };
+    assert_eq!(page.position, Some(through.clone()));
     assert_eq!((page.interval, page.from, page.through), (Some(interval), Some(after), Some(through)));
     assert_eq!(page.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})));
     assert!(output.next().await.is_none());

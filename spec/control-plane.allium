@@ -120,6 +120,31 @@ entity PoolFeed {
     }
 }
 
+entity PoolHeadReplayPage {
+    -- One answer to pool_head_replay: the changes it carries, and the position after the last of them.
+    undelivered_remains: Boolean
+    complete: Boolean
+    position: FeedPosition?
+    history_loss: Boolean
+    feed_reset: Boolean
+    loss_within_gap_range: Boolean
+
+    invariant NeverCompleteWhileChangesRemain {
+        -- A page that stopped early (its limit, a full page, or a gap it surfaces next) is never complete; it carries its position as the continuation.
+        not (complete and undelivered_remains)
+    }
+
+    invariant PositionNeverPassesAnUndeliveredChange {
+        -- Every page carries the position after its last delivered change, with any expired keeper range repaired; the watch resumes there, never from the request's after.
+        history_loss or position != null
+    }
+
+    invariant HistoryLossOnlyOnReset {
+        -- Replay refuses with history loss only when the feed reports a reset, and the refusal names only the gap's range within the requested interval.
+        history_loss implies (feed_reset and loss_within_gap_range)
+    }
+}
+
 ---- Rules
 
 rule AdmitLifecycleReceipt {
