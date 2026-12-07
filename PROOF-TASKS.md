@@ -1675,7 +1675,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V5 stage 2: the follower's merge across logs
 
-- status: claimed RT-B 2026-12-07 23:25
+- status: written 7d2884fa80
 - files: `rust/crates/writer/src/multi/shard/stream_merge.rs` (`merge_streams`, `fences`, `StreamRead::complete_through`).
 - obligation: (a) the merged frontier is at most the version through which every stream is complete by its own frames or a fence of its epoch (V5, V9); (b) every frame at or below the frontier and above `after` is delivered exactly once, in version order; (c) a stream out of version order, or two streams at one version, is refused, never merged (V1); (d) only a `Place` that raises a shard's epoch counts as its fence.
 - maps-to: SHARD-v1 §4, V1, V5, V7 (the beacon covers the lease's void), V9.
