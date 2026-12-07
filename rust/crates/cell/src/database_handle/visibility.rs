@@ -1,4 +1,4 @@
-use rtdb_fold_persisted::{meta::{Visibility, scoped_publication_version}, persisted::visible_to_labels};
+use rtdb_fold_persisted::{meta::Visibility, history::scoped_publication_version, persisted::visible_to_labels};
 use rtdb_format::event::StoredEvent;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},

@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/fork_child.rs"
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
         "a fork inherits the parent's source state without owning it": "source: source\\.fork_for_child\\(\\),\\s*census,\\s*census_registers: Arc::new\\(census_registers\\),\\s*\\.\\.fresh"

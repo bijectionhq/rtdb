@@ -200,7 +200,7 @@ impl<'a> Candidate<'a> {
         if let Some(table) = effect.addressed_table() { self.provision(table)?; }
         let snapshot = &self.view.head.snapshot;
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
-        let addresses = rtdb_fold_persisted::meta::Addresses::new(catalog, snapshot.lineage_keys());
+        let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, snapshot.lineage_keys());
         self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor(), &addresses)?;
         self.effects.push(Effect::Meta(effect));
         Ok(())
@@ -215,9 +215,9 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn addresses(&self) -> rtdb_fold_persisted::meta::Addresses<'_> {
+    fn addresses(&self) -> rtdb_fold_persisted::history::Addresses<'_> {
         let snapshot = &self.view.head.snapshot;
-        rtdb_fold_persisted::meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
+        rtdb_fold_persisted::history::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {

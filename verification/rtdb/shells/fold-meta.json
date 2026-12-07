@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/pins.rs"
+        "rust/crates/fold-persisted/src/history/pins.rs"
       ],
       "require": {
         "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+->\\s+bool\\s+\\{\\s*witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)\\s*\\}",

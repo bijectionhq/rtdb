@@ -507,7 +507,7 @@ impl Forks<'_> {
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
     async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<ForkPoint> {
         let depth = root.depth.checked_add(1)
-            .ok_or_else(rtdb_fold_persisted::meta::fork_depth_overflow)?;
+            .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
         rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, self.database.options.wall.now().as_micros(), Some(point)).await?;
         rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
@@ -546,7 +546,7 @@ fn exact_fork_cut(from: ForkFrom) -> Option<(u64, Timestamp)> {
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<u32> {
     meta.fork_depth().checked_add(1)
-        .ok_or_else(rtdb_fold_persisted::meta::fork_depth_overflow)
+        .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)
 }
 
 /// What a fork or restore at a system time pins: the root published at `at`, whose top-page digest is `root`, read as of

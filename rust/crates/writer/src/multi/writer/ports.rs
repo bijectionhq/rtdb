@@ -4,7 +4,7 @@ use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentR
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_fold_persisted::{
     census::Aggregate,
-    meta::HeldPin,
+    history::HeldPin,
     persisted::history::{ForkFrom, RestorableRange},
     placed_roots::{ColdImage, recovery::{Withdrawn, Won}},
     catalog::Decision,

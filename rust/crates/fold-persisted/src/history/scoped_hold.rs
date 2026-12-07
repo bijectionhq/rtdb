@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
 
-use super::{Addresses, FoldMeta, Visibility, retention::Retention};
+use crate::meta::{FoldMeta, Visibility};
+
+use super::{Addresses, Retention};
 use rtdb_format::event::written_basis;
 
 const MAX_DATABASE_HOLDS: usize = 256;
@@ -38,7 +40,7 @@ pub fn scoped_publication_version<'e, P>(
 
 /// A folded scoped hold, with the history floor when it was decided.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct HeldScope {
+pub(crate) struct HeldScope {
     hold: ScopedHold,
     floor: Timestamp,
 }
@@ -118,7 +120,7 @@ impl Retention {
         self.scoped.values().filter(|held| witnessed.is_none_or(|lower| held.hold.expires_at > lower)).map(|held| held.floor).min()
     }
 
-    pub(super) fn apply_scoped(
+    pub(crate) fn apply_scoped(
         &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
         let expired = self.scoped.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
@@ -128,7 +130,7 @@ impl Retention {
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
-                let hold = scoped_hold_address(&hold, addresses.ok_or_else(super::unaddressed)?)?;
+                let hold = scoped_hold_address(&hold, addresses.ok_or_else(crate::meta::unaddressed)?)?;
                 self.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor });
             }
             ScopedHoldCommand::Release { id, owner } => {
@@ -148,7 +150,7 @@ mod tests {
     use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
-    use crate::meta::fold_meta::FoldMetaEffect;
+    use crate::meta::FoldMetaEffect;
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_format::SystemColumn;
     use crate::catalog::TableCatalog;

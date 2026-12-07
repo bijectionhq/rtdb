@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/pins.rs"
+        "rust/crates/fold-persisted/src/history/pins.rs"
       ],
       "require": {
         "a pin holds strictly before the witnessed lower bound reaches expiry": "witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)",
@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/fork_child.rs"
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
         "fork visibility names the selected cut while keeping the pinned basis": "let\\s+cap\\s+=\\s+cut\\.filter\\(\\|cut\\|\\s+cut\\.system_time\\s+<\\s+head\\.system_time\\)\\s+\\.map\\(\\|cut\\|\\s+ForkCap\\s+\\{\\s+at,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+system_time:\\s+cut\\.system_time\\s+\\}\\);",
@@ -100,7 +100,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/retention.rs"
+        "rust/crates/fold-persisted/src/history/retention.rs"
       ],
       "require": {
         "the folded history window is bounded before changing it": "if\\s+Duration::from_micros\\(micros\\)\\s+>\\s+MAX_HISTORY_WINDOW\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\(\"rtdb\\.multi/history\\-window\",\\s+\"A\\s+database's\\s+history\\s+window\\s+is\\s+at\\s+most\\s+35\\s+days\"\\)\\);\\s+\\}\\s+self\\.window_micros\\s+=\\s+micros;"
@@ -108,7 +108,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/scoped_hold.rs"
+        "rust/crates/fold-persisted/src/history/scoped_hold.rs"
       ],
       "require": {
         "scoped holds expire at the observation and release by owner and id": "let\\s+expired\\s+=\\s+self\\.scoped\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+held\\.hold\\.expires_at\\s+<=\\s+observed_at\\)\\s+\\.map\\(\\|\\(\\&id,\\s+_\\)\\|\\s+id\\)\\.collect::<Vec<_>>\\(\\);\\s+for\\s+id\\s+in\\s+expired\\s+\\{\\s+self\\.scoped\\.remove\\(\\&id\\);\\s+\\}"

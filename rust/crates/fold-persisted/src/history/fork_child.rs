@@ -2,7 +2,11 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::kernel::ForkEdge};
 
-use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, Head, Lineage, Map, retention::Retention};
+use rtdb_value::coord::TimedCut as Cut;
+
+use crate::meta::{CensusRegisterAt, Defined, FoldMeta, FoldMetaLimits, ForkCap, Head, Map};
+
+use super::{Definitions, Lineage, Retention};
 
 impl FoldMeta {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
@@ -140,7 +144,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::meta::fold_meta::{BranchTable, FoldMetaEffect, ForkCap};
+    use crate::meta::{BranchTable, FoldMetaEffect, ForkCap};
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];

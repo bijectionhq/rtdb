@@ -3,17 +3,28 @@
 //! The registers the head folds live beside it: the index registers (lineage, definitions, schema, erasure) and the
 //! host registers (source, shard placement).
 
+mod addresses;
 mod definitions;
 mod erasure;
+mod fork_child;
 mod group_counts;
 mod lineage;
 mod missing_key;
+mod pins;
 mod restore;
+mod retention;
 mod schema;
+mod scoped_hold;
 mod shard_placement;
 mod source;
 
-pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, source::Source};
+pub(crate) use {
+    definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope, source::Source,
+};
+pub use addresses::Addresses;
+pub use fork_child::fork_depth_overflow;
+pub use pins::HeldPin;
+pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
@@ -56,7 +67,7 @@ pub struct IndexHead {
     fork_pins: ForkPins,
     materialized_through: Option<rtdb_value::coord::Version>,
     history_window_micros: u64,
-    history_pins: imbl::OrdMap<String, crate::meta::HeldPin>,
+    history_pins: imbl::OrdMap<String, HeldPin>,
     punctured: Vec<Punctured>,
     applied_lineage_erases: imbl::OrdMap<[u8; 16], u64>,
     last_restore_marker: Option<u64>,
@@ -149,7 +160,7 @@ impl IndexHead {
 
     pub fn history_window(&self) -> std::time::Duration { std::time::Duration::from_micros(self.history_window_micros) }
 
-    pub fn history_pin(&self, name: &str) -> Option<crate::meta::HeldPin> { self.history_pins.get(name).copied() }
+    pub fn history_pin(&self, name: &str) -> Option<HeldPin> { self.history_pins.get(name).copied() }
 
     pub fn punctured(&self) -> &[Punctured] { &self.punctured }
 
@@ -190,7 +201,7 @@ impl IndexHead {
                         "A pin expires after its time and within the maximum history window of it",
                     ));
                 }
-                let pin = crate::meta::HeldPin {
+                let pin = HeldPin {
                     time: Timestamp(record.time),
                     expires: Timestamp(record.expires),
                     at: Some(record.original_at.map_or(self.cut.basis.position(), |at| at.0)),
@@ -198,7 +209,7 @@ impl IndexHead {
                 };
                 match self.history_pins.get(&record.name) {
                     Some(held) if held.time == pin.time && held.after == pin.after => {
-                        self.history_pins.insert(record.name, crate::meta::HeldPin {
+                        self.history_pins.insert(record.name, HeldPin {
                             expires: held.expires.max(pin.expires),
                             at: held.at.or(pin.at),
                             ..pin
@@ -302,7 +313,7 @@ pub struct IndexHeadSnapshot {
     pub materialized_through: Option<Version>,
     pub last_restore_marker: Option<u64>,
     pub history_window_micros: u64,
-    pub history_pins: Vec<(String, crate::meta::HeldPin)>,
+    pub history_pins: Vec<(String, HeldPin)>,
     pub punctured: Vec<Punctured>,
     pub applied_lineage_erases: Vec<(DatabaseId, Version)>,
     pub pending_flush_cut: Option<FlushCut>,
@@ -367,7 +378,7 @@ impl TryFrom<proto::IndexHeadSnapshot> for IndexHeadSnapshot {
             .ok_or_else(|| invalid("An index head snapshot requires its history window"))?;
         let history_pins = snapshot.history_pins.into_iter().map(|pin| {
             let decoded = HistoryPin::try_from(pin)?;
-            Ok((decoded.name, crate::meta::HeldPin {
+            Ok((decoded.name, HeldPin {
                 time: Timestamp(decoded.time),
                 expires: Timestamp(decoded.expires),
                 at: decoded.original_at.map(|v| v.0),

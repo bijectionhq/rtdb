@@ -15,7 +15,9 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, PIN_CONFLICT, PIN_OUT_OF_WIND
 pub const OVERLOADED_PINS: &str = "rtdb/overloaded-pins";
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, MAX_HISTORY_WINDOW, retention::Retention};
+use crate::meta::{FoldMeta, MAX_HISTORY_WINDOW};
+
+use super::Retention;
 
 /// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
@@ -62,7 +64,7 @@ impl FoldMeta {
 }
 
 impl Retention {
-    pub(super) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
+    pub(crate) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
         if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
             return Err(Anomaly::incorrect(PIN_OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
@@ -84,12 +86,12 @@ impl Retention {
         Ok(())
     }
 
-    pub(super) fn release_pin(&mut self, name: &str, witnessed_lo: Option<Timestamp>) {
+    pub(crate) fn release_pin(&mut self, name: &str, witnessed_lo: Option<Timestamp>) {
         self.pins.remove(name);
         self.expire_pins(witnessed_lo);
     }
 
-    pub(super) fn expire_pins(&mut self, witnessed_lo: Option<Timestamp>) {
+    pub(crate) fn expire_pins(&mut self, witnessed_lo: Option<Timestamp>) {
         let expired: Vec<_> = self.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
             .map(|(name, _)| name.clone()).collect();
         for name in expired {
@@ -101,7 +103,7 @@ impl Retention {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::fold_meta::{FoldMetaEffect, FoldMetaLimits};
+    use crate::meta::{FoldMetaEffect, FoldMetaLimits};
 
     fn pin(name: &str, time: i64, expires: i64) -> FoldMetaEffect {
         FoldMetaEffect::Pin { name: name.into(), time: Timestamp(time), expires: Timestamp(expires), at: None, after: None }

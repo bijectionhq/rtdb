@@ -299,5 +299,5 @@ fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &Lab
         return Ok(None);
     };
     let events = view.reads.point(table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
-    Ok(rtdb_fold_persisted::meta::scoped_publication_version(hold, events, cut.system_time, &visibility, labels).cloned())
+    Ok(rtdb_fold_persisted::history::scoped_publication_version(hold, events, cut.system_time, &visibility, labels).cloned())
 }

@@ -5,15 +5,17 @@ use std::time::Duration;
 
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use super::{DEFAULT_HISTORY_WINDOW, HeldPin, MAX_HISTORY_WINDOW, Map, scoped_hold::HeldScope};
+use crate::meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, Map};
+
+use super::{HeldPin, HeldScope};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {
-    pub(super) scoped: Map<([u8; 32], [u8; 16]), HeldScope>,
+    pub(crate) scoped: Map<([u8; 32], [u8; 16]), HeldScope>,
     /// The named holds on this database's own history, each at the system time it holds from, until it expires.
-    pub(super) pins: Map<String, HeldPin>,
+    pub(crate) pins: Map<String, HeldPin>,
     /// How far back in system time compaction keeps superseded versions in the current files.
-    pub(super) window_micros: u64,
+    pub(crate) window_micros: u64,
 }
 
 impl Retention {
@@ -34,7 +36,7 @@ impl Retention {
         Ok(())
     }
 
-    pub(super) fn set_window(&mut self, micros: u64) -> Result<()> {
+    pub(crate) fn set_window(&mut self, micros: u64) -> Result<()> {
         if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
             return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
         }

@@ -6,7 +6,8 @@
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::Record;
-use rtdb_fold_persisted::meta::{FoldMetaEffect, HeldPin};
+use rtdb_fold_persisted::meta::FoldMetaEffect;
+use rtdb_fold_persisted::history::HeldPin;
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
 

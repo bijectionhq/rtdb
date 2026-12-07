@@ -12,27 +12,16 @@ use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Curs
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
-mod addresses;
-mod fork_child;
-mod pins;
-mod retention;
-mod scoped_hold;
-pub use addresses::Addresses;
-pub use fork_child::fork_depth_overflow;
-pub use pins::HeldPin;
-pub(crate) use retention::Retention;
 use crate::history::{
-    Absence, Definitions, Erasure, FeedRestore, Lineage, PlacedRange, Restore, RestoreCoverage, ShardPlacement, Source, TableSchema,
-    VersionLease, keeps_group_counts,
+    Absence, Addresses, Definitions, Erasure, FeedRestore, HeldPin, HeldScope, Lineage, PlacedRange, Restore, RestoreCoverage,
+    Retention, ShardPlacement, Source, TableSchema, VersionLease, keeps_group_counts,
 };
 #[cfg(test)]
 use crate::history::RestoreRecord;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
-pub use scoped_hold::scoped_publication_version;
 use crate::scoped_hold::{ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow};
-use scoped_hold::HeldScope;
 use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1020,7 +1009,7 @@ mod entries {
 }
 
 /// An effect that names a row reached a fold with no catalog to key it by: a control record carried it.
-fn unaddressed() -> Anomaly {
+pub(crate) fn unaddressed() -> Anomaly {
     Anomaly::fault("rtdb.fold/unaddressed-effect", "A control record names a row")
 }
 

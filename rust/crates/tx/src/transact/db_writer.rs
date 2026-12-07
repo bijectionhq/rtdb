@@ -408,7 +408,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
     let adapter_batch = adapter_frame.is_some();
-    let addresses = rtdb_fold_persisted::meta::Addresses::new(catalog, base.snapshot.lineage_keys());
+    let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
     let mut meta = before.advance_at(cut, commit_ts)?;

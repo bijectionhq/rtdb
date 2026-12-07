@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/pins.rs"
+        "rust/crates/fold-persisted/src/history/pins.rs"
       ],
       "require": {
         "folding a repeated pin keeps the later expiry": "HeldPin \\{ expires: held\\.expires\\.max\\(pin\\.expires\\), at: held\\.at\\.or\\(pin\\.at\\), \\.\\.pin \\}"

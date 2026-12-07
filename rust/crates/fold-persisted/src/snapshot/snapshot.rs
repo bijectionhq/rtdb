@@ -171,8 +171,8 @@ impl Snapshot {
     pub fn stats_seed(&self) -> StatsSeed { self.visible.lineage_keys.stats_seed() }
 
     /// The oids and keyed iids fold metadata names this snapshot's rows by.
-    pub fn addresses(&self) -> crate::meta::Addresses<'_> {
-        crate::meta::Addresses::new(self.visible.table_catalog.as_ref(), &self.visible.lineage_keys)
+    pub fn addresses(&self) -> crate::history::Addresses<'_> {
+        crate::history::Addresses::new(self.visible.table_catalog.as_ref(), &self.visible.lineage_keys)
     }
 
     fn mutate_visible(&mut self, mutate: impl FnOnce(&mut VisibleState) -> Result<()>) -> Result<()> {
