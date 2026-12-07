@@ -155,7 +155,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let tls_key = zeroize::Zeroizing::new(std::fs::read(arguments.required("tls-private-key")?).map_err(io)?);
     let client_tls = client_tls(arguments.required("tls-certificate")?, &tls_key)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
-    let sources = crate::source_factories(&credentials, &memory, runtime_clock);
+    let effects = crate::host_effects::os_effects();
+    let sources = crate::source_kinds(&credentials, &effects);
     let running = process::start_node(NodeSettings {
         runtime_clock,
         identity, registers: registers.clone(), logs: logs.lifecycle_logs(), heads, standing, configuration,

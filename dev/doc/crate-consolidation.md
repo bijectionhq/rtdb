@@ -14,7 +14,9 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-tls`](../../rust/crates/tls/README.adoc) | base | Handles key stores and TLS material used by process and source adapters. |
 | [`rtdb-value`](../../rust/crates/value/README.adoc) | Foundation | Defines shared values, identities, time and errors. |
 | [`rtdb-budget`](../../rust/crates/budget/README.adoc) | Foundation | Owns byte admission and runtime contracts. |
-| [`rtdb-kafka`](../../rust/crates/kafka/README.adoc) | log | Provides the Kafka log backend and its client transport. |
+| [`rtdb-source-state`](../../rust/crates/source-state/Cargo.toml) | Foundation | Defines persisted source bindings, cursors, frontiers, faults, and lease state. |
+| [`rtdb-record-decode`](../../rust/crates/record-decode/Cargo.toml) | Foundation | Provides pure exact value admission and Avro/JSON/Protobuf/primitive decoders. |
+| [`rtdb-outbound`](../../rust/crates/outbound/Cargo.toml) | Storage and log | Provides verified rustls TLS, egress policy, HTTP client, and OAuth TokenSource Monitor. |
 | [`rtdb-log`](../../rust/crates/log/README.adoc) | log | Owns database log framing, fencing, witnessed time and Logkeeper integration. |
 | [`rtdb-store`](../../rust/crates/store/README.adoc) | store | Defines byte transport and conditional register operations. |
 | [`rtdb-keys`](../../rust/crates/keys/README.adoc) | keys | Owns lineage keyrings, unit sealing and unit names. |
@@ -43,11 +45,12 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-edge`](../../rust/crates/edge/README.adoc) | edge | Routes ingress and peer traffic to the selected cell member. |
 | [`rtdb-adapter-server`](../../rust/crates/adapter-server/README.md) | serve | Serves the Adapter v1 Flight protocol through attachment and lifecycle ports. |
 | [`rtdb-flight-sql`](../../rust/crates/flight-sql/README.adoc) | serve | Serves SQL and database actions over Arrow Flight. |
-| [`rtdb-kafka-connect`](../../rust/crates/kafka-connect/README.adoc) | serve | Runs Kafka Connect ingestion through the external source port. |
+| [`rtdb-source`](../../rust/crates/source/Cargo.toml) | Ingestion | Owns closed `SourceKinds` registry, `SourceSupervisor`, fault classification, and mappers. |
+| [`rtdb-source-kafka`](../../rust/crates/source-kafka/Cargo.toml) | Ingestion | Pure-Rust fetch-only Kafka source adapter over `rtdb-outbound` and `rtdb-source`. |
+| [`rtdb-source-postgres`](../../rust/crates/source-postgres/Cargo.toml) | Ingestion | Passive PostgreSQL snapshot and `pgoutput` source adapter over `rtdb-outbound` and `rtdb-source`. |
 | [`rtdb-native-api`](../../rust/crates/native-api/README.adoc) | serve | Defines the native database protocol and its shared Flight framing. |
 | [`rtdb-node`](../../rust/crates/node/README.adoc) | serve | Assembles local database attachments and connects them to session services. |
 | [`rtdb-pg-codec`](../../rust/crates/pg-codec/README.adoc) | serve | Encodes and decodes PostgreSQL values for the server and source. |
-| [`rtdb-pg-source`](../../rust/crates/pg-source/README.adoc) | serve | Streams PostgreSQL change data through the external source port. |
 | [`rtdb-pgwire`](../../rust/crates/pgwire/README.adoc) | serve | Serves the PostgreSQL frontend protocol through the session host port. |
 | [`rtdb-resolve`](../../rust/crates/resolve/README.adoc) | serve | Resolves submitted SQL and prepared writes at an admitted cut. |
 | [`rtdb-auth`](../../rust/crates/auth/README.adoc) | serve | Owns credentials, workload authorization and trust-root following. |

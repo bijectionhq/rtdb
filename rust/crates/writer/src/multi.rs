@@ -46,6 +46,7 @@ pub(crate) mod fork;
 pub mod adapter_submit;
 pub(crate) mod cut_evidence;
 pub mod ingest;
+pub use ingest::BindSourceRequest;
 pub mod backup;
 pub mod restore;
 pub(crate) mod seat;

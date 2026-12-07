@@ -127,7 +127,7 @@ pub struct SuspendedReads {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoundSource {
     pub source: SourceDeclaration,
-    pub cursor: Option<rtdb_format::source::SourceCursor>,
+    pub cursor: Option<rtdb_source_state::Cursor>,
 }
 
 /// What the databases' folds hold of their sources, as the writer double appends source commands: each database's
@@ -162,7 +162,7 @@ impl SourceFold {
 }
 
 /// The source kind no node of the double registers: a binding of it is refused before anything is folded.
-pub const UNREGISTERED_SOURCE_KIND: &str = "unregistered";
+pub const UNREGISTERED_SOURCE_KIND: &str = "kafka";
 
 /// The root objects storage writes, as the log's root fetch reads them: each flush's root, and the root each `Cold` or
 /// `End` head names, written by the park, move or fork that installs it.
@@ -422,10 +422,12 @@ impl DisposalWriter for FakeWriter {
 }
 
 impl SourceWriter for FakeWriter {
-    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_format::source::SourceCursor>) -> Fut<'_, u64> {
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_source_state::Cursor>) -> Fut<'_, u64> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
-            if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_tx::external_source::unknown_source_kind(&source.kind)); }
+            if source.kind.as_str() == UNREGISTERED_SOURCE_KIND {
+                return Err(rtdb_tx::ingest::unknown_source_kind(source.kind));
+            }
             bound.insert(db, BoundSource { source, cursor });
             Ok(())
         }, true);

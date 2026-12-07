@@ -19,7 +19,7 @@ use rtdb_fold_core::erasure::{
     EraseInflight, ErasePredicate, ErasedSubjects, LedgerMark, LineageErasures, PredicateErase,
     PublicationAdmission, ReadResolve, Resolutions, Resolver, admit_publication,
 };
-use rtdb_format::source::SourceCursor;
+use rtdb_source_state::Cursor;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
@@ -69,7 +69,7 @@ pub struct Entry {
     /// The issuer's external source cursor at the erase: an ingest that reads a row below it again drops the row the
     /// erase matched, so a replay resurrects nothing the erase removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_cursor: Option<SourceCursor>,
+    pub source_cursor: Option<Cursor>,
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
@@ -617,7 +617,7 @@ pub fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 pub async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], scoped: &[TableRef], scope: &[Uuid], predicate: Option<[u8; 32]>,
-    source_cursor: Option<SourceCursor>, inflight: EraseInflight,
+    source_cursor: Option<Cursor>, inflight: EraseInflight,
 ) -> Result<()> {
     let mut by_table: BTreeMap<TableRef, BTreeMap<Iid, u64>> = scoped.iter().map(|table| (table.clone(), BTreeMap::new())).collect();
     for (table, iid, ordinal) in erased {

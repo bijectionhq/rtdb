@@ -43,7 +43,7 @@ An explicit `ssl.provider=SunJSSE` selects the built-in native context adapter.
 Registry accepts these names through its prefixed properties.
 Kafka applies Java ConfigDef trimming; Registry preserves raw provider and algorithm names and treats an empty name as the default.
 
-`rust/crates/kafka/TLS.adoc` records TLS policy coverage, retained-memory ownership, and remaining source and qualification work.
+`rust/crates/outbound/src/security.rs` records verified rustls TLS policy, egress checks, and OAuth token refresh for external sources.
 
 == Kafka broker OAuthBearer
 
@@ -52,7 +52,7 @@ This is the native process setting corresponding to the Kafka JVM's `org.apache.
 Use the final URL for the token service when configuring the endpoint.
 Kafka log and Connect broker clients fetch their initial credential during construction and use librdkafka's SASL background queue for refresh.
 With `OAuthBearerLoginModule`, use JAAS `ssl.*` options for the token endpoint's TLS settings.
-The link:../../rust/crates/kafka/README.adoc[Kafka adapter reference] lists accepted credentials and refresh settings, and the link:../../rust/crates/kafka-connect/README.adoc[Kafka Connect reference] covers the Connect source.
+External Kafka source ingestion uses `rtdb-source-kafka` and `rtdb-outbound` with offline JVM config conversion through `rtdb-source-import`.
 
 == Dead-letter producer option text
 

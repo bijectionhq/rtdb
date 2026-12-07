@@ -1,15 +1,17 @@
-#![cfg(feature = "pg-source")]
+#![cfg(feature = "source-postgres")]
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
-use prost::Message;
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::source::CredentialRef;
-use rtdb_format::source::SourceBinding;
+use rtdb_host::{host_effects::os_effects, source_kinds};
 use rtdb_keys::secret_vault::{Secret, SecretVault};
-use rtdb_format::postgres::proto::PostgresSourceConfig;
-use rtdb_pg_source::PostgresCredential;
-use rtdb_host::source_factories;
+use rtdb_outbound::{NonZeroTimeout, TransportSecurity};
+use rtdb_source::PgCredential;
+use rtdb_source_postgres::PgSourceSettings;
+use rtdb_source_state::{CredentialRef, MapperSpec, SourceKindId};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 /// The key home's source credentials, as a map from name to entry.
@@ -18,42 +20,54 @@ struct Credentials(BTreeMap<String, Secret>);
 #[async_trait::async_trait]
 impl SecretVault for Credentials {
     async fn dereference(&self, credential: &str) -> Result<Secret> {
-        self.0.get(credential).map(|secret| Secret::new(secret.expose().to_vec()))
-            .ok_or_else(|| Anomaly::incorrect("rtdb/source-credential", "The credential names no key-home entry"))
+        self.0
+            .get(credential)
+            .map(|secret| Secret::new(secret.expose().to_vec()))
+            .ok_or_else(|| {
+                Anomaly::incorrect(
+                    "rtdb/source-credential",
+                    "The credential names no key-home entry",
+                )
+            })
     }
 }
 
-fn settings(remote: Option<&str>) -> Vec<u8> {
-    PostgresSourceConfig {
-        remote: remote.map(str::to_owned),
-        slot_name: Some("test_slot".into()),
-        publication_name: Some("test_publication".into()),
-        indexer: Some(prost_types::Any { type_url: rtdb_pg_source::DIRECT_MIRROR_TYPE.into(), value: Vec::new() }),
-        ignore_tables: Vec::new(),
-    }.encode_to_vec()
-}
-
 #[tokio::test]
-async fn a_postgres_source_opens_with_its_key_home_credential_and_never_a_node_remote() {
-    let upstream = PostgresCredential {
-        hostname: "upstream.invalid".into(), port: 5432, database: "app".into(), username: "replicator".into(), password: "unused".into(),
+async fn postgres_source_runtime_validates_secret_free_settings_and_refuses_unknown_fields() {
+    let timeout = NonZeroTimeout::new(Duration::from_secs(5)).unwrap();
+    let upstream = PgCredential {
+        host: "upstream.invalid".into(),
+        port: 5432,
+        database: "app".into(),
+        user: "replicator".into(),
+        password: None,
+        transport: TransportSecurity::Plaintext,
+        connect_timeout: timeout,
+        statement_timeout: timeout,
     };
-    let credentials: Arc<dyn SecretVault> = Arc::new(Credentials(BTreeMap::from([("upstream".into(), upstream.secret().unwrap())])));
-    let memory = MemoryBudget::new(64 << 20);
-    let sources = source_factories(&credentials, &memory, rtdb_host::process_runtime::process_clock());
-    let kind = "xtdb.postgres.proto.PostgresSourceConfig";
-    let factory = &sources[kind];
-    let binding = |credential: &str| SourceBinding {
-        owner: [1; 16], kind: kind.into(), credential: CredentialRef::new(credential).unwrap(), rewound: false, bound_at: 0,
-        snapshot_until: None, settings: settings(None),
+    let encoded_cred = Secret::new(serde_json::to_vec(&upstream).unwrap());
+    let credentials: Arc<dyn SecretVault> =
+        Arc::new(Credentials(BTreeMap::from([("upstream".into(), encoded_cred)])));
+    let effects = os_effects();
+    let runtime = source_kinds(&credentials, &effects);
+
+    let settings = PgSourceSettings {
+        publication: "test_publication".into(),
+        ignore_tables: BTreeSet::new(),
+        snapshot_batch_size: 1024,
     };
+    let settings_bytes = serde_json::to_vec(&settings).unwrap();
+    runtime
+        .validate(SourceKindId::Postgres, &settings_bytes, &MapperSpec::mirror(vec![]))
+        .unwrap();
 
-    factory.validate(&settings(None)).unwrap();
-    factory.open(&binding("upstream")).await.unwrap();
+    // Unknown fields (such as legacy `remote` or `slotName`) are refused by deny_unknown_fields.
+    let bad = br#"{"publication":"p","remote":"upstream"}"#;
+    let err = runtime
+        .validate(SourceKindId::Postgres, bad, &MapperSpec::mirror(vec![]))
+        .unwrap_err();
+    assert_eq!(err.category, AnomalyCategory::Incorrect);
 
-    let absent = factory.open(&binding("absent")).await.err().expect("a credential naming no key-home entry opens nothing");
-    assert_eq!((absent.code.as_str(), absent.category), ("rtdb/source-credential", AnomalyCategory::Incorrect));
-
-    let aliased = factory.validate(&settings(Some("upstream"))).unwrap_err();
-    assert_eq!(aliased.code, "xtdb.postgres/invalid-config", "settings naming a node remote are refused");
+    let cred_ref = CredentialRef::new("upstream").unwrap();
+    assert_eq!(cred_ref.key_home_name(), "upstream");
 }

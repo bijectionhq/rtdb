@@ -6,7 +6,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
 use rtdb_identity::Standing;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
-use rtdb_tx::external_source::SourceFactories;
+use rtdb_tx::ingest::SourceRuntime;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
 use crate::residency::ResidencyOverload;
 use rtdb_writer::{JobDispatcher, JobPacing};
@@ -266,7 +266,7 @@ pub struct Residency {
     standing: Receiver<Standing>,
     databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
-    sources: SourceFactories,
+    sources: Arc<dyn SourceRuntime>,
     attachments: Arc<dyn LocalAttachments>,
     fresh: FreshProbes,
     holdings: Mutex<Tenancies>,
@@ -284,7 +284,7 @@ impl Residency {
     pub(super) fn new(
         me: Weak<Self>, clock: &'static dyn HostClock, cell: Arc<CellLifecycle>, presence: Arc<MemberPresence>,
         standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>, jobs: Arc<JobDispatcher>,
-        sources: SourceFactories, attachments: Arc<dyn LocalAttachments>, options: &AgentOptions,
+        sources: Arc<dyn SourceRuntime>, attachments: Arc<dyn LocalAttachments>, options: &AgentOptions,
     ) -> Self {
         Self {
             me, clock, presence, standing, databases, jobs, sources, attachments,

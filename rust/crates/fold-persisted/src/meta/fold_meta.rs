@@ -8,7 +8,7 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
-use {rtdb_fold_core::ancestry::Ancestor, rtdb_format::source::{SourceBinding, SourceCursor}};
+use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, MapperSpec, RefusalPolicy, SourceKindId, SourceRegister, UpstreamId}};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
@@ -362,10 +362,36 @@ pub enum FoldMetaEffect {
     },
     /// A `HistoryPinReleased` drops the pin `name`.
     ReleasePin { name: String },
-    /// Binds the database's external source, starting at `cursor`, or from upstream's start when `None`.
-    BindSource { binding: SourceBinding, cursor: Option<SourceCursor> },
-    /// An ingest record consumed upstream through `end`.
-    AdvanceSource { bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated> },
+    /// Binds or rebinds the database's external source (Pass F §2, X7).
+    BindSource {
+        owner: [u8; 16],
+        kind: SourceKindId,
+        settings: Vec<u8>,
+        credential: CredentialRef,
+        decode_env: DecodeEnvironment,
+        mapper: MapperSpec,
+        refusal_policy: RefusalPolicy,
+        cursor: Option<Cursor>,
+        frontier: Option<Frontier>,
+        upstream: Option<UpstreamId>,
+        from_start: bool,
+    },
+    /// An ingest record consumed upstream through `end`, optionally fixing the frontier atomically.
+    AdvanceSource {
+        bound_at: u64,
+        end: Cursor,
+        frontier_fixed: Option<FrontierFixed>,
+        reinstated: Vec<Reinstated>,
+    },
+    /// Halts the running binding at `bound_at` with a durable `HaltedReason` (Pass F X12).
+    HaltSource {
+        bound_at: u64,
+        reason: HaltedReason,
+    },
+    /// Clears a superseded upstream lease after `DueRunner` releases it (Pass F X7-k).
+    LeaseReleased {
+        generation: u64,
+    },
     /// An entry's header folded a keeper witness whose lower bound on now is `lo`; the pins it passes expire.
     Witnessed { lo: Timestamp },
     /// Stops the database's external source.
@@ -548,14 +574,8 @@ struct FoldMetaWire {
     erasures_closed_through: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     witnessed_lo: Option<Timestamp>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    source: Option<SourceBinding>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    source_cursor: Option<SourceCursor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    source_replay_below: Option<SourceCursor>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    source_reinstated: Map<(TableRef, Iid), BTreeSet<EraseRef>>,
+    #[serde(default)]
+    source: SourceRegister,
     changed_catalog: Option<Basis>,
     #[serde(default, skip_serializing_if = "ShardPlacement::is_absent")]
     shard_placement: ShardPlacement,
@@ -570,8 +590,8 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
-        Self { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
+        Self { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
     }
 }
 
@@ -579,7 +599,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
     type Error = Anomaly;
 
     fn try_from(wire: FoldMetaWire) -> Result<Self> {
-        let FoldMetaWire { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations } = wire;
+        let FoldMetaWire { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations } = wire;
         let census: crate::census::CensusFold = census.into();
         if census_registers.is_empty()
             || !census_registers.windows(2).all(|pair| pair[0].at < pair[1].at)
@@ -587,7 +607,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
         {
             return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
         }
-        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
+        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
     }
 }
 
@@ -859,9 +879,23 @@ impl FoldMeta {
                 self.head.witness(lo);
                 self.retention.expire_pins(self.head.witnessed_lo);
             }
-            FoldMetaEffect::BindSource { binding, cursor } => self.source.bind(binding, cursor, head)?,
-            FoldMetaEffect::AdvanceSource { bound_at, end, reinstated } => self.source.advance(own, bound_at, end, reinstated)?,
-            FoldMetaEffect::UnbindSource => self.source.unbind(own)?,
+            FoldMetaEffect::BindSource {
+                owner, kind, settings, credential, decode_env, mapper, refusal_policy,
+                cursor, frontier, upstream, from_start,
+            } => self.source.bind(
+                owner, kind, settings, credential, decode_env, mapper, refusal_policy,
+                cursor, frontier, upstream, from_start, head,
+            )?,
+            FoldMetaEffect::AdvanceSource { bound_at, end, frontier_fixed, reinstated } => {
+                self.source.advance(own, head.basis.position(), bound_at, end, frontier_fixed, reinstated)?;
+            }
+            FoldMetaEffect::HaltSource { bound_at, reason } => {
+                self.source.halt(own, head.basis.position(), bound_at, reason)?;
+            }
+            FoldMetaEffect::LeaseReleased { generation } => {
+                self.source.lease_released(own, head.basis.position(), generation)?;
+            }
+            FoldMetaEffect::UnbindSource => self.source.unbind(own, head.basis.position())?,
             FoldMetaEffect::PlaceShard { places, shard, epoch, at } => {
                 self.shard_placement.place(&places, rtdb_format::log_record::shard::ShardId(shard), epoch, at)?;
             }

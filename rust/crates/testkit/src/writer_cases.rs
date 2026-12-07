@@ -298,25 +298,98 @@ macro_rules! suspended_writer_fixture {
 #[macro_export]
 macro_rules! replay_source_fixture {
     () => {
-        fn binding(owner: [u8; 16]) -> SourceBinding {
-            SourceBinding {
-                owner, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: vec![1],
-                credential: CredentialRef::new("lineage/source/1").unwrap(), rewound: false, bound_at: 0, snapshot_until: None,
+        fn kafka_upstream() -> rtdb_source_state::UpstreamId {
+            rtdb_source_state::UpstreamId::kafka("cluster-a", "orders").unwrap()
+        }
+
+        fn pg_upstream() -> rtdb_source_state::UpstreamId {
+            rtdb_source_state::UpstreamId::postgres("sys-1", "app").unwrap()
+        }
+
+        fn bind_req(
+            owner: [u8; 16],
+            kind: rtdb_source_state::SourceKindId,
+            cursor: Option<rtdb_source_state::Cursor>,
+            frontier: Option<rtdb_source_state::Frontier>,
+            from_start: bool,
+        ) -> rtdb_writer::BindSourceRequest {
+            let upstream = cursor
+                .as_ref()
+                .map(|c| c.upstream.clone())
+                .or_else(|| frontier.as_ref().map(|f| f.upstream.clone()));
+            rtdb_writer::BindSourceRequest {
+                owner,
+                kind,
+                settings: vec![1],
+                credential: rtdb_source_state::CredentialRef::new("lineage/source/1").unwrap(),
+                decode_env: rtdb_source_state::DecodeEnvironment::default(),
+                mapper: rtdb_source_state::MapperSpec::mirror(vec![]),
+                refusal_policy: rtdb_source_state::RefusalPolicy::Halt,
+                cursor,
+                frontier,
+                upstream,
+                from_start,
             }
         }
 
-        fn at(partition: i32, next: i64) -> SourceCursor { SourceCursor::Partitions([(partition, next)].into()) }
-
-        fn doc_of(offset: i64, id: EntityId, column: &str, text: &str) -> IngestRow {
-            doc_at(SourcePosition::Offset { partition: 0, offset }, id, column, text)
+        fn binding(owner: [u8; 16]) -> rtdb_writer::BindSourceRequest {
+            bind_req(owner, rtdb_source_state::SourceKindId::Kafka, None, None, true)
         }
 
-        fn doc_at(position: SourcePosition, id: EntityId, column: &str, text: &str) -> IngestRow {
+        fn at(partition: i32, through: i64) -> rtdb_source_state::Cursor {
+            rtdb_source_state::Cursor::new(
+                kafka_upstream(),
+                [(
+                    rtdb_source_state::Lane::Partition(partition),
+                    rtdb_source_state::LaneCursor::Through(
+                        rtdb_source_state::Mark::kafka_offset(through).unwrap(),
+                    ),
+                )]
+                .into(),
+            )
+        }
+
+        fn kafka_frontier(high_water: Option<i64>) -> rtdb_source_state::Frontier {
+            let lanes = match high_water {
+                Some(hw) => [(
+                    rtdb_source_state::Lane::Partition(0),
+                    rtdb_source_state::LaneFrontier {
+                        accepted_start: rtdb_source_state::Mark::kafka_offset(0).unwrap(),
+                        high_water: rtdb_source_state::Mark::kafka_offset(hw).unwrap(),
+                    },
+                )]
+                .into(),
+                None => Default::default(),
+            };
+            rtdb_source_state::Frontier::new(kafka_upstream(), lanes)
+        }
+
+        fn kafka_ff(through: Option<i64>) -> Option<rtdb_source_state::FrontierFixed> {
+            Some(rtdb_source_state::FrontierFixed::new(kafka_upstream(), kafka_frontier(through)).unwrap())
+        }
+
+        fn doc_of(offset: i64, id: EntityId, column: &str, text: &str) -> IngestRow {
+            doc_at(
+                rtdb_source_state::Position::new(
+                    kafka_upstream(),
+                    rtdb_source_state::Lane::Partition(0),
+                    rtdb_source_state::Mark::kafka_offset(offset).unwrap(),
+                ),
+                id,
+                column,
+                text,
+            )
+        }
+
+        fn doc_at(position: rtdb_source_state::Position, id: EntityId, column: &str, text: &str) -> IngestRow {
             IngestRow {
                 position,
                 write: SourceWrite::Put {
-                    table: table(), id, doc: StructFields::from([(column.into(), Value::Utf8(text.into()))]),
-                    valid_from: Timestamp(0), valid_to: None,
+                    table: table(),
+                    id,
+                    doc: StructFields::from([(column.into(), Value::Utf8(text.into()))]),
+                    valid_from: Timestamp(0),
+                    valid_to: None,
                 },
             }
         }
@@ -326,37 +399,75 @@ macro_rules! replay_source_fixture {
             let cell = Cell::new();
             cell.create(DATABASE).await;
             let mut writer = cell.writer(DATABASE, 1).await;
-            let binding = binding(writer.database_id());
-            let receipt = writer.source_ingest().bind_source(b"bind", binding, None).await.unwrap();
+            let req = binding(writer.database_id());
+            let receipt = writer.source_ingest().bind_source(b"bind", req).await.unwrap();
             assert_eq!(receipt.outcome, Outcome::Then);
-            let bound_at = SourceStart::running(&writer.head().meta).expect("the bound source runs").1.bound_at;
+            let bound_at = SourceStart::running(&writer.head().meta)
+                .expect("the bound source runs")
+                .1
+                .bound_at;
             (cell, writer, bound_at)
         }
 
         /// `DATABASE` bound and fed `rows` through `end`, then erased by `erase`, then forked into `CHILD`, whose source is bound
         /// to the same upstream at `cursor`. Returns the cell, the child and its binding's position.
-        async fn replaying_child(rows: Vec<IngestRow>, end: SourceCursor, erase: impl AsyncFnOnce(&mut MultiDatabase), cursor: Option<SourceCursor>)
-            -> (Cell, MultiDatabase, u64)
-        {
-            replaying_child_until(rows, end, erase, cursor, None).await
+        async fn replaying_child(
+            rows: Vec<IngestRow>,
+            end: rtdb_source_state::Cursor,
+            erase: impl AsyncFnOnce(&mut MultiDatabase),
+            cursor: Option<rtdb_source_state::Cursor>,
+        ) -> (Cell, MultiDatabase, u64) {
+            replaying_child_with_frontier(rows, end, erase, cursor, None).await
         }
 
-        /// [`replaying_child`], with the child's binding in snapshot phase below `snapshot_until`.
-        async fn replaying_child_until(
-            rows: Vec<IngestRow>, end: SourceCursor, erase: impl AsyncFnOnce(&mut MultiDatabase), cursor: Option<SourceCursor>,
-            snapshot_until: Option<SourceCursor>,
+        /// [`replaying_child`], with the child's binding holding an explicit `frontier` when bound at `cursor`.
+        async fn replaying_child_with_frontier(
+            rows: Vec<IngestRow>,
+            end: rtdb_source_state::Cursor,
+            erase: impl AsyncFnOnce(&mut MultiDatabase),
+            cursor: Option<rtdb_source_state::Cursor>,
+            frontier: Option<rtdb_source_state::Frontier>,
         ) -> (Cell, MultiDatabase, u64) {
             let (cell, mut parent, bound_at) = bound().await;
-            parent.source_ingest().ingest(IngestBatch { bound_at, rows, end }).await.unwrap();
+            let parent_ff = rtdb_source_state::FrontierFixed::new(
+                end.upstream.clone(),
+                rtdb_source_state::Frontier::new(end.upstream.clone(), Default::default()),
+            )
+            .unwrap();
+            parent
+                .source_ingest()
+                .ingest(IngestBatch {
+                    bound_at,
+                    frontier_fixed: Some(parent_ff),
+                    rows,
+                    quarantine: Vec::new(),
+                    end,
+                })
+                .await
+                .unwrap();
             erase(&mut parent).await;
             let (at, root) = parent.forks().retained_root(None).await.unwrap();
-            parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+            parent
+                .forks()
+                .fork(rtdb_value::lineage::LineageDbId(CHILD), at)
+                .await
+                .unwrap();
             cell.child(DATABASE, at, root).await;
             let mut child = cell.writer(CHILD, 1).await;
-            let binding = SourceBinding { snapshot_until, ..binding(child.database_id()) };
-            let receipt = child.source_ingest().bind_source(b"child", binding, cursor).await.unwrap();
+            let from_start = cursor.is_none() && frontier.is_none();
+            let req = bind_req(
+                child.database_id(),
+                rtdb_source_state::SourceKindId::Kafka,
+                cursor,
+                frontier,
+                from_start,
+            );
+            let receipt = child.source_ingest().bind_source(b"child", req).await.unwrap();
             assert_eq!(receipt.outcome, Outcome::Then);
-            let bound_at = SourceStart::running(&child.head().meta).expect("the child runs its own binding").1.bound_at;
+            let bound_at = SourceStart::running(&child.head().meta)
+                .expect("the child runs its own binding")
+                .1
+                .bound_at;
             (cell, child, bound_at)
         }
     };

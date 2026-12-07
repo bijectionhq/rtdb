@@ -28,7 +28,7 @@ use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
 use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
-use rtdb_format::source::{SourceBinding, SourceCursor};
+use rtdb_source_state::{HaltedReason, SourceBinding};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
@@ -55,7 +55,8 @@ use rtdb_tx::request::{ErasureRequest, Request, RequestKind, SourceRetry, Source
 use crate::speculation::{SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
-use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
+use super::ingest::BindSourceRequest;
+use rtdb_tx::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
@@ -98,12 +99,13 @@ enum Command {
     },
     BindSource {
         retry_key: Vec<u8>,
-        binding: Box<SourceBinding>,
-        cursor: Option<SourceCursor>,
+        request: Box<BindSourceRequest>,
         reply: Reply<Receipt>,
     },
     UnbindSource { retry_key: Vec<u8>, reply: Reply<Receipt> },
-    RestartSource { bound_at: u64, snapshot_until: Option<SourceCursor>, reply: Reply<SourceStart> },
+    RestartSource { bound_at: u64, reply: Reply<SourceStart> },
+    HaltSource { bound_at: u64, reason: HaltedReason, reply: Reply<()> },
+    LeaseReleased { generation: u64, reply: Reply<()> },
     Ingest(Box<IngestBatch>, Reply<Ingested>),
     SubmitErasure(Box<ErasureRequest>, Reply<Receipt>),
     PublishDerived(Box<PublicationRequest>, Reply<CatalogDecision>),
@@ -359,9 +361,9 @@ impl WriterHandle {
 
     /// Binds the database's external source between ordered writes.
     pub async fn bind_source(
-        &self, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
+        &self, retry_key: Vec<u8>, request: BindSourceRequest,
     ) -> Result<Receipt> {
-        self.request(|reply| Command::BindSource { retry_key, binding: Box::new(binding), cursor, reply }).await
+        self.request(|reply| Command::BindSource { retry_key, request: Box::new(request), reply }).await
     }
 
     /// Stops the database's external source between ordered writes.
@@ -575,8 +577,16 @@ impl IngestPort for WriterHandle {
         self.request(|reply| Command::Ingest(Box::new(batch), reply)).await
     }
 
-    async fn restart(&self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart> {
-        self.request(|reply| Command::RestartSource { bound_at, snapshot_until, reply }).await
+    async fn restart(&self, bound_at: u64) -> Result<SourceStart> {
+        self.request(|reply| Command::RestartSource { bound_at, reply }).await
+    }
+
+    async fn halt(&self, bound_at: u64, reason: HaltedReason) -> Result<()> {
+        self.request(|reply| Command::HaltSource { bound_at, reason, reply }).await
+    }
+
+    async fn lease_released(&self, generation: u64) -> Result<()> {
+        self.request(|reply| Command::LeaseReleased { generation, reply }).await
     }
 }
 
@@ -1051,9 +1061,9 @@ impl Writer {
                         status.publish(&database);
                     }
                 }
-                Command::BindSource { retry_key, binding, cursor, reply } => {
+                Command::BindSource { retry_key, request, reply } => {
                     let result = Box::pin(async {
-                        database.source_ingest().bind_source(&retry_key, *binding, cursor).await
+                        database.source_ingest().bind_source(&retry_key, *request).await
                     }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
@@ -1063,8 +1073,18 @@ impl Writer {
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
-                Command::RestartSource { bound_at, snapshot_until, reply } => {
-                    let result = Box::pin(async { database.source_ingest().restart_source(bound_at, snapshot_until).await }).await;
+                Command::RestartSource { bound_at, reply } => {
+                    let result = Box::pin(async { database.source_ingest().restart_source(bound_at).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::HaltSource { bound_at, reason, reply } => {
+                    let result = Box::pin(async { database.source_ingest().halt_source(bound_at, reason).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::LeaseReleased { generation, reply } => {
+                    let result = Box::pin(async { database.source_ingest().lease_released(generation).await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }

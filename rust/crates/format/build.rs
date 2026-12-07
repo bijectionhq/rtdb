@@ -34,8 +34,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "modules/azure/src/main/proto/azure.proto",
         "modules/google-cloud/src/main/proto/gcs.proto",
         "modules/kafka/src/main/proto/kafka.proto",
-        "modules/kafka/src/main/proto/kafka_connect_source.proto",
-        "modules/postgres-source/src/main/proto/postgres_source.proto",
     ]
     .map(|file| proto.join(file));
     for path in &files {

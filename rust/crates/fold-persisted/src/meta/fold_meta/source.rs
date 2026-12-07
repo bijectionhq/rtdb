@@ -1,261 +1,431 @@
-//! An external source's binding and cursor, folded with the database (`dev/doc/multi-external-sources.md`).
+//! An external source's binding, frontier, cursor, and lease bookkeeping folded with the database
+//! (`dev/doc/source.allium`, Pass F §2, X7, X12).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}};
-use rtdb_format::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
-use serde::{Deserialize, Serialize};
+use rtdb_source_state::{
+    CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, MapperSpec,
+    OwnedBinding, PendingRelease, Position, RefusalPolicy, SourceBinding, SourceFoldContext,
+    SourceKindId, SourceRegister, SourceSection, UpstreamId, not_owner,
+};
+pub use rtdb_source_state::{EraseRef, Reinstated, SourcePhase, rebound};
+use rtdb_value::{
+    error::Result,
+    id::{Iid, TableRef},
+};
 
-use super::{Cut, FoldMeta, Map};
+use super::{Cut, FoldMeta};
 
-/// Which read of upstream a row comes from. A snapshot re-reads upstream's whole state as it stands, rows an RTDB erase
-/// removed included; a stream reads what upstream wrote after.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourcePhase {
-    Snapshot,
-    Stream,
-}
-
-/// One erase of the lineage chain: its issuer and the version of its erase transaction in the issuer's line, which is
-/// compared with transaction versions and ledger entries, not with log positions (engine audit A12).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct EraseRef {
-    pub issuer: [u8; 16],
-    pub position: u64,
-}
-
-/// An entity a stream-phase put ingested after the erases that had removed it: a snapshot that reads it again keeps it
-/// against those erases.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reinstated {
-    pub table: TableRef,
-    pub iid: Iid,
-    pub erases: Vec<EraseRef>,
-}
-
-/// The external source this database declared, or inherited from a fork parent, which then owns it, and what its
-/// bindings have read.
-#[derive(Clone, Debug, Default)]
+/// The external source state folded alongside a database's metadata, backed by Pass F's
+/// [`SourceRegister`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Source {
-    pub(super) binding: Option<SourceBinding>,
-    pub(super) cursor: Option<SourceCursor>,
-    /// The furthest any binding of the source read: a rebind starts below it, and its rows below it replay through the
-    /// erase filter.
-    pub(super) replay_below: Option<SourceCursor>,
-    /// Each entity a stream-phase put was ingested for after the erases that had removed it, with those erases.
-    pub(super) reinstated: Map<(TableRef, Iid), BTreeSet<EraseRef>>,
+    pub(super) register: SourceRegister,
 }
 
 impl FoldMeta {
-    pub fn source_binding(&self) -> Option<&SourceBinding> { self.source.binding() }
+    pub fn source_binding(&self) -> Option<&SourceBinding> {
+        self.source.binding()
+    }
 
-    /// The source this database runs, if it is bound, is its owner and has not been rewound.
-    pub fn running_source(&self) -> Option<&SourceBinding> { self.source.running(self.head.cut.basis.database_id()) }
+    /// The source this database runs, if it holds an owned running binding.
+    pub fn running_source(&self) -> Option<&OwnedBinding> {
+        self.source.running(self.head.cut.basis.database_id())
+    }
+
+    /// Full passive source register for due derivation (`DueInput`) and diagnostics.
+    pub fn source_register(&self) -> &SourceRegister {
+        self.source.register()
+    }
 }
 
 impl Source {
-    pub fn binding(&self) -> Option<&SourceBinding> { self.binding.as_ref() }
-
-    pub fn cursor(&self) -> Option<&SourceCursor> { self.cursor.as_ref() }
-
-    /// Which read of upstream the row at `position` belongs to: a Postgres snapshot batch, or a partitioned log's row
-    /// below the binding's `snapshot_until`, is a snapshot; every other row is the stream.
-    pub fn phase(&self, position: SourcePosition) -> SourcePhase {
-        let snapshot = match position {
-            SourcePosition::Pg(PgPosition::Snapshot { .. }) => true,
-            SourcePosition::Pg(PgPosition::Stream { .. }) => false,
-            SourcePosition::Offset { .. } => self.binding.as_ref().and_then(|binding| binding.snapshot_until.as_ref())
-                .is_some_and(|until| !until.admits(position).unwrap_or(true)),
-        };
-        if snapshot { SourcePhase::Snapshot } else { SourcePhase::Stream }
+    pub fn register(&self) -> &SourceRegister {
+        &self.register
     }
 
-    /// The erases a stream-phase put of `iid` in `table` was ingested after, which no longer filter a snapshot's read of it.
+    pub fn binding(&self) -> Option<&SourceBinding> {
+        self.register.binding.as_ref()
+    }
+
+    pub fn cursor(&self) -> Option<&Cursor> {
+        self.register.cursor.as_ref()
+    }
+
+    pub fn frontier(&self) -> Option<&Frontier> {
+        match self.register.binding.as_ref()? {
+            SourceBinding::Owned(owned) => owned.frontier.as_ref(),
+            SourceBinding::Inherited { frontier, .. } => frontier.as_ref(),
+        }
+    }
+
+    /// Which read of upstream the row at `position` belongs to, derived exclusively from the
+    /// folded [`Frontier`] (Pass F §2, D2, M5 — never reads `Mark::tier`).
+    pub fn phase(&self, position: &Position) -> Result<SourcePhase> {
+        match self.frontier() {
+            Some(frontier) => frontier.phase(position),
+            None => Ok(SourcePhase::Snapshot),
+        }
+    }
+
+    /// The erases a stream-phase put of `iid` in `table` was ingested after, which no longer
+    /// filter a snapshot's read of it.
     pub fn reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
-        self.reinstated.get(&(table.clone(), iid))
+        self.register.reinstated_for(table, iid)
     }
 
-    /// The furthest any binding of the source read. A row below it was read before, so it replays through the erase
-    /// filter however the binding that reads it again started, whether from an explicit cursor or from upstream's start.
-    pub fn replay_below(&self) -> Option<&SourceCursor> { self.replay_below.as_ref() }
-}
-
-/// Only the database `own` that bound the source changes it, at its head `head`.
-impl Source {
-    fn running(&self, own: [u8; 16]) -> Option<&SourceBinding> {
-        self.binding.as_ref().filter(|binding| binding.owner == own && !binding.rewound)
+    /// The furthest any binding of `upstream` read in this lineage.
+    pub fn replay_below(&self, upstream: &UpstreamId) -> Option<&Cursor> {
+        self.register.replay_below_for(upstream)
     }
 
-    pub(super) fn bind(&mut self, binding: SourceBinding, cursor: Option<SourceCursor>, head: Cut) -> Result<()> {
-        if binding.owner != head.basis.database_id() {
+    pub fn pending_releases(&self) -> &BTreeMap<u64, PendingRelease> {
+        &self.register.pending_releases
+    }
+
+    pub fn final_lease_release(&self) -> Option<PendingRelease> {
+        self.register.final_lease_release()
+    }
+
+    /// Fork-child projection: maps owned bindings to [`SourceBinding::Inherited`], clears
+    /// `pending_releases`, and resets `lease_generation_high_water` to 0 (M24, X7-k).
+    pub(super) fn fork_for_child(&self) -> Self {
+        Self {
+            register: self.register.fork_for_child(),
+        }
+    }
+
+    /// In-place restore rewind: marks an owned binding `Rewound` without touching leases or
+    /// `replay_below`.
+    pub(super) fn rewind(&self, own: [u8; 16], at: u64) -> Result<Self> {
+        let ctx = SourceFoldContext {
+            database_id: own,
+            record_position: at,
+        };
+        Ok(Self {
+            register: self.register.apply_section(&SourceSection::Rewind, ctx)?,
+        })
+    }
+
+    fn running(&self, own: [u8; 16]) -> Option<&OwnedBinding> {
+        self.register.running_binding(own)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn bind(
+        &mut self,
+        owner: [u8; 16],
+        kind: SourceKindId,
+        settings: Vec<u8>,
+        credential: CredentialRef,
+        decode_env: DecodeEnvironment,
+        mapper: MapperSpec,
+        refusal_policy: RefusalPolicy,
+        cursor: Option<Cursor>,
+        frontier: Option<Frontier>,
+        upstream: Option<UpstreamId>,
+        from_start: bool,
+        head: Cut,
+    ) -> Result<()> {
+        let own = head.basis.database_id();
+        if owner != own {
             return Err(not_owner());
         }
-        self.retire_cursor()?;
-        self.binding = Some(SourceBinding { rewound: false, bound_at: head.basis.position(), ..binding });
-        self.cursor = cursor;
+        let ctx = SourceFoldContext {
+            database_id: own,
+            record_position: head.basis.position(),
+        };
+        self.register = self.register.apply_section(
+            &SourceSection::Bind {
+                kind,
+                settings,
+                credential,
+                decode_env,
+                mapper,
+                refusal_policy,
+                cursor,
+                frontier,
+                upstream,
+                from_start,
+            },
+            ctx,
+        )?;
         Ok(())
     }
 
-    /// Stops the source: its cursor joins what earlier bindings read, so a later binding replays below it through the
-    /// erase filter.
-    pub(super) fn unbind(&mut self, own: [u8; 16]) -> Result<()> {
-        if self.binding.as_ref().is_none_or(|binding| binding.owner != own) {
-            return Err(not_owner());
-        }
-        self.retire_cursor()?;
-        self.binding = None;
+    pub(super) fn unbind(&mut self, own: [u8; 16], at: u64) -> Result<()> {
+        let ctx = SourceFoldContext {
+            database_id: own,
+            record_position: at,
+        };
+        self.register = self.register.apply_section(&SourceSection::Unbind, ctx)?;
         Ok(())
     }
 
-    /// Folds the current cursor into the furthest any binding read, and clears it.
-    fn retire_cursor(&mut self) -> Result<()> {
-        let read = [self.replay_below.take(), self.cursor.take()];
-        self.replay_below = read.into_iter().flatten().try_fold(None, |furthest: Option<SourceCursor>, cursor| {
-            Ok::<_, Anomaly>(Some(match furthest { Some(furthest) => furthest.advanced_by(&cursor)?, None => cursor }))
-        })?;
+    pub(super) fn advance(
+        &mut self,
+        own: [u8; 16],
+        at: u64,
+        bound_at: u64,
+        end: Cursor,
+        frontier_fixed: Option<FrontierFixed>,
+        reinstated: Vec<Reinstated>,
+    ) -> Result<()> {
+        let ctx = SourceFoldContext {
+            database_id: own,
+            record_position: at,
+        };
+        self.register = self.register.apply_section(
+            &SourceSection::Advance {
+                bound_at,
+                end,
+                frontier_fixed,
+                reinstated,
+            },
+            ctx,
+        )?;
         Ok(())
     }
 
-    pub(super) fn advance(&mut self, own: [u8; 16], bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated>) -> Result<()> {
-        let Some(binding) = self.running(own) else { return Err(not_owner()); };
-        if binding.bound_at != bound_at {
-            return Err(rebound());
-        }
-        for Reinstated { table, iid, erases } in reinstated {
-            let key = (table, iid);
-            let mut held = self.reinstated.get(&key).cloned().unwrap_or_default();
-            held.extend(erases);
-            self.reinstated.insert(key, held);
-        }
-        self.cursor = Some(match &self.cursor {
-            Some(cursor) => cursor.advanced_by(&end)?,
-            None => end,
-        });
+    pub(super) fn halt(&mut self, own: [u8; 16], at: u64, bound_at: u64, reason: HaltedReason) -> Result<()> {
+        let ctx = SourceFoldContext {
+            database_id: own,
+            record_position: at,
+        };
+        self.register = self
+            .register
+            .apply_section(&SourceSection::Halt { bound_at, reason }, ctx)?;
         Ok(())
     }
-}
 
-/// A batch read under a binding that a later bind replaced.
-pub fn rebound() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/source-rebound", "The source was bound again after the batch was read")
-}
-
-fn not_owner() -> Anomaly {
-    Anomaly::incorrect("rtdb/source-not-owner", "Only the database that bound the source runs it")
+    pub(super) fn lease_released(&mut self, own: [u8; 16], at: u64, generation: u64) -> Result<()> {
+        let ctx = SourceFoldContext {
+            database_id: own,
+            record_position: at,
+        };
+        self.register = self
+            .register
+            .apply_section(&SourceSection::LeaseReleased { generation }, ctx)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{timestamp::Timestamp, coord::Cut as Basis};
+    use rtdb_source_state::{Lane, LaneCursor, LaneFrontier, Mark};
+    use rtdb_value::{
+        coord::{Cut as Basis, TimedCut as Cut},
+        id::{Iid, TableRef},
+        timestamp::Timestamp,
+    };
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
-    use rtdb_value::coord::TimedCut as Cut;
-    use {rtdb_value::id::{Iid, TableRef}, rtdb_format::source::CredentialRef};
 
     const ID: [u8; 16] = [7; 16];
 
-    fn binding(owner: [u8; 16]) -> SourceBinding {
-        SourceBinding { owner, kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: vec![1, 2],
-            credential: CredentialRef::new("lineage/07/source/1").unwrap(), rewound: false, bound_at: 0, snapshot_until: None }
+    fn kafka_upstream() -> UpstreamId {
+        UpstreamId::kafka("cluster-a", "orders").unwrap()
     }
 
-    fn partitions(entries: &[(i32, i64)]) -> SourceCursor { SourceCursor::Partitions(entries.iter().copied().collect()) }
+    fn bind_effect(owner: [u8; 16], cursor: Option<Cursor>, frontier: Option<Frontier>, from_start: bool) -> FoldMetaEffect {
+        let upstream = cursor.as_ref().map(|c| c.upstream.clone()).or_else(|| frontier.as_ref().map(|f| f.upstream.clone()));
+        FoldMetaEffect::BindSource {
+            owner,
+            kind: SourceKindId::Kafka,
+            settings: vec![1, 2],
+            credential: CredentialRef::new("lineage/07/source/1").unwrap(),
+            decode_env: DecodeEnvironment::default(),
+            mapper: MapperSpec::mirror(vec![]),
+            refusal_policy: RefusalPolicy::Halt,
+            cursor,
+            frontier,
+            upstream,
+            from_start,
+        }
+    }
+
+    fn partitions(entries: &[(i32, i64)]) -> Cursor {
+        let lanes = entries
+            .iter()
+            .map(|(p, off)| (Lane::Partition(*p), LaneCursor::Through(Mark::kafka_offset(*off).unwrap())))
+            .collect();
+        Cursor::new(kafka_upstream(), lanes)
+    }
+
+    fn empty_frontier() -> Frontier {
+        Frontier::new(kafka_upstream(), BTreeMap::new())
+    }
 
     fn meta() -> FoldMeta {
-        FoldMeta::new(ID).advance(Cut { basis: Basis::new(ID, 1), system_time: Timestamp(1) }).unwrap()
+        FoldMeta::new(ID)
+            .advance(Cut {
+                basis: Basis::new(ID, 1),
+                system_time: Timestamp(1),
+            })
+            .unwrap()
     }
 
     #[test]
     fn the_owner_binds_once_and_advances_its_cursor() -> Result<()> {
-        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
+        let ff = FrontierFixed::new(kafka_upstream(), empty_frontier())?;
+        let bound = meta().apply(bind_effect(ID, None, None, true))?;
         assert!(bound.running_source().is_some());
-        let bound_at = bound.source().binding().unwrap().bound_at;
+        let bound_at = bound.running_source().unwrap().bound_at;
         assert_eq!(bound_at, 1, "the fold stamps the binding with the record that bound it");
-        let advanced = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]), reinstated: Vec::new() })?
-            .apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 2)]), reinstated: Vec::new() })?;
+        let advanced = bound
+            .apply(FoldMetaEffect::AdvanceSource {
+                bound_at,
+                end: partitions(&[(0, 5)]),
+                frontier_fixed: Some(ff),
+                reinstated: Vec::new(),
+            })?
+            .apply(FoldMetaEffect::AdvanceSource {
+                bound_at,
+                end: partitions(&[(0, 2)]),
+                frontier_fixed: None,
+                reinstated: Vec::new(),
+            })?;
         assert_eq!(advanced.source().cursor(), Some(&partitions(&[(0, 5)])));
         Ok(())
     }
 
     #[test]
     fn a_rebind_below_what_was_read_replays_below_the_furthest_cursor_any_binding_reached() -> Result<()> {
-        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        assert_eq!(bound.source().replay_below(), None, "a first binding replays nothing");
-        let bound_at = bound.source().binding().unwrap().bound_at;
-        let read = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 9), (1, 4)]), reinstated: Vec::new() })?;
+        let ff = FrontierFixed::new(kafka_upstream(), empty_frontier())?;
+        let bound = meta().apply(bind_effect(ID, None, None, true))?;
+        assert_eq!(bound.source().replay_below(&kafka_upstream()), None);
+        let bound_at = bound.running_source().unwrap().bound_at;
+        let read = bound.apply(FoldMetaEffect::AdvanceSource {
+            bound_at,
+            end: partitions(&[(0, 9), (1, 4)]),
+            frontier_fixed: Some(ff),
+            reinstated: Vec::new(),
+        })?;
+        let rewound = read.source.rewind(ID, 2)?;
         let mut stopped = read.clone();
-        stopped.source.binding.as_mut().unwrap().rewound = true;
-        let rebound = stopped.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: Some(partitions(&[(0, 2)])) })?;
+        stopped.source = rewound;
+        let rebound = stopped.apply(bind_effect(
+            ID,
+            Some(partitions(&[(0, 2)])),
+            Some(empty_frontier()),
+            false,
+        ))?;
         assert_eq!(rebound.source().cursor(), Some(&partitions(&[(0, 2)])));
-        assert_eq!(rebound.source().replay_below(), Some(&partitions(&[(0, 9), (1, 4)])), "the explicit cursor does not lower it");
+        assert_eq!(
+            rebound.source().replay_below(&kafka_upstream()),
+            Some(&partitions(&[(0, 9), (1, 4)])),
+            "the explicit cursor does not lower replay_below"
+        );
         Ok(())
     }
 
     #[test]
     fn a_rebind_of_a_running_source_replaces_it_and_an_unbind_stops_it() -> Result<()> {
-        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        let bound_at = bound.source().binding().unwrap().bound_at;
-        let read = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 4)]), reinstated: Vec::new() })?
-            .advance(Cut { basis: Basis::new(ID, 2), system_time: Timestamp(2) })?;
-        let rebound = read.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        assert_eq!(rebound.source().binding().unwrap().bound_at, 2, "the rebind takes a new bound_at");
-        assert_eq!((rebound.source().cursor(), rebound.source().replay_below()), (None, Some(&partitions(&[(0, 4)]))));
-        assert_eq!(rebound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]), reinstated: Vec::new() })
-            .unwrap_err().code, "rtdb/source-rebound", "a batch read under the replaced binding is refused");
+        let ff = FrontierFixed::new(kafka_upstream(), empty_frontier())?;
+        let bound = meta().apply(bind_effect(ID, None, None, true))?;
+        let bound_at = bound.running_source().unwrap().bound_at;
+        let read = bound
+            .apply(FoldMetaEffect::AdvanceSource {
+                bound_at,
+                end: partitions(&[(0, 4)]),
+                frontier_fixed: Some(ff),
+                reinstated: Vec::new(),
+            })?
+            .advance(Cut {
+                basis: Basis::new(ID, 2),
+                system_time: Timestamp(2),
+            })?;
+        let rebound = read.apply(bind_effect(ID, None, None, true))?;
+        assert_eq!(rebound.running_source().unwrap().bound_at, 2);
+        assert_eq!(
+            (rebound.source().cursor(), rebound.source().replay_below(&kafka_upstream())),
+            (None, Some(&partitions(&[(0, 4)])))
+        );
+        assert_eq!(
+            rebound
+                .apply(FoldMetaEffect::AdvanceSource {
+                    bound_at,
+                    end: partitions(&[(0, 5)]),
+                    frontier_fixed: None,
+                    reinstated: Vec::new(),
+                })
+                .unwrap_err()
+                .code,
+            "rtdb/source-rebound"
+        );
 
         let unbound = rebound.apply(FoldMetaEffect::UnbindSource)?;
         assert!(unbound.running_source().is_none());
-        assert_eq!(unbound.source().replay_below(), Some(&partitions(&[(0, 4)])));
+        assert_eq!(unbound.source().replay_below(&kafka_upstream()), Some(&partitions(&[(0, 4)])));
         assert_eq!(unbound.apply(FoldMetaEffect::UnbindSource).unwrap_err().code, "rtdb/source-not-owner");
         Ok(())
     }
 
     #[test]
-    fn a_batch_read_under_a_replaced_binding_is_refused() -> Result<()> {
-        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        let stale = bound.source().binding().unwrap().bound_at + 1;
-        assert_eq!(bound.apply(FoldMetaEffect::AdvanceSource { bound_at: stale, end: partitions(&[(0, 1)]), reinstated: Vec::new() }).unwrap_err().code,
-            "rtdb/source-rebound");
-        Ok(())
-    }
-
-    #[test]
     fn a_database_that_did_not_bind_the_source_runs_none_of_it() {
-        let foreign = meta().apply(FoldMetaEffect::BindSource { binding: binding([9; 16]), cursor: None });
+        let foreign = meta().apply(bind_effect([9; 16], None, None, true));
         assert_eq!(foreign.unwrap_err().code, "rtdb/source-not-owner");
-        assert_eq!(meta().apply(FoldMetaEffect::AdvanceSource { bound_at: 1, end: partitions(&[(0, 1)]), reinstated: Vec::new() }).unwrap_err().code,
-            "rtdb/source-not-owner");
+        assert_eq!(
+            meta()
+                .apply(FoldMetaEffect::AdvanceSource {
+                    bound_at: 1,
+                    end: partitions(&[(0, 1)]),
+                    frontier_fixed: None,
+                    reinstated: Vec::new(),
+                })
+                .unwrap_err()
+                .code,
+            "rtdb/source-not-running"
+        );
     }
 
     #[test]
-    fn a_partitioned_log_read_from_its_start_is_a_snapshot_until_the_binds_high_water_mark() -> Result<()> {
-        let from_start = SourceBinding { snapshot_until: Some(partitions(&[(0, 10)])), ..binding(ID) };
-        let bound = meta().apply(FoldMetaEffect::BindSource { binding: from_start, cursor: None })?;
-        assert_eq!(bound.source().phase(SourcePosition::Offset { partition: 0, offset: 9 }), SourcePhase::Snapshot);
-        assert_eq!(bound.source().phase(SourcePosition::Offset { partition: 0, offset: 10 }), SourcePhase::Stream);
-        assert_eq!(bound.source().phase(SourcePosition::Offset { partition: 1, offset: 0 }), SourcePhase::Stream,
-            "a partition empty at bind time holds only new rows");
+    fn phase_comes_from_folded_frontier_never_from_tier() -> Result<()> {
+        let frontier = Frontier::new(
+            kafka_upstream(),
+            BTreeMap::from([(
+                Lane::Partition(0),
+                LaneFrontier {
+                    accepted_start: Mark::kafka_offset(0)?,
+                    high_water: Mark::kafka_offset(10)?,
+                },
+            )]),
+        );
+        let bound = meta().apply(bind_effect(
+            ID,
+            Some(Cursor::new(kafka_upstream(), BTreeMap::new())),
+            Some(frontier),
+            false,
+        ))?;
+        let p9 = Position::new(kafka_upstream(), Lane::Partition(0), Mark::kafka_offset(9)?);
+        let p10 = Position::new(kafka_upstream(), Lane::Partition(0), Mark::kafka_offset(10)?);
+        let p1_0 = Position::new(kafka_upstream(), Lane::Partition(1), Mark::kafka_offset(0)?);
+        assert_eq!(bound.source().phase(&p9)?, SourcePhase::Snapshot);
+        assert_eq!(bound.source().phase(&p10)?, SourcePhase::Stream);
+        assert_eq!(bound.source().phase(&p1_0)?, SourcePhase::Stream);
         Ok(())
     }
 
     #[test]
     fn a_stream_put_after_an_erase_reinstates_its_entity_against_that_erase_only() -> Result<()> {
-        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        let bound_at = bound.source().binding().unwrap().bound_at;
+        let ff = FrontierFixed::new(kafka_upstream(), empty_frontier())?;
+        let bound = meta().apply(bind_effect(ID, None, None, true))?;
+        let bound_at = bound.running_source().unwrap().bound_at;
         let (table, erase) = (TableRef::new("public", "docs"), EraseRef { issuer: ID, position: 1 });
-        let reinstated = vec![Reinstated { table: table.clone(), iid: Iid([3; 16]), erases: vec![erase] }];
-        let advanced = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 1)]), reinstated })?;
+        let reinstated = vec![Reinstated {
+            table: table.clone(),
+            iid: Iid([3; 16]),
+            erases: vec![erase],
+        }];
+        let advanced = bound.apply(FoldMetaEffect::AdvanceSource {
+            bound_at,
+            end: partitions(&[(0, 1)]),
+            frontier_fixed: Some(ff),
+            reinstated,
+        })?;
         assert!(advanced.source().reinstated(&table, Iid([3; 16])).is_some_and(|erases| erases.contains(&erase)));
         assert!(advanced.source().reinstated(&table, Iid([4; 16])).is_none());
         Ok(())
-    }
-
-    #[test]
-    fn a_binding_holds_a_key_home_reference_and_no_secret() {
-        let mut encoded = Vec::new();
-        ciborium::into_writer(&binding(ID), &mut encoded).unwrap();
-        assert!(encoded.windows(19).any(|window| window == b"lineage/07/source/1"));
-        assert!(CredentialRef::new("").is_err());
     }
 }

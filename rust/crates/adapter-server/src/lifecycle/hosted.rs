@@ -474,23 +474,76 @@ fn scope_proto(scope: &ServingScope) -> proto::ServingScope {
     placed_scope(scope.r#ref, &scope.pool, &scope.cell)
 }
 
-/// A `SourceSpec` as the writer folds it: the kind, its settings, and its credential's key-home name, never a secret.
+/// A `SourceSpec` as the writer folds it: the closed kind, secret-free settings, credential's
+/// key-home name (never a secret), decode environment, mapper spec, and refusal policy.
 fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
-    if spec.kind.is_empty() {
-        return Err(Anomaly::incorrect("rtdb.multi/source-spec", "A source names its kind"));
-    }
-    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_format::source::CredentialRef::new(spec.credential.clone())? })
+    let kind = rtdb_source_state::SourceKindId::parse(&spec.kind)?;
+    let credential = rtdb_source_state::CredentialRef::new(spec.credential.clone())?;
+    let decode_env = if spec.decode_env.is_empty() {
+        rtdb_source_state::DecodeEnvironment::default()
+    } else {
+        let env: rtdb_source_state::DecodeEnvironment = serde_json::from_slice(&spec.decode_env)
+            .map_err(|error| Anomaly::incorrect("rtdb.multi/source-spec", format!("Invalid decode_env: {error}")))?;
+        env.validate()?;
+        env
+    };
+    let mapper = if spec.mapper.is_empty() {
+        rtdb_source_state::MapperSpec::mirror(Vec::new())
+    } else {
+        serde_json::from_slice(&spec.mapper)
+            .map_err(|error| Anomaly::incorrect("rtdb.multi/source-spec", format!("Invalid mapper: {error}")))?
+    };
+    let refusal_policy = match spec.refusal_policy.as_str() {
+        "" | "halt" => rtdb_source_state::RefusalPolicy::Halt,
+        "quarantine" => rtdb_source_state::RefusalPolicy::Quarantine,
+        other => {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/source-spec",
+                format!("Unknown refusal_policy '{other}' (expected 'halt' or 'quarantine')"),
+            ));
+        }
+    };
+    Ok(SourceDeclaration {
+        kind,
+        settings: spec.settings.to_vec(),
+        credential,
+        decode_env,
+        mapper,
+        refusal_policy,
+    })
 }
 
 /// An explicit `SourceCursor` as the fold holds it.
-fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_format::source::SourceCursor> {
-    use proto::source_cursor::Position;
-    use rtdb_format::source::{PgPosition, SourceCursor};
-    Ok(match cursor.position.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names a position"))? {
-        Position::PgSnapshot(at) => SourceCursor::Pg(PgPosition::Snapshot { lsn: at.lsn, batch_seq: at.batch_seq }),
-        Position::PgStream(at) => SourceCursor::Pg(PgPosition::Stream { lsn: at.lsn }),
-        Position::Partitions(partitions) => SourceCursor::Partitions(partitions.next.iter().map(|(partition, next)| (*partition, *next)).collect()),
-    })
+fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_source_state::Cursor> {
+    use proto::source_cursor::Upstream;
+    use rtdb_source_state::{Cursor, Lane, LaneCursor, Mark, UpstreamId};
+    let upstream = match cursor.upstream.as_ref().ok_or_else(|| {
+        Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names its upstream")
+    })? {
+        Upstream::Pg(pg) => UpstreamId::postgres(pg.system_id.clone(), pg.database.clone())?,
+        Upstream::Kafka(kafka) => UpstreamId::kafka(kafka.cluster_id.clone(), kafka.topic.clone())?,
+    };
+    let mut lanes = std::collections::BTreeMap::new();
+    for entry in &cursor.lanes {
+        let lane = match entry.partition {
+            Some(partition) => Lane::Partition(partition),
+            None => Lane::Single,
+        };
+        let lane_cursor = match &entry.through {
+            None => LaneCursor::Unread,
+            Some(mark) => LaneCursor::Through(match mark.snapshot_batch_seq {
+                Some(seq) => Mark::snapshot(mark.at, seq),
+                None => Mark::stream(mark.at),
+            }),
+        };
+        if lanes.insert(lane, lane_cursor).is_some() {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/source-cursor",
+                format!("Duplicate lane {lane} in source cursor"),
+            ));
+        }
+    }
+    Ok(Cursor::new(upstream, lanes))
 }
 
 fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_format::log_record::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {

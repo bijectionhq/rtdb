@@ -132,7 +132,7 @@ pub enum Act {
         retry_key: Vec<u8>,
         source: SourceDeclaration,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        cursor: Option<rtdb_format::source::SourceCursor>,
+        cursor: Option<rtdb_source_state::Cursor>,
     },
     /// Stop the external source on the writer (waking a parked database), as its own `UnbindSource` under `retry_key`.
     UnbindSource { name: String, retry_key: Vec<u8> },

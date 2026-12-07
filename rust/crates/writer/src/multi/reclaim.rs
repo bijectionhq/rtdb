@@ -233,26 +233,35 @@ impl super::MultiDatabase {
         let Some(binding) = meta.source_binding() else {
             return Ok(Some(SourceCut::Unbound));
         };
-        if binding.owner != self.options.database.into_bytes() {
-            return Ok(Some(SourceCut::Inherited { owner: binding.owner, binding: binding.bound_at }));
+        let owned = match binding {
+            rtdb_source_state::SourceBinding::Inherited { owner, .. } => {
+                return Ok(Some(SourceCut::Inherited { owner: *owner, binding: 0 }));
+            }
+            rtdb_source_state::SourceBinding::Owned(owned) => owned,
+        };
+        if owned.owner != self.options.database.into_bytes() {
+            return Ok(Some(SourceCut::Inherited { owner: owned.owner, binding: owned.bound_at }));
         }
-        let Some(cursor) = meta.source_cursor().filter(|_| !binding.rewound) else { return Ok(None); };
+        let Some(cursor) = meta
+            .source_cursor()
+            .filter(|_| owned.state == rtdb_source_state::OwnedBindingState::Running)
+        else {
+            return Ok(None);
+        };
         let advanced = if let Some(Record::Tx { payload, .. }) = record
             && let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?
         {
             !tx.needs_terminal() && tx.effects().iter().any(|effect| matches!(effect,
-                Effect::Meta(FoldMetaEffect::AdvanceSource { bound_at, .. }) if *bound_at == binding.bound_at))
+                Effect::Meta(FoldMetaEffect::AdvanceSource { bound_at, .. }) if *bound_at == owned.bound_at))
         } else {
             false
         };
-        let complete = match cursor {
-            rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Snapshot { .. }) => false,
-            rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { .. }) => true,
-            rtdb_format::source::SourceCursor::Partitions(partitions) => !partitions.is_empty() && binding.snapshot_until.as_ref()
-                .map_or(Ok(true), |required| cursor.advanced_by(required).map(|combined| &combined == cursor))?,
-        };
+        let complete = owned
+            .frontier
+            .as_ref()
+            .is_some_and(|frontier| !frontier.cursor_below(Some(cursor)));
         if !complete { return Ok(None); }
-        let inventory = SourceCut::External { binding: binding.bound_at, read_through: cursor.clone() };
+        let inventory = SourceCut::External { binding: owned.bound_at, read_through: cursor.clone() };
         Ok((advanced || history.last_intake(through) == Some(&inventory)).then_some(inventory))
     }
 }

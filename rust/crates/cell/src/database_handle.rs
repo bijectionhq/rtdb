@@ -26,14 +26,14 @@ use std::{sync::Arc, time::Duration};
 use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
 use rtdb_unit_store::{cache::BufferPool, crypt::tokens::TokenAuthority};
 use rtdb_tx::transaction_api::settlement::Outcome;
-use rtdb_tx::{external_source::{IngestPort, SourceFactories, unknown_source_kind}, transact::Receipt};
+use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
     rtdb_budget::runtime::HostClock,
     rtdb_log::selection::At,
-    rtdb_format::source::{SourceBinding, SourceCursor},
+    rtdb_source_state::{Cursor, SourceBinding},
 };
-use rtdb_writer::{IngestActivity, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WriterHandle, run_source_ingest};
+use rtdb_writer::{BindSourceRequest, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WriterHandle, start_source_ingest};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -212,56 +212,56 @@ impl DatabaseHandle {
         Ok(())
     }
 
-    pub(crate) async fn source_at_head(&self) -> Option<(SourceBinding, Option<SourceCursor>)> {
+    pub(crate) async fn source_at_head(&self) -> Option<(SourceBinding, Option<Cursor>)> {
         self.writes.source_start().await.ok().flatten().map(|(binding, start)| (binding, start.cursor))
     }
 
-    pub(crate) async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, Option<SourceCursor>)>> {
+    pub(crate) async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, Option<Cursor>)>> {
         Ok(self.writes.source_at_newest_root().await?.map(|(binding, start)| (binding, start.cursor)))
     }
 
-    /// Starts ingesting the database's running source, if it runs one, with its kind from `kinds`. A later call replaces
-    /// the running ingest. Refuses `rtdb/source-kind` when this node does not register the binding's kind.
-    pub(crate) async fn run_source(&self, kinds: &SourceFactories) -> Result<bool> {
-        let Some((binding, _)) = self.writes.writer_source_start().await? else {
+    /// Starts supervising the database's running source, if it runs one, via the root-injected
+    /// [`SourceRuntime`]. A later call replaces the running supervisor.
+    pub(crate) async fn run_source(&self, runtime: &Arc<dyn SourceRuntime>) -> Result<bool> {
+        let Some((binding, start)) = self.writes.writer_source_start().await? else {
             self.stop_source();
             return Ok(false);
         };
-        kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
-        let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes), self.clock) };
-        let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
-        tokio::spawn(run_source_ingest(
-            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.writes), port, running.cancellation.clone(),
-        ));
+        let cancellation = CancellationToken::new();
+        let handle = start_source_ingest(
+            self.database_id,
+            runtime,
+            binding,
+            start.cursor,
+            Arc::clone(&self.writes),
+            cancellation.clone(),
+        );
+        let running = RunningSource { cancellation, handle };
         if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
             previous.cancellation.cancel();
         }
         Ok(true)
     }
 
-    /// Whether the database's source committed no batch in the last `after`; true when it runs none. Idle parking
-    /// waits for it, so a database parks only once upstream has gone quiet.
+    /// Whether the database's source committed no batch in the last `after`; true when it runs none.
+    /// Idle parking waits for it, so a database parks only once upstream has gone quiet.
     pub(crate) fn source_quiet_for(&self, after: Duration) -> bool {
-        self.source.lock().expect("source lock").as_ref().is_none_or(|running| running.activity.quiet_for(after))
+        self.source
+            .lock()
+            .expect("source lock")
+            .as_ref()
+            .is_none_or(|running| running.handle.status.quiet_for(after))
     }
 
-    /// Binds the database's external source at `cursor`, or from upstream's start when `None`, and starts ingesting it;
-    /// a database that already runs one is rebound, and a batch read under the old binding is refused. The binding's
-    /// settings are checked by its kind before anything is folded, and a binding from upstream's start records the
-    /// high-water mark its kind reads, below which it reads a snapshot. Answers the position of the record that bound
-    /// it; a repeat under `retry_key` answers from its receipt, and a refused command is the error.
+    /// Validates the binding's kind, secret-free settings, and mapper via `runtime`, folds it
+    /// through `Request::Source`, and starts supervising it.
     pub(crate) async fn bind_source(
-        &self, kinds: &SourceFactories, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
+        &self, runtime: &Arc<dyn SourceRuntime>, retry_key: Vec<u8>, request: BindSourceRequest,
     ) -> Result<u64> {
-        let kind = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
-        kind.validate(&binding.settings)?;
-        let snapshot_until = match cursor {
-            None => kind.snapshot_until(&binding).await?,
-            Some(_) => None,
-        };
-        let receipt = self.writes.bind_source(retry_key, SourceBinding { snapshot_until, ..binding }, cursor).await?;
+        runtime.validate(request.kind, &request.settings, &request.mapper)?;
+        let receipt = self.writes.bind_source(retry_key, request).await?;
         source_settled(&receipt)?;
-        self.run_source(kinds).await?;
+        self.run_source(runtime).await?;
         Ok(receipt.basis.position())
     }
 
@@ -314,10 +314,10 @@ fn source_settled(receipt: &Receipt) -> Result<()> {
     }
 }
 
-/// A writer's running source ingest: what stops it, and the port that remembers its last commit.
+/// A writer's running source supervisor: its cancellation token and handle (`SourceStatusView`).
 struct RunningSource {
     cancellation: CancellationToken,
-    activity: Arc<IngestActivity>,
+    handle: SourceRunHandle,
 }
 
 fn no_writer() -> Anomaly {

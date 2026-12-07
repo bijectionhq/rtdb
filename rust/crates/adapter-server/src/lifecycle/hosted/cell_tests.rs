@@ -11,7 +11,7 @@ use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{
     Gone, GoneCause, LimitExceeded, LimitKind, Reason, Redirect, Rescope, Unsupported,
 };
-use rtdb_format::source::CredentialRef;
+use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, LaneCursor, MapperSpec, Mark, RefusalPolicy, SourceKindId, UpstreamId};
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
@@ -558,14 +558,28 @@ async fn a_retried_key_answers_the_same_outcome_and_makes_nothing_more() {
     assert_eq!(api.bind("alice").create(create("orders", 1)).await, Ok(first), "bob's refusal did not touch alice's record");
 }
 
-const PG_SOURCE: &str = "xtdb.postgres.proto.PostgresSourceConfig";
+const PG_SOURCE: &str = "postgres";
 
 fn spec(kind: &str) -> proto::SourceSpec {
-    proto::SourceSpec { kind: kind.into(), settings: Bytes::from_static(b"settings"), credential: "orders-pg".into() }
+    proto::SourceSpec {
+        kind: kind.into(),
+        settings: Bytes::from_static(b"settings"),
+        credential: "orders-pg".into(),
+        decode_env: Bytes::new(),
+        mapper: Bytes::new(),
+        refusal_policy: String::new(),
+    }
 }
 
 fn declared(kind: &str) -> SourceDeclaration {
-    SourceDeclaration { kind: kind.into(), settings: b"settings".to_vec(), credential: CredentialRef::new("orders-pg").unwrap() }
+    SourceDeclaration {
+        kind: SourceKindId::parse(kind).unwrap(),
+        settings: b"settings".to_vec(),
+        credential: CredentialRef::new("orders-pg").unwrap(),
+        decode_env: DecodeEnvironment::default(),
+        mapper: MapperSpec::mirror(Vec::new()),
+        refusal_policy: RefusalPolicy::Halt,
+    }
 }
 
 #[tokio::test]
@@ -598,13 +612,22 @@ async fn bind_source_and_unbind_source_reach_the_databases_writer() {
     let backend = api.bind("alice");
     let created = backend.create(create("orders", 1)).await.expect("create");
     let orders = db_of(&created.database_id);
-    let cursor = proto::SourceCursor { position: Some(proto::source_cursor::Position::PgStream(proto::source_cursor::PgStream { lsn: 7 })) };
+    let cursor = proto::SourceCursor {
+        upstream: Some(proto::source_cursor::Upstream::Pg(proto::source_cursor::PgUpstream {
+            system_id: "sys-1".into(),
+            database: "app".into(),
+        })),
+        lanes: vec![proto::source_cursor::LaneEntry {
+            partition: None,
+            through: Some(proto::source_cursor::Mark { at: 7, snapshot_batch_seq: None }),
+        }],
+    };
     let bind = proto::BindSourceRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(2), source: Some(spec(PG_SOURCE)), cursor: Some(cursor),
     };
     let bound = backend.bind_source(bind.clone()).await.expect("bind");
     assert_eq!(bound.database_id, created.database_id);
-    let at = rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: 7 });
+    let at = Cursor::single(UpstreamId::postgres("sys-1", "app").unwrap(), LaneCursor::Through(Mark::stream(7)));
     assert_eq!(storage.source_fold.lock().bound.get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: Some(at) }));
     assert_eq!(backend.bind_source(bind).await, Ok(bound), "a retried bind answers its recorded outcome");
 

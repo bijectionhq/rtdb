@@ -17,6 +17,7 @@ rtdb-effects.workspace = true
 rtdb-trust.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
+rtdb-source-state.workspace = true
 rtdb-tx.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true

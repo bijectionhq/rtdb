@@ -1,7 +1,0 @@
-= Java client-certificate selection
-
-The `NewSunX509` key manager applies the Temurin 25.0.1 client identity selection constraints to each candidate certificate.
-These constraints include public key size, digest and key usage.
-DSA keys with omitted parameters inherit the issuing DSA key's parameters.
-The native transport separately applies its protocol, cipher, group and handshake signature restrictions.
-Outbound server certificate paths are verified in `rtdb-tls`.

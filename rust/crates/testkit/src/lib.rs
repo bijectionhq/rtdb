@@ -75,8 +75,3 @@ impl rtdb_effects::Entropy for TestHostClock {
         Ok(u64::from_le_bytes(buf))
     }
 }
-
-#[cfg(feature = "kafka-tls")]
-pub mod kafka_tls;
-#[cfg(feature = "kafka-connect")]
-pub mod kafka_connect;

@@ -8,11 +8,10 @@ use bytes::Bytes;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_writer::{RecordedRestore, Roll};
-use rtdb_format::source::CredentialRef;
 use rtdb_format::census::CensusRegister;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_format::log_record::restore::RestoreScopeChange;
-use rtdb_format::source::{SourceBinding, SourceCursor};
+use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
 use rtdb_store::directory::{Db, Millis};
 use crate::registers::due::DueKind;
 use rtdb_store::directory::registers::named::SurvivingCut;
@@ -31,14 +30,24 @@ pub struct SettledHead {
     pub sealed: Option<rtdb_log::writer_seal::WriterSeal>,
 }
 
-/// An external source as the lifecycle API declares it: its kind, its settings with no secret in them, and the name of
-/// its credential in the key home. The owning writer folds it as the database's binding.
+/// An external source as the lifecycle API declares it: its closed kind, its secret-free settings,
+/// its credential's key-home name, decode environment, mapper spec, and refusal policy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceDeclaration {
-    pub kind: String,
+    pub kind: SourceKindId,
     pub settings: Vec<u8>,
     pub credential: CredentialRef,
+    #[serde(default)]
+    pub decode_env: DecodeEnvironment,
+    #[serde(default = "default_source_mapper")]
+    pub mapper: MapperSpec,
+    #[serde(default)]
+    pub refusal_policy: RefusalPolicy,
+}
+
+fn default_source_mapper() -> MapperSpec {
+    MapperSpec::mirror(Vec::new())
 }
 
 /// A boxed future of a port's answer.
@@ -254,7 +263,7 @@ pub trait SourceWriter: Send + Sync {
     /// runs, and starts ingesting it: the writer's own `BindSource`, under
     /// `retry_key`, so a repeat answers from its receipt. Its kind checks the settings first; a kind this node does not
     /// register refuses `rtdb/source-kind`. Answers the position of the record that bound it.
-    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<SourceCursor>) -> Fut<'_, u64>;
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<Cursor>) -> Fut<'_, u64>;
 
     /// Stops the database's external source: the writer's own `UnbindSource`,
     /// under `retry_key`. Refuses `rtdb/source-not-owner` when the database runs none.

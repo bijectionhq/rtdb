@@ -4,7 +4,6 @@ use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
 use rtdb_store::directory::registers::{masking_mark::MaskingMark, named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{TestHostClock, log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
-use rtdb_format::source::{CredentialRef, SourceBinding};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, MultiDatabase};
 use uuid::Uuid;
@@ -53,10 +52,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let local_name = registers.control_records().name_key(&pool, name).unwrap().into_string();
     let retry_key = retry.id.record_key(&pool).unwrap();
     let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
-    let source = SourceBinding {
-        owner: *db.0.as_bytes(), kind: "kafka".into(), settings: Vec::new(), credential: CredentialRef::new("source").unwrap(),
-        rewound: false, bound_at: 1, snapshot_until: None,
-    };
 
     cell_fixture.create(db.0).await;
     lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();

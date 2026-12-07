@@ -14,7 +14,6 @@ pub use decision_clock::{DecisionClock, FundedCutoff, OrderedClockEvidence, Witn
 
 pub mod values;
 pub mod source;
-pub mod external_source;
 pub mod ingest;
 pub mod source_failure;
 pub mod guard_attribution;

@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::Excluded};
 
 use rtdb_store::directory::{Db, Registers, Tagged, registers::{cas_at, placed_reclaim::placed_reclaim_key, read_at}};
 use {rtdb_unit_store::crypt::{Context, KeyService, open_in_generation, seal_with_service}, rtdb_budget::kernel::KeyName as ServiceGeneration};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::kernel::UnitSeal, rtdb_format::source::SourceCursor, rtdb_blob::key::ObjectKey};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::kernel::UnitSeal, rtdb_source_state::Cursor, rtdb_blob::key::ObjectKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -14,7 +14,7 @@ pub enum Coverage {
     Unknown,
 }
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 
 /// A readback of a committed frame, including the actual leaf its ciphertext opens with.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -32,7 +32,7 @@ pub struct ReplicaFrame {
 pub enum SourceCut {
     Unbound,
     Inherited { owner: [u8; 16], binding: u64 },
-    External { binding: u64, read_through: SourceCursor },
+    External { binding: u64, read_through: Cursor },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -544,7 +544,10 @@ mod tests {
             let checkpoint = (at, digest);
             let inventory = SourceCut::External {
                 binding: 1,
-                read_through: SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: at }),
+                read_through: Cursor::single(
+                    rtdb_source_state::UpstreamId::postgres("sys-1", "app").unwrap(),
+                    rtdb_source_state::LaneCursor::Through(rtdb_source_state::Mark::stream(at)),
+                ),
             };
             reclaim.record_readback(1, at, &frame(database, at as u8), None, None).await.unwrap();
             reclaim.record_checkpoint(1, at, digest).await.unwrap();
@@ -581,7 +584,10 @@ mod tests {
         reclaim.record_checkpoint(1, checkpoint.0, checkpoint.1).await.unwrap();
         let inventory = SourceCut::External {
             binding: 1,
-            read_through: SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: 55 }),
+            read_through: Cursor::single(
+                rtdb_source_state::UpstreamId::postgres("sys-1", "app").unwrap(),
+                rtdb_source_state::LaneCursor::Through(rtdb_source_state::Mark::stream(55)),
+            ),
         };
         reclaim.record_applied(1, 3, Some(&inventory), true).await.unwrap();
         reclaim.record_applied(1, 5, None, true).await.unwrap();
@@ -631,7 +637,7 @@ mod tests {
 
     #[test]
     fn placed_reclaim_refuses_an_uncompacted_register_image() {
-        let previous = br#"{"format":1,"value":{"revision":1,"sealed":[]}}"#;
+        let previous = br#"{"format":3,"value":{"revision":1,"sealed":[]}}"#;
         assert_eq!(decode_at::<SealedRevision>(FORMAT, previous).err().unwrap().code, "rtdb.directory/format-unsupported");
     }
 }

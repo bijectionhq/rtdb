@@ -260,7 +260,7 @@ async fn source_credential(arguments: &Arguments, clock: &'static dyn rtdb_budge
     let configuration = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml, clock.wall_now())? } else { NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now())? };
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A source credential is kept in the key home of the configuration's domain storage".into()))?;
-    let name = rtdb_format::source::CredentialRef::new(arguments.required("name")?)?;
+    let name = rtdb_source_state::CredentialRef::new(arguments.required("name")?)?;
     let secret = rtdb_keys::secret_vault::Secret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
     rtdb_host::domain_source_credentials(settings).await?.put(name.key_home_name(), &secret).await
 }

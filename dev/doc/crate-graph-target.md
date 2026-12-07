@@ -161,22 +161,18 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 
 ## 6. Ingestion
 
-**Crates.** `rtdb-kafka`, `rtdb-kafka-connect`, `rtdb-pg-source`, `rtdb-source`, `rtdb-source-kafka`, `rtdb-source-postgres`.
+**Crates.** `rtdb-source`, `rtdb-source-kafka`, `rtdb-source-postgres`.
 
 **Owns.** `rtdb-source` owns the ingestion core: closed `SourceKinds` registry, `SourceSupervisor` Active Object, per-site fault classification and `UpstreamOutage`, `SourceStatus` Monitor, `Mirror` and `RowTransform`s, quarantine routing, lease-release dispatch, and the `SourceCredentials` port implementing `rtdb-tx::ingest::SourceRuntime`.
 `rtdb-source-postgres` and `rtdb-source-kafka` are passive source adapters over `rtdb-source`, `rtdb-outbound`, `rtdb-record-decode`, and `rtdb-pg-codec`; they never depend on `rtdb-tx` or `rtdb-unit-store`.
-`rtdb-kafka-connect` and `rtdb-pg-source` are legacy adapters pending cutover deletion.
-`rtdb-kafka` is the legacy Kafka transport pending dissolution.
 
 **Forbidden knowledge.** Keep transaction application and query execution behind their owning ports.
-Only Roots name the Kafka transport and the Kafka Connect and PostgreSQL source adapter leaves, including in tests.
+Only Roots assemble `SourceKinds` with the concrete `rtdb-source-postgres` and `rtdb-source-kafka` adapters, including in tests.
 
 **Allowed dependencies.** Foundation for all three crates.
-The source adapters may use non-leaf Storage and log crates for storage admission, credentials and transport support, and `rtdb-tx` for the ingest port.
-The ingest port uses the external source binding, position and cursor values from `rtdb-format::source`.
-Roots supply the concrete source transports.
-The host supplies Kafka consumer and producer configuration, configuration-provider reads and Schema Registry HTTP to Kafka Connect through its transport port.
-`rtdb-kafka` may use `rtdb-tls` for broker TLS material.
+`rtdb-source` uses `rtdb-keys`, `rtdb-outbound`, and `rtdb-tx` (for the writer-declared `rtdb-tx::ingest` port).
+`rtdb-source-postgres` and `rtdb-source-kafka` use `rtdb-outbound` and `rtdb-source`.
+Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `IncidentSink`, `SecretVault`, `OutboundConnector`).
 
 ## 7. Control plane
 

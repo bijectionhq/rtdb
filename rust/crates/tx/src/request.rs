@@ -6,16 +6,22 @@ use rtdb_fold_persisted::meta::Reinstated;
 pub use rtdb_fold_persisted::table_catalog::{
     Decision as PublicationDecision, PublicationRequest, PublicationView,
 };
-use rtdb_format::source::{PgPosition, SourceBinding, SourceCursor};
 pub use rtdb_reclaim::erase::decide::{
     EraseForm, ErasureDecision, ErasureRequest, PendingEraseState, PlacedEraseRow,
 };
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use rtdb_source_state::{
+    CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, Lane,
+    LaneCursor, MapperSpec, RefusalPolicy, SourceKindId, Tier, UpstreamId,
+};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::TableRef,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    external_source::{IngestBatch, SourceWrite},
+    ingest::{IngestBatch, SourceWrite},
     transact::{Transact, TxKey, encoding},
 };
 
@@ -83,21 +89,51 @@ pub fn erasure_admission_bytes(request: &ErasureRequest) -> Result<u64> {
     Ok(u64::try_from(length).unwrap_or(u64::MAX))
 }
 
-/// A source transition submitted at the database's ordering point.
+/// A source transition submitted at the database's ordering point (Pass F §1.1, §2, X7, X12).
+/// Every source mutation routes exclusively through `Request::Source` and `decide_kernel`.
 #[derive(Clone)]
 pub enum SourceStep {
-    Bind { retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor> },
-    Unbind { retry_key: Vec<u8> },
-    Restart { bound_at: u64, snapshot_until: Option<SourceCursor> },
+    Bind {
+        retry_key: Vec<u8>,
+        owner: [u8; 16],
+        kind: SourceKindId,
+        settings: Vec<u8>,
+        credential: CredentialRef,
+        decode_env: DecodeEnvironment,
+        mapper: MapperSpec,
+        refusal_policy: RefusalPolicy,
+        cursor: Option<Cursor>,
+        frontier: Option<Frontier>,
+        upstream: Option<UpstreamId>,
+        from_start: bool,
+    },
+    Unbind {
+        retry_key: Vec<u8>,
+    },
+    /// M9 unresumable-snapshot restart: rebinds from-start with a fresh lease generation and
+    /// unfixed frontier (no `snapshot_until`).
+    Restart {
+        bound_at: u64,
+    },
+    /// Durable terminal halt for `bound_at`; stale `bound_at` is refused and folds nothing (X12).
+    Halt {
+        bound_at: u64,
+        reason: HaltedReason,
+    },
+    /// Marks a superseded lease release completed after `DueRunner` releases it (X7-k).
+    LeaseReleased {
+        generation: u64,
+    },
     Ingest(IngestStep),
 }
 
-/// An ingest batch after the writer has read the erasure ledger.
+/// An ingest batch after the writer has read the erasure ledger and converted quarantine rows.
 /// Its retry identity describes the upstream batch before any filtering.
 #[derive(Clone)]
 pub struct IngestStep {
     pub(crate) bound_at: u64,
-    pub(crate) end: SourceCursor,
+    pub(crate) end: Cursor,
+    pub(crate) frontier_fixed: Option<FrontierFixed>,
     pub(crate) rows: Vec<SourceWrite>,
     pub(crate) reinstated: Vec<Reinstated>,
     retry: SourceRetry,
@@ -124,12 +160,17 @@ impl SourceRetry {
         digest.update([0]);
         digest.update(bytes);
         Ok(Self {
-            key: TxKey { namespace: Some(receipt_namespace()), key },
+            key: TxKey {
+                namespace: Some(receipt_namespace()),
+                key,
+            },
             fingerprint: digest.finalize().into(),
         })
     }
 
-    pub fn key(&self) -> &TxKey { &self.key }
+    pub fn key(&self) -> &TxKey {
+        &self.key
+    }
 }
 
 impl SourceStep {
@@ -137,6 +178,7 @@ impl SourceStep {
         Ok(Self::Ingest(IngestStep {
             bound_at: batch.bound_at,
             end: batch.end.clone(),
+            frontier_fixed: batch.frontier_fixed.clone(),
             rows,
             reinstated,
             retry: SourceRetry::ingest(batch)?,
@@ -145,12 +187,42 @@ impl SourceStep {
 
     pub fn retry(&self) -> Result<SourceRetry> {
         match self {
-            Self::Bind { retry_key, binding, cursor } =>
-                SourceRetry::new(bind_key(retry_key), b"bind", &(binding, cursor)),
-            Self::Unbind { retry_key } =>
-                SourceRetry::new(unbind_key(retry_key), b"unbind", &()),
-            Self::Restart { bound_at, snapshot_until } =>
-                SourceRetry::new(restart_key(*bound_at), b"restart", snapshot_until),
+            Self::Bind {
+                retry_key,
+                owner,
+                kind,
+                settings,
+                credential,
+                decode_env,
+                mapper,
+                refusal_policy,
+                cursor,
+                frontier,
+                upstream,
+                from_start,
+            } => SourceRetry::new(
+                bind_key(retry_key),
+                b"bind",
+                &(
+                    owner,
+                    kind,
+                    settings,
+                    credential,
+                    decode_env,
+                    mapper,
+                    refusal_policy,
+                    cursor,
+                    frontier,
+                    upstream,
+                    from_start,
+                ),
+            ),
+            Self::Unbind { retry_key } => SourceRetry::new(unbind_key(retry_key), b"unbind", &()),
+            Self::Restart { bound_at } => SourceRetry::new(restart_key(*bound_at), b"restart", bound_at),
+            Self::Halt { bound_at, reason } => SourceRetry::new(halt_key(*bound_at), b"halt", &(bound_at, reason)),
+            Self::LeaseReleased { generation } => {
+                SourceRetry::new(lease_released_key(*generation), b"lease-released", generation)
+            }
             Self::Ingest(ingest) => Ok(SourceRetry {
                 key: ingest.retry.key.clone(),
                 fingerprint: ingest.retry.fingerprint,
@@ -160,7 +232,11 @@ impl SourceStep {
 
     pub(crate) fn rows(&self) -> &[SourceWrite] {
         match self {
-            Self::Bind { .. } | Self::Unbind { .. } | Self::Restart { .. } => &[],
+            Self::Bind { .. }
+            | Self::Unbind { .. }
+            | Self::Restart { .. }
+            | Self::Halt { .. }
+            | Self::LeaseReleased { .. } => &[],
             Self::Ingest(ingest) => &ingest.rows,
         }
     }
@@ -173,11 +249,43 @@ impl SourceStep {
 
     pub fn admission_bytes(&self) -> Result<u64> {
         let length = match self {
-            Self::Bind { retry_key, binding, cursor } => encoding::encode(&(retry_key, binding, cursor)),
+            Self::Bind {
+                retry_key,
+                owner,
+                kind,
+                settings,
+                credential,
+                decode_env,
+                mapper,
+                refusal_policy,
+                cursor,
+                frontier,
+                upstream,
+                from_start,
+            } => encoding::encode(&(
+                retry_key,
+                owner,
+                kind,
+                settings,
+                credential,
+                decode_env,
+                mapper,
+                refusal_policy,
+                cursor,
+                frontier,
+                upstream,
+                from_start,
+            )),
             Self::Unbind { retry_key } => encoding::encode(retry_key),
-            Self::Restart { bound_at, snapshot_until } => encoding::encode(&(bound_at, snapshot_until)),
-            Self::Ingest(ingest) => encoding::encode(&(&ingest.end, &ingest.rows, &ingest.reinstated)),
-        }.map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?.len();
+            Self::Restart { bound_at } => encoding::encode(bound_at),
+            Self::Halt { bound_at, reason } => encoding::encode(&(bound_at, reason)),
+            Self::LeaseReleased { generation } => encoding::encode(generation),
+            Self::Ingest(ingest) => {
+                encoding::encode(&(&ingest.end, &ingest.frontier_fixed, &ingest.rows, &ingest.reinstated))
+            }
+        }
+        .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?
+        .len();
         Ok(u64::try_from(length).unwrap_or(u64::MAX))
     }
 }
@@ -189,32 +297,55 @@ fn restart_key(previous_binding: u64) -> Vec<u8> {
     hash.finalize().to_vec()
 }
 
+fn halt_key(bound_at: u64) -> Vec<u8> {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb/v1/source-halt\0");
+    hash.update(bound_at.to_be_bytes());
+    hash.finalize().to_vec()
+}
+
+fn lease_released_key(generation: u64) -> Vec<u8> {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb/v1/source-lease-released\0");
+    hash.update(generation.to_be_bytes());
+    hash.finalize().to_vec()
+}
+
 pub(crate) fn receipt_namespace() -> [u8; 32] {
     Sha256::digest(b"rtdb/v1/source-receipt\0").into()
 }
 
-/// An ingest's receipt key: the binding it was read under and the cursor it ends at, so a batch that commits twice
-/// answers from its receipt, and one read again under a later binding does not.
-pub(crate) fn ingest_key(bound_at: u64, end: &SourceCursor) -> Vec<u8> {
+/// An ingest's receipt key: the binding it was read under and the typed cursor it ends at, so a
+/// batch that commits twice answers from its receipt, and one read again under a later binding does
+/// not.
+pub(crate) fn ingest_key(bound_at: u64, end: &Cursor) -> Vec<u8> {
     let mut hash = Sha256::new();
     hash.update(b"rtdb/v1/source-ingest\0");
     hash.update(bound_at.to_be_bytes());
-    match end {
-        SourceCursor::Pg(PgPosition::Snapshot { lsn, batch_seq }) => {
-            hash.update([0]);
-            hash.update(lsn.to_be_bytes());
-            hash.update(batch_seq.to_be_bytes());
+    let upstream = end.upstream.dedupe_key();
+    hash.update((upstream.len() as u64).to_be_bytes());
+    hash.update(upstream.as_bytes());
+    hash.update(u64::try_from(end.lanes.len()).unwrap_or(u64::MAX).to_be_bytes());
+    for (lane, lane_cursor) in &end.lanes {
+        match lane {
+            Lane::Single => hash.update([0]),
+            Lane::Partition(p) => {
+                hash.update([1]);
+                hash.update(p.to_be_bytes());
+            }
         }
-        SourceCursor::Pg(PgPosition::Stream { lsn }) => {
-            hash.update([2]);
-            hash.update(lsn.to_be_bytes());
-        }
-        SourceCursor::Partitions(next) => {
-            hash.update([1]);
-            hash.update(u64::try_from(next.len()).unwrap_or(u64::MAX).to_be_bytes());
-            for (partition, offset) in next {
-                hash.update(partition.to_be_bytes());
-                hash.update(offset.to_be_bytes());
+        match lane_cursor {
+            LaneCursor::Unread => hash.update([0]),
+            LaneCursor::Through(mark) => {
+                hash.update([1]);
+                hash.update(mark.at.to_be_bytes());
+                match mark.tier {
+                    Tier::Snapshot(seq) => {
+                        hash.update([0]);
+                        hash.update(seq.to_be_bytes());
+                    }
+                    Tier::Stream => hash.update([1]),
+                }
             }
         }
     }
@@ -237,15 +368,24 @@ fn bind_key(retry_key: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::BTreeMap;
+
+    use rtdb_source_state::Mark;
+
+    use super::*;
 
     #[test]
     fn ingest_retry_distinguishes_the_binding_and_end() {
+        let up = UpstreamId::kafka("cluster-a", "orders").unwrap();
         let mut batch = IngestBatch {
             bound_at: 3,
+            frontier_fixed: None,
             rows: Vec::new(),
-            end: SourceCursor::Partitions(BTreeMap::from([(0, 5)])),
+            quarantine: Vec::new(),
+            end: Cursor::new(
+                up.clone(),
+                BTreeMap::from([(Lane::Partition(0), LaneCursor::Through(Mark::kafka_offset(5).unwrap()))]),
+            ),
         };
         let original = SourceRetry::ingest(&batch).unwrap();
         let same = SourceRetry::ingest(&batch).unwrap();
@@ -254,7 +394,10 @@ mod tests {
         batch.bound_at += 1;
         assert_ne!(original.key, SourceRetry::ingest(&batch).unwrap().key);
         batch.bound_at -= 1;
-        batch.end = SourceCursor::Partitions(BTreeMap::from([(0, 6)]));
+        batch.end = Cursor::new(
+            up,
+            BTreeMap::from([(Lane::Partition(0), LaneCursor::Through(Mark::kafka_offset(6).unwrap()))]),
+        );
         assert_ne!(original.key, SourceRetry::ingest(&batch).unwrap().key);
     }
 }

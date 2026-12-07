@@ -2,22 +2,22 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/source.rs"
+        "rust/crates/source-state/src/position.rs"
       ],
       "require": {
-        "cursor admission includes the next unread position": "\\(Self::Pg\\(next\\), SourcePosition::Pg\\(at\\)\\) => Ok\\(at >= \\*next\\),\\s*\\(Self::Partitions\\(next\\), SourcePosition::Offset \\{ partition, offset \\}\\) =>\\s*Ok\\(next\\.get\\(&partition\\)\\.is_none_or\\(\\|next\\| offset >= \\*next\\)\\),",
-        "advancing takes the greatest coordinate per partition or source": "(?s)pub fn advanced_by\\(&self, end: &SourceCursor\\) -> Result<SourceCursor> \\{\\s*match \\(self, end\\) \\{\\s*\\(Self::Pg\\(next\\), Self::Pg\\(end\\)\\) => Ok\\(Self::Pg\\(\\(\\*next\\)\\.max\\(\\*end\\)\\)\\),\\s*\\(Self::Partitions\\(next\\), Self::Partitions\\(end\\)\\) => \\{\\s*let mut merged = next\\.clone\\(\\);\\s*for \\(partition, offset\\) in end \\{\\s*let slot = merged\\.entry\\(\\*partition\\)\\.or_insert\\(\\*offset\\);\\s*\\*slot = \\(\\*slot\\)\\.max\\(\\*offset\\);"
+        "cursor admission admits positions strictly above the inclusive through mark": "Self::Unread => true,\\s*Self::Through\\(through\\) => mark > \\*through,",
+        "advancing takes the greatest mark per lane": "\\(Self::Through\\(a\\), Self::Through\\(b\\)\\) => Self::Through\\(a\\.max\\(b\\)\\),"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/source.rs"
+        "rust/crates/source-state/src/register.rs"
       ],
       "require": {
-        "a running source is its binding owner's and has not been rewound": "self\\.binding\\.as_ref\\(\\)\\.filter\\(\\|binding\\| binding\\.owner == own && !binding\\.rewound\\)",
-        "advance requires the current binding position": "let Some\\(binding\\) = self\\.running\\(own\\) else \\{ return Err\\(not_owner\\(\\)\\); \\};\\s*if binding\\.bound_at != bound_at \\{\\s*return Err\\(rebound\\(\\)\\);\\s*\\}",
-        "an explicit start does not reset the retired cursor": "self\\.retire_cursor\\(\\)\\?;\\s*self\\.binding = Some\\(SourceBinding \\{ rewound: false, bound_at: head\\.basis\\.position\\(\\), \\.\\.binding \\}\\);\\s*self\\.cursor = cursor;",
-        "retiring a binding takes the maximum of the old replay boundary and cursor": "let read = \\[self\\.replay_below\\.take\\(\\), self\\.cursor\\.take\\(\\)\\];\\s*self\\.replay_below = read\\.into_iter\\(\\)\\.flatten\\(\\)\\.try_fold\\(None, \\|furthest: Option<SourceCursor>, cursor\\| \\{\\s*Ok::<_, Anomaly>\\(Some\\(match furthest \\{ Some\\(furthest\\) => furthest\\.advanced_by\\(&cursor\\)\\?, None => cursor \\}\\)\\)"
+        "a running source is its binding owner's and has not been rewound or halted": "if binding\\.owner != ctx\\.database_id \\|\\| binding\\.state != OwnedBindingState::Running \\{\\s*return Err\\(not_running\\(\\)\\);\\s*\\}",
+        "advance requires the current binding position": "if binding\\.owner != ctx\\.database_id \\|\\| binding\\.state != OwnedBindingState::Running \\{\\s*return Err\\(not_running\\(\\)\\);\\s*\\}\\s*if binding\\.bound_at != \\*bound_at \\{\\s*return Err\\(rebound\\(\\)\\);\\s*\\}",
+        "an explicit start does not reset the retired cursor": "// Retire any current cursor into per-upstream replay_below\\.\\s*next\\.retire_current_cursor\\(\\);",
+        "retiring a binding takes the maximum of the old replay boundary and cursor": "fn retire_current_cursor\\(&mut self\\) \\{\\s*if let Some\\(cur\\) = self\\.cursor\\.take\\(\\) \\{\\s*merge_replay_below\\(&mut self\\.replay_below, &cur\\);"
       }
     },
     {
@@ -25,7 +25,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta/fork_child.rs"
       ],
       "require": {
-        "a fork inherits the parent's source owner": "source: source\\.clone\\(\\),\\s*census,\\s*census_registers: Arc::new\\(census_registers\\),\\s*\\.\\.fresh"
+        "a fork inherits the parent's source state without owning it": "source: source\\.fork_for_child\\(\\),\\s*census,\\s*census_registers: Arc::new\\(census_registers\\),\\s*\\.\\.fresh"
       }
     },
     {
@@ -33,7 +33,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
       ],
       "require": {
-        "restoring rewinds the existing source binding": "let source = Source \\{ binding: source\\.binding\\.map\\(\\|binding\\| SourceBinding \\{ rewound: true, \\.\\.binding \\}\\), \\.\\.source \\};"
+        "restoring rewinds the existing source binding": "let source = source\\.rewind\\(head\\.basis\\.database_id\\(\\), at\\)\\?;"
       }
     },
     {
@@ -41,8 +41,8 @@
         "rust/crates/tx/src/request.rs"
       ],
       "require": {
-        "the ingest receipt input includes the binding position before the encoded cursor": "fn ingest_key\\(bound_at: u64, end: &SourceCursor\\) -> Vec<u8> \\{\\s*let mut hash = Sha256::new\\(\\);\\s*hash\\.update\\(b\"rtdb/v1/source-ingest\\\\0\"\\);\\s*hash\\.update\\(bound_at\\.to_be_bytes\\(\\)\\);\\s*match end",
-        "the prepared ingress retains the key of the submitted batch": "pub fn ingest\\(batch: &IngestBatch, rows: Vec<SourceWrite>, reinstated: Vec<Reinstated>\\) -> Result<Self> \\{\\s*Ok\\(Self::Ingest\\(IngestStep \\{\\s*bound_at: batch\\.bound_at,\\s*end: batch\\.end\\.clone\\(\\),\\s*rows,\\s*reinstated,\\s*retry: SourceRetry::ingest\\(batch\\)\\?,"
+        "the ingest receipt input includes the binding position before the encoded cursor": "fn ingest_key\\(bound_at: u64, end: &Cursor\\) -> Vec<u8> \\{\\s*let mut hash = Sha256::new\\(\\);\\s*hash\\.update\\(b\"rtdb/v1/source-ingest\\\\0\"\\);\\s*hash\\.update\\(bound_at\\.to_be_bytes\\(\\)\\);",
+        "the prepared ingress retains the key of the submitted batch": "pub fn ingest\\(batch: &IngestBatch, rows: Vec<SourceWrite>, reinstated: Vec<Reinstated>\\) -> Result<Self> \\{\\s*Ok\\(Self::Ingest\\(IngestStep \\{\\s*bound_at: batch\\.bound_at,\\s*end: batch\\.end\\.clone\\(\\),\\s*frontier_fixed: batch\\.frontier_fixed\\.clone\\(\\),\\s*rows,\\s*reinstated,\\s*retry: SourceRetry::ingest\\(batch\\)\\?,"
       }
     },
     {
@@ -58,13 +58,13 @@
         "rust/crates/writer/src/multi/ingest.rs"
       ],
       "require": {
-        "the writer refreshes before checking role and exact binding": "self\\.database\\.refresh\\(\\)\\.await\\?;\\s*if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_source\\(&SourceRetry::ingest\\(&batch\\)\\?\\)\\.await\\? \\{[\\s\\S]*?return Ok\\(Ingested::AlreadyIngested \\{ cursor \\}\\);\\s*\\}\\s*if !matches!\\(self\\.database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*let meta = self\\.database\\.head\\(\\)\\.meta;\\s*let binding = meta\\.running_source\\(\\)\\.ok_or_else\\(source_not_running\\)\\?;\\s*if binding\\.bound_at != batch\\.bound_at",
-        "a redelivery is covered by the current durable cursor and avoids another append": "let advanced = match &current \\{\\s*Some\\(cursor\\) => cursor\\.advanced_by\\(end\\)\\?,\\s*None => end\\.clone\\(\\),\\s*\\};\\s*if current\\.as_ref\\(\\) == Some\\(&advanced\\) \\{\\s*return Ok\\(Ingested::AlreadyIngested \\{ cursor: advanced \\}\\);",
-        "replay eligibility uses the retained replay boundary on every admitted row": "if current\\.as_ref\\(\\)\\.map_or\\(Ok\\(true\\), \\|cursor\\| cursor\\.admits\\(row\\.position\\)\\)\\? \\{\\s*let replayed = meta\\.source_replay_below\\(\\)\\.map_or\\(Ok\\(false\\), \\|below\\| below\\.admits\\(row\\.position\\)\\.map\\(\\|above\\| !above\\)\\)\\?;\\s*admitted\\.push",
-        "the stream drops only a replayed put matched by an erase whose cursor covers it": "(?s)if let SourceWrite::Put \\{ table, id, doc, \\.\\. \\} = write \\{.*?let removed_by: Vec<&LineageErase> = erases\\.iter\\(\\)\\.filter\\(\\|erase\\| erase\\.removed\\(table, id, iid\\)\\)\\.collect\\(\\);.*?SourcePhase::Stream => replayed && removed_by\\.iter\\(\\)\\.any\\(\\|erase\\| erase\\.precedes\\(\\*position\\)\\),\\s*\\};\\s*if skip \\{\\s*continue;\\s*\\}",
-        "an erase's cursor is the strict bound on replay": "fn precedes\\(&self, position: SourcePosition\\) -> bool \\{\\s*self\\.cursor\\.as_ref\\(\\)\\.is_some_and\\(\\|cursor\\| !cursor\\.admits\\(position\\)\\.unwrap_or\\(false\\)\\)",
-        "ingest returns a committed cursor only after its successful transaction": "let receipt = self\\.database\\.writes\\(\\)\\.apply_source\\(&SourceStep::ingest\\(&batch, writes, reinstated\\)\\?\\)\\.await\\?;\\s*if let Outcome::Refused \\{ error \\} = &receipt\\.outcome \\{\\s*return Err\\(error\\.clone\\(\\)\\);\\s*\\}\\s*Ok\\(Ingested::Committed \\{ receipt, cursor: advanced \\}\\)",
-        "replay reads the whole lineage and each erase's recorded cursor": "(?s)let chain = self\\.database\\.options\\.domain_storage\\.chain_of\\(self\\.database\\.options\\.database, ancestors\\)\\.await\\?;.*?for issuer in chain \\{\\s*for position in erase_ledger::listed\\(store, domain, issuer\\)\\.await\\? \\{\\s*let \\(entry, subjects\\) = erase_ledger::subjects\\(store, domain, issuer, position\\)\\.await\\?;.*?erases\\.push\\(LineageErase \\{ at, cursor: entry\\.source_cursor\\.clone\\(\\), removed: subjects\\.tables, predicate \\}\\);"
+        "the writer refreshes before checking role and exact binding": "(?s)self\\.database\\.refresh\\(\\)\\.await\\?;\\s*if let Some\\(receipt\\) = self\\s*\\.database\\s*\\.write_view\\(\\)\\s*\\.retry_source\\(&SourceRetry::ingest\\(&batch\\)\\?\\)\\s*\\.await\\?\\s*\\{.*?return Ok\\(Ingested::already_ingested\\(cursor\\)\\);\\s*\\}\\s*if !matches!\\(self\\.database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*let meta = self\\.database\\.head\\(\\)\\.meta;\\s*let binding = meta\\.running_source\\(\\)\\.ok_or_else\\(source_not_running\\)\\?;\\s*if binding\\.bound_at != batch\\.bound_at",
+        "a redelivery is covered by the current durable cursor and avoids another append": "let advanced = match &current \\{\\s*Some\\(cursor\\) => cursor\\.advanced_by\\(end\\)\\?,\\s*None => end\\.clone\\(\\),\\s*\\};\\s*if current\\.as_ref\\(\\) == Some\\(&advanced\\) && frontier_fixed\\.is_none\\(\\) \\{\\s*return Ok\\(Ingested::already_ingested\\(advanced\\)\\);",
+        "replay eligibility uses the retained replay boundary on every admitted row": "(?s)if is_admitted \\{\\s*let replayed = meta\\s*\\.source_replay_below\\(&row\\.position\\.upstream\\)\\s*\\.is_some_and\\(\\|below\\| below\\.covers_or_incomparable\\(&row\\.position\\)\\);",
+        "the stream drops only a replayed put matched by an erase whose cursor covers it": "(?s)if let SourceWrite::Put \\{ table, id, doc, \\.\\. \\} = write \\{.*?let removed_by: Vec<&LineageErase> = erases\\s*\\.iter\\(\\)\\s*\\.filter\\(\\|erase\\| erase\\.removed\\(table, id, iid\\)\\)\\s*\\.collect\\(\\);.*?SourcePhase::Stream => \\{\\s*replayed && removed_by\\.iter\\(\\)\\.any\\(\\|erase\\| erase\\.precedes\\(position\\)\\)\\s*\\}\\s*\\};\\s*if skip \\{\\s*continue;\\s*\\}",
+        "an erase's cursor is the fail-closed bound on replay": "fn precedes\\(&self, position: &Position\\) -> bool \\{\\s*self\\.cursor\\s*\\.as_ref\\(\\)\\s*\\.is_some_and\\(\\|cursor\\| cursor\\.covers_or_incomparable\\(position\\)\\)",
+        "ingest returns a committed cursor only after its successful transaction": "(?s)let receipt = self\\s*\\.database\\s*\\.writes\\(\\)\\s*\\.apply_source\\(&SourceStep::ingest\\(&batch, writes, reinstated\\)\\?\\)\\s*\\.await\\?;\\s*if let Outcome::Refused \\{ error \\} = &receipt\\.outcome \\{\\s*return Err\\(error\\.clone\\(\\)\\);\\s*\\}\\s*Ok\\(Ingested::committed\\(receipt, advanced\\)\\)",
+        "replay reads the whole lineage and each erase's recorded cursor": "(?s)let chain = self\\s*\\.database\\s*\\.options\\s*\\.domain_storage\\s*\\.chain_of\\(self\\.database\\.options\\.database, ancestors\\)\\s*\\.await\\?;.*?for issuer in chain \\{\\s*for position in erase_ledger::listed\\(store, domain, issuer\\)\\.await\\? \\{\\s*let \\(entry, subjects\\) = erase_ledger::subjects\\(store, domain, issuer, position\\)\\.await\\?;.*?erases\\.push\\(LineageErase \\{\\s*at,\\s*cursor: entry\\.source_cursor\\.clone\\(\\),\\s*removed: subjects\\.tables,\\s*predicate,\\s*\\}\\);"
       }
     },
     {
@@ -80,24 +80,23 @@
         "rust/crates/writer/src/source_ingest.rs"
       ],
       "require": {
-        "a reopened driver uses the running binding and its folded cursor": "(?s)let Ok\\(Some\\(\\(binding, start\\)\\)\\) = writes\\.source_start\\(\\)\\.await else \\{ return \\};.*?driver\\.run\\(start, Arc::clone\\(&port\\), cancellation\\.child_token\\(\\)\\)\\.await"
+        "a reopened supervisor starts from the running binding and its folded cursor": "runtime\\.start\\(database_id, binding, cursor, port, cancellation\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/pg-source/src/driver.rs"
+        "rust/crates/source/src/supervise.rs"
       ],
       "require": {
-        "Postgres adopts the LSN only after the writer answers": "self\\.ingest\\(port, IngestBatch \\{ bound_at, rows, end \\}, transaction\\.row_count\\(\\), transaction\\.commit_time\\)\\.await\\?;\\s*confirmation\\.submitted\\(lsn\\);\\s*confirmation\\.adopted\\(Some\\(lsn\\)\\);",
-        "the Postgres driver acknowledges only through its confirmation state": "let permit = confirmation\\.acknowledgement\\(\\);\\s*if force \\|\\| permit\\.through\\(\\) > confirmation\\.confirmed\\(\\) \\{\\s*if let Err\\(error\\) = stream\\.acknowledge\\(&permit\\)\\.await"
+        "the supervisor acknowledges upstream only after the writer answers with CommittedThrough": "(?s)let ingested = match self\\.port\\.ingest\\(batch\\)\\.await \\{.*?let through = ingested\\.through\\(\\)\\.clone\\(\\);.*?let _ = reader\\.acknowledge\\(&through\\)\\.await;"
       }
     },
     {
       "paths": [
-        "rust/crates/kafka-connect/src/driver.rs"
+        "rust/crates/source-postgres/src/reader.rs"
       ],
       "require": {
-        "Connect sends the next consumed offset and awaits the writer": "let end = SourceCursor::Partitions\\(BTreeMap::from\\(\\[\\(self\\.options\\.partition, end\\)\\]\\)\\);\\s*let ingested = port\\.ingest\\(IngestBatch \\{ bound_at: start\\.bound_at, rows, end \\}\\)\\.await\\?;"
+        "Postgres acknowledges only through CommittedThrough": "async fn acknowledge\\(&mut self, through: &CommittedThrough\\) -> Result<\\(\\), SourceFault> \\{\\s*let LaneCursor::Through\\(mark\\) = through\\.cursor\\(\\)\\.lane\\(Lane::Single\\) else \\{\\s*return Ok\\(\\(\\)\\);\\s*\\};\\s*self\\.repl_conn\\s*\\.send_standby_status_update\\(mark\\.at, 0, false\\)"
       }
     },
     {
@@ -113,8 +112,8 @@
         "rust/crates/tx/src/transact/decide/source.rs"
       ],
       "require": {
-        "ingest rows and cursor advance become one list of effects": "(?s)SourceStep::Ingest\\(ingest\\) => \\{\\s*let writes = ingest\\.rows\\.iter\\(\\)\\.map\\(ingest_op\\)\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*candidate\\.execute\\(&writes, key\\)\\?;\\s*candidate\\.check_constraints\\(\\)\\?;\\s*FoldMetaEffect::AdvanceSource \\{\\s*bound_at: ingest\\.bound_at, end: ingest\\.end\\.clone\\(\\), reinstated: ingest\\.reinstated\\.clone\\(\\),\\s*\\}\\s*\\}\\s*\\};\\s*candidate\\.push_meta\\(effect\\)\\?;\\s*Ok\\(candidate\\.into_effects\\(\\)\\)",
-        "source effects and their receipt are decided for one record": "(?s)let \\(outcome, effects\\) = match effects\\(view, step, cut, &retry\\.key\\.key\\) \\{.*?let receipt = Receipt \\{\\s*key: retry\\.key\\.key\\.clone\\(\\), basis: cut\\.basis, system_time: cut\\.system_time,.*?let tx = ResolvedTransact \\{\\s*fingerprint: retry\\.fingerprint, receipt, effects,.*?Ok\\(Decision::Append \\{ position, tx, cut \\}\\)"
+        "ingest rows and cursor advance become one list of effects": "(?s)SourceStep::Ingest\\(ingest\\) => \\{\\s*let writes = ingest\\.rows\\.iter\\(\\)\\.map\\(ingest_op\\)\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*candidate\\.execute\\(&writes, key\\)\\?;\\s*candidate\\.check_constraints\\(\\)\\?;\\s*FoldMetaEffect::AdvanceSource \\{\\s*bound_at: ingest\\.bound_at,\\s*end: ingest\\.end\\.clone\\(\\),\\s*frontier_fixed: ingest\\.frontier_fixed\\.clone\\(\\),\\s*reinstated: ingest\\.reinstated\\.clone\\(\\),\\s*\\}\\s*\\}\\s*\\};\\s*candidate\\.push_meta\\(effect\\)\\?;\\s*Ok\\(candidate\\.into_effects\\(\\)\\)",
+        "source effects and their receipt are decided for one record": "(?s)let \\(outcome, effects\\) = match effects\\(view, step, cut, &retry\\.key\\.key\\) \\{.*?let receipt = Receipt \\{\\s*key: retry\\.key\\.key\\.clone\\(\\),\\s*basis: cut\\.basis,\\s*system_time: cut\\.system_time,.*?let tx = ResolvedTransact \\{\\s*fingerprint: retry\\.fingerprint,\\s*receipt,\\s*effects,.*?Ok\\(Decision::Append \\{ position, tx, cut \\}\\)"
       }
     }
   ]

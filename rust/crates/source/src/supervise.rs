@@ -547,6 +547,42 @@ fn format_db_id(id: [u8; 16]) -> String {
 
 /// Implements the writer-declared [`SourceRuntime`] port on `Arc<SourceKinds>` (Pass F §1.1, §1.2, M1).
 impl SourceRuntime for Arc<SourceKinds> {
+    fn validate(
+        &self,
+        kind: rtdb_source_state::SourceKindId,
+        settings: &[u8],
+        mapper: &rtdb_source_state::MapperSpec,
+    ) -> rtdb_value::error::Result<()> {
+        let Some(adapter) = self.get(kind) else {
+            return Err(rtdb_tx::ingest::unknown_source_kind(kind));
+        };
+        adapter.validate_settings(settings).map_err(|fault| {
+            rtdb_tx::ingest::source_refusal(
+                rtdb_value::error::AnomalyCategory::Incorrect,
+                "rtdb/source-misconfigured",
+                format!("{fault}"),
+                rtdb_source_state::ApplyStatus::NotApplied,
+            )
+        })?;
+        let ctx = DecodeContext::from_environment(&rtdb_source_state::DecodeEnvironment::default())
+            .map_err(|e| {
+                rtdb_tx::ingest::source_refusal(
+                    rtdb_value::error::AnomalyCategory::Incorrect,
+                    "rtdb/source-misconfigured",
+                    format!("{e}"),
+                    rtdb_source_state::ApplyStatus::NotApplied,
+                )
+            })?;
+        self.mappers().build(mapper, &ctx).map(|_| ()).map_err(|refusal| {
+            rtdb_tx::ingest::source_refusal(
+                rtdb_value::error::AnomalyCategory::Incorrect,
+                "rtdb/source-misconfigured",
+                format!("{refusal}"),
+                rtdb_source_state::ApplyStatus::NotApplied,
+            )
+        })
+    }
+
     fn start(
         &self,
         database_id: [u8; 16],

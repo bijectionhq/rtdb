@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_tx::external_source::SourceFactories;
+use rtdb_tx::ingest::SourceRuntime;
 use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
@@ -171,8 +171,8 @@ pub struct NodeSettings {
     pub cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
-    /// The source kinds the node's writers ingest from, by binding kind.
-    pub sources: SourceFactories,
+    /// The source runtime installed on this node's writers.
+    pub sources: Arc<dyn SourceRuntime>,
     pub agent: AgentOptions,
     pub history_policy: rtdb_cell::records::HistoryPolicy,
 }

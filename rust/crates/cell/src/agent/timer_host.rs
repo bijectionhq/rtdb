@@ -1,6 +1,5 @@
 use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
-use rtdb_tx::external_source::SourceFactories;
 use rtdb_budget::runtime::HostClock;
 use tokio_util::sync::CancellationToken;
 
@@ -30,7 +29,6 @@ pub struct TimerHost {
     disposal: Arc<DisposalRunner>,
     runner: DueTimers,
     timer_dialer: crate::peer::Dialer,
-    sources: SourceFactories,
     every: Duration,
     audit_every: Duration,
     exit: CancellationToken,
@@ -39,7 +37,7 @@ pub struct TimerHost {
 impl TimerHost {
     pub(super) fn new(
         clock: &'static dyn HostClock, presence: Arc<MemberPresence>, residency: Arc<Residency>,
-        disposal: Arc<DisposalRunner>, sources: SourceFactories, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
+        disposal: Arc<DisposalRunner>, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
         options: &AgentOptions, exit: CancellationToken, timer_dialer: crate::peer::Dialer,
     ) -> Self {
         let cell = residency.cell();
@@ -48,7 +46,7 @@ impl TimerHost {
         };
         let runner = cell.due_timers_as(presence.key(), 64, retries, Some(control));
         Self {
-            clock, presence, residency, disposal, runner, timer_dialer, sources, exit,
+            clock, presence, residency, disposal, runner, timer_dialer, exit,
             every: options.timers_every,
             audit_every: options.collection_every,
         }

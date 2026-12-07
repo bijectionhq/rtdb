@@ -14,7 +14,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::directory::{Domain, NodeId as MemberNode, Pool};
-use rtdb_tx::external_source::SourceFactories;
+use rtdb_tx::ingest::SourceRuntime;
 use rtdb_value::error::Result;
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
@@ -109,7 +109,7 @@ pub struct AgentParts {
     pub registers: Registers,
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
-    pub sources: SourceFactories,
+    pub sources: Arc<dyn SourceRuntime>,
     pub retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
@@ -138,7 +138,6 @@ impl Agent {
         ));
         let storage = Arc::new(NodeStorage {
             registers: registers.clone(), pool: pool.clone(), log: log.clone(), databases: databases.clone(),
-            sources: sources.clone(),
         });
         let domain = Domain::new(databases.storage().domain().as_str());
         let presence = Arc::new(MemberPresence::new(clock, pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
@@ -161,7 +160,7 @@ impl Agent {
         let exit = CancellationToken::new();
         let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::new(crate::HostWall(clock)))?;
         let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
-        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, retries, &options, exit.clone(), timer_dialer);
+        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, retries, &options, exit.clone(), timer_dialer);
         let agent = Arc::new(Self { presence, membership_client, residency, mover, timers, exit });
         Ok(agent)
     }

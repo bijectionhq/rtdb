@@ -7,8 +7,6 @@ license.workspace = true
 publish = false
 
 [features]
-kafka-tls = ["dep:openssl"]
-kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 
 [dependencies]
 rtdb-blob.workspace = true
@@ -17,9 +15,7 @@ rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-resolve.workspace = true
-rtdb-kafka = { workspace = true, optional = true }
-rtdb-kafka-connect = { workspace = true, optional = true }
-openssl = { version = "=0.10.81", features = ["vendored"], optional = true }
+rtdb-source-state.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true

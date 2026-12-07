@@ -2283,47 +2283,57 @@ class ShellTests(unittest.TestCase):
             )
 
     def test_source_can_ingest_the_exact_next_position(self):
-        bound = "(Self::Pg(next), SourcePosition::Pg(at)) => Ok(at >= *next),"
+        bound = "Self::Through(through) => mark > *through,"
         self.check_rejected_replacements(
-            "source-ingest", "cursor admission includes the next unread position",
-            bound, (bound.replace(">=", ">"),),
+            "source-ingest", "cursor admission admits positions strictly above the inclusive through mark",
+            bound, (bound.replace(">", ">="),),
         )
 
     def test_source_cursor_cannot_fall_back_to_an_older_batch_end(self):
-        advance = "*slot = (*slot).max(*offset);"
+        advance = "(Self::Through(a), Self::Through(b)) => Self::Through(a.max(b)),"
         self.check_rejected_replacements(
-            "source-ingest", "advancing takes the greatest coordinate per partition or source",
-            advance, ("*slot = *offset;",),
+            "source-ingest", "advancing takes the greatest mark per lane",
+            advance, ("(Self::Through(a), Self::Through(b)) => Self::Through(b),",),
         )
 
     def test_ingest_receipt_input_is_scoped_to_the_binding(self):
-        binding = "hash.update(bound_at.to_be_bytes());"
+        binding = 'hash.update(b"rtdb/v1/source-ingest\\0");\n    hash.update(bound_at.to_be_bytes());'
         self.check_rejected_replacements(
             "source-ingest", "the ingest receipt input includes the binding position before the encoded cursor",
-            binding, ("",),
+            binding, ('hash.update(b"rtdb/v1/source-ingest\\0");',),
         )
 
     def test_source_advance_cannot_accept_a_replaced_binding(self):
-        bound = "if binding.bound_at != bound_at {\n            return Err(rebound());\n        }"
+        bound = (
+            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
+            "                    return Err(not_running());\n"
+            "                }\n"
+            "                if binding.bound_at != *bound_at {\n"
+            "                    return Err(rebound());\n"
+            "                }"
+        )
+        without = (
+            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
+            "                    return Err(not_running());\n"
+            "                }"
+        )
         self.check_rejected_replacements(
             "source-ingest", "advance requires the current binding position",
-            bound, ("",),
+            bound, (without,),
         )
 
     def test_source_cannot_confirm_postgres_before_the_writer_answers(self):
-        ingest = "self.ingest(port, IngestBatch { bound_at, rows, end }, transaction.row_count(), transaction.commit_time).await?;"
-        adopted = "confirmation.adopted(Some(lsn));"
-        ordered = f"{ingest}\n                                confirmation.submitted(lsn);\n                                {adopted}"
+        ack = "        // Acknowledge upstream strictly through CommittedThrough (M10).\n        let _ = reader.acknowledge(&through).await;"
         self.check_rejected_replacements(
-            "source-ingest", "Postgres adopts the LSN only after the writer answers",
-            ordered, (f"{adopted}\n                                {ingest}",),
+            "source-ingest", "the supervisor acknowledges upstream only after the writer answers with CommittedThrough",
+            ack, ("",),
         )
 
     def test_rebinding_at_an_explicit_cursor_cannot_reset_replay(self):
-        bind = "self.retire_cursor()?;\n        self.binding = Some(SourceBinding { rewound: false"
+        bind = "// Retire any current cursor into per-upstream replay_below.\n                next.retire_current_cursor();"
         self.check_rejected_replacements(
             "source-ingest", "an explicit start does not reset the retired cursor",
-            bind, (bind.replace("self.retire_cursor()?;", "if cursor.is_none() { self.retire_cursor()?; }"),),
+            bind, (bind.replace("next.retire_current_cursor();", "if *from_start { next.retire_current_cursor(); }"),),
         )
 
     def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
@@ -2447,12 +2457,25 @@ class ShellTests(unittest.TestCase):
         shell = "fold-subfolds"
         self.check_rejected_replacements(
             shell, "only the non-rewound binding owner runs the source",
-            "self.binding.as_ref().filter(|binding| binding.owner == own && !binding.rewound)",
-            ("self.binding.as_ref().filter(|binding| !binding.rewound)",),
+            "self.owner == own && self.state == OwnedBindingState::Running",
+            ("self.state == OwnedBindingState::Running",),
+        )
+        advance_check = (
+            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
+            "                    return Err(not_running());\n"
+            "                }\n"
+            "                if binding.bound_at != *bound_at {\n"
+            "                    return Err(rebound());\n"
+            "                }"
+        )
+        advance_without = (
+            "if binding.owner != ctx.database_id || binding.state != OwnedBindingState::Running {\n"
+            "                    return Err(not_running());\n"
+            "                }"
         )
         self.check_rejected_replacements(
             shell, "source advances only for the owning current binding",
-            "if binding.bound_at != bound_at {\n            return Err(rebound());\n        }", ("",),
+            advance_check, (advance_without,),
         )
         self.check_rejected_replacements(
             shell, "expiry removes every pin that no longer holds",
@@ -2465,7 +2488,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restore leaves the source cursor in place and requires rebinding",
-            "let source = Source { binding: source.binding.map(|binding| SourceBinding { rewound: true, ..binding }), ..source };",
+            "let source = source.rewind(head.basis.database_id(), at)?;",
             ("let source = source;",),
         )
 

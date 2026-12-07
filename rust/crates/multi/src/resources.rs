@@ -21,41 +21,38 @@ pub(crate) fn open_disk_cache(
     Ok((Some(cache), vec![registration]))
 }
 
-/// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
-/// `credentials`, its storage domain's key home.
+/// The external source runtime a Multi node installs, built as an immutable [`rtdb_source::SourceKinds`]
+/// registry over the storage domain's key-home secret vault and outbound egress policy (Pass F §1.2, M1, M7).
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> rtdb_tx::external_source::SourceFactories {
-    #[cfg(not(feature = "kafka-connect"))]
-    let _ = clock;
-    #[allow(unused_mut)]
-    let mut sources = rtdb_tx::external_source::SourceFactories::new();
-    #[cfg(feature = "pg-source")]
+pub fn source_kinds(
+    credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>,
+    effects: &rtdb_effects::Effects,
+) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
+    #[cfg(any(feature = "source-postgres", feature = "source-kafka"))]
     {
-        let factory = rtdb_pg_source::PostgresSourceFactory::new(Arc::clone(credentials), Arc::clone(memory));
-        sources.insert("xtdb.postgres.proto.PostgresSourceConfig".into(), Arc::new(factory));
-    }
-    #[cfg(feature = "kafka-connect")]
-    {
-        use rtdb_kafka::connect_transport;
-        use rtdb_kafka_connect::transport::BrokerTransport;
-
-        let broker = BrokerTransport {
-            source_properties: connect_transport::source_properties,
-            consumer: rtdb_kafka::client::prepare,
-            resolve_producer: connect_transport::resolve_producer,
-            translate_producer: connect_transport::translate_producer,
-            producer: connect_transport::prepare_producer,
-            parse_jaas: rtdb_kafka::config::parse_jaas,
-            registry_http: connect_transport::registry_http,
-        };
-        let factory = rtdb_kafka_connect::KafkaConnectSourceFactory::new(
-            Arc::clone(credentials), Arc::clone(memory), broker,
+        let mut kinds: Vec<Arc<dyn rtdb_source::SourceKind>> = Vec::new();
+        #[cfg(feature = "source-postgres")]
+        kinds.push(Arc::new(rtdb_source_postgres::PostgresSourceKind));
+        #[cfg(feature = "source-kafka")]
+        kinds.push(Arc::new(rtdb_source_kafka::KafkaSourceKind));
+        let registry = rtdb_source::SourceKinds::new(
+            kinds,
+            Arc::clone(effects.monotonic()),
+            Arc::clone(effects.wall()),
+            Arc::clone(effects.entropy()),
+            Arc::new(rtdb_observe::NoopIncidents),
+            Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
+            rtdb_outbound::OutboundConnector::new(Arc::new(rtdb_outbound::EgressPolicy::default())),
+            Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
+            rtdb_source::SupervisionPolicy::default(),
         );
-        sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
+        Arc::new(registry)
     }
-    #[cfg(not(any(feature = "pg-source", feature = "kafka-connect")))]
-    let _ = (credentials, memory);
-    sources
+    #[cfg(not(any(feature = "source-postgres", feature = "source-kafka")))]
+    {
+        let _ = (credentials, effects);
+        Arc::new(rtdb_tx::ingest::NoopSourceRuntime)
+    }
 }
 
 /// The source credentials kept in the key home of `settings`' storage domain.

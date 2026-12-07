@@ -21,7 +21,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
-use rtdb_tx::external_source::SourceFactories;
+use rtdb_tx::ingest::NoopSourceRuntime;
 use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects};
 use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
@@ -271,7 +271,7 @@ impl Cell {
             registers: self.registers.clone(),
             logs: LifecycleLogs { pools: Arc::clone(&logs), head_feed: None, parent_roots: Some(parent_roots) },
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
-            sources: SourceFactories::new(),
+            sources: Arc::new(NoopSourceRuntime),
             retries: None,
             attachments: Arc::new(server.node().clone()),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.

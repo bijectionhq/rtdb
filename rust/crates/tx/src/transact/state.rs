@@ -549,7 +549,10 @@ fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
             | FoldMetaEffect::Witnessed { .. } | FoldMetaEffect::PlaceShard { .. } | FoldMetaEffect::PrepareShard { .. }
             | FoldMetaEffect::StreamShard { .. } | FoldMetaEffect::LeaseVersions { .. } => return Err(invalid_record()),
-            FoldMetaEffect::BindSource { .. } | FoldMetaEffect::UnbindSource => {
+            FoldMetaEffect::BindSource { .. }
+            | FoldMetaEffect::UnbindSource
+            | FoldMetaEffect::HaltSource { .. }
+            | FoldMetaEffect::LeaseReleased { .. } => {
                 if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
                     || workload.is_some()
                 {
@@ -767,7 +770,7 @@ pub(super) fn read_keys(
 pub(crate) fn source_read_keys(
     head: &HeadState, step: &crate::request::SourceStep, retry: &crate::request::SourceRetry,
 ) -> BTreeSet<ReadKey> {
-    use crate::external_source::SourceWrite;
+    use crate::ingest::SourceWrite;
 
     let key = retry.key();
     let mut keys = BTreeSet::from([TransactState::receipt_read_key(&key.key, key.namespace)]);

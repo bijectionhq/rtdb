@@ -7,7 +7,7 @@ use rtdb_store::directory::registers::{suspension::{Resume, Suspension}, termina
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter},
     rtdb_log::sealed_frame::SealedBirth,
-    rtdb_format::source::SourceCursor,
+    rtdb_source_state::Cursor,
     rtdb_format::census::CensusRegister,
 };
 use sha2::{Digest, Sha256};
@@ -52,7 +52,7 @@ struct ForkOrder<'a> {
 
 pub struct SourceBinding {
     pub declaration: SourceDeclaration,
-    pub cursor: Option<SourceCursor>,
+    pub cursor: Option<Cursor>,
 }
 
 pub struct Scope {

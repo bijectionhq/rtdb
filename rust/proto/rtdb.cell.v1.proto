@@ -712,41 +712,52 @@ message CensusGroup {
 // never runs it.
 
 message SourceSpec {
-  // The source configuration's type, as the node's source kinds register it:
-  // xtdb.postgres.proto.PostgresSourceConfig or
-  // xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig.
+  // Closed source kind identifier: "postgres" or "kafka".
   string kind = 1;
-  // The source's connection settings, encoded as kind's message. They hold no
-  // secret.
+  // The source's secret-free connection settings, encoded as kind's message.
   bytes settings = 2;
-  // The name of the source's credential in the storage domain's key home,
-  // which holds the connection and its secret. The request never carries
-  // the secret.
+  // The name of the source's credential in the storage domain's key home.
+  // The request never carries the secret.
   string credential = 3;
+  // Optional JSON-encoded DecodeEnvironment (defaults to UTC, UTF-8, writer schema).
+  bytes decode_env = 4;
+  // Optional JSON-encoded MapperSpec (defaults to built-in Mirror).
+  bytes mapper = 5;
+  // Optional refusal policy: "halt" (default) or "quarantine".
+  string refusal_policy = 6;
 }
 
-// Where a source resumes reading: the next upstream position it has not
-// ingested.
+// Where a source resumes reading: inclusive per-lane cursor tagged with its
+// upstream identity.
 
 message SourceCursor {
-  // A Postgres snapshot's batch, under the snapshot exported at lsn.
-  message PgSnapshot {
-    uint64 lsn = 1;
-    uint64 batch_seq = 2;
+  reserved 1, 2, 3;
+  reserved "pg_snapshot", "pg_stream", "partitions";
+
+  message PgUpstream {
+    string system_id = 1;
+    string database = 2;
   }
-  // The Postgres change stream, from lsn.
-  message PgStream {
-    uint64 lsn = 1;
+  message KafkaUpstream {
+    string cluster_id = 1;
+    string topic = 2;
   }
-  // A Kafka topic's next offset, by partition.
-  message Partitions {
-    map<int32, int64> next = 1;
+  message Mark {
+    uint64 at = 1;
+    // Absent means stream tier; present means snapshot batch sequence.
+    optional uint64 snapshot_batch_seq = 2;
   }
-  oneof position {
-    PgSnapshot pg_snapshot = 1;
-    PgStream pg_stream = 2;
-    Partitions partitions = 3;
+  message LaneEntry {
+    // Absent means Lane::Single; present means Lane::Partition(partition).
+    optional int32 partition = 1;
+    // Absent means LaneCursor::Unread; present means LaneCursor::Through(mark).
+    Mark through = 2;
   }
+  oneof upstream {
+    PgUpstream pg = 4;
+    KafkaUpstream kafka = 5;
+  }
+  repeated LaneEntry lanes = 6;
 }
 
 message Created {
@@ -1113,9 +1124,9 @@ message BindSourceReply {
 }
 
 // rtdb.cell.v1.unbind_source. Stops the database's external source. The
-// rows it ingested stay; a later binding starts afresh. Releasing the
-// upstream slot or consumer is the operator's. Idempotent under its retry
-// key.
+// rows it ingested stay; a later binding starts afresh, and any superseded
+// upstream lease is released asynchronously by the pool due runner. Idempotent
+// under its retry key.
 
 message UnbindSourceRequest {
   bytes database_id = 1;

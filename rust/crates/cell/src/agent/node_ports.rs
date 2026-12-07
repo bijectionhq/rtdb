@@ -7,10 +7,11 @@ use rtdb_identity::Clock as _;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, Millis, Pool, registers::{named::SurvivingCut, suspension::WriterAdmission, terminal::TerminalCut}};
-use rtdb_tx::external_source::SourceFactories;
+use rtdb_tx::ingest::SourceRuntime;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, lineage::LineageDbId},
-    rtdb_format::{log_record::restore::RestoreScopeChange, source::{SourceBinding, SourceCursor}},
+    rtdb_format::log_record::restore::RestoreScopeChange,
+    rtdb_source_state::Cursor,
 };
 use rtdb_writer::{DomainStorage, RecordedRestore, Roll};
 
@@ -101,7 +102,6 @@ pub(super) struct NodeStorage {
     pub(super) pool: Pool,
     pub(super) log: PoolLog,
     pub(super) databases: Arc<dyn WriterDatabases>,
-    pub(super) sources: SourceFactories,
 }
 
 impl BirthStorage for NodeStorage {
@@ -373,7 +373,7 @@ impl SeatStorage for NodeSeat {
 pub(super) struct NodeWriter {
     residency: Weak<Residency>,
     storage: DomainStorage,
-    sources: SourceFactories,
+    sources: Arc<dyn SourceRuntime>,
     db_id: LineageDbId,
     serving: Arc<DatabaseHandle>,
 }
@@ -381,7 +381,7 @@ pub(super) struct NodeWriter {
 impl NodeWriter {
     pub(super) fn ports(
         residency: Weak<Residency>, db_id: LineageDbId, serving: Arc<DatabaseHandle>, storage: DomainStorage,
-        sources: SourceFactories,
+        sources: Arc<dyn SourceRuntime>,
     ) -> Arc<WriterPorts> {
         let writer = Arc::new(Self { residency, storage, sources, db_id, serving });
         Arc::new(WriterPorts {
@@ -505,13 +505,25 @@ impl DisposalWriter for NodeWriter {
 
 impl SourceWriter for NodeWriter {
     /// The binding is owned by this database, so it runs here and on no fork child.
-    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<SourceCursor>) -> Fut<'_, u64> {
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<Cursor>) -> Fut<'_, u64> {
         Box::pin(async move {
-            let SourceDeclaration { kind, settings, credential } = source;
-            let binding = SourceBinding {
-                owner: self.db_id.0.into_bytes(), kind, settings, credential, rewound: false, bound_at: 0, snapshot_until: None,
+            let SourceDeclaration { kind, settings, credential, decode_env, mapper, refusal_policy } = source;
+            let from_start = cursor.is_none();
+            let upstream = cursor.as_ref().map(|c| c.upstream.clone());
+            let request = rtdb_writer::BindSourceRequest {
+                owner: self.db_id.0.into_bytes(),
+                kind,
+                settings,
+                credential,
+                decode_env,
+                mapper,
+                refusal_policy,
+                cursor,
+                frontier: None,
+                upstream,
+                from_start,
             };
-            self.serving.bind_source(&self.sources, retry_key, binding, cursor).await
+            self.serving.bind_source(&self.sources, retry_key, request).await
         })
     }
 

@@ -135,7 +135,7 @@ impl FoldMeta {
             custody: Custody { groups: custody, placement_floor: *placement_floor, ..Custody::default() },
             format_floor: FormatFloor(*format_floor),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
-            source: source.clone(),
+            source: source.fork_for_child(),
             census,
             census_registers: Arc::new(census_registers),
             ..fresh
@@ -196,16 +196,45 @@ mod tests {
 
     #[test]
     fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
-        let binding = rtdb_format::source::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
-            credential: rtdb_format::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
-        let cursor = rtdb_format::source::SourceCursor::Partitions([(0, 7)].into_iter().collect());
-        let parent = parent()?.apply(FoldMetaEffect::BindSource { binding, cursor: Some(cursor.clone()) })?;
+        use rtdb_source_state::{
+            CredentialRef, Cursor, DecodeEnvironment, Frontier, Lane, LaneCursor, MapperSpec,
+            Mark, RefusalPolicy, SourceBinding, SourceKindId, UpstreamId,
+        };
+        let upstream = UpstreamId::kafka("cluster-a", "orders")?;
+        let cursor = Cursor::new(
+            upstream.clone(),
+            [(Lane::Partition(0), LaneCursor::Through(Mark::kafka_offset(7)?))]
+                .into_iter()
+                .collect(),
+        );
+        let parent = parent()?.apply(FoldMetaEffect::BindSource {
+            owner: PARENT,
+            kind: SourceKindId::Kafka,
+            settings: Vec::new(),
+            credential: CredentialRef::new("lineage/source/1")?,
+            decode_env: DecodeEnvironment::default(),
+            mapper: MapperSpec::mirror(vec![]),
+            refusal_policy: RefusalPolicy::Halt,
+            cursor: Some(cursor.clone()),
+            frontier: Some(Frontier::new(upstream.clone(), Default::default())),
+            upstream: Some(upstream),
+            from_start: false,
+        })?;
         assert!(parent.running_source().is_some());
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         assert_eq!(child.source().cursor(), Some(&cursor));
-        assert_eq!(child.source().binding(), parent.source().binding());
+        assert!(matches!(child.source().binding(), Some(SourceBinding::Inherited { owner, .. }) if *owner == PARENT));
         assert!(child.running_source().is_none(), "the parent owns the binding");
-        assert_eq!(child.apply(FoldMetaEffect::AdvanceSource { bound_at: 0, end: cursor, reinstated: Vec::new() }).unwrap_err().code, "rtdb/source-not-owner");
+        assert!(child.source().pending_releases().is_empty());
+        assert_eq!(
+            child.apply(FoldMetaEffect::AdvanceSource {
+                bound_at: 0,
+                end: cursor,
+                frontier_fixed: None,
+                reinstated: Vec::new(),
+            }).unwrap_err().code,
+            "rtdb/source-not-running"
+        );
         Ok(())
     }
 

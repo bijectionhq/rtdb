@@ -58,19 +58,10 @@ fn provider_alias_excludes_inline_secrets_from_durable_config() {
 }
 
 #[test]
-fn external_source_indexers_are_explicit_and_nested() {
-    let config = decode_database_yaml("externalSource: !Postgres\n  remote: source-db\n  slotName: slot\n  publicationName: pub\n  indexer: !DirectMirror\n  ignoreTables: [docs, public.docs, audit.events]").unwrap();
-    let wire = xtdb::postgres::proto::PostgresSourceConfig::decode(config.external_source.unwrap().value.as_slice()).unwrap();
-    assert_eq!(wire.ignore_tables, vec!["public.docs", "audit.events"]);
-    assert_eq!(wire.indexer.unwrap().type_url, "proto.xtdb.com/xtdb.postgres.proto.DirectMirrorConfig");
-    assert!(decode_database_yaml("externalSource: !Postgres\n  remote: db\n  slotName: slot\n  publicationName: pub").is_err());
-
-    let config = decode_database_yaml("externalSource: !KafkaConnect\n  remote: kafka\n  topic: docs\n  connectConfig:\n    key.converter: org.apache.kafka.connect.storage.StringConverter\n    value.converter: org.apache.kafka.connect.json.JsonConverter\n    value.converter.schemas.enable: false\n  indexer: !Docs\n    table: public.docs").unwrap();
-    let wire = xtdb::kafka::connectsrc::proto::KafkaConnectSourceConfig::decode(config.external_source.unwrap().value.as_slice()).unwrap();
-    assert_eq!(wire.connect_config["value.converter.schemas.enable"], "false");
-    let indexer = wire.indexer.unwrap();
-    assert_eq!(indexer.type_url, "proto.xtdb.com/xtdb.kafka.connectsrc.proto.DocsIndexerConfig");
-    assert_eq!(xtdb::kafka::connectsrc::proto::DocsIndexerConfig::decode(indexer.value.as_slice()).unwrap().table.as_deref(), Some("public.docs"));
+fn inline_jvm_external_source_yaml_is_refused() {
+    assert!(decode_database_yaml("externalSource: !Postgres\n  remote: source-db\n  slotName: slot\n  publicationName: pub\n  indexer: !DirectMirror").is_err());
+    assert!(decode_database_yaml("externalSource: !KafkaConnect\n  remote: kafka\n  topic: docs\n  indexer: !Docs\n    table: public.docs").is_err());
+    assert!(decode_database_yaml("externalSource: null").unwrap().external_source.is_none());
 }
 
 #[test]

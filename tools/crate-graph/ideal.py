@@ -22,7 +22,7 @@ BANDS = {
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'eval expr lang ordered-index plan query query-columnar query-functions '
                     'query-operators query-scan resolve search spatial sql vector xtql',
-    'Ingestion': 'kafka kafka-connect pg-source source source-kafka source-postgres',
+    'Ingestion': 'source source-kafka source-postgres',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql native-api pgwire xtdb-wire',
@@ -31,8 +31,8 @@ BANDS = {
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 
-INGEST_ADAPTERS = {'kafka-connect', 'pg-source'}
-BACKENDS = {'azure', 'gcs', 'kafka', 's3', 'store-fs'} | INGEST_ADAPTERS
+INGEST_ADAPTERS = set()
+BACKENDS = {'azure', 'gcs', 's3', 'store-fs'} | INGEST_ADAPTERS
 TEST_SUPPORT = {'simulation', 'testkit'}
 TEST_ROOTS = {'conformance', 'e2e', 'node'}
 UPWARD_TEST_USES = {
@@ -70,9 +70,6 @@ USES = {
     'gcs': 'blob keys store unit-store',
     's3': 'blob keys store unit-store',
     'store-fs': 'blob keys store unit-store',
-    'kafka': 'tls',
-    'kafka-connect': 'tx',
-    'pg-source': 'tx',
     'source': 'keys outbound tx',
     'source-kafka': 'outbound source',
     'source-postgres': 'outbound source',

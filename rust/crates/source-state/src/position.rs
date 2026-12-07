@@ -62,6 +62,15 @@ impl Lane {
     }
 }
 
+impl std::fmt::Display for Lane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Single => f.write_str("single"),
+            Self::Partition(p) => write!(f, "p{p}"),
+        }
+    }
+}
+
 /// Per-lane inclusive "through" cursor (Pass F M3, I10-32, I10-35).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LaneCursor {
@@ -156,6 +165,12 @@ pub struct Position {
     pub upstream: UpstreamId,
     pub lane: Lane,
     pub mark: Mark,
+}
+
+impl Position {
+    pub const fn new(upstream: UpstreamId, lane: Lane, mark: Mark) -> Self {
+        Self { upstream, lane, mark }
+    }
 }
 
 /// Result of comparing a [`Position`] against a [`Cursor`].

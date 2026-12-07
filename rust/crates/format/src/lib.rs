@@ -35,7 +35,7 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/xtdb.rs"));
 }
 
-pub use generated::xtdb::{block, cols, database, log, postgres};
+pub use generated::xtdb::{block, cols, database, log};
 pub use custody_index::{CUSTODY_GROUP_COLUMN, CUSTODY_INDEX_GROUPS, CustodyGroup, CustodyIndex, custody_group};
 pub use format_floor::{FORMAT_BELOW_FLOOR, FORMAT_UNSUPPORTED, FORMAT_VERSION, raises_format_floor, require_format};
 pub use publication::{Derivation, IID_PREFIX_BYTES, IidPrefixRange, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, publication_files, sealed_under};
@@ -106,8 +106,6 @@ pub mod trie;
 pub mod relation_types;
 
 pub mod term;
-
-pub mod source;
 
 pub mod transaction_metadata;
 

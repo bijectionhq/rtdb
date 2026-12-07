@@ -1,7 +1,7 @@
 use std::{mem::size_of, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeListArray, ListArray, NullArray, PrimitiveArray, UnionArray,
-    builder::{ArrayBuilder, BinaryBuilder, TimestampMicrosecondBuilder, BooleanBuilder, FixedSizeBinaryBuilder, PrimitiveBuilder, StringBuilder},
+    builder::{ArrayBuilder, TimestampMicrosecondBuilder, BooleanBuilder, FixedSizeBinaryBuilder, PrimitiveBuilder, StringBuilder},
     types::{ArrowPrimitiveType, Date32Type, Decimal128Type, Decimal256Type, DurationMicrosecondType,
         Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, IntervalMonthDayNanoType,
         IntervalYearMonthType, Time64NanosecondType, TimestampMicrosecondType}};
@@ -341,11 +341,6 @@ fn plain_text_scratch<'a>(
     Ok(Some(bound))
 }
 
-fn account_field(field: Field, array: ArrayRef, output: &mut BatchBuilder) -> Result<(Field, ArrayRef)> {
-    let bound = array.get_array_memory_size().checked_add(512).ok_or_else(text_allocation_overflow)?;
-    Ok((field, output.column(bound, || Ok(array))?))
-}
-
 /// Decodes the text output shared by pgvector vector and halfvec.
 /// The cell provider may be called more than once for a row.
 pub fn read_vector_column<'a>(
@@ -525,10 +520,6 @@ fn nullable(logical: LogicalType, has_null: bool) -> LogicalType {
     if has_null { logical.maybe() } else { logical }
 }
 
-fn null_column(name: &str, count: usize) -> Result<(Field, ArrayRef)> {
-    Ok((rtdb_columnar::to_field(name, &LogicalType::Null)?, Arc::new(NullArray::new(count))))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,7 +533,6 @@ mod tests {
         let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
         for (oid, rows) in [
             (3910, vec![None, Some("empty"), Some("[2000-01-01 00:00:00+00,)"), Some("[,2000-01-01 00:00:00+00)")]),
-            (16384, vec![None, Some(r#"["~#xtdb/clj-form","a"]"#), Some(r#"["~#xtdb/clj-form",["^ ","foo",2]]"#)]),
             (1007, vec![None, Some("{NULL,1,2}"), Some("{3,NULL}"), Some("{}"), Some("{NULL}")]),
             (1016, vec![Some("{-9223372036854775808,NULL}"), Some("{NULL,7}"), None]),
             (1009, vec![Some(r#"{"NULL",NULL,"a,b","q\"r"}"#), Some("{}"), None]),
@@ -581,6 +571,7 @@ mod tests {
                 read_text(1007, text).unwrap_err(),
             );
         }
-        assert!(read_source_text_column("value", 16384, 1, |_| Ok(Some(r#"["^ ","a",1]"#)), &mut output).unwrap().is_none());
+        assert!(read_source_text_column("value", 16384, 1, |_| Ok(Some(r#"["^ ","a",1]"#)), &mut output).unwrap().is_none(),
+            "OID 16384 has no source text column decoder");
     }
 }

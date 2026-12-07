@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -12,7 +12,7 @@ use {
     rtdb_budget::kernel::{ForkEdge, LineageId, EraseBy},
     rtdb_fold_core::ancestry::Ancestor,
     crate::scoped_hold::ScopedHold,
-    rtdb_format::source::{SourceCursor, SourcePosition},
+    rtdb_source_state::{Cursor, Frontier, PendingRelease, Position, UpstreamId},
 };
 use crate::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
 
@@ -79,10 +79,13 @@ pub trait FoldMetaView {
     fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64>;
     fn applied_revocation_mask(&self, ancestor: [u8; 16]) -> Option<u64>;
 
-    fn source_cursor(&self) -> Option<&SourceCursor>;
-    fn source_phase(&self, position: SourcePosition) -> SourcePhase;
+    fn source_cursor(&self) -> Option<&Cursor>;
+    fn source_frontier(&self) -> Option<&Frontier>;
+    fn source_phase(&self, position: &Position) -> Result<SourcePhase>;
     fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>>;
-    fn source_replay_below(&self) -> Option<&SourceCursor>;
+    fn source_replay_below(&self, upstream: &UpstreamId) -> Option<&Cursor>;
+    fn source_pending_releases(&self) -> &BTreeMap<u64, PendingRelease>;
+    fn source_final_lease_release(&self) -> Option<PendingRelease>;
 }
 
 impl FoldMetaView for FoldMeta {
@@ -221,13 +224,25 @@ impl FoldMetaView for FoldMeta {
         self.erasure.applied_revocation_mask(ancestor)
     }
 
-    fn source_cursor(&self) -> Option<&SourceCursor> { self.source.cursor() }
+    fn source_cursor(&self) -> Option<&Cursor> { self.source.cursor() }
 
-    fn source_phase(&self, position: SourcePosition) -> SourcePhase { self.source.phase(position) }
+    fn source_frontier(&self) -> Option<&Frontier> { self.source.frontier() }
+
+    fn source_phase(&self, position: &Position) -> Result<SourcePhase> { self.source.phase(position) }
 
     fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
         self.source.reinstated(table, iid)
     }
 
-    fn source_replay_below(&self) -> Option<&SourceCursor> { self.source.replay_below() }
+    fn source_replay_below(&self, upstream: &UpstreamId) -> Option<&Cursor> {
+        self.source.replay_below(upstream)
+    }
+
+    fn source_pending_releases(&self) -> &BTreeMap<u64, PendingRelease> {
+        self.source.pending_releases()
+    }
+
+    fn source_final_lease_release(&self) -> Option<PendingRelease> {
+        self.source.final_lease_release()
+    }
 }

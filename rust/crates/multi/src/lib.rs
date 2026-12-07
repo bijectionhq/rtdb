@@ -40,4 +40,4 @@ pub mod cache_metrics;
 mod resources;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]
-pub use resources::{domain_segment_keys, domain_source_credentials, source_factories};
+pub use resources::{domain_segment_keys, domain_source_credentials, source_kinds};

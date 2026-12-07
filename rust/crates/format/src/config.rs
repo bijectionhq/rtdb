@@ -6,7 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 pub use serde_yaml::Value as Yaml;
 
 use crate::database::proto::{self as db, database_config::{Log, Storage}};
-use crate::generated::xtdb::{azure::proto as azure, gcp::proto as gcp, kafka::proto as kafka, postgres::proto as postgres};
+use crate::generated::xtdb::{azure::proto as azure, gcp::proto as gcp, kafka::proto as kafka};
 
 /// Decodes the durable database configuration accepted by `ATTACH DATABASE`.
 /// Environment substitution belongs to node configuration and is not performed here.
@@ -173,42 +173,8 @@ pub fn decode_object_store(value: Yaml) -> Result<Any> {
     Ok(object_store)
 }
 
-pub fn decode_external_source(value: Yaml) -> Result<Any> {
-    let (tag, mut fields) = YamlFields::tagged(value, "externalSource")?;
-    let external_source = match tag.as_str() {
-        "!Postgres" => {
-            let remote = Some(fields.required_string("remote")?);
-            let slot_name = Some(fields.required_string("slotName")?);
-            let publication_name = Some(fields.required_string("publicationName")?);
-            let (tag, indexer_fields) = YamlFields::tagged(fields.require("indexer")?, "Postgres indexer")?;
-            if tag != "!DirectMirror" { return Err(invalid(format!("Unknown Postgres indexer tag '{tag}'"))); }
-            indexer_fields.finish()?;
-            let indexer = Some(pack("xtdb.postgres.proto.DirectMirrorConfig", postgres::DirectMirrorConfig {}));
-            let mut ignore_tables = Vec::new();
-            for value in fields.sequence("ignoreTables")?.unwrap_or_default() {
-                let dotted = scalar_string(&value, "ignoreTables")?;
-                let table = rtdb_value::id::TableRef::parse(&dotted)?;
-                let normalized = format!("{}.{}", table.schema, table.table);
-                if !ignore_tables.contains(&normalized) { ignore_tables.push(normalized); }
-            }
-            pack("xtdb.postgres.proto.PostgresSourceConfig", postgres::PostgresSourceConfig { remote, slot_name, publication_name, indexer, ignore_tables })
-        }
-        "!KafkaConnect" => {
-            use crate::generated::xtdb::kafka::connectsrc::proto::{KafkaConnectSourceConfig, DocsIndexerConfig};
-            let remote = Some(fields.required_string("remote")?);
-            let topic = Some(fields.required_string("topic")?);
-            let connect_config = fields.string_map("connectConfig")?.unwrap_or_default();
-            let (tag, mut indexer_fields) = YamlFields::tagged(fields.require("indexer")?, "Kafka Connect indexer")?;
-            if tag != "!Docs" { return Err(invalid(format!("Unknown Kafka Connect indexer tag '{tag}'"))); }
-            let table = Some(indexer_fields.required_string("table")?);
-            indexer_fields.finish()?;
-            let indexer = Some(pack("xtdb.kafka.connectsrc.proto.DocsIndexerConfig", DocsIndexerConfig { table }));
-            pack("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig", KafkaConnectSourceConfig { remote, topic, connect_config, indexer })
-        }
-        _ => return Err(invalid(format!("Unknown external source configuration tag '{tag}'"))),
-    };
-    fields.finish()?;
-    Ok(external_source)
+pub fn decode_external_source(_value: Yaml) -> Result<Any> {
+    Err(invalid("Inline JVM externalSource YAML is retired; convert legacy source configurations with rtdb-source-import and bind via the cell lifecycle API"))
 }
 
 fn pack(name: &str, value: impl Message) -> Any { Any { type_url: format!("proto.xtdb.com/{name}"), value: value.encode_to_vec() } }

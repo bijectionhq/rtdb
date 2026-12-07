@@ -12,12 +12,15 @@ s3 = ["rtdb-host/registers-s3"]
 azure = ["rtdb-host/azure"]
 gcs = ["rtdb-host/gcs"]
 aws = ["rtdb-host/aws"]
-pg-source = ["rtdb-host/pg-source"]
-kafka-connect = ["rtdb-host/kafka-connect"]
+pg-source = ["rtdb-host/source-postgres"]
+kafka-connect = ["rtdb-host/source-kafka"]
+source-postgres = ["rtdb-host/source-postgres"]
+source-kafka = ["rtdb-host/source-kafka"]
 
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-format.workspace = true
+rtdb-source-state.workspace = true
 rtdb-value.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
