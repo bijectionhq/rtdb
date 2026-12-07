@@ -147,11 +147,12 @@ impl SpeculativeHead {
         self.update_staged_meta(|meta| meta.apply(effect.clone()).map(Arc::new))
     }
 
-    /// Folds the metadata effect of home's global record on a shard other than home.
-    pub(crate) fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp, commit_ts: Timestamp) -> Result<()> {
-        self.durable.fold_global(effect.clone(), time, commit_ts)?;
+    /// Folds the metadata effect of home's global record at `version` on a shard other than home, stamped at home's cut,
+    /// `version` and `time` (SHARD-v1 V6, [`rtdb_tx::transact::TransactState::fold_global`]).
+    pub(crate) fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp, commit_ts: Timestamp) -> Result<()> {
+        self.durable.fold_global(effect.clone(), version, time, commit_ts)?;
         self.update_staged_meta(|meta| {
-            let mut next = meta.apply_global(effect.clone(), time)?;
+            let mut next = meta.apply_global(effect.clone(), version, time)?;
             if let FoldMetaEffect::RevokeCustodyGroup { group } = &effect {
                 next.census_fold_mut().advance_moment_time(commit_ts);
                 next.census_fold_mut().revoke_custody_group(*group)?;

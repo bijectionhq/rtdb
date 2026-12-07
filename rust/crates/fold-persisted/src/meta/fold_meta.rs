@@ -819,14 +819,15 @@ impl FoldMeta {
         Ok(next)
     }
 
-    /// Applies the effect of home's global record on a shard other than home (SHARD-v1 V6) as [`FoldMeta::apply`] does,
-    /// stamped at `time`, the system time home's record took: a definition or a custody group it sets carries the time
-    /// home's own fold gives it, so a read by time and a restore to a cap judge it as home does. It keeps the shard's
-    /// own position, at which the shard's reads see it.
-    pub fn apply_global(&self, effect: FoldMetaEffect, time: Timestamp) -> Result<Self> {
+    /// Applies the effect of home's global record at `version` on a shard other than home (SHARD-v1 V6) as
+    /// [`FoldMeta::apply`] does, stamped at home's cut `(version, time)`: a definition, a catalog change or a custody
+    /// group it sets or revokes carries the version and the time home's own fold gives it, so a basis home issued, a
+    /// read by time and a restore to a cap judge it as home does. The shard's own cut stays where it is, and a lookup
+    /// at it sees the effect ([`FoldMeta::lookup_basis`]). Nothing calls this at N = 1; at the head's own
+    /// version and time it is [`FoldMeta::apply`].
+    pub fn apply_global(&self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        // The effect is stamped at the head's cut, which keeps the shard's own position and takes home's time.
-        next.head.cut.system_time = time;
+        next.head.cut = Cut { basis: Basis::new(self.head.cut.basis.database_id(), version), system_time: time };
         next.apply_effect(effect, Timestamp::MIN, None)?;
         next.head.cut = self.head.cut;
         next.require_limits()?;
@@ -945,7 +946,16 @@ impl FoldMeta {
 
     /// The live definition of `table` at the head.
     pub fn table(&self, table: &TableRef) -> Option<&BranchTable> {
-        self.definitions.definition(table, self.head.cut.basis).filter(|definition| !definition.dropped)
+        self.definitions.definition(table, self.lookup_basis(self.head.cut.basis)).filter(|definition| !definition.dropped)
+    }
+
+    /// The basis a positional lookup of the metadata at `basis` reads at. A shard other than home folds each of home's
+    /// global records stamped at its version `vg` (V6, [`FoldMeta::apply_global`]), which may lie above the shard's own
+    /// cut, and folds it before any later version of its own. A lookup at the head reads the metadata as it stands, every
+    /// global record folded; one at any other version `b` reads what was set at or below `b`, home's records by home's
+    /// versions. Home stamps nothing above its head, so at home and at N = 1 a lookup reads what it read at `basis`.
+    pub(crate) fn lookup_basis(&self, basis: Basis) -> Basis {
+        if basis == self.head.cut.basis { Basis::new(basis.database_id(), u64::MAX) } else { basis }
     }
 
     /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
@@ -1374,6 +1384,91 @@ mod tests {
             Timestamp(9),
         ).unwrap_err();
         assert_eq!(regressed.code, "rtdb.census/moment-regressed");
+        Ok(())
+    }
+
+    /// SHARD-v1 V6: home's global record at `vg` folds on another shard stamped at home's cut, above the shard's own
+    /// head, which stays. A basis home issued compares with it as on home; a lookup at the shard's head sees it, and one
+    /// at a version below `vg` does not.
+    #[test]
+    fn a_global_record_is_stamped_at_home_s_version_and_seen_at_the_shard_s_head() -> Result<()> {
+        let table = TableRef::new("public", "t");
+        let group = [3; 16];
+        let shard = FoldMeta::new([1; 16]).advance(cut(2))?;
+        let define = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
+        let defined = shard.apply_global(define, 7, Timestamp(70))?;
+        assert_eq!(defined.head(), cut(2), "the shard's own cut stays");
+        assert_eq!(defined.definitions().defined_at(&table), Some(cut(7).basis));
+        assert_eq!(defined.definitions().changed_catalog(), Some(cut(7).basis));
+        assert!(defined.table(&table).is_some(), "the head sees every global record folded");
+        assert!(FoldMetaView::definition(&defined, &table, cut(2).basis).is_some());
+        assert_eq!(FoldMetaView::tables(&defined, cut(2).basis).count(), 1);
+        assert!(FoldMetaView::definition(&defined, &table, cut(6).basis).is_none(), "a version below home's does not");
+        assert!(FoldMetaView::definition(&defined, &table, cut(7).basis).is_some());
+
+        let created = defined.apply_global(FoldMetaEffect::CreateCustodyGroup { group }, 8, Timestamp(80))?;
+        let revoked = created.apply_global(FoldMetaEffect::RevokeCustodyGroup { group }, 9, Timestamp(90))?;
+        assert_eq!(revoked.head(), cut(2));
+        assert_eq!(FoldMetaView::custody_revocations(&revoked).collect::<Vec<_>>(), [(group, cut(9).basis)]);
+        assert_eq!(FoldMetaView::latest_custody_revocation(&revoked), Some(cut(9).basis));
+        assert_eq!(revoked.custody_inventory(group).and_then(|inventory| inventory.revoked_at), Some(cut(9).basis),
+            "the head's inventory holds the revocation above the shard's own cut");
+        Ok(())
+    }
+
+    /// At N = 1 nothing folds a global record (V6). Folded at the head's own version and time, `apply_global` is home's
+    /// `apply`, byte for byte, and a lookup at home's head reads what it read before.
+    #[test]
+    fn a_global_record_at_the_head_s_cut_folds_as_home_folds_it() -> Result<()> {
+        let table = TableRef::new("public", "t");
+        let group = [3; 16];
+        let bytes = |meta: &FoldMeta| {
+            let mut bytes = Vec::new();
+            ciborium::into_writer(meta, &mut bytes).unwrap();
+            bytes
+        };
+        let mut home = FoldMeta::new([1; 16]).advance(cut(4))?;
+        let mut position = 4;
+        for effect in [
+            FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() },
+            FoldMetaEffect::CreateCustodyGroup { group },
+            FoldMetaEffect::RevokeCustodyGroup { group },
+        ] {
+            position += 1;
+            let at = home.advance(cut(position))?;
+            let applied = at.apply(effect.clone())?;
+            let global = at.apply_global(effect, position, cut(position).system_time)?;
+            assert_eq!(bytes(&global), bytes(&applied));
+            assert_eq!(global.definitions().tables, applied.definitions().tables);
+            assert_eq!(FoldMetaView::definition(&applied, &table, applied.head().basis),
+                applied.definitions().definition(&table, applied.head().basis), "home's lookups read as before");
+            let inventory = |inventory: Option<CustodyInventory>| inventory.map(|inventory| (inventory.sha256, inventory.revoked_at));
+            assert_eq!(inventory(applied.custody_inventory(group)),
+                inventory(applied.custody.groups.get(&group).and_then(|record| record.inventory(group, applied.head().basis))));
+            home = applied;
+        }
+        Ok(())
+    }
+
+    /// SHARD-v1 V6, §8: a shard idle since before a restore's cap takes its global replica back to home's cut, its
+    /// records stamped at home's versions: a custody group home created at or below the restored batch stays, one
+    /// created above it goes, and the catalog the restore changes is changed at the restore's own version.
+    #[test]
+    fn an_idle_shard_restores_its_global_replica_to_home_s_cut() -> Result<()> {
+        let table = TableRef::new("public", "t");
+        let shard = FoldMeta::new([1; 16]).advance(cut(2))?;
+        let kept = shard.apply_global(FoldMetaEffect::CreateCustodyGroup { group: [3; 16] }, 3, Timestamp(3))?;
+        let gone = kept.apply_global(FoldMetaEffect::CreateCustodyGroup { group: [4; 16] }, 5, Timestamp(5))?;
+        let define = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
+        let defined = gone.apply_global(define, 6, Timestamp(6))?;
+        let restored = defined.restored_global_replica(RestoreRecord {
+            position: 4, cap: Timestamp(4), at: 9, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        });
+        assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
+        assert!(FoldMetaView::custody_group_live(&restored, [3; 16])?, "created at home's 3, at or below the restored batch");
+        assert!(FoldMetaView::custody_group_live(&restored, [4; 16]).is_err(), "created at home's 5, above it");
+        assert_eq!(restored.definitions().defined_at(&table), None);
+        assert_eq!(restored.definitions().changed_catalog(), Some(cut(9).basis));
         Ok(())
     }
 }

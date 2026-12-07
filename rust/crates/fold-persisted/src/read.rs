@@ -136,12 +136,12 @@ impl Read {
 
     /// The tables live at the cut, with their definitions then.
     pub fn definitions(&self) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.head.meta.definitions().tables(self.cut.basis)
+        self.head.meta.definitions().tables(self.head.meta.lookup_basis(self.cut.basis))
     }
 
     /// The definition of `table` at the cut, `None` where it was undefined or dropped then.
     pub fn definition(&self, table: &TableRef) -> Option<&BranchTable> {
-        self.head.meta.definitions().definition(table, self.cut.basis).filter(|definition| !definition.dropped)
+        self.head.meta.definitions().definition(table, self.head.meta.lookup_basis(self.cut.basis)).filter(|definition| !definition.dropped)
     }
 
     /// The missing-key law for a page of `table` whose key is lost: `Ok` where the erases and revocations this read
@@ -216,7 +216,7 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
     let mut masks = erased.clone();
     for group in &revoked { masks.mask_revoked_group(*group); }
     let mut tables = None;
-    for entry in meta.custody().placements(meta.head().basis).filter(|entry| revoked.contains(&entry.group)) {
+    for entry in meta.custody().placements(meta.lookup_basis(meta.head().basis)).filter(|entry| revoked.contains(&entry.group)) {
         let Some(occurrence) = entry.occurrence else { continue };
         let tables = tables.get_or_insert_with(|| catalog.tables_by_oid());
         let Some(table) = tables.get(&occurrence.target.table) else { continue };

@@ -236,14 +236,14 @@ impl HeadState {
     /// below it. A shard that wrote after the cap is restored in place as [`HeadState::restored`] restores a database,
     /// its live index flushed first. One whose head is at or below the cap has no row or file to undo, and keeps them;
     /// its global replica, the definitions and custody groups it took from home's global records, still goes back to
-    /// the cap, as home's does ([`FoldMeta::restored_global_replica`]).
+    /// the cap, as home's does, to home's cut: the replica is stamped at home's versions ([`FoldMeta::restored_global_replica`]).
     pub fn restored_shard(&self, restore: RestoreRecord) -> Result<Self> {
         let cut = self.cut();
-        let position = restore.position.min(cut.basis.position());
         if cut.basis.position() == 0 || cut.system_time <= restore.cap {
-            let meta = Arc::new(self.meta.restored_global_replica(position, restore.cap));
+            let meta = Arc::new(self.meta.restored_global_replica(restore));
             return Ok(Self { meta, ..self.clone() });
         }
+        let position = restore.position.min(cut.basis.position());
         self.restored(RestoreRecord { position, ..restore })
     }
 

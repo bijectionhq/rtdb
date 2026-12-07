@@ -917,7 +917,7 @@ impl ShardWriter {
                         if let Effect::Meta(change) = effect
                             && change.addressed_table().is_none()
                         {
-                            self.pipeline.fold_global(change.clone(), time, commit_ts)?;
+                            self.pipeline.fold_global(change.clone(), global.version.0, time, commit_ts)?;
                         }
                     }
                     // A table's placement class reaches every shard here (SHARD-v1 V6, §7), before any later version:

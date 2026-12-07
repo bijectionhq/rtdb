@@ -130,7 +130,7 @@ impl FoldMetaView for FoldMeta {
     fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.definitions.defined_at(table) }
 
     fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
-        self.definitions.definition(table, basis)
+        self.definitions.definition(table, self.lookup_basis(basis))
     }
 
     fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
@@ -143,7 +143,9 @@ impl FoldMetaView for FoldMeta {
 
     fn has_visibility_history(&self) -> bool { self.definitions.has_visibility_history() }
 
-    fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> { self.definitions.tables(basis) }
+    fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+        self.definitions.tables(self.lookup_basis(basis))
+    }
 
     fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
         self.definitions.tables_at(time)
@@ -176,7 +178,7 @@ impl FoldMetaView for FoldMeta {
     fn custody_origins(&self) -> impl Iterator<Item = (CustodyGroupId, [u8; 16])> + '_ { self.custody.origins() }
 
     fn custody_placements(&self, at: Basis) -> impl Iterator<Item = CustodyPlacementEntry<'_>> + '_ {
-        self.custody.placements(at)
+        self.custody.placements(self.lookup_basis(at))
     }
 
     fn promoted_custody_registrations(

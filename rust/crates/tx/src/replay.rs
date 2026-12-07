@@ -804,7 +804,7 @@ impl Committed {
                     if tx.needs_terminal() {
                         self.timed_globals.insert(version, record.clone());
                     } else {
-                        self.fold_global_effects(&tx)?;
+                        self.fold_global_effects(version, &tx)?;
                     }
                 }
             }
@@ -812,7 +812,8 @@ impl Committed {
                 if let Some(Record::Tx { payload, .. }) = self.timed_globals.remove(tx)
                     && let TransactionRecord::Tx(original) = TransactionRecord::decode(&payload)?
                 {
-                    self.fold_global_effects(&original)?;
+                    // Home ships a settled original at its `Settle`'s version, and a live shard folds it there.
+                    self.fold_global_effects(version, &original)?;
                 }
             }
             Record::Refuse { tx } => {
@@ -835,16 +836,17 @@ impl Committed {
         Ok(())
     }
 
-    /// Folds home's transaction `tx`'s metadata effects that address no table (definitions, custody) at the time it
-    /// took, and the placement classes it declares, as a shard applies a global record.
-    fn fold_global_effects(&mut self, tx: &crate::transact::ResolvedTransact) -> Result<()> {
+    /// Folds home's transaction `tx`'s metadata effects that address no table (definitions, custody) at home's cut, the
+    /// global record's `version` and the time it took, and the placement classes it declares, as a shard applies a
+    /// global record.
+    fn fold_global_effects(&mut self, version: Version, tx: &crate::transact::ResolvedTransact) -> Result<()> {
         let time = tx.receipt().system_time;
         let commit_ts = tx.commit_ts();
         for effect in tx.effects() {
             if let Effect::Meta(change) = effect
                 && change.addressed_table().is_none()
             {
-                self.transactions.fold_global(change.clone(), time, commit_ts)?;
+                self.transactions.fold_global(change.clone(), version.0, time, commit_ts)?;
             }
         }
         self.transactions.fold_declared_placements(tx)?;

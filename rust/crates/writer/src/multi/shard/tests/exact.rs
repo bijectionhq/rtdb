@@ -121,3 +121,50 @@ fn a_stream_index_gives_the_frames_between_two_versions_in_log_order() {
     assert_eq!(between(9, 11), Vec::<u64>::new());
     assert_eq!(between(12, 2), Vec::<u64>::new());
 }
+
+/// SHARD-v1 V6 at N = 2: shard 1 folds home's global records stamped at home's own versions, not at its own head, on
+/// each path that folds them: its live writer, a successor replaying its stream, and an exact read from home's log. The
+/// definition and the catalog change home made read as made at home's version, against which a basis home issued
+/// compares, while shard 1's own cut stays below it and its head still sees the definition. (A custody revocation folds
+/// through the same `apply_global`; these test writers decide without row custody, so `fold_meta::tests` cover it.)
+#[tokio::test]
+async fn each_fold_path_stamps_home_s_global_records_at_home_s_versions() {
+    use rtdb_fold_persisted::meta::FoldMetaView;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    let own = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
+    version(&home.transact(&[delete(b"h", Place::Home)]).await[0]);
+    let table = TableRef::new("public", "late");
+    let declare = Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) };
+    let declared = home.transact(&[Transact { ops: vec![declare], ..delete(b"declare", Place::Home) }]).await.remove(0).unwrap();
+    assert!(matches!(declared.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{declared:?}");
+    let defined = declared.basis.position();
+    let after = version(&home.transact(&[delete(b"after", Place::Home)]).await[0]);
+    assert!(own + 1 < defined && defined < after);
+    one.catch_up().await.unwrap();
+    let database_id = one.head().cut().basis.database_id();
+    let basis = |position| rtdb_value::coord::Cut::new(database_id, position);
+
+    let check = |meta: &FoldMeta, path: &str| {
+        assert_eq!(meta.head().basis, basis(own), "{path}: the shard's own cut stays");
+        assert_eq!(meta.defined_at(&table), Some(basis(defined)), "{path}");
+        assert_eq!(meta.changed_catalog(), Some(basis(defined)), "{path}");
+        assert!(meta.table(&table).is_some(), "{path}: the shard's head sees the definition");
+        assert!(meta.definition(&table, basis(defined - 1)).is_none(), "{path}: a version below home's does not");
+        assert!(meta.definition(&table, basis(defined)).is_some(), "{path}");
+    };
+    check(&one.head().meta, "live");
+
+    let mut indexes = StreamIndexes::default();
+    for (lsn, frame) in database.log.frames() {
+        indexes.push(lsn, &frame.coordinates).unwrap();
+    }
+    check(&shard_one_at(&database, &indexes, Version(after)).await.head().meta, "exact");
+
+    assert_eq!(database.home.fence(ShardId(1)).await.unwrap(), 2);
+    let successor = database.writer(ShardId(1), 2).await;
+    check(&successor.head().meta, "replay");
+}

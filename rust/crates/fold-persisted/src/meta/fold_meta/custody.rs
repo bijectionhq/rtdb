@@ -187,7 +187,7 @@ impl FoldMeta {
     }
 
     pub fn custody_inventory(&self, group: CustodyGroupId) -> Option<CustodyInventory> {
-        self.custody.groups.get(&group)?.inventory(group, self.head.cut.basis)
+        self.custody.groups.get(&group)?.inventory(group, self.lookup_basis(self.head.cut.basis))
     }
 }
 

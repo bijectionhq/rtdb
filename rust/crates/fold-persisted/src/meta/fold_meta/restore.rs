@@ -157,16 +157,19 @@ impl FoldMeta {
         })
     }
 
-    /// This fold's global replica restored to the batch at `position` at system time `cap` (SHARD-v1 §8 "Restore",
-    /// V6): the definitions and the custody groups go back to what they were at the cap, exactly as
-    /// [`FoldMeta::restored`] takes them back, and everything else stays. It is the restore of a shard whose own head is
-    /// at or below the cap: the shard has no row or file to undo, yet it applied home's global records after the cap,
-    /// each stamped at home's time ([`FoldMeta::apply_global`]).
-    pub fn restored_global_replica(&self, position: u64, cap: Timestamp) -> Self {
+    /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions and the
+    /// custody groups go back to what they were at the restore's cut, exactly as [`FoldMeta::restored`] takes them back,
+    /// and everything else stays. It is the restore of a shard whose own head is at or below the cap: the shard has no
+    /// row or file to undo, yet it applied home's global records after the cap, each stamped at home's version and time
+    /// ([`FoldMeta::apply_global`]), so the cut is home's, `(restore.position, restore.cap)`, and a catalog it changes
+    /// is changed at the restore's own version.
+    pub fn restored_global_replica(&self, restore: RestoreRecord) -> Self {
+        let Restore { position, cap, at, .. } = restore;
         let mut restored = self.clone();
         let definitions = definitions_set_by(&self.definitions.tables, cap);
         if definitions != self.definitions.tables {
-            restored.definitions = Definitions { tables: definitions, changed: Some(self.head.cut.basis) };
+            let changed = super::Basis::new(self.head.cut.basis.database_id(), at);
+            restored.definitions = Definitions { tables: definitions, changed: Some(changed) };
         }
         restored.custody.groups = custody_restored_at(&self.custody.groups, position, cap);
         restored.read_masks = super::ReadMaskMemo::default();
@@ -351,8 +354,12 @@ mod tests {
         assert_eq!(to_two.census_register(), &r3);
         assert_eq!(to_two.census_register_at(2), &r1);
 
-        assert_eq!(meta.restored_global_replica(0, Timestamp(200)).census_register(), &r3);
-        assert_eq!(meta.restored_global_replica(0, Timestamp(500)).census_register(), &r3);
+        assert_eq!(meta.restored_global_replica(Restore {
+            position: 0, cap: Timestamp(200), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        }).census_register(), &r3);
+        assert_eq!(meta.restored_global_replica(Restore {
+            position: 0, cap: Timestamp(500), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        }).census_register(), &r3);
         Ok(())
     }
 

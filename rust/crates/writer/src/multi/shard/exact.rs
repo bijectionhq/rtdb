@@ -118,7 +118,7 @@ pub async fn fold_exact(
             fold_global(state, global, own).await?;
         }
         if reads_unwritten(frame.version) {
-            fold_table_free_meta(state, &frame.record)?;
+            fold_table_free_meta(state, frame.version, &frame.record)?;
             continue;
         }
         match &frame.record {
@@ -177,14 +177,14 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
             let census = head.load_lineage_mask_census(census, own).await?;
             state.rebase(head.clone().with_folded_lineage_mask(erases, revocations, census))
         }
-        record => fold_table_free_meta(state, record),
+        record => fold_table_free_meta(state, global.version, record),
     }
 }
 
-/// Folds the metadata effects of a transaction `record` that address no table (definitions, custody), stamped at the
-/// time the record took, and the placement classes it declares into the table catalog.
+/// Folds the metadata effects of a transaction `record` that address no table (definitions, custody), stamped at home's
+/// cut, the global record's `version` and the time the record took, and the placement classes it declares into the table catalog.
 /// Any other record folds nothing here.
-fn fold_table_free_meta(state: &mut TransactState, record: &Record) -> Result<()> {
+fn fold_table_free_meta(state: &mut TransactState, version: Version, record: &Record) -> Result<()> {
     let Record::Tx { payload, .. } = record else { return Ok(()) };
     if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
         let time = tx.receipt().system_time;
@@ -193,7 +193,7 @@ fn fold_table_free_meta(state: &mut TransactState, record: &Record) -> Result<()
             if let Effect::Meta(change) = effect
                 && change.addressed_table().is_none()
             {
-                state.fold_global(change.clone(), time, commit_ts)?;
+                state.fold_global(change.clone(), version.0, time, commit_ts)?;
             }
         }
         state.fold_declared_placements(&tx)?;
