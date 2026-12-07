@@ -4382,3 +4382,50 @@ async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_d
     assert_eq!(conflict.context.get("receipt-outcome").and_then(|v| v.as_str()), Some("then"));
     assert_eq!(conflict.context.get("receipt-not-after-micros").and_then(|v| v.as_i64()), Some(2_000_000));
 }
+
+#[tokio::test]
+async fn timed_write_deadline_is_judged_at_ordering_in_one_record_without_terminal_slot() {
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.at(1_000_000);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let head_before = writer.db_log.head().await.unwrap();
+
+    let mut in_time = put(1, 1, "before-deadline");
+    in_time.window = Window {
+        not_before: None,
+        before: Some(Timestamp(2_000_000)),
+        not_after: None,
+    };
+    let committed = writer.apply_transaction(&in_time).await.unwrap();
+    assert_eq!(committed.outcome, Outcome::Then);
+    assert!(committed.system_time < Timestamp(2_000_000));
+    assert_eq!(
+        writer.db_log.head().await.unwrap().0,
+        head_before.0 + 1,
+        "a timed write commits in one log record with no terminal slot"
+    );
+
+    let head_mid = writer.db_log.head().await.unwrap();
+    cell.at(3_000_000);
+    let mut late = put(2, 2, "past-deadline");
+    late.window = Window {
+        not_before: None,
+        before: Some(Timestamp(3_000_000)),
+        not_after: None,
+    };
+    let refused = writer.apply_transaction(&late).await.unwrap();
+    match &refused.outcome {
+        Outcome::Refused { error } => assert_eq!(error.code, "rtdb/window-expired"),
+        other => panic!("expected receipted window-expired refusal, got {other:?}"),
+    }
+    assert_eq!(
+        writer.db_log.head().await.unwrap().0,
+        head_mid.0 + 1,
+        "a deadline refusal records one receipted entry with no terminal slot"
+    );
+    let replayed = writer.apply_transaction(&late).await.unwrap();
+    assert_eq!(replayed, Receipt { replayed: true, ..refused });
+}

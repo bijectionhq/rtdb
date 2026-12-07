@@ -123,13 +123,10 @@ impl Transact {
             && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Declare { .. }))
     }
 
-    /// Whether this request, unfunded and under `workload` if any, decides a timed write: one
-    /// whose caller reserves its terminal position with its own ([`Frame::timed`]).
+    /// Whether this request under `workload` reserves a two-record terminal slot ([`Frame::timed`]).
+    /// Ordinary timed writes (`window.before`) are judged at ordering in a single record (Pass E §3.2).
     pub fn takes_terminal(&self, workload: Option<&workload::Admission>) -> bool {
-        match workload {
-            Some(admission) => admission.cutoff().is_some(),
-            None => !self.validates_only() && self.window.before.is_some(),
-        }
+        workload.is_some_and(|admission| admission.cutoff().is_some())
     }
 
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {

@@ -225,7 +225,7 @@ impl MultiDatabase {
         };
         let writer_epoch = self.authority()?;
         let original = write.at;
-        let (upper, receipts) = self.writes().commit_one(writer_epoch, write).await?;
+        let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         if request.uses_erasure() {
             self.erasure().write_owed_ledger_entry(self.state().stream.version(original)?.0).await?;
             // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
@@ -233,16 +233,7 @@ impl MultiDatabase {
             self.erasure_work().refresh_ledgers().await?;
             self.publish_exact_mirror();
         }
-        if request.window.before.is_none() {
-            let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
-            return self.erasure_work().complete_erase_receipt(receipt, scope).await;
-        }
-        let (terminal, _) = self.writes()
-            .decide_terminal(writer_epoch, original, upper)
-            .map_err(|error| self.writes().begin_write_recovery(AttemptError::Local(error)))?;
-        let position = terminal.at;
-        let (_, receipts) = self.writes().commit_one(writer_epoch, terminal).await?;
-        let receipt = receipt_for(receipts, self.state().stream.version(position)?.0, &request.key)?;
+        let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
         self.erasure_work().complete_erase_receipt(receipt, scope).await
     }
 }
@@ -264,10 +255,6 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only()
-    }
-
-    fn timed(&self) -> bool {
-        self.request.window.before.is_some()
     }
 }
 
@@ -1481,7 +1468,7 @@ async fn stage_distinct_batch(
     if queued.len() > 1
         && queued
             .iter()
-            .all(|work| work.scope.is_none() && !work.timed())
+            .all(|work| work.scope.is_none())
     {
         let requests: Vec<_> = queued.iter().map(|work| work.request.clone()).collect();
         let claims = VerifiedClaims::union(queued.iter().map(|work| &work.claims));
@@ -1510,7 +1497,7 @@ async fn stage(
 ) {
     match decision {
         Ok(Planned::Append(write)) => staged.push_back(Staged {
-            original_timed: work.timed(),
+            original_timed: false,
             work,
             write,
         }),
@@ -1738,15 +1725,6 @@ impl WriteView<'_> {
     }
 
     async fn write_witness(&self, request: &Transact) -> Result<Option<rtdb_log::Witnessed>> {
-        if request.adapter_submit().is_some() {
-            return Ok(None);
-        }
-        let physical_erase = request.erasure_only();
-        if !(request.is_row_or_catalog_write() || physical_erase || request.window.not_before.is_some() || request.window.not_after.is_some())
-            || (request.window.before.is_some() && request.window.not_before.is_none() && request.window.not_after.is_none())
-        {
-            return Ok(None);
-        }
         let Some(writer) = self.database.write_state.writer.as_ref() else {
             if request.validates_only() {
                 return Ok(None);
@@ -1933,16 +1911,16 @@ impl Writes<'_> {
         let mut admission = self.database.write_view().admit(request)?;
         let buffers = Arc::clone(&self.database.buffers);
         let witnessed = self.database.write_view().write_witness(request).await?;
-        let now = match witnessed {
-            Some(time) => time.lower(),
-            None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower,
-            None => (self.database.clock)(),
-        };
         let features = self.database.write_view().write_features();
         let kernel = Request::Write(Box::new(request.clone()));
         let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope);
         if request.validates_only() {
+            let now = match witnessed {
+                Some(time) => time.lower(),
+                None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower,
+                None => self.database.durable_transactions().cut().system_time,
+            };
             let mut validating = match self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
                 Some(_) => None,
                 None => Some(self.database.write_view().new_pipeline()?),
@@ -1967,19 +1945,14 @@ impl Writes<'_> {
                 Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a log record")),
             };
         }
+        let witnessed = witnessed.ok_or_else(no_writer)?;
+        let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
-        let commit_ts = match witnessed {
-            Some(time) => self.database.commit_time_at(time.upper()).await?,
-            None => self.database.commit_time().await?,
-        };
+        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let grant = match witnessed {
-            Some(time) if request.takes_terminal(None) => writer.grant_witnessed_timed(stream, &time)?,
-            Some(time) => writer.grant_witnessed(stream, &time)?,
-            None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
-        };
+        let grant = writer.grant_witnessed(stream, &witnessed)?;
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, scope)?;
         let context = rtdb_tx::decide::DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx);
         let decision = resolve_prefetched(
@@ -2011,33 +1984,22 @@ impl Writes<'_> {
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
                 self.database.erasure().require_armed_erasure()?;
-                let witnessed = self.database.write_view().write_witness(request).await?;
+                let witnessed = self.database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
                 let commit_ts = match group_commit_time {
                     Some(time) => time,
                     None => {
-                        let time = match witnessed {
-                            Some(time) => self.database.commit_time_at(time.upper()).await?,
-                            None => self.database.commit_time().await?,
-                        };
+                        let time = self.database.commit_time_at(witnessed.upper()).await?;
                         group_commit_time = Some(time);
                         time
                     }
                 };
-                let now = match witnessed {
-                    Some(time) => time.lower(),
-                    None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower,
-                    None => (self.database.clock)(),
-                };
+                let now = witnessed.lower();
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let stream = self.database.state().stream;
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
-                let commit_ts = witnessed.map_or(commit_ts, |time| commit_ts.max(time.upper()));
-                let grant = match witnessed {
-                    Some(time) if request.takes_terminal(None) => writer.grant_witnessed_timed(stream, &time)?,
-                    Some(time) => writer.grant_witnessed(stream, &time)?,
-                    None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
-                };
+                let commit_ts = commit_ts.max(witnessed.upper());
+                let grant = writer.grant_witnessed(stream, &witnessed)?;
                 let kernel = Request::Write(Box::new(request.clone()));
                 let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
                 let context = rtdb_tx::decide::DecisionContext::for_write(

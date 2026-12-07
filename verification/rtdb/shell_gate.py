@@ -476,8 +476,8 @@ class ShellTests(unittest.TestCase):
              "time: self.pipeline.assign_witnessed_time(witnessed)", "time: Ok(witnessed.upper())"),
             ("a decision takes its grant only at the granted position, aligned with the next log position",
              "if *position != grant.version.0 {", "if false {"),
-            ("a deadline-free row or catalog write is witnessed by the keepers",
-             "if !(request.is_row_or_catalog_write() || physical_erase || request.window.not_before.is_some() || request.window.not_after.is_some())", "if !physical_erase"),
+            ("every seated write is witnessed by the keepers",
+             "writer.keeper_time.bounded().await.map(Some)", "Ok(None)"),
             ("a single witnessed write decides at its witnessed grant's frame",
              "DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx)",
              "DecisionContext::for_write(Frame::at(grant.version).with_commit_ts(commit_ts), now, write_ctx)"),
@@ -492,9 +492,9 @@ class ShellTests(unittest.TestCase):
         group = "a grouped write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time"
         decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
-        one_now = "\n            Some(time) => time.lower(),\n"
-        group_now = "\n                    Some(time) => time.lower(),\n"
-        one_grant = "\n            Some(time) => writer.grant_witnessed(stream, &time)?,\n"
+        one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
+        group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
+        one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed)?;\n        let (head, reads) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
@@ -515,20 +515,17 @@ class ShellTests(unittest.TestCase):
             ("a resolved window-pending answer returns before staging",
              "Resolved::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),",
              "Resolved::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(Decision::NotYet { retry_after }) }"),
-            ("a timed witnessed grant is the witnessed grant with its terminal version",
-             "let mut grant = self.grant_witnessed(stream, witnessed)?;",
-             "let mut grant = self.grant(stream, GrantRequest::observed(witnessed.lower(), true))?;"),
             ("only an appended decision takes the next log position",
              took, took.replace("        Ok(())", "        if let Decision::NotYet { .. } = decision { self.next = next(self.next)?; }\n        Ok(())")),
-            ("a write with not_before is witnessed by the keepers",
-             "physical_erase || request.window.not_before.is_some() || request.window.not_after.is_some())",
-             "physical_erase || request.window.not_after.is_some())"),
-            (one, one_now, one_now.replace("Some(time) => time.lower()", "Some(_) => (self.database.clock)()")),
-            (one, one_now, one_now.replace("time.lower()", "time.upper()")),
-            (one, one_grant, one_grant.replace("Some(time) => writer.grant_witnessed(stream, &time)?",
-                                               "Some(_) => writer.grant(stream, GrantRequest::of(request, now, false))?")),
+            ("every write is witnessed by the keepers",
+             "writer.keeper_time.bounded().await.map(Some)",
+             "Ok(None)"),
+            (one, one_now, one_now.replace("witnessed.lower()", "(self.database.clock)()")),
+            (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
+            (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed)?",
+                                               "writer.grant(stream, GrantRequest::of(request, now, false))?")),
             (one, one_retry, ""),
-            (group, group_now, group_now.replace("Some(time) => time.lower()", "Some(_) => (self.database.clock)()")),
+            (group, group_now, group_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (group, group_retry, ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

@@ -247,15 +247,6 @@ impl Speculation {
         })
     }
 
-    fn grant_witnessed_timed(&self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed) -> Result<Grant> {
-        let mut grant = self.grant_witnessed(stream, witnessed)?;
-        let terminal = Version(grant.version.0.checked_add(1).ok_or_else(|| {
-            Anomaly::fault("rtdb/transaction-order", "The log position space is exhausted")
-        })?);
-        grant.terminal = Some(terminal);
-        Ok(grant)
-    }
-
     /// Takes `grant`'s versions, and the log positions they map to, if `decision` appends at them.
     fn took(&mut self, stream: FrameCoordinates, grant: Grant, decision: &Decision) -> Result<()> {
         if let Decision::Append { position, .. } = decision {

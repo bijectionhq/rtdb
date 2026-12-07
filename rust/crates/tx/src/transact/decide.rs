@@ -128,7 +128,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
             return Err(feature_required(TIMED_TRANSACT));
         }
-        workload.map_or(request.window.before, |admission| admission.cutoff())
+        workload.and_then(workload::Admission::cutoff)
     };
     let cut = if validation {
         head
