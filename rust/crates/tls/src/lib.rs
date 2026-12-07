@@ -6,6 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha1::{Digest, Sha1};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
+pub mod validation;
 mod pkcs12;
 mod aliases;
 mod x500;

@@ -1,51 +1,35 @@
-//! Chain validation under the regional root (SPEC P6 `verify`).
-
 use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use rtdb_tls::validation::{PeerAdmission, PeerChainVerifier};
 use rtdb_value::error::Result;
 use rustls::{
     crypto::CryptoProvider,
-    pki_types::{CertificateDer, TrustAnchor, UnixTime, pem::PemObject},
+    pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
-use webpki::{EndEntityCert, KeyUsage, anchor_from_trusted_cert};
 
-use crate::{Certified, certificate::parse_leaf, subject::invalid};
+use crate::{Admit, Certified, certificate::parse_leaf, subject::invalid};
 
-/// Which end of a channel the verified certificate authenticates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
     Client,
     Server,
 }
 
-/// The trust anchors: the regional root, under which every cell CA and the
-/// region-scope CA issue.
 #[derive(Clone)]
 pub struct Trust {
-    anchors: Arc<[TrustAnchor<'static>]>,
-    provider: Arc<CryptoProvider>,
+    verifier: Arc<PeerChainVerifier>,
 }
 
 impl Trust {
     pub fn new(roots: &[CertificateDer<'_>]) -> Result<Self> {
-        let anchors = roots
-            .iter()
-            .map(|root| {
-                anchor_from_trusted_cert(root)
-                    .map(|anchor| anchor.to_owned())
-                    .map_err(|_| invalid("Invalid trust anchor"))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        if anchors.is_empty() {
+        if roots.is_empty() {
             return Err(invalid("No trust anchors"));
         }
-        Ok(Self {
-            anchors: anchors.into(),
-            provider: Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
-        })
+        let verifier = PeerChainVerifier::new(roots).map_err(|_| invalid("Invalid trust anchor"))?;
+        Ok(Self { verifier: Arc::new(verifier) })
     }
 
     pub fn from_pem(pem: &[u8]) -> Result<Self> {
@@ -55,63 +39,83 @@ impl Trust {
         Self::new(&roots)
     }
 
-    /// The anchors as a rustls root store, for TLS stacks that verify chains
-    /// themselves (the keepers' transport).
     pub fn root_store(&self) -> rustls::RootCertStore {
-        rustls::RootCertStore { roots: self.anchors.to_vec() }
+        self.verifier.root_store()
     }
 
     pub fn provider(&self) -> &Arc<CryptoProvider> {
-        &self.provider
+        self.verifier.provider()
     }
 
-    /// The chain is the leaf followed by intermediates. The certificate must
-    /// be unexpired at `now`, chain to an anchor, permit `usage`, and name
-    /// exactly one `{node, cell, pool}`.
-    pub fn verify(
-        &self,
-        chain: &[CertificateDer<'_>],
-        now: SystemTime,
-        usage: Usage,
-    ) -> Result<Certified> {
-        let since = now
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| invalid("The clock precedes 1970"))?;
-        self.verify_at(chain, UnixTime::since_unix_epoch(since), usage)
+    pub fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime, usage: Usage) -> Result<Certified> {
+        let since = now.duration_since(UNIX_EPOCH).map_err(|_| invalid("The clock precedes 1970"))?;
+        let now = UnixTime::since_unix_epoch(since);
+        let (leaf, intermediates) = chain.split_first().ok_or_else(|| invalid("An empty certificate chain"))?;
+        match usage {
+            Usage::Client => self.verifier.verify_client(leaf, intermediates, now),
+            Usage::Server => self.verifier.verify_server(leaf, intermediates, now, None),
+        }.map_err(|_| invalid("The certificate does not chain to the regional root"))?;
+        certified(leaf)
     }
 
-    pub(crate) fn verify_at(
-        &self,
-        chain: &[CertificateDer<'_>],
-        now: UnixTime,
-        usage: Usage,
-    ) -> Result<Certified> {
-        let (leaf, intermediates) = chain
-            .split_first()
-            .ok_or_else(|| invalid("An empty certificate chain"))?;
-        let end_entity =
-            EndEntityCert::try_from(leaf).map_err(|_| invalid("Unparseable certificate"))?;
-        let usage = match usage {
-            Usage::Client => KeyUsage::client_auth(),
-            Usage::Server => KeyUsage::server_auth(),
-        };
-        end_entity
-            .verify_for_usage(
-                self.provider.signature_verification_algorithms.all,
-                &self.anchors,
-                intermediates,
-                now,
-                usage,
-                None,
-                None,
-            )
-            .map_err(|_| invalid("The certificate does not chain to the regional root"))?;
-        let leaf = parse_leaf(leaf)?;
-        Ok(Certified {
-            node: leaf.subject.node,
-            scope: leaf.subject.scope,
-            not_after: leaf.not_after,
-            key: leaf.key,
-        })
+    pub(crate) fn client_verifier(&self, admit: Admit) -> Arc<dyn rustls::server::danger::ClientCertVerifier> {
+        self.verifier.client_verifier(peer_admission(admit), true)
+    }
+
+    pub(crate) fn server_verifier(&self, admit: Admit) -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
+        self.verifier.server_verifier(peer_admission(admit))
+    }
+}
+
+fn certified(leaf: &CertificateDer<'_>) -> Result<Certified> {
+    let leaf = parse_leaf(leaf)?;
+    Ok(Certified {
+        node: leaf.subject.node,
+        scope: leaf.subject.scope,
+        not_after: leaf.not_after,
+        key: leaf.key,
+    })
+}
+
+fn peer_admission(admit: Admit) -> PeerAdmission {
+    Arc::new(move |leaf| {
+        let peer = certified(leaf).map_err(|error| rustls::Error::General(error.message.unwrap_or(error.code)))?;
+        if admit(&peer) {
+            Ok(())
+        } else {
+            Err(rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
+    use std::time::Duration;
+
+    #[test]
+    fn path_validation_requires_the_requested_use_before_mapping_a_node() {
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate().unwrap();
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+
+        let node: uuid::Uuid = "01234567-89ab-cdef-0123-456789abcdef".parse().unwrap();
+        let mut params = CertificateParams::default();
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        params.subject_alt_names = [
+            format!("urn:logkeeper:node:{node}"),
+            "urn:logkeeper:cell:cell".to_owned(),
+            "urn:logkeeper:pool:pool".to_owned(),
+        ].into_iter().map(|name| SanType::URI(name.try_into().unwrap())).collect();
+        let leaf_key = KeyPair::generate().unwrap();
+        let leaf = params.signed_by(&leaf_key, &issuer).unwrap();
+        let leaf_chain = [leaf.der().clone()];
+        let trust = Trust::new(&[ca.der().clone()]).unwrap();
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        assert_eq!(trust.verify(&leaf_chain, now, Usage::Client).unwrap().node.0, node);
+        assert!(trust.verify(&leaf_chain, now, Usage::Server).is_err());
     }
 }

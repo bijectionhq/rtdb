@@ -1448,6 +1448,7 @@ rule DisposeNativeApplication {
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.
     -- RTDB node keys use canonical P-256 or Ed25519 SubjectPublicKeyInfo.
+    -- The TLS verifier validates each node certificate path for the client or server role before applying the node subject policy.
     -- A node whose two differ would never recognise a head it won, so it refuses to start with `rtdb.multi/writer-key-mismatch`.
     -- See: multi/src/logkeeper_logs.rs (LogkeeperLogs::connect)
     when: NodeStarted(node)

@@ -46,7 +46,8 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` owns lineage secret derivation, claims and protected-read tokens.
 `rtdb-unit-store` owns authenticated unit I/O, unit names and envelope codecs, keyring state, cache admission and storage custody ports.
 `rtdb-identity` owns capability proofs and certificate identity.
-`rtdb-tls` supplies TLS material.
+`rtdb-tls` supplies TLS material and validates certificate paths.
+`rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.

@@ -2319,3 +2319,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(jvm): remove Gradle build, dokka, and Clojure editor config` (hx-exit, Pass H §3.1, Pass O item 10). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh` and `cargo metadata --offline --no-deps` from `rust/`.
 - Per commit: `refactor(store,writer,cell): replace Obligation::at and Owing::now with rtdb_log::Due` (gx-effects). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell due timers` and `cargo test --locked -p rtdb-writer obligations`.
 - Per commit: `refactor(jvm): remove XTDB docs/ site` (hx-exit, Pass O item 10, Pass H §6). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh`.
+
+- Per commit: `refactor(tls): centralize node path and client possession verification` (mx-trust, M §3.4). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib path_validation_requires_the_requested_use_before_mapping_a_node`.

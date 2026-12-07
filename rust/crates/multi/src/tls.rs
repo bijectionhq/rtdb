@@ -1,6 +1,6 @@
 use std::{fs::File, io::Read, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
+use rtdb_tls::{KeyStore, StoreFormat, StoreUse, validation::optional_client_possession};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, pem::PemObject}, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
 use zeroize::Zeroizing;
@@ -34,40 +34,10 @@ pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustl
 
 pub fn pool_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
     let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let mut tls = pem_server(certificate, private_key, Some(Arc::new(ClientKeyProof(provider.signature_verification_algorithms))))?;
+    let mut tls = pem_server(certificate, private_key, Some(optional_client_possession(&provider)))?;
     tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
     tls.send_tls13_tickets = 0;
     Ok(tls)
-}
-
-#[derive(Debug)]
-struct ClientKeyProof(rustls::crypto::WebPkiSupportedAlgorithms);
-
-impl rustls::server::danger::ClientCertVerifier for ClientKeyProof {
-    fn client_auth_mandatory(&self) -> bool { false }
-
-    fn root_hint_subjects(&self) -> &[rustls::DistinguishedName] { &[] }
-
-    fn verify_client_cert(
-        &self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: rustls::pki_types::UnixTime,
-    ) -> std::result::Result<rustls::server::danger::ClientCertVerified, rustls::Error> {
-        // The signed workload grant names the certificate. TLS proves possession of its key.
-        Ok(rustls::server::danger::ClientCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self, message: &[u8], cert: &CertificateDer<'_>, signed: &rustls::DigitallySignedStruct,
-    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, signed, &self.0)
-    }
-
-    fn verify_tls13_signature(
-        &self, message: &[u8], cert: &CertificateDer<'_>, signed: &rustls::DigitallySignedStruct,
-    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, signed, &self.0)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> { self.0.supported_schemes() }
 }
 
 fn pem_server(
