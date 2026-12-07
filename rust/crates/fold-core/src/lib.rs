@@ -30,7 +30,6 @@ pub mod intake;
 #[allow(unexpected_cfgs)]
 mod kafka;
 mod owned_changes;
-#[path = "catalog/publish_step.rs"]
 pub mod publish_step;
 #[cfg(test)]
 #[allow(unexpected_cfgs)]

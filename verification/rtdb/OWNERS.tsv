@@ -1259,7 +1259,7 @@ verification/verus/temporal_admission/**	r-w4-temporal
 verification/verus/tiered_publication/**	r-w5-compaction
 verification/verus/trie_leaf_load/**	r-w5-compaction
 verification/verus/trie_leaf_merge/**	r-w5-compaction
-rust/crates/fold-core/src/catalog/publish_step.rs	r-w5-compaction
+rust/crates/fold-core/src/publish_step.rs	r-w5-compaction
 rust/crates/fold-persisted/src/visibility/**	r-w4-query
 rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs	r-w9-retire-docs
 rust/crates/fold-persisted/src/inventory/trie_catalog.rs	r-w5-compaction

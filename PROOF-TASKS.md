@@ -899,7 +899,7 @@ No prover runs until the final pass: a written task names its checker command in
 ## Catalog publication decisions after the paged catalog split
 
 - status: moved dc272556f3
-- The catalog publication decisions now compile in `rtdb-fold` from `rust/crates/fold-core/src/catalog/publish_step.rs`.
+- The catalog publication decisions now compile in `rtdb-fold` from `rust/crates/fold-core/src/publish_step.rs`.
 - The paged catalog calls the Fold decision functions through `rtdb_fold_core::publish_step`.
 - The existing verification bindings and their mutation controls follow the new source paths.
 
@@ -1178,7 +1178,7 @@ No prover runs until the final pass: a written task names its checker command in
 ## SHARD-v1 F1: `accepts_erase_position` compares versions
 
 - status: todo
-- files: `rust/crates/fold-core/src/catalog/publish_step.rs` (`accepts_erase_position`, spec `erase_position_matches`), caller `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::step`, the `Erase` and `Revoke` arms), `rust/crates/tx/src/replay.rs` (`step_catalog`, which steps at `stream.version(lsn)`), `verification/verus/fold/laws.rs`, `verification/rtdb/link/areas/catalog_publish/Equivalences.lean`.
+- files: `rust/crates/fold-core/src/publish_step.rs` (`accepts_erase_position`, spec `erase_position_matches`), caller `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::step`, the `Erase` and `Revoke` arms), `rust/crates/tx/src/replay.rs` (`step_catalog`, which steps at `stream.version(lsn)`), `verification/verus/fold/laws.rs`, `verification/rtdb/link/areas/catalog_publish/Equivalences.lean`.
 - obligation: the catalog folds each event at the version of its record under the stream map, so `catalog`, `applying` and `erase` are all versions and `applying == erase` holds exactly when the erase's catalog event folds at its own transaction record. State the spec over versions, and add the split-stream form the engine audit A40 names for when the catalog folds at log positions: `accepts_erase_position(catalog_folded: Lsn, applying: Lsn, erase: Version, erase_lsn: Lsn) = catalog_folded <= applying && applying == erase_lsn`, with `erase_lsn = stream.lsn(erase)`. Prove that with an aligned map (`version = lsn + d`) the two forms agree, and that with `d = 0` the existing proof is the instance.
 - maps-to: SHARD-v1 §11 F1 (engine audit A39, A40); `dev/doc/db.allium` erasure.
 - mutation-controls: an aligned map with `d > 0` where the erase's own record folds the event (must accept); the same event folded one record later (must refuse); compare `applying` (an Lsn) with `erase` (a Version) under `d > 0`, which must fail the split-stream form.
@@ -1250,7 +1250,7 @@ No prover runs until the final pass: a written task names its checker command in
 ## SHARD-v1 §8: merge re-admission keeps producer-relative erase checks sound
 
 - status: todo
-- files: `rust/crates/fold-persisted/src/pages/publish.rs` (`TableCat::readmit`, `Life::{admitted_in, revocation_admitted_in}`, `decide_files`, `decide_derived`), `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::readmit`), `rust/crates/fold-core/src/catalog/publish_step.rs` (`erase_witness_covers_input`, `covers_cut`, `revocation_taints_input`), `verification/verus/fold/laws.rs`.
+- files: `rust/crates/fold-persisted/src/pages/publish.rs` (`TableCat::readmit`, `Life::{admitted_in, revocation_admitted_in}`, `decide_files`, `decide_derived`), `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::readmit`), `rust/crates/fold-core/src/publish_step.rs` (`erase_witness_covers_input`, `covers_cut`, `revocation_taints_input`), `verification/verus/fold/laws.rs`.
 - obligation: merging shard B into H at version `v` (SHARD-v1 §8 step 3, E-FD6), `TableCat::readmit(v, H, cat_B, B)` adds every live file of `cat_B` with `producer = H` and `first` unchanged, and changes no other file. For every later publication `p` decided by H: (a) a re-admitted file that no erase of B taints (`erase_witness_covers_input(admitted_in_B, last_erase_B, None)`) is tainted in H exactly by H's erases after `v`, so an erase H recorded before `v` (which owns none of B's places, V3) never taints it; (b) a file an erase of B still taints stays tainted in H against `max(last_erase_H, last_erase_B)` until `p` witnesses that erase; (c) a file a custody revocation taints in B stays tainted in H by every revocation of its group; (d) a replayed re-admission is `AlreadyApplied` and leaves the catalog unchanged; (e) at N = 1 no re-admission is folded, so every decision is today's.
 - maps-to: SHARD-v1 §8 (merging B into H, step 3) and §11; engine audit A43, E-FD6.
 - mutation-controls: re-admit with `producer` left as B (an H erase before `v` must then taint the file, the defect re-admission removes); re-admit a B-tainted file at `v` instead of 0 (its unwitnessed rewrite must then wrongly apply); drop B's revocations from H's list (a revoked group's file must then wrongly clear).

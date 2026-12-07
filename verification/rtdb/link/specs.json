@@ -160,7 +160,7 @@
     }
   },
   "catalog_publish": {
-    "rust/crates/fold-core/src/catalog/publish_step.rs": {
+    "rust/crates/fold-core/src/publish_step.rs": {
       "erase_covers_input": "RTDB.Repr.Catalog.eraseCoversInput",
       "erase_is_between": "RTDB.Repr.Catalog.eraseBetween",
       "erase_position_matches": "RTDB.Repr.Catalog.Bounded.acceptsErasePosition",
