@@ -245,8 +245,9 @@ impl QueryContext {
 
     /// Caps the captured database at `system_time` and fixes the SQL clock at `current_time`.
     /// The context must have one partition, or one per shard's share of a read across shards (SHARD-v1 §4), and a
-    /// nonempty partition must cover the cut. Every shard's partition takes the same cap: a shard holds no batch
-    /// between its last one at or below the read's version and that version's time.
+    /// nonempty partition must cover the cut. A shard's partition is capped at `system_time`, or at its own head's
+    /// time where that is earlier: a shard holds no batch between its last one at or below the read's version and that
+    /// version's time, so the two caps see the same rows, and a cap past a partition's head is refused.
     pub fn with_wire_cut(mut self: Arc<Self>, system_time: Timestamp, current_time: Instant) -> Result<Arc<Self>> {
         let database = self.catalog.default_database.clone();
         let captured = self.catalog.database(&database)?;
@@ -254,7 +255,10 @@ impl QueryContext {
         if partitions.is_empty() || (partitions.len() != 1 && !captured.is_shared()) {
             return Err(invalid("wire-cut", "The read requires one partition"));
         }
-        let cuts: Vec<Option<Timestamp>> = partitions.iter().map(|snapshot| snapshot.tx_basis().map(|_| system_time)).collect();
+        let shared = captured.is_shared();
+        let cuts: Vec<Option<Timestamp>> = partitions.iter()
+            .map(|snapshot| snapshot.tx_basis().map(|head| if shared { system_time.min(head.system_time) } else { system_time }))
+            .collect();
         let times = TimeBasis { databases: BTreeMap::from([(database.clone(), cuts.iter().map(|cut| cut.map(Into::into)).collect())]) };
         self = self.with_read_options(&times, Some(system_time), current_time)?;
         let context = Arc::make_mut(&mut self);
