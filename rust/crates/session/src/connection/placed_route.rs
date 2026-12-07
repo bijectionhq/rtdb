@@ -8,6 +8,10 @@
 //!   where none does;
 //! - an insert, or a patch by records, writes the places of its rows' locality values, where they are constants or
 //!   parameters; a document write the places of its documents';
+//! - an update reads the places its scan selects and, where it assigns the locality column, writes the place of the
+//!   value it assigns: a row moving to another shard's place is a cross-shard move;
+//! - a delete or an erase of documents by `_id` alone, of a table placed by a column other than `_id`, names no place:
+//!   resolution keys a row only by its locality value, so it joins its write's shard and is refused there as at N = 1;
 //! - a definition, and every other operation only home runs, is home's.
 //!
 //! The write resolves on the one shard owning every place it names, against that shard's part at the read's version,
@@ -121,20 +125,24 @@ pub(crate) fn operation_places(head: &CapturedHead, database: &str, operation: &
                 .map(|document| document.get(column).and_then(|value| value.entity_id().ok()).map(|locality| rows.place(&locality)))
                 .collect())
         }
-        TxOp::DeleteDocs { table, ids, .. } | TxOp::EraseDocs { table, ids } => {
-            let rows = rows(table);
-            Ok(match rows.class().column() {
-                None => Some(BTreeSet::from([Place::Home])),
-                // A row placed by id lies at its id's place; one placed by another column is found only by reading.
-                Some("_id") => Some(ids.ids().iter().map(|id| rows.place(id)).collect()),
-                Some(_) => None,
-            })
-        }
+        TxOp::DeleteDocs { table, ids, .. } | TxOp::EraseDocs { table, ids } => Ok(Some(deleted_places(&rows(table), ids.ids()))),
         TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } =>
             Ok(rows(table).class().column().is_none().then(|| BTreeSet::from([Place::Home]))),
         // Operations a session write does not resolve name no place; resolution refuses them.
         TxOp::FundedControl(_) | TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. } | TxOp::FootprintGrant(_)
         | TxOp::CheckDurableRange { .. } => Ok(Some(BTreeSet::new())),
+    }
+}
+
+/// The places a delete or an erase of the documents `ids` of a table keyed as `rows` keys it names: `Home` for a home
+/// table, and each id's place for a table placed by `_id`. A row placed by another column is keyed by its locality
+/// value, which a document named by `_id` alone does not give: resolution refuses it `rtdb.place/locality` wherever it
+/// runs, as at N = 1, so it names no place and joins the shard its write routes to.
+fn deleted_places(rows: &RowIids, ids: &[EntityId]) -> BTreeSet<Place> {
+    match rows.class().column() {
+        None => BTreeSet::from([Place::Home]),
+        Some("_id") => ids.iter().map(|id| rows.place(id)).collect(),
+        Some(_) => BTreeSet::new(),
     }
 }
 
@@ -158,7 +166,12 @@ fn statement_places(
                 places.extend(written_places(&rows(&table.table), input, parameters)?);
                 Some(places)
             }
-            Dml::Update { input, .. } | Dml::Delete { input, .. } | Dml::Erase { input, .. } | Dml::Assert { input, .. } =>
+            Dml::Update { table, input, assignments, .. } => {
+                let mut places = relation_places(input, parameters, rows)?;
+                places.extend(assigned_places(&rows(&table.table), assignments, parameters)?);
+                Some(places)
+            }
+            Dml::Delete { input, .. } | Dml::Erase { input, .. } | Dml::Assert { input, .. } =>
                 relation_places(input, parameters, rows),
             // Definitions, grants and indexes are global records of home's (V6).
             Dml::CreateTable { .. } | Dml::GrantRole { .. } | Dml::CreateSearchIndex { .. } | Dml::DropSearchIndex { .. }
@@ -194,6 +207,19 @@ fn written_places(rows: &RowIids, input: &Relation, parameters: &dyn IdentityPar
     let Some(column) = rows.class().column() else { return Some(BTreeSet::from([Place::Home])) };
     let index = input.schema().fields().iter().position(|field| field.name == column)?;
     Some(column_values(input, index, parameters)?.iter().map(|locality| rows.place(locality)).collect())
+}
+
+/// The places an update's `assignments` move its rows to in a table keyed as `rows` keys it: none where it assigns no
+/// locality column, the place of the value it assigns where that is a constant or a parameter, and `None` where it
+/// assigns one it cannot name before resolving. A row whose new place lies on another shard than its old one is a
+/// cross-shard move, refused with the write until cross-shard transactions (§6).
+fn assigned_places(rows: &RowIids, assignments: &[(String, Expr)], parameters: &dyn IdentityParameters) -> Option<BTreeSet<Place>> {
+    let Some(column) = rows.class().column() else { return Some(BTreeSet::new()) };
+    let mut places = BTreeSet::new();
+    for (_, expr) in assignments.iter().filter(|(assigned, _)| assigned == column) {
+        places.insert(rows.place(&constant(expr, parameters)?));
+    }
+    Some(places)
 }
 
 /// The values of `relation`'s column at `index`, row by row, where each is a constant or a parameter: through a
@@ -255,5 +281,53 @@ mod tests {
             "an unbounded scan of a placed table reads every shard");
         assert_eq!(route(None, &ShardPlacement::default()).unwrap(), Some(WriteRoute::HOME),
             "while only home owns places, an unbounded write is home's");
+    }
+
+    fn orders(class: rtdb_value::id::PlacementClass) -> RowIids {
+        RowIids::new(rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "orders")), class)
+    }
+
+    fn by_customer() -> RowIids { orders(rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }) }
+
+    fn customer(name: &str) -> EntityId { Value::Utf8(name.into()).entity_id().unwrap() }
+
+    fn assign(column: &str, value: &str) -> Vec<(String, Expr)> { vec![(column.to_owned(), Expr::Literal(Value::Utf8(value.into())))] }
+
+    #[test]
+    fn an_update_that_assigns_the_locality_column_writes_the_new_value_s_place() {
+        let rows = by_customer();
+        assert_eq!(assigned_places(&rows, &assign("note", "x"), &NoParameters), Some(BTreeSet::new()),
+            "an update leaving the locality column alone moves no row");
+        assert_eq!(assigned_places(&rows, &assign("customer", "acme"), &NoParameters),
+            Some(BTreeSet::from([rows.place(&customer("acme"))])));
+        assert_eq!(assigned_places(&orders(Default::default()), &assign("customer", "acme"), &NoParameters), Some(BTreeSet::new()),
+            "a home table's rows stay at Home whatever they are assigned");
+    }
+
+    #[test]
+    fn an_update_moving_a_row_to_another_shard_s_place_is_cross_shard_and_within_one_shard_is_routed() {
+        let (rows, placement) = (by_customer(), placement());
+        let owner = |name: &str| placement.owner(rows.place(&customer(name))).shard;
+        let names: Vec<String> = (0..).map(|index| format!("customer-{index}")).take(4096).collect();
+        let on_one: Vec<&String> = names.iter().filter(|name| owner(name) == ShardId(1)).take(2).collect();
+        let at_home = names.iter().find(|name| owner(name) == ShardId::HOME).unwrap();
+        let from = rows.place(&customer(on_one[0]));
+
+        let moved = assigned_places(&rows, &assign("customer", at_home), &NoParameters).unwrap();
+        assert_eq!(route(Some(moved.into_iter().chain([from]).collect()), &placement).unwrap_err().code, SHARD_CROSS_SHARD,
+            "a row of shard 1 assigned a place of home's moves across shards");
+        let kept = assigned_places(&rows, &assign("customer", on_one[1]), &NoParameters).unwrap();
+        assert_eq!(route(Some(kept.into_iter().chain([from]).collect()), &placement).unwrap().map(|route| route.shard), Some(ShardId(1)),
+            "a move within shard 1 resolves there");
+    }
+
+    #[test]
+    fn a_delete_by_id_alone_of_a_table_placed_by_another_column_names_no_place() {
+        let ids = [EntityId::Integer(1), EntityId::Integer(2)];
+        assert_eq!(deleted_places(&by_customer(), &ids), BTreeSet::new(),
+            "it joins its write's shard, whose resolution refuses it as at N = 1");
+        let by_id = orders(rtdb_value::id::PlacementClass::PlaceBy { column: "_id".into() });
+        assert_eq!(deleted_places(&by_id, &ids), ids.iter().map(|id| by_id.place(id)).collect());
+        assert_eq!(deleted_places(&orders(Default::default()), &ids), BTreeSet::from([Place::Home]));
     }
 }
