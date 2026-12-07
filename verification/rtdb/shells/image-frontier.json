@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/pages/tables.rs"
+      ],
+      "require": {
+        "image_complete compares versions against the root's frontier": "pub\\s+fn\\s+image_complete\\(\\&self,\\s*frontier:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.0\\.values\\(\\)\\.all\\(\\|slot\\|\\s*slot\\.scalars\\.last_write\\s*<=\\s*slot\\.scalars\\.flushed\\s*\\&\\&\\s*slot\\.scalars\\.flushed\\s*<=\\s*frontier\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/budget/src/kernel.rs"
+      ],
+      "require": {
+        "a root publish carries its version frontier apart from its log position": "pub\\s+frontier:\\s*Version,\\s*(?:///[^\\n]*\\s*)*pub\\s+through:\\s*Lsn,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "parking judges the image against the newest root's frontier": "if\\s*!head\\.catalog\\.image_complete\\(newest\\.root_publish\\.frontier\\)\\s*\\|\\|\\s*!state\\.names_newest_root\\(\\)\\?\\s*\\{",
+        "a catalog publish judges the image against the newest root's frontier": "if\\s*!head\\.catalog\\.image_complete\\(newest\\.root_publish\\.frontier\\)\\s*\\|\\|\\s*state\\.names_newest_root\\(\\)\\?\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/job.rs"
+      ],
+      "require": {
+        "compaction judges the image against the catalog's frontier": "let\\s+horizon\\s*=\\s*horizon\\.filter\\(\\|_\\|\\s*catalog\\.image_complete\\(catalog\\.frontier\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/pages.rs"
+      ],
+      "require": {
+        "the frontier defaults to the log position only where the two agree": "pub\\s+fn\\s+frontier\\(\\&self,\\s*through:\\s*Lsn\\)\\s*\\->\\s*Version\\s*\\{\\s*self\\.frontier\\.unwrap_or\\(Version\\(through\\.0\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

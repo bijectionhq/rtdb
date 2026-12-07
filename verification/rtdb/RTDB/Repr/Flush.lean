@@ -86,23 +86,98 @@ theorem absorb_partitions_the_live_suffix {state : State Row} {history : List (P
   rw [freeze, stable, State.absorb, tailAfter]
   simpa only [complementary] using split
 
-def imageComplete (tables : List Table) (lastWrite flushed : Table → Pos) (through : Pos) : Prop :=
+/-- A version on the database's version line (`Version`), distinct from a log position `Pos` (`Lsn`). A root
+covers versions through its `frontier` and log positions through its `through`. -/
+structure Version where
+  val : Nat
+  deriving DecidableEq, Repr
+
+instance : LE Version := ⟨fun a b => a.val ≤ b.val⟩
+
+instance (a b : Version) : Decidable (a ≤ b) := inferInstanceAs (Decidable (a.val ≤ b.val))
+
+theorem Version.le_def {a b : Version} : a ≤ b ↔ a.val ≤ b.val := Iff.rfl
+
+theorem Version.le_trans {a b c : Version} (first : a ≤ b) (second : b ≤ c) : a ≤ c :=
+  Version.le_def.mpr (Nat.le_trans (Version.le_def.mp first) (Version.le_def.mp second))
+
+/-- The aligned stream map (`FrameCoordinates` offset `d`): `version = lsn + d`. -/
+def alignedVersion (offset : Nat) (lsn : Pos) : Version := ⟨lsn + offset⟩
+
+/-- `TableTries::image_complete(frontier)`: every table's last write is flushed, and nothing is flushed past the
+root's `frontier`. Every bound is a version; the root's log position `through` never enters. -/
+def imageComplete (tables : List Table) (lastWrite flushed : Table → Version) (frontier : Version) : Prop :=
+  ∀ table ∈ tables, lastWrite table ≤ flushed table ∧ flushed table ≤ frontier
+
+/-- The pre-SHARD statement over log positions. -/
+def imageCompleteAt (tables : List Table) (lastWrite flushed : Table → Pos) (through : Pos) : Prop :=
   ∀ table ∈ tables, lastWrite table ≤ flushed table ∧ flushed table ≤ through
 
-theorem announce_image_covers_prefix (tables : List Table) (lastWrite flushed : Table → Pos)
-    (tableOf : Row → Table) (through : Pos) (history : List (Positioned Row))
-    (tracked : ∀ row ∈ history, row.1 ≤ through →
+/-- A row at or below the frontier is flushed. -/
+theorem a_row_at_or_below_the_frontier_is_flushed {tables : List Table} {lastWrite flushed : Table → Version}
+    {tableOf : Row → Table} {frontier : Version} {row : Version × Row}
+    (tracked : row.1 ≤ frontier → tableOf row.2 ∈ tables ∧ row.1 ≤ lastWrite (tableOf row.2))
+    (complete : imageComplete tables lastWrite flushed frontier) (atCut : row.1 ≤ frontier) :
+    row.1 ≤ flushed (tableOf row.2) :=
+  let bound := tracked atCut
+  Version.le_trans bound.2 (complete _ bound.1).1
+
+/-- The history filtered by version: at a complete image, every row at or below the root's frontier is in the
+flushed image. -/
+theorem announce_image_covers_prefix (tables : List Table) (lastWrite flushed : Table → Version)
+    (tableOf : Row → Table) (frontier : Version) (history : List (Version × Row))
+    (tracked : ∀ row ∈ history, row.1 ≤ frontier →
       tableOf row.2 ∈ tables ∧ row.1 ≤ lastWrite (tableOf row.2))
-    (complete : imageComplete tables lastWrite flushed through) :
-    history.filter (fun row => row.1 ≤ through && row.1 ≤ flushed (tableOf row.2)) =
-      history.filter (fun row => row.1 ≤ through) := by
+    (complete : imageComplete tables lastWrite flushed frontier) :
+    history.filter (fun row => row.1 ≤ frontier && row.1 ≤ flushed (tableOf row.2)) =
+      history.filter (fun row => row.1 ≤ frontier) := by
   apply List.filter_congr
   intro row inHistory
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   exact ⟨And.left, fun atCut =>
-    let bound := tracked row inHistory atCut
-    ⟨atCut, Nat.le_trans bound.2 (complete _ bound.1).1⟩⟩
+    ⟨atCut, a_row_at_or_below_the_frontier_is_flushed (tracked row inHistory) complete atCut⟩⟩
+
+/-- Completeness is unchanged by a common offset: in aligned mode `frontier = through + d`, and a version-typed
+judgement at the aligned versions is the position judgement. -/
+theorem image_complete_is_offset_invariant (offset : Nat) (tables : List Table) (lastWrite flushed : Table → Pos)
+    (through : Pos) :
+    imageComplete tables (fun table => alignedVersion offset (lastWrite table))
+        (fun table => alignedVersion offset (flushed table)) (alignedVersion offset through) ↔
+      imageCompleteAt tables lastWrite flushed through := by
+  simp [imageComplete, imageCompleteAt, Version.le_def, alignedVersion]
+
+/-- With `d = 0` the pre-SHARD position theorem is the instance of `announce_image_covers_prefix`. -/
+theorem announce_image_covers_prefix_at_positions (tables : List Table) (lastWrite flushed : Table → Pos)
+    (tableOf : Row → Table) (through : Pos) (history : List (Positioned Row))
+    (tracked : ∀ row ∈ history, row.1 ≤ through →
+      tableOf row.2 ∈ tables ∧ row.1 ≤ lastWrite (tableOf row.2))
+    (complete : imageCompleteAt tables lastWrite flushed through) :
+    history.filter (fun row => row.1 ≤ through && row.1 ≤ flushed (tableOf row.2)) =
+      history.filter (fun row => row.1 ≤ through) := by
+  have versioned := (image_complete_is_offset_invariant 0 tables lastWrite flushed through).mpr complete
+  apply List.filter_congr
+  intro row inHistory
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨And.left, fun atCut => ⟨atCut, ?_⟩⟩
+  have flushedAt := a_row_at_or_below_the_frontier_is_flushed (row := (alignedVersion 0 row.1, row.2))
+    (tableOf := tableOf) (frontier := alignedVersion 0 through)
+    (fun cut =>
+      let bound := tracked row inHistory (by simpa [Version.le_def, alignedVersion] using cut)
+      ⟨bound.1, by simpa [Version.le_def, alignedVersion] using bound.2⟩)
+    versioned (by simpa [Version.le_def, alignedVersion] using atCut)
+  simpa [Version.le_def, alignedVersion] using flushedAt
+
+/-- A root whose frontier is its position plus a nonzero offset, with a table flushed at the frontier, is complete;
+judging the same root against its position `through` refuses it. -/
+theorem a_frontier_above_its_position_is_the_bound :
+    let frontier := alignedVersion 1 4
+    let atFrontier : Nat → Version := fun _ => frontier
+    imageComplete [7] atFrontier atFrontier frontier ∧ ¬ imageComplete [7] atFrontier atFrontier ⟨4⟩ := by
+  refine ⟨fun _ _ => ⟨Version.le_def.mpr (Nat.le_refl _), Version.le_def.mpr (Nat.le_refl _)⟩, fun complete => ?_⟩
+  have past := (complete 7 (by simp)).2
+  simp [Version.le_def, alignedVersion] at past
 
 theorem erase_leaves_live_on_absorb (state : State (Piece Image)) (erase hi : Pos)
     (beforeCut : erase < hi) (scope : Piece Image → Prop)
@@ -124,14 +199,17 @@ theorem announce_with_unflushed_tail :
     let lastWrite : Nat → Pos := fun _ => 1
     let flushed : Nat → Pos := fun _ => 0
     let history : List (Positioned Nat) := [(1, 7)]
-    ¬ imageComplete [7] lastWrite flushed 1 ∧
+    ¬ imageCompleteAt [7] lastWrite flushed 1 ∧
       history.filter (fun row => row.1 ≤ flushed row.2) ++ tailAfter 1 history = [] := by
-  exact ⟨fun complete => by simp [imageComplete] at complete, rfl⟩
+  exact ⟨fun complete => by simp [imageCompleteAt] at complete, rfl⟩
 
 #print axioms live_is_suffix
 #print axioms freeze_equals_journal_window
 #print axioms absorb_partitions_the_live_suffix
 #print axioms announce_image_covers_prefix
+#print axioms announce_image_covers_prefix_at_positions
+#print axioms image_complete_is_offset_invariant
+#print axioms a_frontier_above_its_position_is_the_bound
 #print axioms erase_leaves_live_on_absorb
 #print axioms absorb_off_by_one
 #print axioms announce_with_unflushed_tail

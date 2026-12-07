@@ -887,6 +887,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_image_completeness_compares_versions_against_the_root_frontier(self):
+        shell = "image-frontier"
+        for law, original, replacement in (
+            ("image_complete compares versions against the root's frontier",
+             "slot.scalars.flushed <= frontier)", "slot.scalars.flushed < frontier)"),
+            ("parking judges the image against the newest root's frontier",
+             "if !head.catalog.image_complete(newest.root_publish.frontier) || !state.names_newest_root()? {",
+             "if !head.catalog.image_complete(Version(newest.root_publish.through.0)) || !state.names_newest_root()? {"),
+            ("a catalog publish judges the image against the newest root's frontier",
+             "if !head.catalog.image_complete(newest.root_publish.frontier) || state.names_newest_root()? {",
+             "if !head.catalog.image_complete(Version(newest.root_publish.through.0)) || state.names_newest_root()? {"),
+            ("compaction judges the image against the catalog's frontier",
+             "catalog.image_complete(catalog.frontier())", "catalog.image_complete(Version(catalog.at().0))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_shard_records_are_refused_before_reserving_and_fold_only_the_global_set(self):
         shell = "shard-records"
         reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
