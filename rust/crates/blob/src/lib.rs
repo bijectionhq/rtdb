@@ -37,8 +37,8 @@ pub use read_reservation::{
 };
 pub use register::{Register, RegisterState, SwapOutcome};
 pub use spaces::{
-    IMMUTABLE_SPACE_PREFIX, ImmutableSpace, OpenedProvider, REGISTER_SPACE_PREFIX, RegisterSpace,
-    RetirementHandle, UNIT_SPACE_PREFIX, UnitSpace,
+    IMMUTABLE_SPACE_PREFIX, ImmutableSpace, OpenedProvider, ProviderSpaces, REGISTER_SPACE_PREFIX,
+    RegisterSpace, RetirementHandle, UNIT_SPACE_PREFIX, UnitSpace,
 };
 pub use store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all};
 
@@ -124,19 +124,20 @@ mod tests {
     async fn spaces_are_disjoint_and_retirement_observes_holds() {
         let store = MemoryBlobStore::new("ns-space");
         let (opened, retirement) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         let key = ObjectKey::new("same-name").unwrap();
 
-        opened.units.publish(&key, Bytes::from_static(b"unit")).await.unwrap();
-        opened.immutable.publish(&key, Bytes::from_static(b"imm")).await.unwrap();
-        opened.registers.create(&key, Bytes::from_static(b"reg")).await.unwrap();
+        units.publish(&key, Bytes::from_static(b"unit")).await.unwrap();
+        spaces.immutable.publish(&key, Bytes::from_static(b"imm")).await.unwrap();
+        spaces.registers.create(&key, Bytes::from_static(b"reg")).await.unwrap();
 
-        assert_eq!(opened.units.read(&key, None).await.unwrap(), Bytes::from_static(b"unit"));
-        assert_eq!(opened.immutable.read(&key, None).await.unwrap(), Bytes::from_static(b"imm"));
-        assert_eq!(opened.registers.get_tagged(&key).await.unwrap().unwrap().0, Bytes::from_static(b"reg"));
+        assert_eq!(units.read(&key, None).await.unwrap(), Bytes::from_static(b"unit"));
+        assert_eq!(spaces.immutable.read(&key, None).await.unwrap(), Bytes::from_static(b"imm"));
+        assert_eq!(spaces.registers.get_tagged(&key).await.unwrap().unwrap().0, Bytes::from_static(b"reg"));
 
-        let full_unit = opened.units.qualify(&key).unwrap();
+        let full_unit = units.qualify(&key).unwrap();
         let meta = store.head(&full_unit).await.unwrap();
-        let Holds::Retention(holds) = &opened.profile.holds else {
+        let Holds::Retention(holds) = &spaces.profile.holds else {
             panic!("expected retention holds");
         };
         let until = Timestamp::from_micros(5_000_000);
@@ -147,7 +148,7 @@ mod tests {
 
         store.set_clock_micros(6_000_000);
         assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Settled);
-        assert!(matches!(opened.units.read(&key, None).await, Err(Error::MissingObject(_))));
+        assert!(matches!(units.read(&key, None).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]

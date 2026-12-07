@@ -59,8 +59,27 @@ pub async fn domain_storage(
     })?;
     let domain = settings.domain.clone();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
-    let store: Arc<dyn ObjectStore> = match &settings.objects {
-        DomainObjects::Files(directory) => Arc::new(LocalStore::open(directory.join("objects").join(domain.as_str()), Arc::clone(crate::host_effects::os_effects().monotonic()))?),
+    let keys = crate::resources::domain_key_service(settings).await?;
+    let keyrings = crate::resources::domain_keyrings(settings, scope).await?;
+    let plaintext_tier = match &settings.plaintext_cache {
+        None => PlaintextTier::Off,
+        Some(cache) => PlaintextTier::enabled(
+            PlaintextCacheConfig {
+                memory_bytes: cache.memory_bytes,
+                spill: cache.spill_path.clone().map(|directory| SpillConfig { directory, bytes: cache.spill_bytes }),
+                swap_encrypted: cache.swap_encrypted,
+            },
+            memory.scope(),
+        ),
+    };
+    let units = match &settings.objects {
+        DomainObjects::Files(directory) => {
+            let local: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(
+                directory.join("objects").join(domain.as_str()),
+                Arc::clone(crate::host_effects::os_effects().monotonic()),
+            )?);
+            rtdb_unit_store::unit_store::UnitStore::open(local, Arc::clone(&keyrings), plaintext_tier.clone())?
+        }
         DomainObjects::S3 { bucket, prefix } => {
             let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
             let mut objects = rtdb_s3::S3Config::new(bucket.clone());
@@ -71,16 +90,27 @@ pub async fn domain_storage(
             let opened = objects
                 .open(creds, rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?)
                 .await?;
-            Arc::new(OpenedProviderObjectStore(opened))
+            let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+                opened,
+                Arc::clone(&keyrings),
+                plaintext_tier.clone(),
+            )?;
+            units
         }
         DomainObjects::Cloud(objects) => {
             let opened = open_cloud_objects(objects, &rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?, rtdb_blob::IoRegion::new()).await?;
-            Arc::new(OpenedProviderObjectStore(opened))
+            let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+                opened,
+                Arc::clone(&keyrings),
+                plaintext_tier.clone(),
+            )?;
+            units
         }
     };
-    let keys = crate::resources::domain_key_service(settings).await?;
-    let keyrings = crate::resources::domain_keyrings(settings, scope).await?;
-    let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
+    let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(
+        Arc::new(units.clone()),
+        Arc::clone(keyrings.lineages()),
+    ));
     let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(rtdb_effects::WallTime::from_system_time(runtime_clock.wall_now()).as_micros()));
     let effects = crate::host_effects::os_effects();
     let options = DomainOptions::placed(PlacedDomainInputs {
@@ -93,107 +123,11 @@ pub async fn domain_storage(
             crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
         )?,
         read_cache: cache.cloned(),
-        plaintext_tier: match &settings.plaintext_cache {
-            None => PlaintextTier::Off,
-            Some(cache) => PlaintextTier::enabled(
-                PlaintextCacheConfig {
-                    memory_bytes: cache.memory_bytes,
-                    spill: cache.spill_path.clone().map(|directory| SpillConfig { directory, bytes: cache.spill_bytes }),
-                    swap_encrypted: cache.swap_encrypted,
-                },
-                memory.scope(),
-            ),
-        },
+        plaintext_tier,
         lineage_secrets,
         erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
     });
-    DomainStorage::new(domain, store, Arc::new(keys), keyrings, options, Arc::new(ByReachability))
-}
-
-struct OpenedProviderObjectStore(rtdb_blob::OpenedProvider);
-
-#[async_trait::async_trait]
-impl rtdb_store::ObjectStore for OpenedProviderObjectStore {
-    async fn head(&self, key: &ObjectKey) -> rtdb_blob::Result<rtdb_store::StoredObject> {
-        let meta = self.0.units.head(key).await?;
-        Ok(rtdb_store::StoredObject { key: meta.key, size: meta.size })
-    }
-    async fn read_object(&self, key: &ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::Result<bytes::Bytes> {
-        match read {
-            rtdb_store::ObjectRead::Range(range) => self.0.units.read(key, Some(range)).await,
-            _ => self.0.units.read(key, None).await,
-        }
-    }
-    async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-        Ok(self.0.registers.get_tagged(key).await?.map(|(b, t)| (
-            b.clone(),
-            rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
-        )))
-    }
-    async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::Result<rtdb_store::PutOutcome> {
-        match condition {
-            rtdb_store::Condition::Absent | rtdb_store::Condition::AbsentOrIdentical => {
-                match self.0.registers.create(key, bytes.clone()).await? {
-                    rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
-                        rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                            .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                    )),
-                    rtdb_blob::CreateOutcome::Occupied => Ok(rtdb_store::PutOutcome::Conflict),
-                }
-            }
-            rtdb_store::Condition::Matches(tag) => {
-                let blob_tag = rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
-                    .unwrap_or_else(|| rtdb_blob::Tag::new(""));
-                match self.0.registers.replace(key, &blob_tag, bytes.clone()).await? {
-                    rtdb_blob::ReplaceOutcome::Replaced(t) => Ok(rtdb_store::PutOutcome::Applied(
-                        rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                            .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                    )),
-                    rtdb_blob::ReplaceOutcome::Conflict => Ok(rtdb_store::PutOutcome::Conflict),
-                }
-            }
-        }
-    }
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> rtdb_blob::Result<bool> {
-        let blob_tag = rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
-            .unwrap_or_else(|| rtdb_blob::Tag::new(""));
-        self.0.registers.delete_tagged(key, &blob_tag).await
-    }
-    async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_blob::Result<()> {
-        let _ = self.0.units.publish_file(key, source).await?;
-        Ok(())
-    }
-    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::Result<Vec<rtdb_store::StoredObject>> {
-        let entries = self.0.units.list_all(directory).await?;
-        Ok(entries.into_iter().map(|m| rtdb_store::StoredObject { key: m.key, size: m.size }).collect())
-    }
-    async fn delete(&self, key: &ObjectKey) -> rtdb_blob::Result<()> {
-        if let Some((_, tag)) = self.0.registers.get_tagged(key).await? {
-            let _ = self.0.registers.delete_tagged(key, &tag).await?;
-        }
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_unit_store::ReservedReads for OpenedProviderObjectStore {
-    async fn get_reserved_range(&self, key: &ObjectKey, range: std::ops::Range<u64>, reservation: rtdb_unit_store::ReadReservation) -> rtdb_blob::Result<rtdb_unit_store::RetainedBytes> {
-        let bytes = self.0.units.read(key, Some(range)).await?;
-        reservation.finish(bytes)
-    }
-}
-
-#[async_trait::async_trait]
-impl ObjectStore for OpenedProviderObjectStore {
-    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_unit_store::StoredUnit> {
-        let published = self.0.units.publish(name.key(), bytes).await?;
-        Ok(rtdb_unit_store::StoredUnit { sha256: published.digest, length: published.size, sealed: None })
-    }
-    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::Result<rtdb_unit_store::StoredUnit> {
-        let published = self.0.units.publish_file(name.key(), source).await?;
-        Ok(rtdb_unit_store::StoredUnit { sha256: published.digest, length: published.size, sealed: None })
-    }
+    DomainStorage::from_units(domain, units, Arc::new(keys), options, Arc::new(ByReachability))
 }
 
 async fn open_cloud_objects(

@@ -206,18 +206,28 @@ impl DomainStorage {
         domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, keyrings: Arc<UnitKeyrings>, options: DomainOptions,
         collection: Arc<dyn Collection>,
     ) -> Result<Self> {
+        let units = UnitStore::open(store, keyrings, options.plaintext_tier.clone())?;
+        Self::from_units(domain, units, keys, options, collection)
+    }
+
+    /// Builds a [`DomainStorage`] directly from an opened [`UnitStore`] (such as one opened from a
+    /// provider leaf via [`UnitStore::open_provider`], Pass L §3.3).
+    pub fn from_units(
+        domain: DomainId, units: UnitStore, keys: Arc<dyn KeyService>, options: DomainOptions,
+        collection: Arc<dyn Collection>,
+    ) -> Result<Self> {
+        let keyrings = Arc::clone(units.keys());
         let lease_clock = Arc::clone(keyrings.clock());
-        let reclaim_registers = Registers::new(Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>);
-        let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
-        let units = UnitStore::open(Arc::clone(&store), keyrings, options.plaintext_tier.clone())?;
         let units = match &options.read_cache {
             Some(cache) => {
                 let namespace = ObjectKey::new(format!("domain/{}", domain.as_str()))?;
-                units.with_read_tiers(read_tiers_for(Arc::clone(cache), namespace, store))
+                units.with_disk_cache(Arc::clone(cache), namespace)
             }
             None => units,
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
+        let reclaim_registers = Registers::new(Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>);
+        let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes, Arc::clone(&options.monotonic)));
         let page_cache = crate::page_cache(options.cache_bytes, &options.memory);
         let parent_roots = Arc::new(crate::parent_roots::ParentRoots::cached());

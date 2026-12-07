@@ -178,7 +178,7 @@ struct Sealing {
 
 #[derive(Clone)]
 pub struct UnitStore {
-    inner: Arc<dyn ObjectStore>,
+    inner: UnitInner,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
     tiers: Option<Arc<ReadTiers>>,
@@ -189,8 +189,8 @@ pub struct UnitStore {
 impl UnitStore {
     /// Opens a unit store over `inner` and `keys` with the chosen [`PlaintextTier`].
     ///
-    /// This is the sole constructor of `UnitStore` (Pass L §3.3, invariant 16); opening a unit
-    /// store binds its plaintext tier at open time so no caller can attach or bypass a tier later.
+    /// Opening a unit store binds its plaintext tier at open time so no caller can attach or bypass
+    /// a tier later (Pass L §3.3, invariant 16).
     pub fn open(
         inner: Arc<dyn ObjectStore>,
         keys: Arc<UnitKeyrings>,
@@ -202,7 +202,47 @@ impl UnitStore {
                 PlaintextCache::enable(&config, budget, page_lock)?
             }
         };
-        Ok(Self { inner, keys, sealing: None, tiers: None, plaintext, lineage: None })
+        Ok(Self { inner: UnitInner::Legacy(inner), keys, sealing: None, tiers: None, plaintext, lineage: None })
+    }
+
+    /// Consumes a provider leaf's [`rtdb_blob::OpenedProvider`], moving its private
+    /// [`rtdb_blob::UnitSpace`] permanently inside `UnitStore` and returning the remaining
+    /// disjoint spaces ([`rtdb_blob::ProviderSpaces`]) alongside the opened store
+    /// (Pass L §3.1, §3.3, invariant 5).
+    ///
+    /// Sealed families write ONLY through [`UnitStore::put_unit`]/[`UnitStore::put_unit_file`]
+    /// into the private `UnitSpace`; non-unit families route strictly to `ImmutableSpace` or
+    /// `RegisterSpace`, and generic `put_file` is refused.
+    pub fn open_provider(
+        opened: rtdb_blob::OpenedProvider,
+        keys: Arc<UnitKeyrings>,
+        plaintext: PlaintextTier,
+    ) -> Result<(Self, rtdb_blob::ProviderSpaces)> {
+        let plaintext = match plaintext {
+            PlaintextTier::Off => None,
+            PlaintextTier::On { config, budget, page_lock } => {
+                PlaintextCache::enable(&config, budget, page_lock)?
+            }
+        };
+        opened.open_units(|units, immutable, registers| {
+            let backend = Arc::new(ProviderBackend { units, immutable, registers });
+            Ok(Self {
+                inner: UnitInner::Provider(backend),
+                keys,
+                sealing: None,
+                tiers: None,
+                plaintext,
+                lineage: None,
+            })
+        })
+    }
+
+    /// Attaches a node-local [`rtdb_read_tiers::DiskCache`] as sealed-byte read tiers over this
+    /// store's underlying provider without exposing `UnitSpace`.
+    pub fn with_disk_cache(self, cache: Arc<rtdb_read_tiers::DiskCache>, namespace: ObjectKey) -> Self {
+        let blob: Arc<dyn rtdb_blob::BlobStore> = Arc::new(UnitInnerBlob(self.inner.clone()));
+        let tiers = Arc::new(ReadTiers::new(cache, namespace, blob, rtdb_blob::IoRegion::new()));
+        Self { tiers: Some(tiers), ..self }
     }
 
     /// The same store, refusing `rtdb/foreign-keyring` on every read of a unit sealed under a keyring outside the fork
@@ -354,8 +394,8 @@ impl UnitStore {
     async fn store(&self, unit: SealedUnit) -> Result<Option<StoredUnit>> {
         let key = unit.name.key();
         let written = match &unit.body {
-            SealedBody::Bytes(sealed) => self.inner.put(key, sealed.clone()).await,
-            SealedBody::File(sealed) => self.inner.put_file(key, sealed.path()).await,
+            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone()).await,
+            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path()).await,
         };
         match written {
             Ok(()) => Ok(Some(unit.stored)),
@@ -818,7 +858,7 @@ fn page_range(header: &UnitHeader, key: &ObjectKey, page: u32) -> Result<Range<u
 
 #[derive(Clone, Copy)]
 enum ByteSource<'a> {
-    Direct(&'a Arc<dyn ObjectStore>),
+    Direct(&'a UnitInner),
     Tiered(&'a ReadTiers),
 }
 
@@ -838,6 +878,405 @@ impl ByteSource<'_> {
     }
 }
 
+/// Private backend holding the provider's disjoint spaces once `UnitStore::open_provider` consumes
+/// `OpenedProvider`. Only `UnitStore::store(SealedUnit)` writes to `units`.
+struct ProviderBackend {
+    units: rtdb_blob::UnitSpace,
+    immutable: rtdb_blob::ImmutableSpace,
+    registers: rtdb_blob::RegisterSpace,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlainSpace {
+    Immutable,
+    Register,
+}
+
+fn plain_space(family: KeyFamily) -> Option<PlainSpace> {
+    match family {
+        KeyFamily::Object
+        | KeyFamily::CatalogPage
+        | KeyFamily::EraseLedger
+        | KeyFamily::EraseProgress
+        | KeyFamily::ErasurePatch
+        | KeyFamily::AdapterEvidence => None,
+        KeyFamily::RegistryOfNames | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => {
+            Some(PlainSpace::Register)
+        }
+        KeyFamily::WrappedTokenKey
+        | KeyFamily::RootOfPositions
+        | KeyFamily::DisposalTombstone
+        | KeyFamily::UploadTag => Some(PlainSpace::Immutable),
+    }
+}
+
+#[derive(Clone)]
+enum UnitInner {
+    Legacy(Arc<dyn ObjectStore>),
+    Provider(Arc<ProviderBackend>),
+}
+
+impl UnitInner {
+    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        match self {
+            Self::Legacy(store) => store.put(key, bytes).await,
+            Self::Provider(provider) => {
+                let _ = provider.units.publish(key, bytes).await?;
+                Ok(())
+            }
+        }
+    }
+
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+        match self {
+            Self::Legacy(store) => store.put_file(key, source).await,
+            Self::Provider(provider) => {
+                let _ = provider.units.publish_file(key, source).await?;
+                Ok(())
+            }
+        }
+    }
+
+    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
+        match self {
+            Self::Legacy(store) => store.head(key).await,
+            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
+                None => {
+                    let meta = provider.units.head(key).await?;
+                    Ok(StoredObject { key: meta.key, size: meta.size })
+                }
+                Some(PlainSpace::Immutable) => {
+                    let meta = provider.immutable.head(key).await?;
+                    Ok(StoredObject { key: meta.key, size: meta.size })
+                }
+                Some(PlainSpace::Register) => match provider.registers.get_tagged(key).await? {
+                    Some((bytes, _)) => Ok(StoredObject { key: key.clone(), size: bytes.len() as u64 }),
+                    None => Err(Error::MissingObject(key.to_string())),
+                },
+            },
+        }
+    }
+
+    async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
+        match self {
+            Self::Legacy(store) => store.head_fresh(key).await,
+            Self::Provider(_) => self.head(key).await,
+        }
+    }
+
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        match self {
+            Self::Legacy(store) => store.read_object(key, read).await,
+            Self::Provider(provider) => {
+                let range = match read {
+                    ObjectRead::Range(r) => Some(r),
+                    _ => None,
+                };
+                let bytes = match plain_space(KeyFamily::of(key)?) {
+                    None => provider.units.read(key, range).await?,
+                    Some(PlainSpace::Immutable) => provider.immutable.read(key, range).await?,
+                    Some(PlainSpace::Register) => {
+                        let (all, _) = provider
+                            .registers
+                            .get_tagged(key)
+                            .await?
+                            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
+                        match range {
+                            Some(r) => {
+                                let start = usize::try_from(r.start).map_err(|_| Error::InvalidRange {
+                                    key: key.to_string(),
+                                    start: r.start,
+                                    end: r.end,
+                                    length: all.len() as u64,
+                                })?;
+                                let end = usize::try_from(r.end).map_err(|_| Error::InvalidRange {
+                                    key: key.to_string(),
+                                    start: r.start,
+                                    end: r.end,
+                                    length: all.len() as u64,
+                                })?;
+                                if start > end || end > all.len() {
+                                    return Err(Error::InvalidRange {
+                                        key: key.to_string(),
+                                        start: r.start,
+                                        end: r.end,
+                                        length: all.len() as u64,
+                                    });
+                                }
+                                all.slice(start..end)
+                            }
+                            None => all,
+                        }
+                    }
+                };
+                match read {
+                    ObjectRead::Expecting(expected) if sha256(&bytes) != *expected => {
+                        Err(digest_mismatch(key))
+                    }
+                    ObjectRead::Sealed(expected) if sha256(&bytes) != expected.sha256 => {
+                        Err(digest_mismatch(key))
+                    }
+                    ObjectRead::FreshExact(length) if bytes.len() as u64 != length => {
+                        Err(Error::CorruptUnit {
+                            key: key.to_string(),
+                            reason: format!("expected {length} bytes, got {}", bytes.len()),
+                        })
+                    }
+                    _ => Ok(bytes),
+                }
+            }
+        }
+    }
+
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, rtdb_store::Tag)>> {
+        match self {
+            Self::Legacy(store) => store.get_tagged(key).await,
+            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
+                None => Err(Error::InvalidKey(key.to_string())),
+                Some(PlainSpace::Register) => Ok(provider.registers.get_tagged(key).await?.map(|(b, t)| (
+                    b.clone(),
+                    rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                        .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
+                ))),
+                Some(PlainSpace::Immutable) => Ok(provider.immutable.get_tagged(key).await?.map(|(b, t)| (
+                    b.clone(),
+                    rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                        .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
+                ))),
+            },
+        }
+    }
+
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition) -> Result<rtdb_store::PutOutcome> {
+        match self {
+            Self::Legacy(store) => store.put_if(key, bytes, precondition).await,
+            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
+                None => Err(Error::InvalidKey(key.to_string())),
+                Some(PlainSpace::Immutable) => match precondition {
+                    Condition::Absent => match provider.immutable.create(key, bytes.clone()).await? {
+                        rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
+                            rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                                .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
+                        )),
+                        rtdb_blob::CreateOutcome::Occupied => Ok(rtdb_store::PutOutcome::Conflict),
+                    },
+                    Condition::AbsentOrIdentical => {
+                        match provider.immutable.publish(key, bytes.clone()).await {
+                            Ok(_) => Ok(rtdb_store::PutOutcome::Applied(rtdb_store::Tag::content(&bytes))),
+                            Err(Error::ConflictingObject(_)) => Ok(rtdb_store::PutOutcome::Conflict),
+                            Err(error) => Err(error),
+                        }
+                    }
+                    Condition::Matches(_) => Err(Error::Unsupported(
+                        "ImmutableSpace does not permit in-place replace; use RegisterSpace".into(),
+                    )),
+                },
+                Some(PlainSpace::Register) => match precondition {
+                    Condition::Absent => match provider.registers.create(key, bytes.clone()).await? {
+                        rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
+                            rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                                .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
+                        )),
+                        rtdb_blob::CreateOutcome::Occupied => Ok(rtdb_store::PutOutcome::Conflict),
+                    },
+                    Condition::AbsentOrIdentical => match provider.registers.create(key, bytes.clone()).await? {
+                        rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
+                            rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                                .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
+                        )),
+                        rtdb_blob::CreateOutcome::Occupied => match provider.registers.get_tagged(key).await? {
+                            Some((existing, t)) if existing == bytes => Ok(rtdb_store::PutOutcome::Applied(
+                                rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                                    .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
+                            )),
+                            _ => Ok(rtdb_store::PutOutcome::Conflict),
+                        },
+                    },
+                    Condition::Matches(tag) => {
+                        let blob_tag = rtdb_blob::Tag::provider(
+                            tag.entity_tag().map(str::to_owned),
+                            tag.generation().map(str::to_owned),
+                        )
+                        .unwrap_or_else(|| rtdb_blob::Tag::new(""));
+                        match provider.registers.replace(key, &blob_tag, bytes.clone()).await? {
+                            rtdb_blob::ReplaceOutcome::Replaced(t) => Ok(rtdb_store::PutOutcome::Applied(
+                                rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                                    .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
+                            )),
+                            rtdb_blob::ReplaceOutcome::Conflict => Ok(rtdb_store::PutOutcome::Conflict),
+                        }
+                    }
+                },
+            },
+        }
+    }
+
+    async fn settle_fork_upload(
+        &self,
+        upload: &rtdb_store::fork_upload::ForkUpload,
+    ) -> Result<rtdb_store::fork_upload::UploadOutcome> {
+        match self {
+            Self::Legacy(store) => store.settle_fork_upload(upload).await,
+            Self::Provider(_) => Err(Error::Unsupported(
+                "Use UnitPublication / settle_intent on opened blob providers".into(),
+            )),
+        }
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> {
+        match self {
+            Self::Legacy(store) => store.delete_tagged(key, tag).await,
+            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
+                Some(PlainSpace::Register) => {
+                    let blob_tag = rtdb_blob::Tag::provider(
+                        tag.entity_tag().map(str::to_owned),
+                        tag.generation().map(str::to_owned),
+                    )
+                    .unwrap_or_else(|| rtdb_blob::Tag::new(""));
+                    provider.registers.delete_tagged(key, &blob_tag).await
+                }
+                _ => Err(Error::InvalidKey(key.to_string())),
+            },
+        }
+    }
+
+    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+        match self {
+            Self::Legacy(store) => store.put_file(key, source).await,
+            // Provider-backed UnitStore never permits generic raw `put_file`; sealed units write
+            // exclusively via `put_unit_file` -> `Sealer::seal_file` -> `UnitStore::store`.
+            Self::Provider(_) => Err(Error::InvalidKey(key.to_string())),
+        }
+    }
+
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+        match self {
+            Self::Legacy(store) => store.list(directory).await,
+            Self::Provider(provider) => {
+                let mut out = Vec::new();
+                for meta in provider.units.list_all(directory).await? {
+                    out.push(StoredObject { key: meta.key, size: meta.size });
+                }
+                for meta in provider.immutable.list_all(directory).await? {
+                    out.push(StoredObject { key: meta.key, size: meta.size });
+                }
+                for meta in provider.registers.list_all(directory).await? {
+                    out.push(StoredObject { key: meta.key, size: meta.size });
+                }
+                Ok(out)
+            }
+        }
+    }
+
+    async fn list_page(
+        &self,
+        directory: &ObjectKey,
+        after: Option<&ObjectKey>,
+        limit: usize,
+    ) -> Result<Vec<StoredObject>> {
+        match self {
+            Self::Legacy(store) => store.list_page(directory, after, limit).await,
+            Self::Provider(_) => {
+                let mut all = self.list(Some(directory)).await?;
+                all.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
+                if let Some(after) = after {
+                    all.retain(|entry| entry.key.as_str() > after.as_str());
+                }
+                all.truncate(limit);
+                Ok(all)
+            }
+        }
+    }
+
+    async fn delete(&self, key: &ObjectKey) -> Result<()> {
+        match self {
+            Self::Legacy(store) => store.delete(key).await,
+            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
+                Some(PlainSpace::Register) => {
+                    if let Some((_, tag)) = provider.registers.get_tagged(key).await? {
+                        let _ = provider.registers.delete_tagged(key, &tag).await?;
+                    }
+                    Ok(())
+                }
+                // Units and immutable records are retired only through pass D's `RetirementHandle`.
+                _ => Err(Error::Unsupported(
+                    "Units and immutable objects are retired only through RetirementHandle".into(),
+                )),
+            },
+        }
+    }
+}
+
+/// Read-only `BlobStore` adapter over `UnitInner` for attaching `ReadTiers` without leaking `UnitSpace`.
+struct UnitInnerBlob(UnitInner);
+
+#[async_trait]
+impl rtdb_blob::BlobStore for UnitInnerBlob {
+    fn namespace(&self) -> &rtdb_blob::NamespaceId {
+        static NS: std::sync::OnceLock<rtdb_blob::NamespaceId> = std::sync::OnceLock::new();
+        NS.get_or_init(|| rtdb_blob::NamespaceId::new("unit-store-read-tiers"))
+    }
+
+    async fn create(&self, _key: &ObjectKey, _bytes: Bytes) -> Result<rtdb_blob::CreateOutcome> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn replace(&self, _key: &ObjectKey, _tag: &rtdb_blob::Tag, _bytes: Bytes) -> Result<rtdb_blob::ReplaceOutcome> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn delete_tagged(&self, _key: &ObjectKey, _tag: &rtdb_blob::Tag) -> Result<bool> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+        match range {
+            Some(r) => self.0.read_object(key, ObjectRead::Range(r)).await,
+            None => self.0.read_object(key, ObjectRead::Whole).await,
+        }
+    }
+
+    async fn head(&self, key: &ObjectKey) -> Result<rtdb_blob::BlobMeta> {
+        let obj = self.0.head(key).await?;
+        Ok(rtdb_blob::BlobMeta {
+            key: obj.key,
+            size: obj.size,
+            tag: rtdb_blob::Tag::new(""),
+            sha256: None,
+            version: None,
+        })
+    }
+
+    async fn get_tagged(&self, _key: &ObjectKey) -> Result<Option<(Bytes, rtdb_blob::Tag)>> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn list_page(
+        &self,
+        _prefix: Option<&ObjectKey>,
+        _continuation: Option<&rtdb_blob::ListContinuation>,
+        _limit: usize,
+    ) -> Result<rtdb_blob::ListPage> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn stage(&self, _key: &ObjectKey, _payload: rtdb_blob::StagePayload) -> Result<rtdb_blob::UploadToken> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn complete(&self, _token: &rtdb_blob::UploadToken) -> Result<rtdb_blob::CreateOutcome> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn abort(&self, _token: &rtdb_blob::UploadToken) -> Result<()> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+
+    async fn completed(&self, _token: &rtdb_blob::UploadToken) -> Result<Option<rtdb_blob::BlobMeta>> {
+        Err(Error::Unsupported("read-tiers adapter is read-only".into()))
+    }
+}
+
 /// Adapts an [`ObjectStore`] as a [`rtdb_blob::BlobStore`] for [`ReadTiers`].
 struct ObjectStoreBlob(Arc<dyn ObjectStore>);
 
@@ -848,54 +1287,14 @@ impl rtdb_blob::BlobStore for ObjectStoreBlob {
         NS.get_or_init(|| rtdb_blob::NamespaceId::new("unit-store-adapter"))
     }
 
-    fn profile(&self) -> &rtdb_blob::ProviderProfile {
-        static PROFILE: std::sync::OnceLock<rtdb_blob::ProviderProfile> = std::sync::OnceLock::new();
-        PROFILE.get_or_init(|| rtdb_blob::ProviderProfile {
-            versioning: rtdb_blob::Versioning::Unversioned { observed: "adapter".into() },
-            holds: rtdb_blob::Holds::None { observed: "adapter".into() },
-            locality: rtdb_blob::Locality::Remote,
-            durability: rtdb_blob::Durability::CloudReplicated,
-            stage_expiry: rtdb_blob::StageExpiry::Absent { observed: "adapter".into() },
-            native_sha256: false,
-        })
-    }
-
-    async fn head(&self, key: &ObjectKey) -> Result<rtdb_blob::BlobMeta> {
-        let obj = self.0.head(key).await?;
-        Ok(rtdb_blob::BlobMeta { key: obj.key, size: obj.size, tag: None, sha256: None })
-    }
-
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
-        match range {
-            Some(r) => self.0.read_object(key, ObjectRead::Range(r)).await,
-            None => self.0.read_object(key, ObjectRead::Whole).await,
-        }
-    }
-
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<rtdb_blob::CreateOutcome> {
         match self.0.put_if(key, bytes.clone(), Condition::Absent).await? {
             rtdb_store::PutOutcome::Applied(tag) => Ok(rtdb_blob::CreateOutcome::Created(
                 rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
-                    .unwrap_or_else(|| rtdb_blob::Tag::new(base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, sha256(&bytes)))),
+                    .unwrap_or_else(|| rtdb_blob::Tag::content(&bytes)),
             )),
             rtdb_store::PutOutcome::Conflict => Ok(rtdb_blob::CreateOutcome::Occupied),
         }
-    }
-
-    async fn create_file(&self, key: &ObjectKey, source: &Path) -> Result<rtdb_blob::CreateOutcome> {
-        match self.0.put_file(key, source).await {
-            Ok(()) => Ok(rtdb_blob::CreateOutcome::Created(rtdb_blob::Tag::new("file"))),
-            Err(Error::ConflictingObject(_)) => Ok(rtdb_blob::CreateOutcome::Occupied),
-            Err(error) => Err(error),
-        }
-    }
-
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, rtdb_blob::Tag)>> {
-        Ok(self.0.get_tagged(key).await?.map(|(bytes, tag)| {
-            let blob_tag = rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
-                .unwrap_or_else(|| rtdb_blob::Tag::new(base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, sha256(&bytes))));
-            (bytes, blob_tag)
-        }))
     }
 
     async fn replace(&self, key: &ObjectKey, expected: &rtdb_blob::Tag, bytes: Bytes) -> Result<rtdb_blob::ReplaceOutcome> {
@@ -904,7 +1303,7 @@ impl rtdb_blob::BlobStore for ObjectStoreBlob {
         match self.0.put_if(key, bytes.clone(), Condition::Matches(tag)).await? {
             rtdb_store::PutOutcome::Applied(next) => Ok(rtdb_blob::ReplaceOutcome::Replaced(
                 rtdb_blob::Tag::provider(next.entity_tag().map(str::to_owned), next.generation().map(str::to_owned))
-                    .unwrap_or_else(|| rtdb_blob::Tag::new(base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, sha256(&bytes)))),
+                    .unwrap_or_else(|| rtdb_blob::Tag::content(&bytes)),
             )),
             rtdb_store::PutOutcome::Conflict => Ok(rtdb_blob::ReplaceOutcome::Conflict),
         }
@@ -916,31 +1315,76 @@ impl rtdb_blob::BlobStore for ObjectStoreBlob {
         self.0.delete_tagged(key, &tag).await
     }
 
-    async fn list_page(&self, prefix: &ObjectKey, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize) -> Result<rtdb_blob::ListPage> {
-        let after = continuation.map(|c| ObjectKey::new(c.0.clone())).transpose()?;
-        let entries = self.0.list_page(prefix, after.as_ref(), limit).await?;
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+        match range {
+            Some(r) => self.0.read_object(key, ObjectRead::Range(r)).await,
+            None => self.0.read_object(key, ObjectRead::Whole).await,
+        }
+    }
+
+    async fn head(&self, key: &ObjectKey) -> Result<rtdb_blob::BlobMeta> {
+        let obj = self.0.head(key).await?;
+        Ok(rtdb_blob::BlobMeta {
+            key: obj.key,
+            size: obj.size,
+            tag: rtdb_blob::Tag::new(""),
+            sha256: None,
+            version: None,
+        })
+    }
+
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, rtdb_blob::Tag)>> {
+        Ok(self.0.get_tagged(key).await?.map(|(bytes, tag)| {
+            let blob_tag = rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
+                .unwrap_or_else(|| rtdb_blob::Tag::content(&bytes));
+            (bytes, blob_tag)
+        }))
+    }
+
+    async fn list_page(
+        &self,
+        prefix: Option<&ObjectKey>,
+        continuation: Option<&rtdb_blob::ListContinuation>,
+        limit: usize,
+    ) -> Result<rtdb_blob::ListPage> {
+        let entries = match prefix {
+            Some(prefix) => {
+                let after = continuation.map(|c| ObjectKey::new(c.as_str().to_owned())).transpose()?;
+                self.0.list_page(prefix, after.as_ref(), limit).await?
+            }
+            None => self.0.list(None).await?,
+        };
         let next = (entries.len() == limit)
-            .then(|| entries.last().map(|o| rtdb_blob::ListContinuation(o.key.to_string())))
+            .then(|| entries.last().map(|o| rtdb_blob::ListContinuation::new(o.key.to_string())))
             .flatten();
         Ok(rtdb_blob::ListPage {
-            entries: entries.into_iter().map(|o| rtdb_blob::BlobMeta { key: o.key, size: o.size, tag: None, sha256: None }).collect(),
+            entries: entries
+                .into_iter()
+                .map(|o| rtdb_blob::BlobMeta {
+                    key: o.key,
+                    size: o.size,
+                    tag: rtdb_blob::Tag::new(""),
+                    sha256: None,
+                    version: None,
+                })
+                .collect(),
             next,
         })
     }
 
-    async fn begin_stage(&self, _key: &ObjectKey) -> Result<rtdb_blob::UploadToken> {
+    async fn stage(&self, _key: &ObjectKey, _payload: rtdb_blob::StagePayload) -> Result<rtdb_blob::UploadToken> {
         Err(Error::Unsupported("staged upload requires native BlobStore".into()))
     }
 
-    async fn stage_payload(&self, _token: &rtdb_blob::UploadToken, _payload: rtdb_blob::StagePayload<'_>) -> Result<()> {
+    async fn complete(&self, _token: &rtdb_blob::UploadToken) -> Result<rtdb_blob::CreateOutcome> {
         Err(Error::Unsupported("staged upload requires native BlobStore".into()))
     }
 
-    async fn complete_stage(&self, _token: &rtdb_blob::UploadToken) -> Result<rtdb_blob::CreateOutcome> {
+    async fn abort(&self, _token: &rtdb_blob::UploadToken) -> Result<()> {
         Err(Error::Unsupported("staged upload requires native BlobStore".into()))
     }
 
-    async fn abort_stage(&self, _token: &rtdb_blob::UploadToken) -> Result<()> {
+    async fn completed(&self, _token: &rtdb_blob::UploadToken) -> Result<Option<rtdb_blob::BlobMeta>> {
         Err(Error::Unsupported("staged upload requires native BlobStore".into()))
     }
 }
@@ -1012,15 +1456,15 @@ impl rtdb_store::ObjectStore for TieredObjectStore {
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        match self.0.provider().create_file(key, source).await? {
+        let bytes = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
+        match self.0.provider().create(key, bytes.into()).await? {
             rtdb_blob::CreateOutcome::Created(_) => Ok(()),
             rtdb_blob::CreateOutcome::Occupied => Err(Error::ConflictingObject(key.to_string())),
         }
     }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
-        let prefix = directory.cloned().unwrap_or_else(|| ObjectKey::new(".").expect("dot"));
-        let metas = rtdb_blob::list_all(self.0.provider().as_ref(), &prefix).await?;
+        let metas = rtdb_blob::list_all(self.0.provider().as_ref(), directory, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
         Ok(metas.into_iter().map(|m| StoredObject { key: m.key, size: m.size }).collect())
     }
 
@@ -1094,93 +1538,6 @@ impl ReservedReads for TieredObjectStore {
             .boxed()
     }
 }
-
-/// Adapts a disjoint [`rtdb_blob::UnitSpace`] for [`UnitStore::open`].
-pub fn unit_space_store(space: rtdb_blob::UnitSpace) -> Arc<dyn ObjectStore> {
-    Arc::new(UnitSpaceObjectStore(space))
-}
-
-struct UnitSpaceObjectStore(rtdb_blob::UnitSpace);
-
-#[async_trait]
-impl rtdb_store::ObjectStore for UnitSpaceObjectStore {
-    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
-        let meta = self.0.head(key).await?;
-        Ok(StoredObject { key: meta.key, size: meta.size })
-    }
-
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
-        match read {
-            ObjectRead::Range(range) => self.0.read(key, Some(range)).await,
-            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
-            ObjectRead::Expecting(expected) => rtdb_store::read_expecting(self, key, expected).await,
-            _ => self.0.read(key, None).await,
-        }
-    }
-
-    async fn get_tagged(&self, _key: &ObjectKey) -> Result<Option<(Bytes, rtdb_store::Tag)>> {
-        Err(Error::Unsupported("UnitSpace does not serve registers".into()))
-    }
-
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition) -> Result<rtdb_store::PutOutcome> {
-        match precondition {
-            Condition::Absent | Condition::AbsentOrIdentical => match self.0.create(key, bytes.clone()).await? {
-                rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
-                    rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                        .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                )),
-                rtdb_blob::CreateOutcome::Occupied => Ok(rtdb_store::PutOutcome::Conflict),
-            },
-            Condition::Matches(_) => Err(Error::Unsupported("UnitSpace is create-only".into())),
-        }
-    }
-
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        match self.0.create_file(key, source).await? {
-            rtdb_blob::CreateOutcome::Created(_) => Ok(()),
-            rtdb_blob::CreateOutcome::Occupied => Err(Error::ConflictingObject(key.to_string())),
-        }
-    }
-
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
-        let prefix = directory.cloned().unwrap_or_else(|| ObjectKey::new(".").expect("dot"));
-        let mut cursor = None;
-        let mut out = Vec::new();
-        loop {
-            let page = self.0.list_page(&prefix, cursor.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
-            out.extend(page.entries.into_iter().map(|m| StoredObject { key: m.key, size: m.size }));
-            match page.next {
-                Some(next) => cursor = Some(next),
-                None => break,
-            }
-        }
-        Ok(out)
-    }
-
-    async fn delete(&self, _key: &ObjectKey) -> Result<()> {
-        Err(Error::Unsupported("UnitSpace does not delete; use RetirementHandle".into()))
-    }
-}
-
-#[async_trait]
-impl ObjectStore for UnitSpaceObjectStore {
-    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
-        let stored = StoredUnit { sha256: sha256(&bytes), length: bytes.len() as u64, sealed: None };
-        self.put(name.key(), bytes).await?;
-        Ok(stored)
-    }
-
-    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> {
-        let path = source.to_path_buf();
-        let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
-            .await
-            .map_err(|error| Error::Task(error.to_string()))??;
-        self.put_file(name.key(), source).await?;
-        Ok(StoredUnit { sha256, length, sealed: None })
-    }
-}
-
-impl ReservedReads for UnitSpaceObjectStore {}
 
 #[cfg(test)]
 mod tests {
@@ -1541,5 +1898,46 @@ mod tests {
         puncture(&store, &raw, &unit).await;
         assert_eq!(rtdb_value::error::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");
         assert_eq!(rtdb_value::error::Anomaly::from(pool.get(&unit).await.err().unwrap()).code, "rtdb/unit-unreadable");
+    }
+
+    #[tokio::test]
+    async fn open_provider_confines_unit_space_seals_units_and_routes_non_units_to_disjoint_spaces() {
+        use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
+
+        let raw = MemoryBlobStore::new("ns-provider-confined");
+        let (opened, _retirement) = raw.open_with_retirement(&StorageRoot::parse("data/test").unwrap()).unwrap();
+        let clock = Arc::new(ManualClock::default());
+        let keys = memory_keyrings(clock).await.unwrap();
+        let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+
+        // Sealed unit writes go strictly through Sealer into `units/` as ciphertext.
+        let unit = ObjectKey::new("~objects/a/0").unwrap();
+        let plaintext = Bytes::from_static(b"provider-confined-unit-plaintext");
+        let writer = store.untagged_publication(LINEAGE);
+        writer.put_unit(&name(&unit), ObjectForm::Opaque, plaintext.clone()).await.unwrap();
+        assert_eq!(store.read_object(&unit, ObjectRead::Whole).await.unwrap(), plaintext);
+        let full_unit = ObjectKey::new("data/test/units/~objects/a/0").unwrap();
+        let stored_bytes = raw.read(&full_unit, None).await.unwrap();
+        assert_ne!(stored_bytes, plaintext, "units/ holds only sealed ciphertext");
+
+        // Raw put and generic put_file to any sealed family or non-unit file are refused.
+        let staged = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(staged.path(), b"raw-bytes").unwrap();
+        let unsealed = ObjectKey::new("~objects/a/unsealed").unwrap();
+        assert!(matches!(writer.put(&unsealed, Bytes::from_static(b"raw")).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(writer.put_file(&unsealed, staged.path()).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.put_file(&ObjectKey::new("roots/r").unwrap(), staged.path()).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(raw.read(&ObjectKey::new("data/test/units/~objects/a/unsealed").unwrap(), None).await, Err(Error::MissingObject(_))));
+
+        // Non-unit families route to their own disjoint spaces, never `units/`.
+        let tombstone = ObjectKey::new("disposed/db-1").unwrap();
+        store.put(&tombstone, Bytes::from_static(b"gone")).await.unwrap();
+        assert_eq!(spaces.immutable.read(&tombstone, None).await.unwrap(), Bytes::from_static(b"gone"));
+        assert!(matches!(raw.read(&ObjectKey::new("data/test/units/disposed/db-1").unwrap(), None).await, Err(Error::MissingObject(_))));
+
+        let reg_key = ObjectKey::new("roots/db-1").unwrap();
+        store.put(&reg_key, Bytes::from_static(b"reg-v1")).await.unwrap();
+        assert_eq!(spaces.registers.get_tagged(&reg_key).await.unwrap().unwrap().0, Bytes::from_static(b"reg-v1"));
+        assert!(matches!(raw.read(&ObjectKey::new("data/test/units/roots/db-1").unwrap(), None).await, Err(Error::MissingObject(_))));
     }
 }

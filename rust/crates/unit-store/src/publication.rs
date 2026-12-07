@@ -266,13 +266,14 @@ mod tests {
     async fn staged_publication_records_intent_before_completing_and_settles_exact_digest() {
         let store = MemoryBlobStore::new("ns-pub");
         let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         let db = Uuid::from_u128(7);
         let key = ObjectKey::new("tables/t/data/l00.unit").unwrap();
         let payload = Bytes::from_static(b"sealed-unit-bytes");
 
         let (published, intent_obj) = publish_staged_bytes(
-            &opened.units,
-            &opened.immutable,
+            &units,
+            &spaces.immutable,
             db,
             TagOrigin::Writer { epoch: WriterEpoch::new(3) },
             None,
@@ -283,14 +284,14 @@ mod tests {
         .unwrap();
         assert_eq!(published.digest, sha256(&payload));
 
-        let decoded = read_intent(&opened.immutable, &intent_obj).await.unwrap();
+        let decoded = read_intent(&spaces.immutable, &intent_obj).await.unwrap();
         assert_eq!(decoded.database, db);
         assert_eq!(decoded.origin, TagOrigin::Writer { epoch: WriterEpoch::new(3) });
         assert!(matches!(decoded.submission, Submission::Staged(_)));
 
         // Settle against the full key in the underlying store.
         let mut full_intent = decoded.clone();
-        full_intent.key = opened.units.qualify(&key).unwrap();
+        full_intent.key = units.qualify(&key).unwrap();
         assert_eq!(settle_intent(&full_intent, store.as_ref()).await.unwrap(), Settlement::Written);
     }
 
@@ -298,14 +299,15 @@ mod tests {
     async fn settle_intent_fences_uncompleted_staged_upload_and_reports_abandoned() {
         let store = MemoryBlobStore::new("ns-abort");
         let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         let key = ObjectKey::new("tables/t/data/orphan.unit").unwrap();
         let payload = Bytes::from_static(b"uncommitted");
-        let token = opened.units.stage(&key, StagePayload::Bytes(payload.clone())).await.unwrap();
+        let token = units.stage(&key, StagePayload::Bytes(payload.clone())).await.unwrap();
         let intent = UploadIntent {
             database: Uuid::from_u128(9),
             origin: TagOrigin::Job { issuer: Uuid::from_u128(11), attempt: JobAttempt::from_uuid(Uuid::from_u128(12)) },
             keyring: None,
-            key: opened.units.qualify(&key).unwrap(),
+            key: units.qualify(&key).unwrap(),
             digest: sha256(&payload),
             size: payload.len() as u64,
             submission: Submission::Staged(token.clone()),
@@ -313,7 +315,7 @@ mod tests {
 
         assert_eq!(settle_intent(&intent, store.as_ref()).await.unwrap(), Settlement::Abandoned);
         // Because settle_intent aborted the token first, completing it afterwards MUST fail.
-        assert!(opened.units.complete_staged(&token, sha256(&payload), payload.len() as u64).await.is_err());
+        assert!(units.complete_staged(&token, sha256(&payload), payload.len() as u64).await.is_err());
     }
 
     #[tokio::test]

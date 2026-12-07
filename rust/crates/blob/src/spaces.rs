@@ -373,10 +373,31 @@ impl RetirementHandle {
     }
 }
 
+/// The non-unit disjoint spaces returned alongside [`UnitStore`] after moving [`OpenedProvider`]'s
+/// private [`UnitSpace`] into `rtdb-unit-store`.
+pub struct ProviderSpaces {
+    pub profile: ProviderProfile,
+    pub immutable: ImmutableSpace,
+    pub registers: RegisterSpace,
+}
+
 /// Complete output of a provider leaf's single probing `open` (Pass L §3.1).
+///
+/// `units` is private and is moved only into `rtdb_unit_store::unit_store::UnitStore::open_provider`,
+/// so no caller outside `rtdb-unit-store` ever holds `UnitSpace` or writes unsealed bytes to a
+/// sealed family (invariant 5).
+///
+/// ```compile_fail
+/// use bytes::Bytes;
+/// use rtdb_blob::{ObjectKey, OpenedProvider};
+///
+/// async fn raw_unit_write(opened: OpenedProvider, key: &ObjectKey) {
+///     let _ = opened.units.publish(key, Bytes::from_static(b"unsealed")).await;
+/// }
+/// ```
 pub struct OpenedProvider {
     pub profile: ProviderProfile,
-    pub units: UnitSpace,
+    units: UnitSpace,
     pub immutable: ImmutableSpace,
     pub registers: RegisterSpace,
 }
@@ -392,5 +413,22 @@ impl OpenedProvider {
         let immutable = ImmutableSpace::new(Arc::clone(&store), root)?;
         let registers = RegisterSpace::new(store, root)?;
         Ok(Self { profile, units, immutable, registers })
+    }
+
+    /// Consumes `OpenedProvider`, moving its private [`UnitSpace`] into `open_units`
+    /// (`rtdb_unit_store::unit_store::UnitStore::open_provider`) and returning the opened store
+    /// alongside the remaining disjoint [`ProviderSpaces`].
+    #[doc(hidden)]
+    pub fn open_units<T, E>(
+        self,
+        open_units: impl FnOnce(UnitSpace, ImmutableSpace, RegisterSpace) -> std::result::Result<T, E>,
+    ) -> std::result::Result<(T, ProviderSpaces), E> {
+        let spaces = ProviderSpaces {
+            profile: self.profile,
+            immutable: self.immutable.clone(),
+            registers: self.registers.clone(),
+        };
+        let opened = open_units(self.units, self.immutable, self.registers)?;
+        Ok((opened, spaces))
     }
 }

@@ -644,29 +644,30 @@ mod tests {
         let cfg = FsConfig::new(dir.path());
         let root = StorageRoot::parse("cell-a").unwrap();
         let opened = cfg.open(IoRegion::new(), &root).await.unwrap();
+        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
         let retirement = cfg.open_retirement(IoRegion::new(), &root).await.unwrap();
 
         let key = ObjectKey::new("segment/01").unwrap();
-        let pub1 = opened.units.publish(&key, Bytes::from_static(b"sealed-bytes")).await.unwrap();
-        let pub2 = opened.units.publish(&key, Bytes::from_static(b"sealed-bytes")).await.unwrap();
+        let pub1 = units.publish(&key, Bytes::from_static(b"sealed-bytes")).await.unwrap();
+        let pub2 = units.publish(&key, Bytes::from_static(b"sealed-bytes")).await.unwrap();
         assert_eq!(pub1.digest, pub2.digest);
         assert!(matches!(
-            opened.units.publish(&key, Bytes::from_static(b"conflicting")).await,
+            units.publish(&key, Bytes::from_static(b"conflicting")).await,
             Err(Error::ConflictingObject(_))
         ));
-        assert_eq!(opened.units.read(&key, Some(0..6)).await.unwrap(), Bytes::from_static(b"sealed"));
+        assert_eq!(units.read(&key, Some(0..6)).await.unwrap(), Bytes::from_static(b"sealed"));
 
         let staged_key = ObjectKey::new("staged/02").unwrap();
-        let token = opened.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
-        assert!(matches!(opened.immutable.read(&staged_key, None).await, Err(Error::MissingObject(_))));
-        opened.immutable.abort(&token).await.unwrap();
-        assert!(opened.immutable.complete_staged(&token, sha256(b"xyz"), 3).await.is_err());
+        let token = spaces.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
+        assert!(matches!(spaces.immutable.read(&staged_key, None).await, Err(Error::MissingObject(_))));
+        spaces.immutable.abort(&token).await.unwrap();
+        assert!(spaces.immutable.complete_staged(&token, sha256(b"xyz"), 3).await.is_err());
 
-        let token2 = opened.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
-        opened.immutable.complete_staged(&token2, sha256(b"xyz"), 3).await.unwrap();
-        assert!(opened.immutable.completed(&token2).await.unwrap().is_some());
+        let token2 = spaces.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
+        spaces.immutable.complete_staged(&token2, sha256(b"xyz"), 3).await.unwrap();
+        assert!(spaces.immutable.completed(&token2).await.unwrap().is_some());
 
-        let reg = Register::new(opened.registers);
+        let reg = Register::new(spaces.registers);
         let rkey = ObjectKey::new("head").unwrap();
         assert_eq!(reg.read(&rkey).await.unwrap(), RegisterState::Absent);
         let SwapOutcome::Swapped(t1) = reg.create(&rkey, Bytes::from_static(b"v1")).await.unwrap() else {
@@ -679,6 +680,6 @@ mod tests {
         assert!(reg.remove(&rkey, &t2).await.unwrap());
 
         assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Settled);
-        assert!(matches!(opened.units.read(&key, None).await, Err(Error::MissingObject(_))));
+        assert!(matches!(units.read(&key, None).await, Err(Error::MissingObject(_))));
     }
 }
