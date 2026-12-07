@@ -419,6 +419,8 @@ struct Pending {
     handoff: Handoff,
     writer: ShardWriter,
     link: Arc<Link>,
+    /// The version the receiver's state is the giver's through, above which it adopts the giver's tail.
+    frontier: Version,
 }
 
 struct Runtime {
@@ -814,9 +816,10 @@ impl Runtime {
         }
         for pending in std::mem::take(&mut self.pending) {
             let link = Link::new(Arc::clone(&self.home));
-            let durable = TransactState::new(self.seed_head.clone(), MemoryBudget::new(1 << 24));
-            let writer = ShardWriter::new(self.parts(pending.handoff.receiver, pending.handoff.epoch, durable, self.seed_globals, &link))?;
-            self.pending.push(Pending { handoff: pending.handoff, writer, link });
+            let Pending { handoff, writer, frontier, .. } = pending;
+            let globals = writer.globals_through();
+            let writer = ShardWriter::new(self.parts(handoff.receiver, handoff.epoch, writer.end(), globals, &link))?;
+            self.pending.push(Pending { handoff, writer, link, frontier });
         }
         self.note(format!("home failed over to home epoch {}", epoch.0));
         Ok(())
@@ -842,6 +845,10 @@ impl Runtime {
         let Some((_, high)) = span.split(at) else { return };
         let receiver = ShardId(self.next_shard);
         let Some(mut giving) = self.slots.remove(&giver) else { return };
+        // The receiver opens over the giver's state, as a split opens it over the giver's newest root (`adopt`), and
+        // adopts only the giver's tail above it: a giver's rows need not all lie on its own stream, as an adopted or
+        // merged-back place's rows lie on the stream that wrote them.
+        let (base, frontier, globals) = (giving.writer.head().clone(), giving.writer.applied_through(), giving.writer.globals_through());
         let handoff = split(&self.home, &mut giving.writer, receiver, vec![high.range()]).await;
         self.slots.insert(giver, giving);
         let handoff = match handoff {
@@ -851,11 +858,11 @@ impl Runtime {
         self.next_shard += 1;
         self.splits += 1;
         let link = Link::new(Arc::clone(&self.home));
-        let durable = TransactState::new(self.seed_head.clone(), MemoryBudget::new(1 << 24));
-        match ShardWriter::new(self.parts(receiver, handoff.epoch, durable, self.seed_globals, &link)) {
+        let durable = TransactState::new(base, MemoryBudget::new(1 << 24));
+        match ShardWriter::new(self.parts(receiver, handoff.epoch, durable, globals, &link)) {
             Ok(writer) => {
                 self.note(format!("split {high:?} from shard {} to shard {} at version {}", giver.0, receiver.0, handoff.place.0));
-                self.pending.push(Pending { handoff, writer, link });
+                self.pending.push(Pending { handoff, writer, link, frontier });
             }
             Err(error) => self.problem(format!("shard {}'s writer did not open: {error}", receiver.0)),
         }
@@ -863,7 +870,7 @@ impl Runtime {
 
     async fn adopt_pending(&mut self) {
         for mut pending in std::mem::take(&mut self.pending) {
-            match adopt(&self.home, self.log.as_ref(), &pending.handoff, &mut pending.writer, Version(0)).await {
+            match adopt(&self.home, self.log.as_ref(), &pending.handoff, &mut pending.writer, pending.frontier).await {
                 Ok(_) => {
                     let shard = pending.handoff.receiver;
                     self.note(format!("shard {} adopted shard {}'s tail through version {}", shard.0, pending.handoff.giver.0,
