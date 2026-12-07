@@ -409,15 +409,8 @@ fn scan_tie_order_is_not_configurable() {
 }
 
 #[test]
-fn the_optimistic_conflict_limit_reaches_the_resolver_options() {
-    let default = decode("").unwrap();
-    assert_eq!(default.indexer.optimistic_conflict_limit.get(), 3);
-    assert_eq!(default.node_options(1 << 20).unwrap().footprint_grants, rtdb_tx::transaction_api::FootprintGrantOptions::default());
-    for limit in ["0", "-1", "256", "many"] {
-        assert!(decode(&format!("indexer: {{optimisticConflictLimit: {limit}}}")).is_err(), "{limit}");
-    }
-    let options = decode("indexer: {optimisticConflictLimit: 5}").unwrap().node_options(1 << 20).unwrap();
-    assert_eq!(options.footprint_grants.optimistic_conflict_limit.get(), 5);
+fn retired_optimistic_conflict_limit_is_rejected() {
+    assert!(decode("indexer: {optimisticConflictLimit: 5}").is_err());
 }
 
 #[test]

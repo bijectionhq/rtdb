@@ -5,14 +5,18 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::{ArrowDocuments, transact::check_search_index_name, values::BoundArgumentRow};
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use super::{
-    check_table, footprint_grant_state, interval,
+    check_table, interval,
     mutation_encoding::{self, Tombstone, mutation_column}, mutation_plans::MutationPlans,
-    overflow, idempotency::TransactionReceipts, time_value, transaction_reads::TransactionReads,
+    overflow, time_value, transaction_reads::TransactionReads,
     transaction_writes::TransactionWrites,
 };
+
+fn assert_failed(message: String) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "xtdb/assert-failed", message).with_kind(AnomalyKind::OptimisticConflict)
+}
 
 mod sql_argument_table;
 
@@ -111,7 +115,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 while let Some(batch) = cursor.next_batch().await? {
                     if batch.batch().num_rows() > 0 { return Ok(()); }
                 }
-                return Err(footprint_grant_state::assert_failed(message.unwrap_or_else(|| "Assert failed".into())));
+                return Err(assert_failed(message.unwrap_or_else(|| "Assert failed".into())));
             }
             Mutation::CreateTable { table, columns, placement } => {
                 let table = table.table;
@@ -227,14 +231,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, &batch, memory)?
                 }
                 MutationKind::Tombstone(tombstone) => {
-                    let batch = batch.batch();
-                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch, tombstone, memory)?;
-                    if let Tombstone::Erase = tombstone {
-                        let iids = mutation_column(batch, "_iid")?;
-                        for row in 0..batch.num_rows() {
-                            TransactionReceipts::new(&mut *self.writes, self.reads, self.decision_time).retire_unit_metadata(&table.table, iids.iid(row)?, None).await?;
-                        }
-                    }
+                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch.batch(), tombstone, memory)?;
                 }
             }
         }

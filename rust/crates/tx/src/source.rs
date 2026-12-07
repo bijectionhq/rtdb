@@ -39,15 +39,6 @@ pub enum Operation {
     Removed(String),
 }
 
-impl Operation {
-
-
-
-    pub fn requires_source_order(&self) -> bool {
-        match self { Self::Public(operation) => operation.requires_source_order(), Self::Removed(_) => false }
-    }
-}
-
 pub struct SourceTransaction {
     /// The admitted operations in source order.
     /// Resolution can remove consumed controls within the original allocation reserved at admission.
@@ -62,13 +53,6 @@ pub struct SourceTransaction {
 impl SourceTransaction {
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-
-
-    pub fn requires_durable_predecessor(&self) -> bool {
-        self.operations.iter().any(|operation|
-            matches!(operation, Operation::Public(TxOp::CheckDurableRange { .. })))
-    }
-
     pub fn new(ops: Vec<TxOp>, options: SubmitOptions, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let operations = ops.into_iter().map(Operation::Public).collect();
         Self::from_operations(operations, options, memory)
@@ -77,9 +61,6 @@ impl SourceTransaction {
         let mut bytes = operations.capacity().checked_mul(std::mem::size_of::<Operation>()).and_then(|size| size.checked_add(options.default_tz.capacity())).and_then(|size| size.checked_add(options.user.as_ref().map_or(0, String::capacity))).ok_or_else(overflow)?;
         for operation in &operations {
             let (text, table) = match operation {
-                Operation::Public(TxOp::FootprintGrant(op)) => (op.retained_bytes(), None),
-                Operation::Public(TxOp::CheckDurableRange { relation, region, .. }) =>
-                    (range_evidence_bytes(relation, region), None),
                 Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => (sql.capacity(), None),
                 Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. }) => (0, Some(table)),
                 Operation::Removed(name) => (name.capacity(), None),
@@ -92,8 +73,6 @@ impl SourceTransaction {
 
     fn can_commit_directly(&self) -> bool {
         self.placed_seed.is_some() && !self.operations.is_empty()
-            && !self.operations.iter().any(Operation::requires_source_order)
-            && !self.requires_durable_predecessor()
     }
 
     fn direct_placed_message(message: &SourceMessage) -> Result<bool> {
@@ -184,9 +163,7 @@ impl SourceTransaction {
     /// For keyed retries, both encodings must yield the same digest after ordered source decoding.
     pub fn check_classic_sql_argument_normalization(&self) -> Result<()> {
         let refused = |message| Anomaly::unsupported("rtdb.tx/sql-argument-normalization", message);
-        if self.placed_seed.is_some()
-            || self.operations.iter().any(Operation::requires_source_order)
-        {
+        if self.placed_seed.is_some() {
             return Err(refused("This transaction requires its original source encoding"));
         }
         if self.operations.iter().any(|operation| matches!(operation,
@@ -213,9 +190,7 @@ impl SourceTransaction {
 
     pub fn encode(&self) -> Result<RetainedBytes> {
         // Retry resolution hashes the decoded argument stream, and placed reservations commit to the source bytes.
-        let purpose = if self.placed_seed.is_none() && self.idempotency_key().is_none()
-            && !self.operations.iter().any(Operation::requires_source_order)
-        {
+        let purpose = if self.placed_seed.is_none() && self.idempotency_key().is_none() {
             SourcePurpose::ClassicLog
         } else {
             SourcePurpose::Log
@@ -286,8 +261,6 @@ impl SourceTransaction {
                     bytes.checked_add(std::mem::size_of::<Value>())
                         .and_then(|bytes| bytes.checked_add(id.retained_bytes())).ok_or_else(overflow)
                 })?,
-                Operation::Public(TxOp::FootprintGrant(op)) => op.retained_bytes(),
-                Operation::Public(TxOp::CheckDurableRange { relation, region, .. }) => range_evidence_bytes(relation, region),
                 Operation::Removed(name) => name.capacity(),
             };
             // An operation's own body is a few small fields beside what `extra` counts; a transaction of many small operations is charged for those, not for a fixed allowance each.
@@ -404,33 +377,6 @@ fn operation_value<'a>(
                 arguments = Some(i32::try_from(values.len()).map_err(|_| overflow())?);
             }
             "sql"
-        }
-        Operation::Public(TxOp::CheckDurableRange { relation, basis, scope, frontier, until, region }) => {
-            body.insert("relation".into(), Value::Utf8(relation.name().into()));
-            body.insert("basis_id".into(), Value::I64(basis.tx_id.0));
-            body.insert("basis_time".into(), Value::I64(basis.system_time.0));
-            body.insert("scope".into(), Value::Binary(scope.encode().to_vec()));
-            body.insert("frontier".into(), Value::I64(*frontier));
-            body.insert("until".into(), Value::I64(until.0));
-            match region.as_deref() {
-                Some(rtdb_fold_persisted::range_evidence::RangeEvidence::FixedPath(fixed)) => {
-                    body.insert("fixed".into(), fixed.to_value());
-                    "rtdb-durable-fixed-range-v1"
-                },
-                Some(rtdb_fold_persisted::range_evidence::RangeEvidence::Entity { anchor, region }) => {
-                    body.insert("anchor".into(), Value::I64(*anchor));
-                    body.insert("entity".into(), region.id.as_value());
-                    body.insert("valid_from".into(), Value::I64(region.valid.lower().0));
-                    body.insert("valid_to".into(), Value::I64(region.valid.upper().0));
-                    "rtdb-durable-entity-range-v1"
-                },
-                None => "rtdb-durable-range-v1",
-            }
-        }
-        Operation::Public(TxOp::FootprintGrant(op)) => {
-            let encoded = serde_json::to_vec(op).map_err(|error| invalid(format!("Invalid SS8 footprint grant op: {error}")))?;
-            body.insert("payload".into(), Value::Binary(encoded));
-            "rtdb-footprint-grant-v1"
         }
         Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to } | TxOp::PutDocs { table, documents, valid_from, valid_to } | TxOp::PatchDocs { table, documents, valid_from, valid_to }) => {
             for document in documents.rows() { document_id(document, memory)?; }
@@ -1367,10 +1313,6 @@ impl SourceOperationReader<'_> {
         let sql_arguments = if name == "sql" { sql_argument_buffer(body, offset) } else { None };
         let value_fields: &[&str] = match name.as_str() {
             "sql" => &["query", "args"],
-            "rtdb-footprint-grant-v1" => &["payload"],
-            "rtdb-durable-range-v1" => &["relation", "basis_id", "basis_time", "scope", "frontier", "until"],
-            "rtdb-durable-fixed-range-v1" => &["relation", "basis_id", "basis_time", "scope", "frontier", "until", "fixed"],
-            "rtdb-durable-entity-range-v1" => &["relation", "basis_id", "basis_time", "scope", "frontier", "until", "anchor", "entity", "valid_from", "valid_to"],
             "insert-docs" | "put-docs" | "patch-docs" => &["_valid_from", "_valid_to"],
             "delete-docs" => &["table", "ids", "_valid_from", "_valid_to"],
             "erase-docs" => &["table", "ids"],
@@ -1388,46 +1330,6 @@ impl SourceOperationReader<'_> {
         parsed_fields.grow_to(bound)?;
         let value = |name| struct_cell(body, name, offset);
         let operation = match name.as_str() {
-            "rtdb-durable-range-v1" | "rtdb-durable-fixed-range-v1" | "rtdb-durable-entity-range-v1" => {
-                let (Value::Utf8(relation), Value::I64(basis_id), Value::I64(basis_time),
-                    Value::Binary(scope), Value::I64(frontier), Value::I64(until)) =
-                    (value("relation")?, value("basis_id")?, value("basis_time")?, value("scope")?, value("frontier")?, value("until")?)
-                else { return Err(invalid("Owned range witness has invalid fields")); };
-                TxOp::CheckDurableRange {
-                    relation: rtdb_value::id::RangeRelation::new(relation)?,
-                    basis: rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(basis_id), system_time: Timestamp(basis_time) },
-                    scope: rtdb_format::PlacedAttemptScope::decode(&scope)?,
-                    frontier, until: Timestamp(until),
-                    region: match name.as_str() {
-                        "rtdb-durable-fixed-range-v1" => Some(Arc::new(rtdb_fold_persisted::range_evidence::RangeEvidence::FixedPath(
-                            rtdb_fold_persisted::range_evidence::FixedRangeEvidence::from_value(&value("fixed")?)?,
-                        ))),
-                        "rtdb-durable-entity-range-v1" => {
-                            let (Value::I64(anchor), Value::I64(from), Value::I64(to)) =
-                                (value("anchor")?, value("valid_from")?, value("valid_to")?)
-                            else { return Err(invalid("Owned entity range witness has invalid bounds")); };
-                            let valid = rtdb_value::time::Interval::from_micros(from, to)?;
-                            if anchor < 0 || valid.is_empty() {
-                                return Err(invalid("Owned entity range witness needs a covered, nonempty region"));
-                            }
-                            let id = value("entity")?.owned_entity_id()?;
-                            Some(Arc::new(rtdb_fold_persisted::range_evidence::RangeEvidence::Entity {
-                                anchor, region: rtdb_fold_persisted::range_evidence::EntityRegion { id, valid },
-                            }))
-                        },
-                        _ => None,
-                    },
-
-                }
-            }
-            "rtdb-footprint-grant-v1" => {
-                let Value::Binary(payload) = value("payload")? else {
-                    return Err(invalid("Invalid SS8 footprint grant payload"));
-                };
-                let op: crate::FootprintGrantOp = serde_json::from_slice(&payload)
-                    .map_err(|_| invalid("Malformed SS8 footprint grant payload"))?;
-                TxOp::FootprintGrant(op)
-            }
             "sql" => {
                 let sql = match value("query")? { Value::Utf8(sql) => sql, _ => return Err(invalid("SQL operation has no query")) };
                 let args = if let Some(bytes) = sql_arguments {
@@ -3657,10 +3559,4 @@ mod tests {
         drop(decoded);
         assert_eq!(tight.used_bytes(), 0);
     }
-}
-
-
-
-fn range_evidence_bytes(relation: &rtdb_value::id::RangeRelation, region: &Option<Arc<rtdb_fold_persisted::range_evidence::RangeEvidence>>) -> usize {
-    relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes())
 }

@@ -33,7 +33,7 @@
   "healthz": {"host": true, "port": true},
   "indexer": {
     "logLimit": true, "pageLimit": true, "flushDuration": true,
-    "skipTxs": [true], "enabled": true, "optimisticConflictLimit": true
+    "skipTxs": [true], "enabled": true
   },
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "modules": [{"$tags": {

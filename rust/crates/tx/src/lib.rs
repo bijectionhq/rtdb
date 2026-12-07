@@ -14,8 +14,6 @@ pub mod adapter;
 pub mod values;
 pub mod source;
 pub mod ingest;
-#[path = "resolver/footprint_grant.rs"]
-pub mod footprint_grant;
 pub mod system_time;
 pub mod time;
 #[cfg(test)]

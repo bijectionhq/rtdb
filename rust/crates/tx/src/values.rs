@@ -1279,67 +1279,10 @@ fn schema_bytes(types: &[LogicalType]) -> Result<usize> {
 #[derive(Clone, Copy, Debug)]
 pub enum ArrowDocumentWrite { Put, Insert, Patch }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub enum FootprintGrantOp {
-    DebitOnConflict {
-        work_key: String,
-        work_age: u64,
-        limit: u8,
-    },
-    AcquireOrWait {
-        work_key: String,
-        work_age: u64,
-        attempt: u64,
-        footprint: Vec<String>,
-    },
-    TransferOnLeaseLoss {
-        work_key: String,
-        replacement_attempt: u64,
-        progress_step: u64,
-        additional_footprint: Vec<String>,
-    },
-    CarryGrant {
-        work_key: String,
-        work_age: u64,
-        writer_attempt: u64,
-    },
-    Release {
-        work_key: String,
-        writer_attempt: u64,
-    },
-}
-
-impl FootprintGrantOp {
-    pub fn retained_bytes(&self) -> usize {
-        match self {
-            Self::DebitOnConflict { work_key, .. }
-            | Self::CarryGrant { work_key, .. }
-            | Self::Release { work_key, .. } => work_key.len().saturating_add(64),
-            Self::AcquireOrWait { work_key, footprint, .. } => footprint
-                .iter()
-                .fold(work_key.len().saturating_add(64), |acc, t| {
-                    acc.saturating_add(t.len()).saturating_add(32)
-                }),
-            Self::TransferOnLeaseLoss { work_key, additional_footprint, .. } => additional_footprint
-                .iter()
-                .fold(work_key.len().saturating_add(64), |acc, t| {
-                    acc.saturating_add(t.len()).saturating_add(32)
-                }),
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub enum TxOp {
     Sql { sql: String, args: Option<SqlArguments> },
     SqlBytes { sql: String, arg_bytes: RetainedBytes },
-    FootprintGrant(FootprintGrantOp),
-    CheckDurableRange {
-        relation: rtdb_value::id::RangeRelation, basis: rtdb_value::position::TransactionKey,
-        scope: rtdb_format::PlacedAttemptScope, frontier: i64, until: Timestamp,
-        region: Option<Arc<rtdb_fold_persisted::range_evidence::RangeEvidence>>,
-    },
     InsertDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutArrowDocs { table: TableRef, documents: ArrowDocuments },
@@ -1371,32 +1314,8 @@ impl TxOp {
         })
     }
 
-    pub fn durable_range(
-        relation: rtdb_value::id::RangeRelation,
-        basis: rtdb_value::position::TransactionKey,
-        scope: rtdb_format::PlacedAttemptScope,
-        frontier: i64,
-        until: Timestamp,
-        region: Option<Arc<rtdb_fold_persisted::range_evidence::RangeEvidence>>,
-    ) -> Self {
-        Self::CheckDurableRange {
-            relation,
-            basis,
-            scope,
-            frontier,
-            until,
-            region,
-        }
-    }
-
     pub fn retained_bytes(&self, overflow: fn() -> Anomaly) -> Result<usize> {
         Ok(match self {
-            Self::FootprintGrant(op) => op.retained_bytes(),
-            Self::CheckDurableRange {
-                relation, region, ..
-            } => {
-                relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes())
-            }
             Self::Sql { sql, .. } | Self::SqlBytes { sql, .. } => sql.capacity(),
             Self::InsertDocs { table, .. }
             | Self::PutDocs { table, .. }
@@ -1410,10 +1329,6 @@ impl TxOp {
                 .checked_add(table.table.capacity())
                 .ok_or_else(overflow)?,
         })
-    }
-
-    pub(crate) fn requires_source_order(&self) -> bool {
-        matches!(self, Self::FootprintGrant(_) | Self::CheckDurableRange { .. })
     }
 }
 

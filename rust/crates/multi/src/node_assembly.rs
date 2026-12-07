@@ -66,8 +66,6 @@ pub async fn open_with_memory(
 ) -> Result<(Node, NodeDriver)> {
     let assembly = RuntimeAssembly {
         write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
-            footprint_grants: input.footprint_grants,
-            owned_witness_scope: None,
             database: input.database,
             storage: Arc::clone(input.files.engine_files()),
             memory: input.memory,

@@ -4,7 +4,7 @@ use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolutionBatch, ResolvedWrite, Resolver}, values::TxOp};
-use rtdb_tx::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
+use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -141,7 +141,6 @@ impl crate::connection::PlacedWriteHost for Database {
 }
 
 pub struct WriteResolverContext {
-    pub footprint_grants: FootprintGrantOptions,
     pub database: String,
     pub files: DatabaseFiles,
     pub memory: Arc<MemoryBudget>,
@@ -181,7 +180,6 @@ impl DatabaseFactory {
         let query_cpu = Arc::new(rtdb_query::QueryCpu::new(self.cpu.clone()));
         let cancellation = parent.child_token();
         let resolve = (self.write_resolver)(WriteResolverContext {
-            footprint_grants: self.options.footprint_grants,
             database: name.clone(), files: storage.clone(), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             indexes: Arc::clone(&self.indexes),

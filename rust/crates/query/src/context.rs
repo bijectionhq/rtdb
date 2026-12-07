@@ -881,10 +881,6 @@ impl QueryContext {
         Ok(self.with_table_selection(table, Some(iids)))
     }
 
-    pub(crate) fn for_evidence_table(self: Arc<Self>, table: QualifiedTable) -> Arc<Self> {
-        self.with_table_selection(table, None)
-    }
-
     fn with_table_selection(mut self: Arc<Self>, table: QualifiedTable, selection: Option<CandidateIids>) -> Arc<Self> {
         let context = Arc::make_mut(&mut self);
         context.catalog.restricted_table = Some((table, selection));

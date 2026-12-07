@@ -47,11 +47,15 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
-mod owned_range;
-mod owned_range_order;
-mod range_evidence;
-pub use owned_range::{verify_owned_entity_region, verify_owned_fixed_range};
-pub use range_evidence::definition_ordinal;
+/// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
+pub fn definition_ordinal(
+    context: &QueryContext,
+    key: &rtdb_fold_persisted::catalog::DefinitionKey,
+) -> rtdb_value::error::Result<Option<u32>> {
+    use rtdb_plan::Catalog;
+    let database = context.catalog.database(context.catalog.default_database())?;
+    Ok(database.partitions().iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
+}
 
 mod index_source;
 pub use index_source::{open_source, trie_row_count_up_to, visit_trie_iids};

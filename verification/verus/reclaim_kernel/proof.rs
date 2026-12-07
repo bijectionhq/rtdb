@@ -9,8 +9,4 @@ mod provider_version;
 mod laws;
 mod provider_laws;
 
-#[path = "../../../rust/crates/tx/src/resolver/footprint_grant.rs"]
-pub mod footprint_grant;
-pub mod footprint_grant_laws;
-
 fn main() {}

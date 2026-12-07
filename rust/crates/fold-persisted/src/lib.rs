@@ -40,6 +40,4 @@ pub trait TableOids {
 
 pub mod scoped_hold;
 
-pub mod range_evidence;
-
 pub mod valid_time;

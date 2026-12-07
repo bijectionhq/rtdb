@@ -1,6 +1,5 @@
 use crate::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{fmt, str::FromStr};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -384,41 +383,6 @@ impl TableRef {
 }
 
 const RETIRED_OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
-/// Names the historical relation named by an authenticated durable range.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RangeRelation(String);
-
-impl RangeRelation {
-    pub fn new(name: impl Into<String>) -> Result<Self> {
-        let name = name.into();
-        if name.is_empty() || name.len() > 96
-            || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
-        {
-            return Err(Anomaly::incorrect("rtdb.owned/invalid-relation", "A durable range requires a nonempty lower-case relation name of at most 96 bytes"));
-        }
-        Ok(Self(name))
-    }
-
-    pub fn name(&self) -> &str { &self.0 }
-
-    pub fn table(&self, owner: &str) -> TableRef { self.evidence_table(owner, "") }
-
-    pub fn fixed_range_table(&self, owner: &str) -> TableRef { self.evidence_table(owner, ".fixed-range-") }
-
-    pub fn change_log(&self, owner: &str) -> TableRef { self.evidence_table(owner, ".changes-") }
-
-    fn evidence_table(&self, owner: &str, prefix: &str) -> TableRef {
-        let mut physical = String::with_capacity(65 + prefix.len() + self.0.len());
-        for byte in Sha256::digest(owner.as_bytes()) {
-            use fmt::Write;
-            write!(&mut physical, "{byte:02x}").expect("writing to a string cannot fail");
-        }
-        physical.push('-');
-        physical.push_str(prefix);
-        physical.push_str(&self.0);
-        TableRef::new("rtdb_owned_v1", physical)
-    }
-}
 
 impl TableRef {
     pub fn retired_owned_schema(schema: &str) -> bool { schema.starts_with(RETIRED_OWNED_SCHEMA_PREFIX) }

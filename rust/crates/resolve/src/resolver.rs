@@ -19,7 +19,6 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_tx::transaction_api::FootprintGrantOptions;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::{Operation, decode_arguments, table_name}};
@@ -29,10 +28,6 @@ mod mutation_plans;
 use mutation_plans::MutationPlans;
 #[allow(dead_code)]
 mod resolution_candidate;
-mod footprint_grant_state;
-use footprint_grant_state::TransactionGrants;
-#[allow(dead_code)]
-mod positioned_control;
 mod transaction_documents;
 use transaction_documents::{DocumentWrite, TransactionDocuments, validate_document_operation};
 mod transaction_sql;
@@ -47,8 +42,6 @@ mod footprint;
 
 #[derive(Clone)]
 pub struct ResolveContext {
-    pub footprint_grants: FootprintGrantOptions,
-    pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
     pub database: String,
     pub storage: Arc<BufferPool>,
     pub memory: Arc<MemoryBudget>,
@@ -141,11 +134,6 @@ impl<'a> OpenTransaction<'a> {
         TransactionSql::new(&mut self.writes, &self.reads, decision_time, self.plans.as_deref())
     }
 
-    fn grants(&mut self) -> TransactionGrants<'_, 'a> {
-        let decision_time = self.decision_time();
-        TransactionGrants::new(&mut self.writes, &self.reads, decision_time)
-    }
-
     fn decision_time(&self) -> Timestamp {
         self.writes.tx_key().system_time
     }
@@ -184,8 +172,6 @@ impl<'a> OpenTransaction<'a> {
                 ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
                 ArrowDocumentWrite::Patch => self.sql().patch_arrow_documents(table, documents, *valid_from, *valid_to).await,
             },
-            Operation::Public(TxOp::CheckDurableRange { .. }) => Ok(()),
-            Operation::Public(TxOp::FootprintGrant(op)) => self.grants().apply_ss8_grant_op(op).await,
             Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
             Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
             Operation::Public(TxOp::DeleteDocs { table, ids, valid_from, valid_to }) => {
@@ -209,7 +195,7 @@ impl<'a> OpenTransaction<'a> {
 }
 
 fn check_writer_table(table: &TableRef) -> Result<()> {
-    if footprint_grant_state::is_ss8_system_table(table) || TableRef::retired_owned_schema(&table.schema) {
+    if TableRef::retired_owned_schema(&table.schema) {
         check_table(table)?;
     }
     Ok(())
@@ -260,8 +246,6 @@ mod tests {
     async fn mutation_syntax_is_charged_until_the_plan_takes_ownership() {
         let memory = MemoryBudget::new(1 << 24);
         let resolve = ResolveContext {
-            footprint_grants: Default::default(),
-            owned_witness_scope: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
             indexes: Default::default(),
@@ -363,8 +347,7 @@ mod tests {
     async fn sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id() -> Result<()> {
         let memory = MemoryBudget::new(1 << 26);
         let context = ResolveContext {
-            footprint_grants: Default::default(),
-            owned_witness_scope: None, database: "xtdb".into(),
+            database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             indexes: Default::default(), cancellation: CancellationToken::new(),
@@ -397,8 +380,7 @@ mod tests {
     fn source_delete_pages_keep_the_valid_prefix_and_first_row_error() -> Result<()> {
         let memory = MemoryBudget::new(256 << 10);
         let context = ResolveContext {
-            footprint_grants: Default::default(),
-            owned_witness_scope: None, database: "xtdb".into(),
+            database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             indexes: Default::default(), cancellation: CancellationToken::new(),

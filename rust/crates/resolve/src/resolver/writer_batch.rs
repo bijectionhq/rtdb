@@ -73,12 +73,6 @@ impl ResolutionBatch for WriterBatch {
     }
 
     async fn apply(&mut self, operation: TxOp) -> Result<()> {
-        if !matches!(operation, TxOp::Sql { .. } | TxOp::SqlBytes { .. } | TxOp::InsertDocs { .. } | TxOp::PutDocs { .. }
-            | TxOp::PutArrowDocs { .. } | TxOp::WriteArrowDocs { .. } | TxOp::PatchDocs { .. } | TxOp::DeleteDocs { .. }
-            | TxOp::EraseDocs { .. })
-        {
-            return Err(Anomaly::unsupported("rtdb.multi/session-operation", "The operation is not served by a database's writer"));
-        }
         let buffer = self.buffer.take().ok_or_else(failed)?;
         let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
         tx.plans = Some(Arc::clone(&self.resolve.plans));

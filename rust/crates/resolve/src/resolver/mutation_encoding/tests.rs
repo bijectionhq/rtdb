@@ -339,8 +339,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
     let staged = |limit: usize| -> Result<Vec<u8>> {
         let memory = MemoryBudget::new(limit);
         let context = ResolveContext {
-            footprint_grants: Default::default(),
-            owned_witness_scope: None, database: "xtdb".into(),
+            database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             indexes: Default::default(),cancellation: CancellationToken::new(),
@@ -625,9 +624,7 @@ fn a_tombstone_page_does_not_retain_a_reservation_per_row() -> Result<()> {
 #[tokio::test]
 async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_does() {
     let memory = MemoryBudget::new(1 << 26);
-    let resolve = ResolveContext { footprint_grants: Default::default(),
-        owned_witness_scope: None,
-
+    let resolve = ResolveContext {
         database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(),
         indexes: Default::default(),
@@ -696,8 +693,8 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     use rtdb_value::id::PlacementClass;
 
     let memory = MemoryBudget::new(1 << 26);
-    let resolve = ResolveContext { footprint_grants: Default::default(),
-        owned_witness_scope: None, database: "xtdb".into(),
+    let resolve = ResolveContext {
+        database: "xtdb".into(),
         storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(), indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
@@ -732,8 +729,8 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
     use rtdb_value::id::PlacementClass;
 
     let memory = MemoryBudget::new(1 << 26);
-    let resolve = ResolveContext { footprint_grants: Default::default(),
-        owned_witness_scope: None, database: "xtdb".into(),
+    let resolve = ResolveContext {
+        database: "xtdb".into(),
         storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(), indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
