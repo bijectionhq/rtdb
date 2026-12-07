@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
         "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+self\\.db_log\\.append_witnessed\\(records\\)\\.await\\.map_err\\(AttemptError::SegmentLog\\)\\?;\\s*let\\s+upper\\s+=\\s+witnessed\\.map_or\\(Timestamp::MAX,\\s*\\|witness\\|\\s*Timestamp\\(witness\\.hi\\)\\);",

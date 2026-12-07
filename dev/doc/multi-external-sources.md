@@ -83,7 +83,7 @@ Refusing an overlap would wedge ingest after every crash, so nothing is refused 
 
 The writer owns one `SourceIngest` per bound database, and only while its `Role` is `Writer(epoch)`.
 `SourceIngest` is an Active Object: its `select` chooses between its driver's run ending and cancellation, and a driver that fails is reopened after a backoff under whichever binding then runs, from the fold's cursor.
-The driver hands each batch to the writer's `WritePipeline` as its own command, `Ingest(batch)`, ordered beside client transactions.
+The driver hands each batch to the writer's `WriterHandle` as its own command, `Ingest(batch)`, ordered beside client transactions.
 It is not a client and holds no session, so there is no second writer to fence.
 
 `SourceIngest` acknowledges upstream only up to a cursor whose record the keepers have acknowledged: Postgres `confirmed_flush_lsn`, or a Kafka offset commit.
@@ -104,7 +104,7 @@ The driver stamps each row with the change's upstream position, so the position,
 
 - `SourceCursor` and `SourceBinding` are passive values defined in `rtdb-format::source` and held by the fold.
   Source adapters exchange those values through the `rtdb-tx` ingest contract.
-- `IngestPort`: passive, implemented by the writer's `WritePipeline`: `ingest(batch) -> Ingested`, which answers with the cursor upstream may be acknowledged through, and `restart(bound_at, snapshot_until) -> SourceStart`, which binds the running source again from upstream's start.
+- `IngestPort`: passive, implemented by the writer's `WriterHandle`: `ingest(batch) -> Ingested`, which answers with the cursor upstream may be acknowledged through, and `restart(bound_at, snapshot_until) -> SourceStart`, which binds the running source again from upstream's start.
 - `SourceIngest`: Active Object, one per bound database, started and stopped by the writer's serving with its job loop, and inside its region.
 - `SourceFactory` and `SourceDriver`, in the writer band (`rtdb-tx`), replace `node/src/config.rs`'s `ExternalSourceFactory`, `ExternalSource` and `ExternalSourceDriver`: a driver's `run` takes a `SourceStart` and an `IngestPort` instead of a `TermHandle`.
   A factory validates a binding's settings before it is folded and opens a driver for a running binding, dereferencing its credential.

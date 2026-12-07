@@ -14,7 +14,7 @@ use {
 use super::*;
 use crate::{ColdParked, ReadTo, ReclaimedKeys, Restored, Roll, SegmentReading};
 
-impl WritePipeline {
+impl WriterHandle {
     pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
         let key = key.to_vec();
         self.ordered(move |db| Box::pin(async move { db.writes().tx_status(&key).await })).await

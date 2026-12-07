@@ -38,7 +38,7 @@ use {
     rtdb_log::selection::At,
     rtdb_format::source::{SourceBinding, SourceCursor},
 };
-use rtdb_writer::{IngestActivity, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WritePipeline, run_source_ingest};
+use rtdb_writer::{IngestActivity, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WriterHandle, run_source_ingest};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -62,7 +62,7 @@ pub struct DatabaseHandle {
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
-    writes: Arc<WritePipeline>,
+    writes: Arc<WriterHandle>,
     reader: Option<adapter::ReaderScope>,
 }
 
@@ -90,7 +90,7 @@ impl DatabaseHandle {
         let row_custody = database.supports_row_custody();
         let buffers = database.buffers();
         let exact_mirror = database.exact_mirror();
-        let writes = Arc::new(WritePipeline::new(database));
+        let writes = Arc::new(WriterHandle::new(database));
         Self {
             writes, database_id, clock, tokens, features, row_custody, buffers, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),
@@ -108,7 +108,7 @@ impl DatabaseHandle {
     pub fn supports_row_custody(&self) -> bool { self.row_custody }
     pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
 
-    pub(crate) fn writer(&self) -> &WritePipeline { &self.writes }
+    pub(crate) fn writer(&self) -> &WriterHandle { &self.writes }
 
     pub fn status(&self) -> AttachmentHealth {
         let status = self.writes.status();

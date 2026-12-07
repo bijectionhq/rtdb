@@ -4,7 +4,7 @@
 use std::{sync::Arc, time::{Duration, Instant}};
 
 use async_trait::async_trait;
-use crate::WritePipeline;
+use crate::WriterHandle;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_format::source::SourceCursor;
 use rtdb_value::error::Result;
@@ -15,12 +15,12 @@ use uuid::Uuid;
 /// whose source still commits is not idle, so it parks only once upstream has gone quiet.
 pub struct IngestActivity {
     clock: &'static dyn rtdb_budget::runtime::HostClock,
-    writes: Arc<WritePipeline>,
+    writes: Arc<WriterHandle>,
     committed: std::sync::Mutex<Option<Instant>>,
 }
 
 impl IngestActivity {
-    pub fn new(writes: Arc<WritePipeline>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> { Arc::new(Self { writes, clock, committed: Default::default() }) }
+    pub fn new(writes: Arc<WriterHandle>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> { Arc::new(Self { writes, clock, committed: Default::default() }) }
 
     /// Whether no batch committed in the last `after`.
     pub fn quiet_for(&self, after: Duration) -> bool {
@@ -50,7 +50,7 @@ const RETRY_AT_MOST: Duration = Duration::from_secs(60);
 /// after a backoff, under whichever binding then runs and from its cursor, so what it had read and not ingested is
 /// read again, and a rebind, whether a lifecycle command's or a driver's restart, takes the new binding's settings.
 pub async fn run_source_ingest(
-    db_id: Uuid, kinds: SourceFactories, writes: Arc<WritePipeline>, port: Arc<dyn IngestPort>,
+    db_id: Uuid, kinds: SourceFactories, writes: Arc<WriterHandle>, port: Arc<dyn IngestPort>,
     cancellation: CancellationToken,
 ) {
     let mut backoff = RETRY_AFTER;

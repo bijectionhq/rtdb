@@ -117,7 +117,7 @@ fi
 drift_reads=(
   'rust/crates/writer/src/domain.rs:drift_micros: self.options.drift_micros,'
   'rust/crates/writer/src/multi.rs:if options.drift_micros < 0 {'
-  'rust/crates/writer/src/multi/pipeline.rs:let skew = self.database.options.drift_micros;'
+  'rust/crates/writer/src/multi/writer.rs:let skew = self.database.options.drift_micros;'
   # The DST fixture's virtual witness source, built only in Flight unit tests.
   'rust/crates/flight-sql/src/dst.rs:lower: Timestamp(now.saturating_sub(self.drift_micros)),'
   'rust/crates/flight-sql/src/dst.rs:upper: Timestamp(now.saturating_add(self.drift_micros)),'

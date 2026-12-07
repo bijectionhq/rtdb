@@ -53,7 +53,7 @@ pub use park::ColdParked;
 mod fresh;
 #[cfg(test)]
 pub(crate) mod test_support;
-pub(crate) mod pipeline;
+pub(crate) mod writer;
 mod sequencer;
 pub mod shard;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
@@ -68,7 +68,7 @@ pub use flush::Parked;
 use flush::FlushCut;
 pub use flush::page_cache;
 pub use erase_predicate::PREDICATE_READ_BYTES;
-pub use pipeline::{PlannedPublisher, WritePipeline, WriterStatus};
+pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
 pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::StoreReadTurn;
@@ -202,7 +202,7 @@ impl LogBudget {
     }
 }
 
-struct Writer {
+struct Speculation {
     writer_epoch: AppendAuthority,
     pipeline: TransactPipeline,
     /// Every record the writer appends reserves its `Lsn` here.
@@ -214,7 +214,7 @@ struct Writer {
     flush_pressure: bool,
 }
 
-impl Writer {
+impl Speculation {
     /// Reserves the next log position for a record that is not a decision (`Pin`, `Beacon`, …).
     fn reserve(&mut self) -> Result<Lsn> {
         let at = self.next;
@@ -265,7 +265,7 @@ pub struct MultiDatabase {
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     seat: seat::WriterState,
     custody: custody::Custody,
-    write_state: pipeline::WriteState,
+    write_state: writer::WriteState,
     catalogs: Catalogs,
     flush_cut: FlushCut,
     /// Fails the next acknowledged entry's apply.
@@ -317,7 +317,7 @@ impl MultiDatabase {
             clock,
             seat,
             custody: custody::Custody::new(token_keys, tokens),
-            write_state: pipeline::WriteState::new(unpublished, decision_clock),
+            write_state: writer::WriteState::new(unpublished, decision_clock),
             catalogs,
             flush_cut,
             #[cfg(test)]

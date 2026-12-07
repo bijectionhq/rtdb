@@ -14,7 +14,7 @@ use rtdb_tx::adapter_request::{self as adapter, AdapterWriter};
 use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
 
 
-use super::{pipeline::{Writes, WriteView}, Role, seat::{SeatLifecycle, Seating}};
+use super::{writer::{Writes, WriteView}, Role, seat::{SeatLifecycle, Seating}};
 
 pub(super) fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::new(AnomalyCategory::Conflict, ADAPTER_FENCED, "The adapter writer binding was superseded");

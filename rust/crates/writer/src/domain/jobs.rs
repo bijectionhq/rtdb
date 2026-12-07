@@ -256,7 +256,7 @@ impl DomainStorage {
     /// Retires, through `db_writer`, every derived file whose definition version has left force at `root` of `db_id`.
     /// A retirement builds nothing, so the writer publishes it itself, planned against the chain's ledgers as they
     /// stand now like any job.
-    pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &crate::WritePipeline,
+    pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &crate::WriterHandle,
         cancellation: &CancellationToken) -> Result<()>
     {
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(()); };

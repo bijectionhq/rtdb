@@ -242,12 +242,12 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     shared_logs.log().lock().unwrap().set_time(10_000);
     let request = Transact::adapter(PRINCIPAL, second);
     let claims = writer.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
-    let crate::multi::pipeline::Planned::Append(write) = writer.writes().decide_one(&request, None, &claims).await.unwrap()
+    let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, &claims).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     registers.census_fences().advance(&DirectoryCell::new("cell"), Db(DATABASE), 75_000).await.unwrap();
     let refused = writer.writes().commit_one(writer_epoch, write).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::pipeline::CENSUS_FENCE_ADVANCED);
+    assert_eq!(refused.code, crate::multi::writer::CENSUS_FENCE_ADVANCED);
     writer.writes().recover_after_failure().await;
 
     // Retrying the transaction re-decides at or above the durable fence even while keeper time stays at 10_000.
@@ -291,14 +291,14 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
     let first_req = put(1, 1, "staged-one");
-    let crate::multi::pipeline::Planned::Append(first) = writer.writes().decide_one(&first_req, None, &claims).await.unwrap()
+    let crate::multi::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, &claims).await.unwrap()
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
     // Regress keeper time to 20_000 while the first batch is still in flight; the second staged batch must clamp to 50_000.
     cell.logs.log().lock().unwrap().set_time(20_000);
     let second_req = put(2, 2, "staged-two");
-    let crate::multi::pipeline::Planned::Append(second) = writer.writes().decide_one(&second_req, None, &claims).await.unwrap()
+    let crate::multi::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, &claims).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![first, second]).await.unwrap();
@@ -557,7 +557,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let (writer, epoch) = writer_with_history(&cell).await;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
     assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).now_or_never().is_none());
 
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
@@ -573,7 +573,7 @@ async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
 
     let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
@@ -595,7 +595,7 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
     let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
@@ -671,7 +671,7 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
 
     let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
@@ -706,7 +706,7 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
 
     for write in writes {
         let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
@@ -728,7 +728,7 @@ async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     let (writer, epoch) = writer_with_history(&cell).await;
     let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let request = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submit);
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
     let expired = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
     assert_eq!(expired.code, "rtdb.auth/workload-grant");
 
@@ -740,7 +740,7 @@ async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     assert_eq!(expired_retry.code, "rtdb.auth/workload-grant");
 
     pipeline.adapter_handoff(Some(epoch)).await.unwrap();
-    let successor = crate::WritePipeline::new(cell.writer(DATABASE, 2).await);
+    let successor = crate::WriterHandle::new(cell.writer(DATABASE, 2).await);
     let stale = successor.transact_at_epoch(request, epoch, Timestamp::MAX).await.unwrap_err();
     assert_eq!(stale.code, rtdb_value::error::WRITER_EPOCH_STALE);
 }

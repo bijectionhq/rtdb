@@ -118,7 +118,7 @@ async fn a_failed_move_fence_leaves_the_actor_withdrawn() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let writer = wake(&cell, &handle, cold).await;
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
     log.short_fence(segment(&handle).await.id, 1);
 
     assert!(pipeline.fence_for_move().await.is_err());

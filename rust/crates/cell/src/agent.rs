@@ -59,7 +59,7 @@ pub struct AgentOptions {
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
     /// β: how long a written database's pending keeper witness may wait for an append before the writer tick appends a
-    /// `Beacon` to fold it (`rtdb_writer::WritePipeline::witness_beacon_due`). An append's database is visited β after it.
+    /// `Beacon` to fold it (`rtdb_writer::WriterHandle::witness_beacon_due`). An append's database is visited β after it.
     pub witness_beacon_every: Duration,
     /// How often the writer tick visits a database that parks on no timer here (`park_after` unset, or in use).
     pub quiet_visit_every: Duration,

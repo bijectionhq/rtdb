@@ -228,7 +228,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline/ports.rs"
+        "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
         "the actor resolves each missed erase at its recorded in-flight bound": "let erasure = db\\.erasure\\(\\);\\s+let \\(current, witnesses\\) = erasure\\.erase_inflight\\(\\);\\s+let mut bounds = BTreeMap::new\\(\\);\\s+for position in positions \\{\\s+bounds\\.insert\\(position, erasure\\.recorded_inflight\\(position\\)\\.await\\?\\);\\s+\\}\\s+Ok\\(\\(current, bounds, witnesses\\)\\)"

@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
         "transaction admission requires erase only operations": "self\\.database\\.require_admitted\\(request\\.erasure_only\\(\\)\\)\\?;",

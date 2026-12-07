@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{DomainId, DomainJobs, DomainStorage};
-use crate::WritePipeline;
+use crate::WriterHandle;
 
 /// How long a writer waits to reach a worker before it tries the next.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -73,7 +73,7 @@ impl JobDispatcher {
 
     /// One pass over `db_id`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
     /// it offers, dispatched and decided in turn. Reports the decision on each built job.
-    pub async fn pass(&self, db_id: Uuid, db_writer: &WritePipeline, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
+    pub async fn pass(&self, db_id: Uuid, db_writer: &WriterHandle, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         let Some(root) = db_writer.job_root().await else { return Ok(Vec::new()) };
         if let Err(error) = self.storage.retire_artefacts(db_id, root, db_writer, cancellation).await {
             tracing::warn!(code = %error.code, "Retiring derived files failed; the next pass retries");
@@ -99,7 +99,7 @@ impl JobDispatcher {
     /// Runs a pass now, then one each time `demand` is notified, at most one per `pacing.every`, and one
     /// `pacing.backstop` after the last when nothing asked, until `cancellation`. A demand during a pass or its spacing is
     /// kept, so the next pass covers it.
-    pub async fn run(&self, db_id: Uuid, db_writer: &WritePipeline, pacing: JobPacing, demand: &Notify, cancellation: CancellationToken) {
+    pub async fn run(&self, db_id: Uuid, db_writer: &WriterHandle, pacing: JobPacing, demand: &Notify, cancellation: CancellationToken) {
         let cancellation = &cancellation;
         paced(pacing, demand, cancellation, || async move {
             if let Err(error) = self.pass(db_id, db_writer, cancellation).await {

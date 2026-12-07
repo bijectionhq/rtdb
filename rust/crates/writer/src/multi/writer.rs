@@ -60,7 +60,7 @@ use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role, StoreReadTurn,
-    SegmentLog, Uuid, Writer, missing_receipt, next,
+    SegmentLog, Speculation, Uuid, missing_receipt, next,
     sequencer::{GrantRequest, Sequencer},
     store_hold::StoreReadPoint,
     envelope, erasure_pending, obligation_sink, terminal_outcome,
@@ -196,7 +196,7 @@ impl Work {
 type OperationFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 type Operation = Box<dyn for<'a> FnOnce(&'a mut MultiDatabase, &'a Observations) -> OperationFuture<'a, ()> + Send>;
 
-pub struct WritePipeline {
+pub struct WriterHandle {
     input: mpsc::Sender<Command>,
     control: mpsc::Sender<Control>,
     _task: AbortOnDropHandle<()>,
@@ -246,7 +246,7 @@ impl Observations {
     }
 }
 
-impl WritePipeline {
+impl WriterHandle {
     pub fn status(&self) -> WriterStatus { self.status.borrow().clone() }
 
     pub fn watch_applied(&self) -> rtdb_log::AppliedWatch {
@@ -344,7 +344,8 @@ impl WritePipeline {
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
-        let task = tokio::spawn(run(database, Observations(observations), receive, controls));
+        let writer = Writer { database, status: Observations(observations), input: receive, controls };
+        let task = tokio::spawn(writer.run());
         Self { input, control, _task: AbortOnDropHandle::new(task), tokens, fresh, status, applied, witnessed, sharded }
     }
 
@@ -541,7 +542,7 @@ fn operation<T: Send + 'static>(
 }
 
 #[async_trait::async_trait]
-impl IngestPort for WritePipeline {
+impl IngestPort for WriterHandle {
     async fn ingest(&self, batch: IngestBatch) -> Result<Ingested> {
         self.request(|reply| Command::Ingest(Box::new(batch), reply)).await
     }
@@ -558,7 +559,7 @@ pub(crate) struct Derived {
     pub(crate) planned: rtdb_fold_core::erase_mask::LedgerMark,
 }
 
-impl WritePipeline {
+impl WriterHandle {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erase_mask::LedgerMark) -> Result<CatalogDecision> {
@@ -574,7 +575,7 @@ impl WritePipeline {
 /// Passive: a builder's derived publications through a writer's pipeline, each planned against the erase ledgers as
 /// `planned` records them, so the writer refuses one an erase overtook while it was built.
 pub struct PlannedPublisher<'a> {
-    pipeline: &'a WritePipeline,
+    pipeline: &'a WriterHandle,
     planned: rtdb_fold_core::erase_mask::LedgerMark,
 }
 
@@ -775,323 +776,328 @@ pub(super) enum AttemptError {
     SegmentLog(SegmentLogError),
 }
 
-async fn run(
-    mut database: MultiDatabase,
+struct Writer {
+    database: MultiDatabase,
     status: Observations,
-    mut input: mpsc::Receiver<Command>,
-    mut controls: mpsc::Receiver<Control>,
-) {
-    let mut barrier = None;
-    let mut pending = None;
-    let mut closure_route = None;
-    // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
-    let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
-    let mut waiting = Waiting::default();
-    #[cfg(test)]
-    {
-        waiting.held = Arc::clone(&database.write_state.waiting_held);
-    }
-    loop {
-        // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
-        // lane ask a flush; at N = 1 no runtime is running.
-        let trim_due = database.sharded.as_deref_mut().map(|sharded| {
-            sharded.resume();
-            sharded.trim_due()
-        });
-        let command = if let Some(control) = pending.take() {
-            match control {
-                Control::Shutdown(reply) => Command::Shutdown(reply),
-                Control::FenceForMove(reply) => Command::FenceForMove(reply),
+    input: mpsc::Receiver<Command>,
+    controls: mpsc::Receiver<Control>,
+}
+
+impl Writer {
+    async fn run(self) {
+        let Self { mut database, status, mut input, mut controls } = self;
+        let mut barrier = None;
+        let mut pending = None;
+        let mut closure_route = None;
+        // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
+        let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
+        let mut waiting = Waiting::default();
+        #[cfg(test)]
+        {
+            waiting.held = Arc::clone(&database.write_state.waiting_held);
+        }
+        loop {
+            // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
+            // lane ask a flush; at N = 1 no runtime is running.
+            let trim_due = database.sharded.as_deref_mut().map(|sharded| {
+                sharded.resume();
+                sharded.trim_due()
+            });
+            let command = if let Some(control) = pending.take() {
+                match control {
+                    Control::Shutdown(reply) => Command::Shutdown(reply),
+                    Control::FenceForMove(reply) => Command::FenceForMove(reply),
+                }
+            } else if let Some(command) = barrier.take() {
+                command
+            } else {
+                tokio::select! {
+                    command = input.recv() => match command {
+                        Some(command) => command,
+                        None => return,
+                    },
+                    control = controls.recv() => {
+                        if control.is_none() { return; }
+                        pending = control;
+                        continue;
+                    }
+                    uploaded = async { upload.as_mut().expect("guarded by the branch condition").await }, if upload.is_some() => {
+                        upload = None;
+                        Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
+                        continue;
+                    }
+                    () = async { trim_due.as_ref().expect("guarded by the branch condition").notified().await }, if trim_due.is_some() => {
+                        if let Err(error) = Box::pin(database.shard_enforce_trim()).await {
+                            tracing::warn!(code = %error.code, "A shard's flush the trim gate asked did not finish; the next batch asks it again");
+                        }
+                        status.publish(&database);
+                        continue;
+                    }
+                }
+            };
+            match &command {
+                Command::Shutdown(_) | Command::FenceForMove(_) => {
+                    // The `FlushCut` stays in the log, and the next writer resumes the cut.
+                    if let Some(handle) = upload.take() {
+                        handle.abort();
+                    }
+                    for (_, _, reply) in waiting.drain() {
+                        let _ = reply.send(Err(no_writer()));
+                    }
+                }
+                Command::Flush(_) | Command::Park(_) | Command::AfterCut(_) => {
+                    if let Some(handle) = upload.take() {
+                        Box::pin(finish_cut(&mut database, &status, handle.await, &mut waiting)).await;
+                    }
+                }
+                _ => {}
             }
-        } else if let Some(command) = barrier.take() {
-            command
-        } else {
-            tokio::select! {
-                command = input.recv() => match command {
-                    Some(command) => command,
-                    None => return,
-                },
-                control = controls.recv() => {
-                    if control.is_none() { return; }
-                    pending = control;
-                    continue;
+            // A database of more than one shard routes its writes to the queues of the shard writers, each running as its
+            // own task and answering for itself, and flushes and parks through them (SHARD-v1 §3, §8); at N = 1 no runtime
+            // is running and every command takes today's path.
+            let command = if database.sharded.is_some() {
+                match command {
+                    // A scoped transaction's receipt is projected into its scope by counting the `rtdb$batches` rows up to
+                    // its cut that write a label the scope reads, which at N > 1 every shard's stream holds: it is never
+                    // inside one place. §6 does not lift it: a cross-shard transaction reads rows at `v - 1`, while the
+                    // batches a scope counts are each stream's own (`ReadKey::BatchTime` is stream-local), so the count
+                    // needs a batch index across streams that stage 1 has not. Refused definitely, before any shard decides.
+                    Command::Transact(work) if work.scope.is_some() => {
+                        let _ = work.reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
+                            "A database of shards runs no scoped transaction in stage 1")));
+                        continue;
+                    }
+                    Command::Transact(work) => {
+                        database.shard_dispatch(ShardRequest::Plain(work.request), ShardReply::Receipt(work.reply));
+                        continue;
+                    }
+                    Command::ServingSubmit { request, epoch, expiry, reply } => {
+                        match database.shard_granted(epoch, expiry).await {
+                            Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: *request, expiry }, ShardReply::Receipt(reply)),
+                            Err(error) => drop(reply.send(Err(error))),
+                        }
+                        continue;
+                    }
+                    Command::Funded { transaction, scope, owner, command, managed, reply } => {
+                        match Box::pin(database.shard_funded(transaction, scope.is_some(), owner, command, managed)).await {
+                            Ok(request) => database.shard_dispatch(request, ShardReply::Receipt(reply)),
+                            Err(error) => drop(reply.send(Err(error))),
+                        }
+                        continue;
+                    }
+                    Command::Workload(request, reply) => {
+                        match Box::pin(database.shard_workload(*request)).await {
+                            Ok(request) => database.shard_dispatch(request, ShardReply::Workload(reply)),
+                            Err(error) => drop(reply.send(Err(error))),
+                        }
+                        continue;
+                    }
+                    Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
+                        let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant_expiry).await {
+                            Ok(request) => request,
+                            Err(error) => {
+                                let _ = reply.send(Err(error));
+                                continue;
+                            }
+                        };
+                        let (receipt, answer) = oneshot::channel();
+                        database.shard_dispatch(request, ShardReply::Receipt(receipt));
+                        let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
+                        match seal {
+                            // The pipeline goes on at once; the answer is forwarded when home's writer gives it.
+                            rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
+                                drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
+                            }
+                            // The seal reads the log holding the receipt's batch, so it waits for the receipt, and reads
+                            // the database's merged view of home's log through it: home appended the submission's frame
+                            // alone, at the position its stream map gives.
+                            rtdb_tx::adapter_request::SubmitSeal::Exact => {
+                                let result = match answer.await {
+                                    Ok(receipt) => match database.applied_through(receipt.basis.position()).await {
+                                        Ok(()) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
+                                        Err(error) => Err(error),
+                                    },
+                                    Err(error) => Err(error),
+                                };
+                                let _ = reply.send(result);
+                            }
+                        }
+                        continue;
+                    }
+                    Command::Flush(reply) => {
+                        let result = Box::pin(database.shard_flush()).await;
+                        status.publish(&database);
+                        let _ = reply.send(result);
+                        continue;
+                    }
+                    Command::Park(reply) => {
+                        let result = Box::pin(database.park_shards()).await;
+                        status.publish(&database);
+                        let _ = reply.send(result);
+                        continue;
+                    }
+                    command => command,
                 }
-                uploaded = async { upload.as_mut().expect("guarded by the branch condition").await }, if upload.is_some() => {
-                    upload = None;
-                    Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
-                    continue;
-                }
-                () = async { trim_due.as_ref().expect("guarded by the branch condition").notified().await }, if trim_due.is_some() => {
-                    if let Err(error) = Box::pin(database.shard_enforce_trim()).await {
-                        tracing::warn!(code = %error.code, "A shard's flush the trim gate asked did not finish; the next batch asks it again");
+            } else {
+                command
+            };
+            match command {
+                Command::Transact(work) if work.batchable() => {
+                    Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
+                    if upload.is_none() {
+                        upload = start_cut(&mut database).await;
+                        status.publish(&database);
+                    }
+                    if let Err(error) = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await {
+                        tracing::warn!(code = %error.code, "A Store closure scan could not advance");
                     }
                     status.publish(&database);
-                    continue;
-                }
-            }
-        };
-        match &command {
-            Command::Shutdown(_) | Command::FenceForMove(_) => {
-                // The `FlushCut` stays in the log, and the next writer resumes the cut.
-                if let Some(handle) = upload.take() {
-                    handle.abort();
-                }
-                for (_, _, reply) in waiting.drain() {
-                    let _ = reply.send(Err(no_writer()));
-                }
-            }
-            Command::Flush(_) | Command::Park(_) | Command::AfterCut(_) => {
-                if let Some(handle) = upload.take() {
-                    Box::pin(finish_cut(&mut database, &status, handle.await, &mut waiting)).await;
-                }
-            }
-            _ => {}
-        }
-        // A database of more than one shard routes its writes to the queues of the shard writers, each running as its
-        // own task and answering for itself, and flushes and parks through them (SHARD-v1 §3, §8); at N = 1 no runtime
-        // is running and every command takes today's path.
-        let command = if database.sharded.is_some() {
-            match command {
-                // A scoped transaction's receipt is projected into its scope by counting the `rtdb$batches` rows up to
-                // its cut that write a label the scope reads, which at N > 1 every shard's stream holds: it is never
-                // inside one place. §6 does not lift it: a cross-shard transaction reads rows at `v - 1`, while the
-                // batches a scope counts are each stream's own (`ReadKey::BatchTime` is stream-local), so the count
-                // needs a batch index across streams that stage 1 has not. Refused definitely, before any shard decides.
-                Command::Transact(work) if work.scope.is_some() => {
-                    let _ = work.reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
-                        "A database of shards runs no scoped transaction in stage 1")));
-                    continue;
                 }
                 Command::Transact(work) => {
-                    database.shard_dispatch(ShardRequest::Plain(work.request), ShardReply::Receipt(work.reply));
-                    continue;
+                    let order = work.scope.as_ref().map_or(TransactionOrder::Local, |scope| TransactionOrder::Scoped(scope.authority()));
+                    let result = Box::pin(database.apply_serial_transaction(&work.request, order)).await;
+                    status.publish(&database);
+                    let _ = work.reply.send(result);
                 }
                 Command::ServingSubmit { request, epoch, expiry, reply } => {
-                    match database.shard_granted(epoch, expiry).await {
-                        Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: *request, expiry }, ShardReply::Receipt(reply)),
-                        Err(error) => drop(reply.send(Err(error))),
-                    }
-                    continue;
-                }
-                Command::Funded { transaction, scope, owner, command, managed, reply } => {
-                    match Box::pin(database.shard_funded(transaction, scope.is_some(), owner, command, managed)).await {
-                        Ok(request) => database.shard_dispatch(request, ShardReply::Receipt(reply)),
-                        Err(error) => drop(reply.send(Err(error))),
-                    }
-                    continue;
+                    let result = Box::pin(database.apply_serial_transaction(&request, TransactionOrder::Granted { epoch, expiry })).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
                 }
                 Command::Workload(request, reply) => {
-                    match Box::pin(database.shard_workload(*request)).await {
-                        Ok(request) => database.shard_dispatch(request, ShardReply::Workload(reply)),
-                        Err(error) => drop(reply.send(Err(error))),
-                    }
-                    continue;
+                    let result = Box::pin(async { database.writes().managed_workload(*request).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
                 }
-                Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
-                    let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant_expiry).await {
-                        Ok(request) => request,
-                        Err(error) => {
-                            let _ = reply.send(Err(error));
-                            continue;
-                        }
-                    };
-                    let (receipt, answer) = oneshot::channel();
-                    database.shard_dispatch(request, ShardReply::Receipt(receipt));
-                    let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
-                    match seal {
-                        // The pipeline goes on at once; the answer is forwarded when home's writer gives it.
-                        rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
-                            drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
-                        }
-                        // The seal reads the log holding the receipt's batch, so it waits for the receipt, and reads
-                        // the database's merged view of home's log through it: home appended the submission's frame
-                        // alone, at the position its stream map gives.
-                        rtdb_tx::adapter_request::SubmitSeal::Exact => {
-                            let result = match answer.await {
-                                Ok(receipt) => match database.applied_through(receipt.basis.position()).await {
-                                    Ok(()) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
-                                    Err(error) => Err(error),
-                                },
-                                Err(error) => Err(error),
-                            };
-                            let _ = reply.send(result);
-                        }
-                    }
-                    continue;
+                Command::Funded { transaction, scope, owner, command, managed, reply } => {
+                    let result = Box::pin(async {
+                        database.writes().execute_funded(
+                            &transaction, scope.as_ref().map(Scope::authority), owner, command, managed.as_deref(),
+                        ).await
+                    }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::ScanStoreClosure(reply) => {
+                        let result = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::Shutdown(reply) => {
+                    let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::FenceForMove(reply) => {
+                    let result = Box::pin(database.seat_lifecycle().fence_for_move()).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::Ordered(run) | Command::AfterCut(run) => run(&mut database, &status).await,
+                Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory: _request_memory, reply } => {
+                    let result = Box::pin(async {
+                        database.store_retention().publish_store_purge_floor(since, keep_from, retention_micros, &reads, writer).await
+                    }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::StoreVersionHold { reader, request, reply } => {
+                    let result = Box::pin(async { database.store_retention().store_version_hold(reader, request).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::EnterHeldStoreRead { point, reader, hold, receiver, reply } => {
+                    let result = Box::pin(async {
+                        database.store_retention().enter_held_store_turn(point, reader, hold, receiver).await
+                    }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
                 }
                 Command::Flush(reply) => {
-                    let result = Box::pin(database.shard_flush()).await;
+                    let result = Box::pin(async { database.flush_writer().flush().await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
-                    continue;
                 }
                 Command::Park(reply) => {
-                    let result = Box::pin(database.park_shards()).await;
+                    let result = Box::pin(async { database.flush_writer().park().await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
-                    continue;
                 }
-                command => command,
-            }
-        } else {
-            command
-        };
-        match command {
-            Command::Transact(work) if work.batchable() => {
-                Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
-                if upload.is_none() {
-                    upload = start_cut(&mut database).await;
+                Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
+                    let result = Box::pin(async {
+                        let receipt = match grant_expiry {
+                            Some(expiry) => database.apply_serial_transaction(
+                                &Transact::adapter(principal, *submit), TransactionOrder::Granted { epoch, expiry },
+                            ).await?,
+                            None => database.writes().adapter_submit(epoch, principal, *submit).await?,
+                        };
+                        let seal = match seal {
+                            rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => None,
+                            rtdb_tx::adapter_request::SubmitSeal::Exact => database.write_view().adapter_exact_seal(&receipt).await?,
+                        };
+                        Ok((receipt, seal))
+                    }).await;
+                    let appended = result.as_ref().is_ok_and(|(receipt, _)| {
+                        !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter_request::Evidence::Applied { .. }))
+                    });
                     status.publish(&database);
-                }
-                if let Err(error) = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await {
-                    tracing::warn!(code = %error.code, "A Store closure scan could not advance");
-                }
-                status.publish(&database);
-            }
-            Command::Transact(work) => {
-                let order = work.scope.as_ref().map_or(TransactionOrder::Local, |scope| TransactionOrder::Scoped(scope.authority()));
-                let result = Box::pin(database.apply_serial_transaction(&work.request, order)).await;
-                status.publish(&database);
-                let _ = work.reply.send(result);
-            }
-            Command::ServingSubmit { request, epoch, expiry, reply } => {
-                let result = Box::pin(database.apply_serial_transaction(&request, TransactionOrder::Granted { epoch, expiry })).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::Workload(request, reply) => {
-                let result = Box::pin(async { database.writes().managed_workload(*request).await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::Funded { transaction, scope, owner, command, managed, reply } => {
-                let result = Box::pin(async {
-                    database.writes().execute_funded(
-                        &transaction, scope.as_ref().map(Scope::authority), owner, command, managed.as_deref(),
-                    ).await
-                }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::ScanStoreClosure(reply) => {
-                    let result = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::Shutdown(reply) => {
-                let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::FenceForMove(reply) => {
-                let result = Box::pin(database.seat_lifecycle().fence_for_move()).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::Ordered(run) | Command::AfterCut(run) => run(&mut database, &status).await,
-            Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory: _request_memory, reply } => {
-                let result = Box::pin(async {
-                    database.store_retention().publish_store_purge_floor(since, keep_from, retention_micros, &reads, writer).await
-                }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::StoreVersionHold { reader, request, reply } => {
-                let result = Box::pin(async { database.store_retention().store_version_hold(reader, request).await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::EnterHeldStoreRead { point, reader, hold, receiver, reply } => {
-                let result = Box::pin(async {
-                    database.store_retention().enter_held_store_turn(point, reader, hold, receiver).await
-                }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::Flush(reply) => {
-                let result = Box::pin(async { database.flush_writer().flush().await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::Park(reply) => {
-                let result = Box::pin(async { database.flush_writer().park().await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
-                let result = Box::pin(async {
-                    let receipt = match grant_expiry {
-                        Some(expiry) => database.apply_serial_transaction(
-                            &Transact::adapter(principal, *submit), TransactionOrder::Granted { epoch, expiry },
-                        ).await?,
-                        None => database.writes().adapter_submit(epoch, principal, *submit).await?,
-                    };
-                    let seal = match seal {
-                        rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => None,
-                        rtdb_tx::adapter_request::SubmitSeal::Exact => database.write_view().adapter_exact_seal(&receipt).await?,
-                    };
-                    Ok((receipt, seal))
-                }).await;
-                let appended = result.as_ref().is_ok_and(|(receipt, _)| {
-                    !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter_request::Evidence::Applied { .. }))
-                });
-                status.publish(&database);
-                let _ = reply.send(result);
-                if appended && upload.is_none() {
-                    upload = start_cut(&mut database).await;
-                    status.publish(&database);
-                }
-            }
-            Command::BindSource { retry_key, binding, cursor, reply } => {
-                let result = Box::pin(async {
-                    database.source_ingest().bind_source(&retry_key, *binding, cursor).await
-                }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::UnbindSource { retry_key, reply } => {
-                let result = Box::pin(async { database.source_ingest().unbind_source(&retry_key).await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::RestartSource { bound_at, snapshot_until, reply } => {
-                let result = Box::pin(async { database.source_ingest().restart_source(bound_at, snapshot_until).await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::Ingest(batch, reply) => {
-                let result = Box::pin(async { database.source_ingest().ingest(*batch).await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::TimedStore(request, reply) => {
-                let result = Box::pin(async { database.writes().append_timed_store_serial(*request).await }).await;
-                status.publish(&database);
-                let _ = reply.send(result);
-            }
-            Command::PublishDerived(record, reply) => {
-                if upload.is_none() {
-                    upload = start_cut(&mut database).await;
-                    status.publish(&database);
-                }
-                if upload.is_some() {
-                    let class = {
-                        let head = database.head();
-                        let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, &record.record).await.unwrap_or_else(|error| {
-                            tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
-                            None
-                        });
-                        DerivedClass::of(&record.record, |erase| database.erasure().erasure_deadline(erase), rewrite)
-                    };
-                    if let Err((_, reply)) = waiting.offer(class, record, reply) {
-                        let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
-                            "Derived publications are waiting for the flush cut in progress")));
+                    let _ = reply.send(result);
+                    if appended && upload.is_none() {
+                        upload = start_cut(&mut database).await;
+                        status.publish(&database);
                     }
-                } else {
-                    let Derived { record, planned } = *record;
-                    let result = Box::pin(async { database.flush_writer().publish_derived(record, planned).await }).await;
+                }
+                Command::BindSource { retry_key, binding, cursor, reply } => {
+                    let result = Box::pin(async {
+                        database.source_ingest().bind_source(&retry_key, *binding, cursor).await
+                    }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
+                }
+                Command::UnbindSource { retry_key, reply } => {
+                    let result = Box::pin(async { database.source_ingest().unbind_source(&retry_key).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::RestartSource { bound_at, snapshot_until, reply } => {
+                    let result = Box::pin(async { database.source_ingest().restart_source(bound_at, snapshot_until).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::Ingest(batch, reply) => {
+                    let result = Box::pin(async { database.source_ingest().ingest(*batch).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::TimedStore(request, reply) => {
+                    let result = Box::pin(async { database.writes().append_timed_store_serial(*request).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::PublishDerived(record, reply) => {
+                    if upload.is_none() {
+                        upload = start_cut(&mut database).await;
+                        status.publish(&database);
+                    }
+                    if upload.is_some() {
+                        let class = {
+                            let head = database.head();
+                            let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, &record.record).await.unwrap_or_else(|error| {
+                                tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
+                                None
+                            });
+                            DerivedClass::of(&record.record, |erase| database.erasure().erasure_deadline(erase), rewrite)
+                        };
+                        if let Err((_, reply)) = waiting.offer(class, record, reply) {
+                            let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
+                                "Derived publications are waiting for the flush cut in progress")));
+                        }
+                    } else {
+                        let Derived { record, planned } = *record;
+                        let result = Box::pin(async { database.flush_writer().publish_derived(record, planned).await }).await;
+                        status.publish(&database);
+                        let _ = reply.send(result);
+                    }
                 }
             }
         }
@@ -1603,7 +1609,7 @@ pub(super) async fn resolve_rounds(
 /// Decides at the versions and time the sequencer grants `ask`, and takes them if the decision appends.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_at_next(
-    writer: &mut Writer,
+    writer: &mut Speculation,
     stream: StreamMap,
     ask: GrantRequest,
     buffers: &Arc<BufferPool>,
@@ -1621,7 +1627,7 @@ pub(super) async fn resolve_at_next(
 
 
 pub(super) struct WriteState {
-    pub(super) writer: Option<Writer>,
+    pub(super) writer: Option<Speculation>,
     pub(super) decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
     /// Bytes admitted before they are absorbed into a flush.
     pub(super) unpublished: Arc<UnpublishedBudget>,
@@ -2394,7 +2400,7 @@ impl Writes<'_> {
         let state = self.database.state();
         let sequencer = Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?);
         let next = next(state.head)?;
-        self.database.write_state.writer = Some(Writer {
+        self.database.write_state.writer = Some(Speculation {
             writer_epoch,
             pipeline: self.database.write_view().new_pipeline()?,
             next,

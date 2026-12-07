@@ -4,7 +4,7 @@
 use futures::future::BoxFuture;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use super::{pipeline::Writes, Record, AppendAuthority};
+use super::{writer::Writes, Record, AppendAuthority};
 
 pub const FORMAT_GATE_CLOSED: &str = "rtdb.fold/format-gate-closed";
 

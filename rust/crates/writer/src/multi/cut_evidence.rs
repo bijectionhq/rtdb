@@ -7,7 +7,7 @@ use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
 use uuid::Uuid;
 
-use super::pipeline::WriteView;
+use super::writer::WriteView;
 
 const ARCHIVE_PAGE: usize = 128;
 pub(super) const PACK_RECORDS: u64 = 256;

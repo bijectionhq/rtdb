@@ -37,7 +37,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use super::super::super::pipeline::{FEATURES, resolve_rounds};
+use super::super::super::writer::{FEATURES, resolve_rounds};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
 use super::super::port::{Ask, FrameBatch, ShardFrame, ShardPort, SlotAsk, is_definite, is_stale, moved, stale};

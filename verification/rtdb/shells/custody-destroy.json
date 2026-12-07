@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
         "the batch predicate rejects every custody revocation": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+obligation_sink::revoked_groups\\(\\&self\\.request\\)\\.is_empty\\(\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline/serial.rs"
+        "rust/crates/writer/src/multi/writer/serial.rs"
       ],
       "require": {
         "the serial receipt waits on durable revocation debt": "(?s)let revoked = obligation_sink::revoked_groups\\(request\\);\\s+if !revoked\\.is_empty\\(\\) \\{.*?let owed = self\\.erasure\\(\\)\\.owe_committed_revocations\\(&revoked\\)\\.await;.*?self\\.erasure\\(\\)\\.arm_obligations\\(\\)\\.await;\\s+owed\\?;\\s+\\}\\s+self\\.write_view\\(\\)\\.project_receipt\\(receipt, order\\.scope\\(\\)\\)\\.await"

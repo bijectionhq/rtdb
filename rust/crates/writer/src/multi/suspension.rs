@@ -11,7 +11,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 
-use super::{MultiDatabase, pipeline::WriteView, seat::SeatLifecycle};
+use super::{MultiDatabase, writer::WriteView, seat::SeatLifecycle};
 
 /// A record past a suspension's fence commits more than erasure: a bug, which pages through
 /// `rtdb_maintenance::gc::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.

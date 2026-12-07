@@ -2009,7 +2009,7 @@ async fn read_commands_share_the_actor_without_appending_or_granting_write_autho
         let applied = Arc::clone(&applied);
         move || { applied.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
     });
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
 
     pipeline.confirm_read().await.unwrap();
     pipeline.confirmed_head().await.unwrap();
@@ -2025,7 +2025,7 @@ async fn read_commands_share_the_actor_without_appending_or_granting_write_autho
     assert!(pipeline.transact(put(2, 2, "after shutdown")).await.is_err());
 
     let follower = cell.reader(DATABASE).await;
-    let following = crate::WritePipeline::new(follower);
+    let following = crate::WriterHandle::new(follower);
     assert_eq!(following.tx_status(&[1; 16]).await.unwrap().basis, receipt.basis);
     assert!(following.transact(put(2, 2, "follower")).await.is_err());
 }
@@ -2037,7 +2037,7 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
     let writer = cell.writer(DATABASE, 1).await;
     let log = writer.db_log.clone();
     let before = log.head().await.unwrap();
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
     let mut request = put(1, 1, "validation");
     request.ops.clear();
     let labels = rtdb_budget::kernel::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
@@ -2051,7 +2051,7 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
 async fn the_actor_fences_a_move_at_its_settled_end() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let pipeline = crate::WritePipeline::new(cell.writer(DATABASE, 1).await);
+    let pipeline = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
     let receipt = pipeline.transact(put(1, 1, "before move")).await.unwrap();
 
     let end = pipeline.fence_for_move().await.unwrap();
@@ -2067,7 +2067,7 @@ async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
     for key in 1..=40u8 {
         pipeline.transact(put(key, i64::from(key), "continuous")).await.unwrap();
     }
@@ -2100,7 +2100,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
-    let pipeline = Arc::new(crate::WritePipeline::new(writer));
+    let pipeline = Arc::new(crate::WriterHandle::new(writer));
     let writes = {
         let pipeline = Arc::clone(&pipeline);
         tokio::spawn(async move {
@@ -2119,7 +2119,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     }).await.expect("the continuous writer's first group begins a cut");
     let head_at_cut = pipeline.inspect(|db| db.state().head).await;
     let outputs = compaction.publication().outputs.iter().map(|output| output.name).collect::<Vec<_>>();
-    let published = async |pipeline: &crate::WritePipeline| {
+    let published = async |pipeline: &crate::WriterHandle| {
         let catalog = pipeline.applied_head().await.unwrap().catalog;
         catalog.tries(&table()).await.unwrap().files().iter().any(|file| outputs.contains(&file.object.name))
     };
@@ -2167,7 +2167,7 @@ async fn concurrent_store_leases_and_watch_turns_leave_the_log_unchanged() {
     let basis = writer.apply_transaction(&put(1, 1, "watched")).await.unwrap().basis;
     let log = writer.db_log.clone();
     let before = log.head().await.unwrap();
-    let pipeline = Arc::new(crate::WritePipeline::new(writer));
+    let pipeline = Arc::new(crate::WriterHandle::new(writer));
     let mut readers = tokio::task::JoinSet::new();
     for _ in 0..384 {
         let pipeline = Arc::clone(&pipeline);
@@ -3256,7 +3256,7 @@ async fn a_revocation_acknowledged_serially_or_amid_a_batched_group_has_its_owed
     assert_eq!(owed_destroys(&cell).await.len(), 1, "the serial route owes the destroy before it acknowledges");
 
     let inventory_sha256 = inventory(&writer, [6; 16]);
-    let pipeline = Arc::new(crate::WritePipeline::new(writer));
+    let pipeline = Arc::new(crate::WriterHandle::new(writer));
     let puts: Vec<_> = (20..60u8).map(|key| {
         let pipeline = Arc::clone(&pipeline);
         tokio::spawn(async move { pipeline.transact(put(key, i64::from(key), "grouped")).await })
@@ -4940,7 +4940,7 @@ async fn a_database_of_two_shards_books_and_consumes_a_funded_offer_on_home_s_wr
     cell.at(1_000_000);
     cell.time_witnesses.sign(&[(1_000_000, 1_000_010)]);
     cell.logs.log().lock().unwrap().set_time(1_000_010);
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
 
     let booking = pipeline.transact_funded(funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] })
         .await.unwrap();
@@ -4984,7 +4984,7 @@ async fn a_database_of_two_shards_answers_a_workload_request_on_home_s_writer_as
             writer.options.shards = std::num::NonZeroU32::new(shards).unwrap();
             writer.start_shards().await.unwrap();
         }
-        let pipeline = crate::WritePipeline::new(writer);
+        let pipeline = crate::WriterHandle::new(writer);
         let current = outcome(pipeline.workload(status(Timestamp::MAX)).await);
         let expired = outcome(pipeline.workload(status(Timestamp::MIN)).await);
         assert!(expired.is_err(), "an expired workload request is refused");
@@ -5009,7 +5009,7 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     writer.start_shards().await.unwrap();
     let log = writer.db_log.clone();
     let before = log.head().await.unwrap();
-    let pipeline = crate::WritePipeline::new(writer);
+    let pipeline = crate::WriterHandle::new(writer);
     let labels = || rtdb_budget::kernel::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32]).await.unwrap_err();

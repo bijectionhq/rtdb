@@ -16,8 +16,8 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::TimedLogCutoff
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
-use super::{pipeline::{Writes, WriteView}, next, sequencer::GrantRequest};
+use super::writer::{Append, AttemptError, Planned, plan, receipt_for};
+use super::{writer::{Writes, WriteView}, next, sequencer::GrantRequest};
 use rtdb_log::SignedTime;
 
 /// What the Kernel authorizes: the exact effect record, at its position in this database id's log.

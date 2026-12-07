@@ -33,7 +33,7 @@
         "rust/crates/cell/src/database_handle.rs"
       ],
       "require": {
-        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn open_with_reader\\(database: MultiDatabase, reader: Option<adapter::ReaderScope>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let writes = Arc::new\\(WritePipeline::new\\(database\\)\\);\\s*Self \\{\\s*writes, database_id, clock, tokens, features, row_custody, buffers,",
+        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn open_with_reader\\(database: MultiDatabase, reader: Option<adapter::ReaderScope>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let writes = Arc::new\\(WriterHandle::new\\(database\\)\\);\\s*Self \\{\\s*writes, database_id, clock, tokens, features, row_custody, buffers,",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\.into\\(\\)\\)\\)",
         "the placed handle uses the holder-confirmed head": "pub async fn linearizable_head\\(&self\\) -> Result<CapturedHead> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\.map\\(CapturedHead::from\\)\\.map_err\\(not_held\\)\\s*\\}",
         "the placed handle watches the database applied head": "pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*AppliedProgress::watch\\(self\\.writes\\.watch_applied\\(\\)\\)"
@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
         "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\.ordered\\(move \\|database\\| Box::pin\\(async move \\{.*?if let Some\\(home\\) = database\\.sharded\\(\\)\\.and_then\\(\\|sharded\\| sharded\\.home_head\\(\\)\\) \\{\\s*return Ok\\(\\(home, database\\.ledger_reads\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.ledger_reads\\.mark\\(\\)\\)\\)"
@@ -199,7 +199,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline/ports.rs"
+        "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
         "receipt lookup waits on the actor before replying": "pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<Receipt> \\{\\s*let key = key\\.to_vec\\(\\);\\s*self\\.ordered\\(move \\|db\\| Box::pin\\(async move \\{ db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await \\}\\)\\)\\.await"

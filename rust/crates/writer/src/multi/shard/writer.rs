@@ -50,7 +50,7 @@ use rtdb_tx::transact::{
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
-use super::super::pipeline::{CUSTODY_FEATURES, FEATURES, log_record};
+use super::super::writer::{CUSTODY_FEATURES, FEATURES, log_record};
 use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod cross;

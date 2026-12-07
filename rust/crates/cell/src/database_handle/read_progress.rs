@@ -5,7 +5,7 @@ use rtdb_fold_core::{erase_mask::LineageErasures};
 use rtdb_fold_persisted::meta::erase_inflight::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
-use rtdb_writer::WritePipeline;
+use rtdb_writer::WriterHandle;
 use tokio::time::Instant;
 
 /// Progress of an attached database, without a lease on the attachment itself. Across shards (SHARD-v1 §4) it also
@@ -115,7 +115,7 @@ impl Missed {
 
 /// Checks outstanding in-flight erasures against fresh signed keeper time.
 pub(crate) async fn check_erased_since(
-    writes: &WritePipeline, head: &HeadState, basis: &InflightBasis,
+    writes: &WriterHandle, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {
     let positions = head.erases_above(basis.position).into_iter().map(|(position, _)| position).collect();
     let (current, bounds, witnesses) = writes.erase_inflight(positions).await?;

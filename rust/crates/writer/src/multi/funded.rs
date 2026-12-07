@@ -14,10 +14,10 @@ use rtdb_tx::{DecisionClock, funding_unsupported};
 use rtdb_tx::transact::{FundedDecisionInput, FundingCommand, FundingInput, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState, TransactionRecord, workload, Frame};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-use super::pipeline::{
+use super::writer::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
-use super::{Lsn, pipeline::{Writes, WriteView}, AppendAuthority};
+use super::{Lsn, writer::{Writes, WriteView}, AppendAuthority};
 use rtdb_tx::replay::StreamMap;
 
 pub(super) enum Ordered {

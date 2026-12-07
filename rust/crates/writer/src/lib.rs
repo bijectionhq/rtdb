@@ -12,7 +12,7 @@ pub use domain::{
     WorkerDirectory,
 };
 pub use multi::{
-    Drained, EquivocationReport, FORMAT_GATE_CLOSED, FormatGate, Narrowing, SeatGrant, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiDatabase, MultiOptions, Parked, PlannedPublisher, ReclaimedKeys, Role, WritePipeline, WriterStatus,
+    Drained, EquivocationReport, FORMAT_GATE_CLOSED, FormatGate, Narrowing, SeatGrant, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiDatabase, MultiOptions, Parked, PlannedPublisher, ReclaimedKeys, Role, WriterHandle, WriterStatus,
 };
 pub use multi::{PREDICATE_READ_BYTES, page_cache};
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkHistory, ForkPoint, Forks};
@@ -31,7 +31,7 @@ mod log_cell {
 pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::cut_evidence::read_kept_cut;
 pub use multi::flush::{FlushRead, FlushWriter};
-pub use multi::pipeline::{WriteView, Writes};
+pub use multi::writer::{WriteView, Writes};
 pub use multi::restore::{RecordedRestore, Restored, declared_loss_floor};
 pub use multi::store_hold::StoreRetention;
 pub use multi::StoreReadTurn;

@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/pipeline/ports.rs"
+        "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
         "the actor runs adapter erasure between write groups": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*self\\.ordered\\(move \\|db\\| Box::pin\\(async move \\{ db\\.erase_rows\\(request\\)\\.await \\}\\)\\)\\.await"
