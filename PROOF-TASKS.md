@@ -1700,7 +1700,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## X1f': query_clock drops its explicit argument (observed statement instant floor only)
 
-- status: claimed RT-B 2026-12-07T11:30Z
+- status: written 7c887166f5
 - files: `rust/crates/fold-core/src/temporal/basis_step.rs` (`query_clock`), `rust/crates/fold-core/src/temporal/basis.rs` (`query_clock`), `verification/verus/temporal/laws.rs`, `verification/verus/temporal/link_projection.rs`, `verification/rtdb/RTDB/Core/Temporal/Basis.lean`, `verification/rtdb/RTDB/Core/Temporal/Laws.lean`, `verification/rtdb/link/areas/temporal/Equivalences.lean` (lane gx-effects, X1f').
 - obligation: `query_clock(observed, cut) = max(observed, cut) >= cut`; pinned `SET CLOCK_TIME` instants bypass `query_clock` through `StatementInstant::pinned` and are never floored. Update the Verus `temporal` area (`a_slow_clock_still_reaches_the_cut`, `query_clock_projects_to_the_link`), Lean `RTDB.Core.Temporal.query_clock` and `link_query_clock` to the two-argument signature `(observed, cut)`.
 - maps-to: Pass G `RECONCILED.md` §2 (`StatementInstant`), §3.1, §5 invariant 25, cross-pass X1f'.
