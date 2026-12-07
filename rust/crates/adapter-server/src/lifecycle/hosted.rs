@@ -138,11 +138,19 @@ fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_value::lineag
     if request.key_ranges.is_empty() {
         return Ok(None);
     }
+    if request.key_ranges.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES {
+        return Err(Anomaly::incorrect(
+            "rtdb/fork-range",
+            format!("A fork filter admits at most {} key ranges", rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES),
+        ));
+    }
     let ranges = request.key_ranges.iter().map(|range| ForkKeyRange {
         start: range.start.to_vec(),
         end: range.end.as_ref().map(|end| end.to_vec()),
     }).collect();
-    ForkFilter::new(ranges).map(Some)
+    let filter = ForkFilter::new(ranges)?;
+    rtdb_cell::lifecycle::admit_fork_filter(&filter)?;
+    Ok(Some(filter))
 }
 
 fn fork_parent(request: &proto::ForkRequest) -> Result<ParentCut> {
@@ -613,7 +621,14 @@ mod tests {
         }));
     }
 
-
+    #[test]
+    fn hosted_fork_filter_decode_rejects_more_than_max_ranges_before_construction() {
+        let mut request = proto::ForkRequest::default();
+        request.key_ranges = (0..=rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES)
+            .map(|i| proto::ByteRange { start: vec![(i * 2) as u8].into(), end: Some(vec![(i * 2 + 1) as u8].into()) })
+            .collect();
+        assert_eq!(fork_filter(&request).unwrap_err().code, "rtdb/fork-range");
+    }
 }
 
 #[cfg(test)]

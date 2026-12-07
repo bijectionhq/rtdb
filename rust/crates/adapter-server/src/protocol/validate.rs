@@ -1538,6 +1538,10 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     require(cut.database_id != request.child_database_id, "adapter fork requires a distinct child")?;
     require(request.parent_seal.is_some() && cut.time_micros.is_some(), "adapter fork requires an exact cut and its writer seal")?;
     if !request.key_ranges.is_empty() {
+        require(
+            request.key_ranges.len() <= rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES,
+            "adapter fork filter admits at most 64 key ranges",
+        )?;
         let ranges = request.key_ranges.iter().map(|range| rtdb_value::lineage::ForkKeyRange {
             start: range.start.to_vec(),
             end: range.end.as_ref().map(|end| end.to_vec()),
@@ -2216,7 +2220,9 @@ mod suspension_tests {
         assert!(fork(&base(max_ranges.clone())).is_ok());
         let mut too_many = max_ranges;
         too_many.push(proto::ByteRange { start: vec![(rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES * 2) as u8].into(), end: None });
-        assert!(fork(&base(too_many)).is_err());
+        assert_eq!(fork(&base(too_many)).unwrap_err().code(), tonic::Code::InvalidArgument);
+        let oversized_unsorted = vec![range(b"z", Some(b"a")); rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES + 1];
+        assert_eq!(fork(&base(oversized_unsorted)).unwrap_err().code(), tonic::Code::InvalidArgument);
 
         for invalid in [
             vec![range(b"b", Some(b"b"))],

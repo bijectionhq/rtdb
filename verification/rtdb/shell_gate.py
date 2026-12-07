@@ -1350,6 +1350,10 @@ class ShellTests(unittest.TestCase):
              "if prev_end >= &pair[1].start {", "if prev_end > &pair[1].start {"),
             ("cell admission bounds the range count",
              "if filter.ranges().len() > MAX_FORK_FILTER_RANGES {", "if false {"),
+            ("hosted fork filter decode bounds the range count before allocating",
+             "if request.key_ranges.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES {", "if false {"),
+            ("fork request and receipt validation bind key ranges to the birth filter digest",
+             "request.key_ranges.len() <= rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES", "true"),
             ("fork request and receipt validation bind key ranges to the birth filter digest",
              "point.filter.is_some() != !request.key_ranges.is_empty()", "false"),
         ):
