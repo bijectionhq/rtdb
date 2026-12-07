@@ -56,15 +56,7 @@ impl PendingTable {
     }
 
     fn concat_runs(runs: &[PendingBatch], budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
-        let schema = runs[0].batch.arrow().schema_ref();
-        let bytes = runs.iter().try_fold(4096usize, |bytes, run| {
-            run.batch.arrow().get_array_memory_size().checked_mul(4)
-                .and_then(|size| bytes.checked_add(size)).ok_or_else(|| invalid("Write batch size overflow"))
-        })?;
-        let mut reservation = budget.reserve(bytes)?;
-        let combined = arrow_select::concat::concat_batches(schema, runs.iter().map(|run| run.batch.arrow())).map_err(invalid)?;
-        Arc::get_mut(&mut reservation).expect("write concatenation owns its reservation").shrink_to(combined.get_array_memory_size())?;
-        IndexBatch::from_owned_rows_of(OwnedBatch::with_reservation(combined, reservation)?, runs.iter().map(|run| run.batch.as_ref()))
+        IndexBatch::concat_rows_of(runs.iter().map(|run| run.batch.as_ref()), budget)
     }
 
     fn copy_since(&self, written: WritePosition, budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
@@ -974,6 +966,8 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
     let packed = IndexBatch::try_join_live_run(&[first, second]).unwrap();
     for batch in [merged, packed] {
         assert_eq!(batch.len(), expected.len());
+        let legacy_bytes = batch.arrow_reservation().bytes() + batch.header_charge();
+        assert!(batch.retained_bytes() > legacy_bytes as u64);
         for (row, event) in expected.iter().enumerate() {
             assert_eq!(&batch.view().read_event(row).unwrap(), event);
         }

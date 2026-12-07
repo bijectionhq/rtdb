@@ -2600,3 +2600,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(derived): assemble an immutable builder registry` (kx-index, Pass K §2, K-23r). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted a_kind_has_one_registration_and_intrinsic_history_is_reserved` and `cargo test --locked -p rtdb-node --test search a_database_without_side_index_plugins_builds_entity_history`.
 
 - Per commit: `refactor(search): build live postings at read time` (kx-index, Pass K K-09, K-10 and K-29). Built: no. From `rust/`, run `cargo test --locked -p rtdb-search live_coverage_tests`, `cargo test --locked -p rtdb-fold-persisted --test live_index`, `cargo test --locked -p rtdb-format --test xtdb_refusal the_retired_search_delta_is_refused_when_decoding`, `cargo test --locked -p rtdb-format --test term_sequence`, and `cargo test --locked -p rtdb-format predates_search_delta_removal`.
+
+- Per commit: `refactor(fold-persisted): fund concatenation of live event runs` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted --lib pending_runs_preserve_nested_intervals`.

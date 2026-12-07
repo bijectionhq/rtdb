@@ -17,7 +17,6 @@ rtdb-unit-store.workspace = true
 tokio-util.workspace = true
 rtdb-observe.workspace = true
 rtdb-store.workspace = true
-arrow-select.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true
 rtdb-format.workspace = true

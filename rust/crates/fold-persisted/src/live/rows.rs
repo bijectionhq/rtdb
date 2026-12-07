@@ -13,6 +13,7 @@ use {
 #[derive(Debug)]
 pub struct IndexBatch {
     owned: OwnedBatch,
+    funded_buffer_bytes: usize,
     events: EventBatch,
     put_types: StructFields<LogicalType>,
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
@@ -74,7 +75,7 @@ impl IndexBatch {
         };
         let system_times = headers.iter().map(|header| header.system_from)
             .fold(None, |times: Option<(Timestamp, Timestamp)>, time| Some(times.map_or((time, time), |(first, last)| (first.min(time), last.max(time)))));
-        Ok(Arc::new(Self { owned, events, put_types, put_field_types, system_times, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
+        Ok(Arc::new(Self { owned, funded_buffer_bytes: 0, events, put_types, put_field_types, system_times, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
     }
     /// As `from_owned`, for `owned` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.
@@ -104,7 +105,7 @@ impl IndexBatch {
             }
         }
         Ok(Arc::new(Self {
-            owned, events, put_types: first.put_types.clone(), put_field_types: first.put_field_types.clone(), system_times,
+            owned, funded_buffer_bytes: 0, events, put_types: first.put_types.clone(), put_field_types: first.put_field_types.clone(), system_times,
             canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
         }))
     }
@@ -208,6 +209,7 @@ impl IndexBatch {
     }
     pub fn retained_bytes(&self) -> u64 {
         (self.owned.reservation().bytes() as u64).saturating_add(self.headers.1.bytes() as u64)
+            .saturating_add(self.funded_buffer_bytes as u64)
     }
 
     pub fn try_join_live_run(run: &[&Self]) -> Option<Arc<Self>> {
@@ -229,25 +231,37 @@ impl IndexBatch {
         }
         let reserved_input = run.iter().try_fold(0usize, |bytes, batch| bytes.checked_add(batch.arrow().get_array_memory_size()))?;
         if reserved_input > MAX_PACKED_LIVE_INPUT_BYTES { return None; }
-        let schema = first.arrow().schema_ref();
-        let schema_bytes = schema.fields().iter().try_fold(4096usize, |bytes, field| bytes.checked_add(field.size()))?;
-        let schema_bytes = schema.metadata().iter().try_fold(schema_bytes, |bytes, (key, value)| {
-            bytes.checked_add(128)?.checked_add(key.capacity())?.checked_add(value.capacity())
-        })?;
-        let peak = reserved_input.checked_mul(4)?.checked_add(schema_bytes)?.checked_add(4096)?;
-        let mut reservation = budget.try_reserve(peak)?;
-        let batch = arrow_select::concat::concat_batches(schema, run.iter().map(|batch| batch.arrow())).ok()?;
-        Arc::get_mut(&mut reservation)?.shrink_to(batch.get_array_memory_size().checked_add(schema_bytes)?).ok()?;
-        let owned = OwnedBatch::with_reservation(batch, reservation).ok()?;
-        let mut packed = Self::from_owned_rows_of(owned, run.iter().copied()).ok()?;
+        let mut packed = Self::concat_rows_of(run.iter().copied(), budget).ok()?;
         Arc::get_mut(&mut packed)?.packing_level = first.packing_level.checked_add(1)?;
         Some(packed)
+    }
+
+    pub(super) fn concat_rows_of<'a>(
+        parts: impl Iterator<Item = &'a IndexBatch> + Clone, budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        let first = parts.clone().next().ok_or_else(|| invalid("Live batch concatenation requires an input"))?;
+        let schema = first.arrow().schema_ref();
+        let descriptors = schema.fields().iter().try_fold(std::mem::size_of::<RecordBatch>(), |bytes, field| {
+            bytes.checked_add(field.size()).ok_or_else(|| invalid("Live batch descriptor size overflow"))
+        })?;
+        let descriptors = first.arrow().columns().iter().try_fold(descriptors, |bytes, array| {
+            let array_descriptor_bytes = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
+            bytes.checked_add(array_descriptor_bytes).ok_or_else(|| invalid("Live batch descriptor size overflow"))
+        })?;
+        let reservation = budget.reserve(descriptors)?;
+        let inputs = parts.clone().map(IndexBatch::arrow).collect::<Vec<_>>();
+        let funded = rtdb_columnar::kernel::concat_from_batches(schema, &inputs, budget)?;
+        let funded_buffer_bytes = funded.retained_bytes();
+        let owned = OwnedBatch::with_funded_columns(funded.as_record_batch().clone(), reservation);
+        let mut packed = Self::from_owned_rows_of(owned, parts)?;
+        Arc::get_mut(&mut packed).expect("concatenated batch has a single owner").funded_buffer_bytes = funded_buffer_bytes;
+        Ok(packed)
     }
 
     pub fn owned(&self) -> &OwnedBatch { &self.owned }
 
     pub fn arrow(&self) -> &RecordBatch { self.owned.batch() }
-    /// Any retained Arrow child can keep this entire allocation charged.
+    /// The batch's legacy reservation, which may cover descriptors alone when the columns own their memory.
     pub fn arrow_reservation(&self) -> &Arc<MemoryReservation> { self.owned.reservation() }
     pub fn len(&self) -> usize { self.events.len() }
     pub fn is_empty(&self) -> bool { self.events.is_empty() }
