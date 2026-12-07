@@ -35,9 +35,6 @@ pub mod metric_export;
 mod runtime;
 pub mod process_runtime;
 pub mod node_assembly;
-mod sealing_metrics;
-mod timer_metrics;
-pub mod cache_metrics;
 mod resources;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]

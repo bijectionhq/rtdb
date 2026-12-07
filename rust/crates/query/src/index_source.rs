@@ -12,9 +12,7 @@ use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
 use rtdb_unit_store::ReadPriority;
-use rtdb_observe::storage_trace::{self, QueryStage};
 
-use crate::point_trace::PointSample;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::EventOp, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
 
@@ -217,15 +215,8 @@ async fn decode_point_page(
 ) -> Result<(EventBatch, Arc<MemoryReservation>, Option<Arc<ScanPage>>)> {
     let opened = file.opened().expect("the data file is open");
     let reader = &opened.layout.decoder;
-    let trace = storage_trace::trace();
-    let point_trace = trace.filter(|trace| trace.point_enabled());
-    let read = point_trace.map(PointSample::start);
     let wire = file.read_page(page, priority, memory).await?;
-    if let Some(read) = read { read.finish(QueryStage::ReadPage); }
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
-    let decode = point_trace.map(PointSample::start);
-    let authority = trace.filter(|trace| trace.authority_enabled())
-        .map(|trace| (trace, file.storage().monotonic().now()));
     let bound = opened.layout.page_decode_bound(page, &wire, true)?;
     let decoded = match file.decode_admitted_page(page, wire, bound, memory)? {
         Ok((batch, charged)) => {
@@ -243,11 +234,6 @@ async fn decode_point_page(
             Ok((EventBatch::new(batch)?, charged, None))
         }
     };
-    if let Some(decode) = decode { decode.finish(QueryStage::DecodePage); }
-    if let Some((trace, started)) = authority {
-        let elapsed = file.storage().monotonic().now().saturating_duration_since(started);
-        trace.point_page_decode(elapsed.as_nanos() as u64, trace.point_now_ns());
-    }
     decoded
 }
 

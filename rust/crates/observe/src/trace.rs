@@ -1,3 +1,16 @@
+use serde::Serialize;
+
+/// Correlates one authenticated loglet decision with the catalog selected for its read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CertifiedRead {
+    pub invocation: [u8; 16],
+    pub stream: String,
+    pub epoch: u64,
+    pub ensemble: [u8; 32],
+    pub through: i64,
+    pub decision: [u8; 32],
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpanContext { pub trace_id: [u8; 16], pub span_id: [u8; 8] }
 

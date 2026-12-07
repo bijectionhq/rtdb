@@ -60,8 +60,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
     }
     let arguments = Arguments::parse(&command, &arguments[1..])?;
     if arguments.present("local") && matches!(command.as_str(), "node" | "control") {
-        use rtdb_metrics::logging::{LogConfig, LogOutput, install, process_environment};
-        install(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
+        use rtdb_host::host_effects::{install_logging, process_environment};
+        use rtdb_metrics::logging::{LogConfig, LogOutput};
+        install_logging(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
     }
     let effects = rtdb_host::host_effects::os_effects();
     match command.as_str() {

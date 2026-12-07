@@ -3,10 +3,7 @@
 //! Process roots install a recorder or inject a concrete [`ReclaimObserver`]; library crates emit
 //! events through this Foundation port without owning process-wide statics of their own.
 
-use std::sync::{
-    Arc, OnceLock,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rtdb_value::{error::Anomaly, id::TableRef};
@@ -52,19 +49,8 @@ pub struct NullReclaimObserver;
 
 impl ReclaimObserver for NullReclaimObserver {}
 
-static INSTALLED: OnceLock<Arc<dyn ReclaimObserver>> = OnceLock::new();
-
-/// Installs the process-root [`ReclaimObserver`] once; returns `Err` if one is already installed.
-pub fn install_reclaim_observer(observer: Arc<dyn ReclaimObserver>) -> Result<(), Arc<dyn ReclaimObserver>> {
-    INSTALLED.set(observer)
-}
-
-fn active_observer() -> Option<&'static Arc<dyn ReclaimObserver>> {
-    INSTALLED.get()
-}
-
 pub mod writer_incidents {
-    use super::{AtomicU64, Ordering, WriterIncidentKind, active_observer};
+    use super::{AtomicU64, Ordering};
 
     /// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
     pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
@@ -77,22 +63,16 @@ pub mod writer_incidents {
     pub fn writer_equivocated() -> u64 { WRITER_EQUIVOCATED.load(Ordering::Relaxed) }
     pub fn record_writer_equivocated() {
         WRITER_EQUIVOCATED.fetch_add(1, Ordering::Relaxed);
-        if let Some(observer) = active_observer() {
-            observer.writer_incident(WriterIncidentKind::WriterEquivocated);
-        }
     }
 
     pub fn suspension_non_erase_record() -> u64 { SUSPENSION_NON_ERASE_RECORD.load(Ordering::Relaxed) }
     pub fn record_suspension_non_erase_record() {
         SUSPENSION_NON_ERASE_RECORD.fetch_add(1, Ordering::Relaxed);
-        if let Some(observer) = active_observer() {
-            observer.writer_incident(WriterIncidentKind::SuspensionNonEraseRecord);
-        }
     }
 }
 
 pub mod erasure_incidents {
-    use super::{AtomicU64, ErasureIncidentKind, Ordering, active_observer};
+    use super::{AtomicU64, Ordering};
 
     /// Erase jobs whose punctures landed after `erase_by - L_KEY`.
     pub const PUNCTURE_LATE_TOTAL: &str = "rtdb_erasure_puncture_late_total";
@@ -151,37 +131,34 @@ pub mod erasure_incidents {
         (SUSPENDED_SEGMENT_UNREAD_TOTAL, suspended_segment_unread),
     ];
 
-    fn bump(counter: &AtomicU64, kind: ErasureIncidentKind) {
+    fn bump(counter: &AtomicU64) {
         counter.fetch_add(1, Ordering::Relaxed);
-        if let Some(observer) = active_observer() {
-            observer.erasure_incident(kind);
-        }
     }
 
     pub fn puncture_late() -> u64 { PUNCTURE_LATE.load(Ordering::Relaxed) }
-    pub fn record_puncture_late() { bump(&PUNCTURE_LATE, ErasureIncidentKind::PunctureLate); }
+    pub fn record_puncture_late() { bump(&PUNCTURE_LATE); }
     pub fn puncture_unjudged() -> u64 { PUNCTURE_UNJUDGED.load(Ordering::Relaxed) }
-    pub fn record_puncture_unjudged() { bump(&PUNCTURE_UNJUDGED, ErasureIncidentKind::PunctureUnjudged); }
+    pub fn record_puncture_unjudged() { bump(&PUNCTURE_UNJUDGED); }
     pub fn reached_past_deadline() -> u64 { REACHED_PAST_DEADLINE.load(Ordering::Relaxed) }
-    pub fn record_reached_past_deadline() { bump(&REACHED_PAST_DEADLINE, ErasureIncidentKind::ReachedPastDeadline); }
+    pub fn record_reached_past_deadline() { bump(&REACHED_PAST_DEADLINE); }
     pub fn lost_page() -> u64 { LOST_PAGE.load(Ordering::Relaxed) }
-    pub fn record_lost_page() { bump(&LOST_PAGE, ErasureIncidentKind::LostPage); }
+    pub fn record_lost_page() { bump(&LOST_PAGE); }
     pub fn unsealed() -> u64 { UNSEALED.load(Ordering::Relaxed) }
-    pub fn record_unsealed() { bump(&UNSEALED, ErasureIncidentKind::Unsealed); }
+    pub fn record_unsealed() { bump(&UNSEALED); }
     pub fn issuer_unresolved() -> u64 { ISSUER_UNRESOLVED.load(Ordering::Relaxed) }
-    pub fn record_issuer_unresolved() { bump(&ISSUER_UNRESOLVED, ErasureIncidentKind::IssuerUnresolved); }
+    pub fn record_issuer_unresolved() { bump(&ISSUER_UNRESOLVED); }
     pub fn disposal_unresolved() -> u64 { DISPOSAL_UNRESOLVED.load(Ordering::Relaxed) }
-    pub fn record_disposal_unresolved() { bump(&DISPOSAL_UNRESOLVED, ErasureIncidentKind::DisposalUnresolved); }
+    pub fn record_disposal_unresolved() { bump(&DISPOSAL_UNRESOLVED); }
     pub fn pass_contended() -> u64 { PASS_CONTENDED.load(Ordering::Relaxed) }
-    pub fn record_pass_contended() { bump(&PASS_CONTENDED, ErasureIncidentKind::PassContended); }
+    pub fn record_pass_contended() { bump(&PASS_CONTENDED); }
     pub fn pass_failed_near_deadline() -> u64 { PASS_FAILED_NEAR_DEADLINE.load(Ordering::Relaxed) }
-    pub fn record_pass_failed_near_deadline() { bump(&PASS_FAILED_NEAR_DEADLINE, ErasureIncidentKind::PassFailedNearDeadline); }
+    pub fn record_pass_failed_near_deadline() { bump(&PASS_FAILED_NEAR_DEADLINE); }
     pub fn predicate_spent() -> u64 { PREDICATE_SPENT.load(Ordering::Relaxed) }
-    pub fn record_predicate_spent() { bump(&PREDICATE_SPENT, ErasureIncidentKind::PredicateSpent); }
+    pub fn record_predicate_spent() { bump(&PREDICATE_SPENT); }
     pub fn drop_unreadable_late() -> u64 { DROP_UNREADABLE_LATE.load(Ordering::Relaxed) }
-    pub fn record_drop_unreadable_late() { bump(&DROP_UNREADABLE_LATE, ErasureIncidentKind::DropUnreadableLate); }
+    pub fn record_drop_unreadable_late() { bump(&DROP_UNREADABLE_LATE); }
     pub fn suspended_segment_unread() -> u64 { SUSPENDED_SEGMENT_UNREAD.load(Ordering::Relaxed) }
-    pub fn record_suspended_segment_unread() { bump(&SUSPENDED_SEGMENT_UNREAD, ErasureIncidentKind::SuspendedSegmentUnread); }
+    pub fn record_suspended_segment_unread() { bump(&SUSPENDED_SEGMENT_UNREAD); }
 }
 
 #[cfg(test)]

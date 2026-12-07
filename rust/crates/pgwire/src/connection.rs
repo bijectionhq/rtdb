@@ -3,7 +3,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod, SessionIdentity};
 use rtdb_crypto::ConnectionProof;
-use rtdb_observe::storage_trace::{PgwirePoint, trace};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::connection::{NativeSession, NativeSessionBackend, NativeSessionHost};
 use rtdb_pg_codec::PgType;
@@ -16,7 +15,7 @@ use crate::{
     error::{network, protocol},
     server::CancellationRegistry,
     startup::PgStartup,
-    wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT},
+    wire::{Input, Reader, Writer, STARTUP_LIMIT},
 };
 
 trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -120,8 +119,6 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         if let Some(observer) = self.node.execution_observer() {
             observer.connection_event(rtdb_observe::ConnectionEvent::Opened);
         }
-        let point_trace = trace()
-            .filter(|trace| trace.point_selects_application(settings.parameters.get("application_name").map(String::as_str)));
         let gateway = settings.gateway_listener;
         let monotonic = self.node.monotonic();
         let mut protocol = crate::protocol::ProtocolSession::new(
@@ -147,10 +144,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
                         let Some(frame) = reader.read(limit).await? else { return Ok(()); };
                         let terminate = frame.tag == b'X';
                         if terminate { slot.peer_closed(); }
-                        let arrived = point_trace
-                            .filter(|_| matches!(frame.tag, b'B' | b'E' | b'S' | b'Q'))
-                            .map(|trace| trace.point_now_ns());
-                        if sender.send((frame, arrived)).await.is_err() || terminate { return Ok(()); }
+                        if sender.send(frame).await.is_err() || terminate { return Ok(()); }
                     }
                 })
                 .await
@@ -161,7 +155,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         let outcome = loop {
             if self.draining.is_cancelled() && !protocol.extended() { break Ok(()); }
             let expire = protocol.portal_deadline();
-            let (frame, arrived) = tokio::select! {
+            let frame = tokio::select! {
                 biased;
                 _ = self.cancellation.cancelled() => break Ok(()),
                 _ = async {
@@ -177,26 +171,8 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
                 frame = receiver.recv() => match frame { Some(frame) => frame, None => break Ok(()) },
             };
             if frame.tag == b'X' { break Ok(()); }
-            let tag = char::from(frame.tag);
-            let started = arrived.zip(point_trace).map(|(_, trace)| {
-                writer.timing = Some(FlushTiming::default());
-                trace.point_now_ns()
-            });
             let work = protocol.handle(frame, &mut writer);
             let result = tokio::select! { biased; _ = self.cancellation.cancelled() => None, result = work => Some(result) };
-            if let (Some(trace), Some(arrived_ns), Some(started_ns), Some(timing)) =
-                (point_trace, arrived, started, writer.timing.take())
-            {
-                trace.point_pgwire(PgwirePoint {
-                    port: self.address.port(),
-                    tag,
-                    arrived_ns,
-                    started_ns,
-                    ended_ns: trace.point_now_ns(),
-                    flush_started_ns: timing.started_ns,
-                    flush_ended_ns: timing.ended_ns,
-                });
-            }
             match result {
                 None => break Ok(()),
                 Some(Err(error)) => break Err(error),

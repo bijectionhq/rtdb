@@ -55,7 +55,6 @@ pub struct NodeServices {
 /// Process-supplied initialization and ordered index capabilities for this runtime.
 pub struct RuntimeAssembly {
     pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::resolution::Resolver>,
-    pub initialize: fn(&dyn rtdb_effects::WallClock),
     pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
 }
 
@@ -126,7 +125,6 @@ impl Node {
             return Err(Anomaly::incorrect("rtdb.node/invalid-options", "Node capacities must be positive"));
         }
         options.default_timezone = rtdb_lang::normalize_timezone(&options.default_timezone)?;
-        (assembly.initialize)(services.clock.as_ref());
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);

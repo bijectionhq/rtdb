@@ -43,7 +43,6 @@ pub fn local_services(
 
 pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node, NodeDriver)> {
     let memory = MemoryBudget::new(options.execution_memory_bytes);
-    rtdb_metrics::storage_trace::install();
     let assembly = RuntimeAssembly {
         write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
             footprint_grants: input.footprint_grants,
@@ -60,9 +59,6 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),
-        initialize: |wall| {
-            rtdb_metrics::arrow_flow::install(wall);
-        },
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ORDERED_RUNTIME)),
     };
     Node::open_with_memory(options, services, memory, assembly).await
@@ -112,8 +108,4 @@ pub fn trace_recording(
     transaction: bool,
 ) -> Result<(Arc<rtdb_metrics::TraceRecorder>, rtdb_metrics::TraceReceiver)> {
     rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction, crate::monotonic(), crate::wall(), crate::entropy())
-}
-
-pub fn enable_diagnostic_recording() {
-    rtdb_metrics::dst_trace::enable();
 }

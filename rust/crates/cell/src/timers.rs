@@ -32,7 +32,6 @@ use uuid::Uuid;
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, DueTimers, checked, millis};
-use super::agent::timer_host::record_timer_failure;
 use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
 
 pub(crate) mod row_deadlines;
@@ -329,7 +328,7 @@ impl DueTimers {
                 tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
                     "A timer's act failed; rescheduling");
                 if let Some(attempt) = timers.rearm_failed(work, now).await? {
-                    record_timer_failure(work.marker.kind, attempt);
+                    self.failures.record(work.marker.kind, attempt);
                 }
                 Ok(false)
             }

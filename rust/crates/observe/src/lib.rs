@@ -15,9 +15,6 @@ pub use ports::{
 };
 pub use reclaim::{
     CollectionObserver, ErasureIncidentKind, NullReclaimObserver, ReclaimObserver,
-    WriterIncidentKind, install_reclaim_observer,
+    WriterIncidentKind,
 };
 pub use trace::*;
-
-pub mod diagnostic_trace;
-pub mod storage_trace;

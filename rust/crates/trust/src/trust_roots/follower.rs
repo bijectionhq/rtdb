@@ -63,12 +63,12 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                 Ok(Ok(rotation)) => rotation,
                 Ok(Err(error)) => {
                     self.cached.mark_stale();
-                    rtdb_observe::diagnostic_trace::record("trust_root_feed_failed", || serde_json::json!({"code": error.code}));
+                    tracing::debug!(code = %error.code, "trust_root_feed_failed");
                     None
                 }
                 Err(()) => {
                     self.cached.mark_stale();
-                    rtdb_observe::diagnostic_trace::record("trust_root_feed_failed", || serde_json::json!({"code": "timeout"}));
+                    tracing::debug!(code = "timeout", "trust_root_feed_failed");
                     None
                 }
             };
@@ -87,7 +87,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                 Ok(Ok(())) => {
                     if let Some((next, version)) = rotation.filter(|(_, version)| self.cached.version() >= *version) {
                         cursor = next;
-                        rtdb_observe::diagnostic_trace::record("trust_root_rotation_observed", || serde_json::json!({"version": version}));
+                        tracing::debug!(version, "trust_root_rotation_observed");
                     }
                     let open = {
                         let deadline = self.monotonic.now().saturating_add(READ_TIMEOUT);
@@ -98,18 +98,18 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                         }
                     };
                     match open {
-                        Ok(Ok(())) => rtdb_observe::diagnostic_trace::record("trust_root_refresh", || serde_json::json!({"version": self.cached.version()})),
-                        Ok(Err(error)) => rtdb_observe::diagnostic_trace::record("trust_root_signer_unavailable", || serde_json::json!({"code": error.code})),
-                        Err(()) => rtdb_observe::diagnostic_trace::record("trust_root_signer_unavailable", || serde_json::json!({"code": "timeout"})),
+                        Ok(Ok(())) => tracing::debug!(version = self.cached.version(), "trust_root_refresh"),
+                        Ok(Err(error)) => tracing::debug!(code = %error.code, "trust_root_signer_unavailable"),
+                        Err(()) => tracing::debug!(code = "timeout", "trust_root_signer_unavailable"),
                     }
                 }
                 Ok(Err(error)) => {
                     self.cached.mark_stale();
-                    rtdb_observe::diagnostic_trace::record("trust_root_read_failed", || serde_json::json!({"code": error.code}));
+                    tracing::debug!(code = %error.code, "trust_root_read_failed");
                 }
                 Err(()) => {
                     self.cached.mark_stale();
-                    rtdb_observe::diagnostic_trace::record("trust_root_read_failed", || serde_json::json!({"code": "timeout"}));
+                    tracing::debug!(code = "timeout", "trust_root_read_failed");
                 }
             }
         }

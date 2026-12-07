@@ -71,7 +71,6 @@ impl ServerDriver {
     }
 
     async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>, effects: rtdb_effects::Effects) -> Result<(ServerHandle, Self)> {
-        rtdb_metrics::storage_trace::install();
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
@@ -118,8 +117,6 @@ impl ServerDriver {
         let cancellation = CancellationToken::new();
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?)?);
-        registrations.push(crate::sealing_metrics::register_refused_retries(&metrics)?);
-        registrations.push(crate::timer_metrics::register(&metrics)?);
         registrations.push(metrics.register_observed_counters(
             vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: std::collections::BTreeMap::new() }],
             Arc::new(|| vec![keyhome::secondary_repair_stuck()]),

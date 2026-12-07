@@ -25,7 +25,6 @@ mod effect;
 pub mod catalog_relation;
 pub use catalog_relation::VirtualProviders;
 mod trace;
-mod point_trace;
 mod settings;
 pub use settings::{SnapshotAdmission, SnapshotTokenIssuer, SqlSnapshotView};
 mod analysis;

@@ -156,6 +156,7 @@ pub struct DueTimers {
     pub(crate) awake: Duration,
     /// Markers fired per prefix per pass.
     pub(crate) batch: usize,
+    pub(crate) failures: Arc<crate::agent::timer_host::TimerFailureCounters>,
 }
 
 /// The lifecycle of one node of one pool.
@@ -211,6 +212,7 @@ impl CellLifecycle {
             requests: Arc::new(super::timers::LocalRequests::new(self.clone(), self.storage.disposal.clone(), self.storage.forks.clone(), retries, control_disposal)),
             awake: self.options.timing.awake,
             batch,
+            failures: Arc::default(),
         }
     }
 

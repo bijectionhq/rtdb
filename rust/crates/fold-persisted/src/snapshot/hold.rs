@@ -22,7 +22,7 @@ impl std::fmt::Debug for SnapshotMemos {
 #[derive(Clone, Debug, Default)]
 pub struct ReadHolds {
     catalog: Option<CatalogRead>,
-    certified: Option<Arc<rtdb_observe::storage_trace::CertifiedRead>>,
+    certified: Option<Arc<rtdb_observe::CertifiedRead>>,
 }
 
 impl ReadHolds {
@@ -30,11 +30,11 @@ impl ReadHolds {
         self.catalog = Some(CatalogRead { permit });
     }
 
-    pub fn certify(&mut self, read: Arc<rtdb_observe::storage_trace::CertifiedRead>) {
+    pub fn certify(&mut self, read: Arc<rtdb_observe::CertifiedRead>) {
         self.certified = Some(read);
     }
 
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_observe::storage_trace::CertifiedRead>> {
+    pub fn certified_read(&self) -> Option<&Arc<rtdb_observe::CertifiedRead>> {
         self.certified.as_ref()
     }
 

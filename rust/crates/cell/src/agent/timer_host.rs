@@ -9,17 +9,29 @@ use super::{AgentOptions, disposal::DisposalRunner, member::MemberPresence, resi
 
 const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
 pub const TIMER_FAILURE_SERIES: usize = DueKind::ALL.len() * FAILURE_BUCKETS.len();
-static TIMER_FAILURES: [AtomicU64; TIMER_FAILURE_SERIES] = [const { AtomicU64::new(0) }; TIMER_FAILURE_SERIES];
 
-pub(crate) fn record_timer_failure(kind: DueKind, attempt: u8) {
-    let bucket = usize::from(attempt >= crate::registers::due::CAPPED_ATTEMPT);
-    TIMER_FAILURES[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
+/// Owner-held failure counters for one node's timer runner.
+pub struct TimerFailureCounters {
+    totals: [AtomicU64; TIMER_FAILURE_SERIES],
 }
 
-pub fn timer_failure_totals() -> impl Iterator<Item = (&'static str, &'static str, u64)> {
-    DueKind::ALL.into_iter().flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
-        .zip(&TIMER_FAILURES)
-        .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
+impl Default for TimerFailureCounters {
+    fn default() -> Self {
+        Self { totals: [const { AtomicU64::new(0) }; TIMER_FAILURE_SERIES] }
+    }
+}
+
+impl TimerFailureCounters {
+    pub(crate) fn record(&self, kind: DueKind, attempt: u8) {
+        let bucket = usize::from(attempt >= crate::registers::due::CAPPED_ATTEMPT);
+        self.totals[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn totals(&self) -> impl Iterator<Item = (&'static str, &'static str, u64)> + '_ {
+        DueKind::ALL.into_iter().flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
+            .zip(&self.totals)
+            .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
+    }
 }
 
 pub struct TimerHost {
@@ -285,7 +297,7 @@ mod tests {
             let requests = Arc::new(ErasesOnly::default());
             let runner = DueTimers {
                 registers: registers.clone(), pool: pool.clone(), me, log: pool_log(),
-                requests: requests.clone(), awake: Duration::from_secs(300), batch: 64,
+                requests: requests.clone(), awake: Duration::from_secs(300), batch: 64, failures: Arc::default(),
             };
             let monotonic = Arc::clone(effects.monotonic());
             let wall = Arc::clone(effects.wall());
@@ -326,7 +338,7 @@ mod tests {
         timers.arm(&second, "writer").await.unwrap();
         let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
-            requests: Arc::new(ErasesOnly::default()), awake: Duration::from_secs(300), batch: 1,
+            requests: Arc::new(ErasesOnly::default()), awake: Duration::from_secs(300), batch: 1, failures: Arc::default(),
         };
         runner.pass_prefix(shard.clone(), second.at).await.unwrap();
         runner.pass_prefix(shard.clone(), second.at).await.unwrap();
@@ -385,7 +397,7 @@ mod tests {
         });
         let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
-            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
+            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64, failures: Arc::default(),
         };
         let fired = tokio::time::timeout(Duration::from_secs(2), runner.pass_prefix(prefix.clone(), due)).await.unwrap().unwrap();
         assert_eq!(fired, 1);
@@ -437,7 +449,7 @@ mod tests {
         let requests = Arc::new(AlwaysUnfinished::default());
         let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
-            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
+            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64, failures: Arc::default(),
         };
         for (pass, now) in [due, due + 5_000, due + 10_000].into_iter().enumerate() {
             let marker = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap()
@@ -503,7 +515,7 @@ mod tests {
         let requests = Arc::new(DisposesOnceDischarged::default());
         let runner = DueTimers {
             registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
-            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
+            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64, failures: Arc::default(),
         };
         let prefix = armed[0].prefix();
 
@@ -520,5 +532,17 @@ mod tests {
         assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at).await.unwrap(), 1, "it fires again then");
         assert_eq!(*requests.disposed.lock(), vec![db], "and, the destroy discharged, the disposal goes ahead");
         assert_eq!(dispose(&registers).await, vec![expiry], "with only the drop-expiry marker left");
+    }
+
+    #[test]
+    fn timer_failure_counters_are_owner_held_and_isolated() {
+        let first = TimerFailureCounters::default();
+        let second = TimerFailureCounters::default();
+        first.record(DueKind::Erasure, 1);
+        first.record(DueKind::Erasure, crate::registers::due::CAPPED_ATTEMPT);
+        let first_erasure: Vec<_> = first.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
+        let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
+        assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1)]);
+        assert_eq!(second_erasure, vec![("erasure", "backoff", 0), ("erasure", "capped", 0)]);
     }
 }

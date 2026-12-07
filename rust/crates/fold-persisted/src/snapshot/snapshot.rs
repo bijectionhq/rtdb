@@ -222,11 +222,11 @@ impl Snapshot {
         self
     }
 
-    pub fn with_certified_read(mut self, read: Arc<rtdb_observe::storage_trace::CertifiedRead>) -> Self {
+    pub fn with_certified_read(mut self, read: Arc<rtdb_observe::CertifiedRead>) -> Self {
         self.holds.certify(read);
         self
     }
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_observe::storage_trace::CertifiedRead>> {
+    pub fn certified_read(&self) -> Option<&Arc<rtdb_observe::CertifiedRead>> {
         self.holds.certified_read()
     }
     /// Retains the catalog permit and certified read independently of the live batches.

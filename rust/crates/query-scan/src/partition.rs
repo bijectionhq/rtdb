@@ -4,7 +4,7 @@ use arrow_array::{Array, builder::Float64Builder};
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::StreamExt;
-use rtdb_columnar::{BufferIdentity, arrow_flow};
+use rtdb_columnar::BufferIdentity;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{inventory::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
@@ -1097,9 +1097,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             }
             Ok(None)
         })?;
-        let flow = arrow_flow::sample();
-        let observes_projection = self.observation.observes_projection();
-        if observes_projection || flow.is_some() {
+        if self.observation.observes_projection() {
             let mut output_buffers = BTreeMap::<BufferIdentity, u64>::new();
             let mut retains_positions = false;
             for column in &output.columns {
@@ -1121,21 +1119,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }
             }
             let bytes = output_buffers.into_values().fold(0u64, u64::saturating_add);
-            if observes_projection {
-                let selected_rows = if filtered && retains_positions { output.len as u64 } else { 0 };
-                self.observation.record_scan(ScanCounts {
-                    gathered_bytes: bytes,
-                    selected_rows,
-                    ..ScanCounts::default()
-                });
-            }
-            if let Some(flow) = flow {
-                flow.record("rtdb.scan/gather", arrow_flow::Measures {
-                    rows: Some(output.len), new_backing_bytes: usize::try_from(bytes).ok(),
-                    layout: Some(if filtered { "late" } else { "ordinary" }),
-                    ..arrow_flow::Measures::default()
-                });
-            }
+            let selected_rows = if filtered && retains_positions { output.len as u64 } else { 0 };
+            self.observation.record_scan(ScanCounts {
+                gathered_bytes: bytes,
+                selected_rows,
+                ..ScanCounts::default()
+            });
         }
         Ok(output)
     }

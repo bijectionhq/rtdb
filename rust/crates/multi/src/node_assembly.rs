@@ -86,7 +86,6 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
 pub async fn open_with_memory(
     options: NodeOptions, services: NodeServices, memory: Arc<MemoryBudget>,
 ) -> Result<(Node, NodeDriver)> {
-    rtdb_metrics::storage_trace::install();
     let assembly = RuntimeAssembly {
         write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
             footprint_grants: input.footprint_grants,
@@ -103,9 +102,6 @@ pub async fn open_with_memory(
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),
-        initialize: |wall: &dyn rtdb_effects::WallClock| {
-            rtdb_metrics::arrow_flow::install(wall);
-        },
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ordered_index_runtime::RUNTIME)),
     };
     Node::open_with_memory(options, services, memory, assembly).await

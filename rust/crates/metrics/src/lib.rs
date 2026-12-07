@@ -1,11 +1,5 @@
 //! Runtime metrics, logging and trace recordings.
 
-pub mod arrow_flow;
-pub mod authority_trace;
-pub mod dst_trace;
-pub mod point_trace;
-pub mod storage_trace;
-
 pub mod histogram;
 mod trace;
 pub mod step;
@@ -28,8 +22,6 @@ use rtdb_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReclaimObserver};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-const TIMERS: [ExecutionTimer; 18] = [ExecutionTimer::Query, ExecutionTimer::TxAwait, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute, ExecutionTimer::PgwireTransaction, ExecutionTimer::TxOp, ExecutionTimer::CompactorJob, ExecutionTimer::DurableCommitLag, ExecutionTimer::StagedCommitLag, ExecutionTimer::BlockUpload, ExecutionTimer::TrieDelete, ExecutionTimer::BlockFileDelete, ExecutionTimer::TableBlockFileDelete, ExecutionTimer::OffloadedPayloadDelete,
-    ExecutionTimer::SourceAppend, ExecutionTimer::ResolveSource, ExecutionTimer::ReplicaAppend, ExecutionTimer::ReadBackApply];
 struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3] }
 impl Counters {
     fn roll(&mut self, now: i64, closing: bool) {
@@ -86,11 +78,11 @@ impl Registry {
     /// Callbacks allocate no metric names or labels; source registrations retain their own charges until removed.
     pub fn new(node_id: &str, memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Result<Arc<Self>> {
         let samples = (2 * SAMPLE_SHARDS * SHARD_SAMPLES * std::mem::size_of::<Sample>()).checked_add(SAMPLE_SHARDS * std::mem::size_of::<Shard>()).ok_or_else(overflow)?;
-        let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(TIMERS.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
+        let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(ExecutionTimer::ALL.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
         let origin = monotonic.now();
         let now = 0i64;
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory, monotonic, origin,
-            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
+            state: Mutex::new(State { timers: ExecutionTimer::ALL.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
             shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), reclaim: Mutex::new(BTreeMap::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
         }))
     }
@@ -130,10 +122,7 @@ impl ExecutionObserver for Registry {
     }
 
     fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration) {
-        let index = match timer { ExecutionTimer::Query => 0, ExecutionTimer::TxAwait => 1, ExecutionTimer::TxSubmit => 2, ExecutionTimer::TxExecute => 3, ExecutionTimer::PgwireTransaction => 4, ExecutionTimer::TxOp => 5, ExecutionTimer::CompactorJob => 6, ExecutionTimer::DurableCommitLag => 7, ExecutionTimer::StagedCommitLag => 8, ExecutionTimer::BlockUpload => 9, ExecutionTimer::TrieDelete => 10, ExecutionTimer::BlockFileDelete => 11, ExecutionTimer::TableBlockFileDelete => 12, ExecutionTimer::OffloadedPayloadDelete => 13,
-            ExecutionTimer::SourceAppend => 14, ExecutionTimer::ResolveSource => 15,
-            ExecutionTimer::ReplicaAppend => 16, ExecutionTimer::ReadBackApply => 17 };
-        let sample = Sample { timer: index, elapsed, now_ms: self.now_ms() };
+        let sample = Sample { timer: timer.index(), elapsed, now_ms: self.now_ms() };
         let shard = &self.shards[shard_index()];
         loop {
             let mut pending = shard.0.lock();
@@ -211,7 +200,7 @@ impl Registry {
         let provided_count = provided.iter().try_fold(0usize, |count, rows| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
         let provided_bytes = provided.iter().flat_map(|rows| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
         // Five execution counters, three connections, and six gauges.
-        let mut count = (TIMERS.len() + 14).checked_add(provided_count).ok_or_else(overflow)?;
+        let mut count = (ExecutionTimer::ALL.len() + 14).checked_add(provided_count).ok_or_else(overflow)?;
         let reclaim = self.reclaim.lock();
         let labels = reclaim.keys().try_fold(0usize, |bytes, database| bytes.checked_add(database.len())).ok_or_else(overflow)?;
         count = count.checked_add(reclaim.len()).ok_or_else(overflow)?;
@@ -223,7 +212,7 @@ impl Registry {
         let mut state = self.state.lock();
         state.absorb(&self.shards);
         let now = self.now_ms();
-        for (timer, value) in TIMERS.into_iter().zip(&mut state.timers) {
+        for (timer, value) in ExecutionTimer::ALL.into_iter().zip(&mut state.timers) {
             let snapshot = if step { value.step_snapshot(now) } else { value.snapshot(now) };
             rows.push(CatalogMetric::Timer { name: timer.name().into(), tags: self.tags(), count: snapshot.count, total_ns: snapshot.total, percentiles_ns: snapshot.percentiles,
                 mean_ns: Some(snapshot.mean), max_ns: Some(snapshot.maximum), p75_ns: Some(snapshot.percentiles[0] as i64), p95_ns: Some(snapshot.percentiles[2] as i64),

@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
-use rtdb_observe::storage_trace::CertifiedRead;
+use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::{HeldView, IoRegion, ReadLease};
@@ -535,9 +535,8 @@ pub struct PlaintextDelivery {
 
 impl PlaintextDelivery {
     pub fn observe_answer(&self) {
-        let Some(trace) = rtdb_observe::storage_trace::trace() else { return };
         for read in &self.certified_reads {
-            trace.certified_answer(read);
+            tracing::trace!(stream = %read.stream, epoch = read.epoch, through = read.through, "certified-answer");
         }
     }
 

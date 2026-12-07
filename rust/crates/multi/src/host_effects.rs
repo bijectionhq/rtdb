@@ -169,6 +169,20 @@ impl ObservabilityConfig {
     }
 }
 
+/// Reads the process environment at the root boundary, skipping non-UTF-8 entries.
+pub fn process_environment() -> impl Iterator<Item = (String, String)> {
+    std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+}
+
+/// Installs the process-wide `tracing` subscriber at the root boundary.
+pub fn install_logging(
+    config: rtdb_metrics::logging::LogConfig,
+    output: rtdb_metrics::logging::LogOutput,
+) -> Result<()> {
+    tracing::subscriber::set_global_default(rtdb_metrics::logging::build_subscriber(config, output))
+        .map_err(|error| Anomaly::fault("rtdb.logging/installed", format!("A log subscriber is already installed: {error}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

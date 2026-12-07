@@ -5260,7 +5260,6 @@ dependencies = [
  "parking_lot",
  "prost",
  "rtdb-budget",
- "rtdb-columnar",
  "rtdb-effects",
  "rtdb-observe",
  "rtdb-value",
@@ -6215,13 +6214,13 @@ dependencies = [
  "minicbor",
  "rtdb-crypto",
  "rtdb-effects",
- "rtdb-observe",
  "rtdb-value",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
+ "tracing",
 ]
 
 [[package]]

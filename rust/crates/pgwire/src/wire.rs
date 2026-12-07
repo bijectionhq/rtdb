@@ -48,25 +48,13 @@ impl<R: AsyncRead + Unpin> Reader<R> {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Column { pub name: String, pub ty: PgType, pub format: Format }
-#[derive(Default)]
-pub(crate) struct FlushTiming {
-    pub started_ns: Option<u64>,
-    pub ended_ns: Option<u64>,
-}
-pub(crate) struct Writer<W> { output: W, memory: Arc<MemoryBudget>, gateway: bool, pub timing: Option<FlushTiming> }
+pub(crate) struct Writer<W> { output: W, memory: Arc<MemoryBudget>, gateway: bool }
 impl<W: AsyncWrite + Unpin> Writer<W> {
-    pub fn new(output: W, memory: Arc<MemoryBudget>) -> Self { Self { output, memory, gateway: false, timing: None } }
+    pub fn new(output: W, memory: Arc<MemoryBudget>) -> Self { Self { output, memory, gateway: false } }
     pub fn through_gateway(mut self, enabled: bool) -> Self { self.gateway = enabled; self }
     pub async fn raw(&mut self, bytes: &[u8]) -> Result<()> { self.output.write_all(bytes).await.map_err(network)?; self.flush().await }
     pub async fn flush(&mut self) -> Result<()> {
-        if let (Some(timing), Some(trace)) = (&mut self.timing, rtdb_observe::storage_trace::trace()) {
-            timing.started_ns.get_or_insert_with(|| trace.point_now_ns());
-        }
-        let result = self.output.flush().await.map_err(network);
-        if let (Some(timing), Some(trace)) = (&mut self.timing, rtdb_observe::storage_trace::trace()) {
-            timing.ended_ns = Some(trace.point_now_ns());
-        }
-        result
+        self.output.flush().await.map_err(network)
     }
     pub async fn send(&mut self, tag: u8, body: &[u8]) -> Result<()> {
         self.send_header(tag, body.len()).await?;

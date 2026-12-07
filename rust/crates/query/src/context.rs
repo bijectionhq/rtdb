@@ -808,7 +808,7 @@ impl QueryContext {
     }
 
     pub fn with_application_name(mut self: Arc<Self>, name: Option<&str>) -> Arc<Self> {
-        if rtdb_observe::storage_trace::trace().is_some_and(|trace| trace.point_selects_application(name)) || self.tracing.query_tracer().is_some() {
+        if self.tracing.query_tracer().is_some() {
             let application_name = name.and_then(|name| {
                 let reservation = self.memory.reserve(name.len().checked_add(64)?).ok()?;
                 Some((Arc::from(name), reservation))
@@ -1354,7 +1354,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
     )?;
     let live = Arc::new(LiveIndex::new(None, Default::default()).apply(&buffer.stage()?)?);
     let catalog_permit = Arc::new(());
-    let certified = Arc::new(rtdb_observe::storage_trace::CertifiedRead {
+    let certified = Arc::new(rtdb_observe::CertifiedRead {
         invocation: [1; 16], stream: "catalog".into(), epoch: 2, ensemble: [3; 32],
         through: 4, decision: [5; 32],
     });

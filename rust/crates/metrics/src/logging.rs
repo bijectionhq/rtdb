@@ -76,11 +76,6 @@ impl LogConfig {
     pub fn enabled(&self, target: &str, level: Level) -> bool { level <= self.levels.level(&logger_name(target)) }
 }
 
-/// The process environment, skipping variables whose name or value is not UTF-8.
-pub fn process_environment() -> impl Iterator<Item = (String, String)> {
-    std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-}
-
 /// `rtdb_logging_level(?:_([a-z\-]+(?:_[a-z\-]+)*))?`, matched against the lower-cased variable name.
 fn logger_of_variable(name: &str) -> Option<String> {
     let name = name.to_ascii_lowercase();
@@ -189,11 +184,10 @@ impl Visit for Fields {
     }
 }
 
-/// Installs the process-wide subscriber; call it once, before the work whose events it should capture.
-pub fn install(config: LogConfig, output: LogOutput) -> Result<()> {
+/// Builds a `tracing` subscriber for the root process to install.
+pub fn build_subscriber(config: LogConfig, output: LogOutput) -> impl Subscriber + Send + Sync + 'static {
     let sink = match output { LogOutput::Stdout => Sink::Stdout, LogOutput::Stderr => Sink::Stderr };
-    tracing::subscriber::set_global_default(Logger::new(config, sink))
-        .map_err(|error| Anomaly::fault("rtdb.logging/installed", format!("A log subscriber is already installed: {error}")))
+    Logger::new(config, sink)
 }
 
 #[cfg(test)]

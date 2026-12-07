@@ -31,7 +31,6 @@ use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
-use rtdb_observe::diagnostic_trace;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
@@ -59,7 +58,7 @@ use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
     sequencer::{GrantRequest, Sequencer},
-    envelope, erasure_pending, terminal_outcome,
+    envelope, erasure_pending,
 };
 
 const CAPACITY: usize = 64;
@@ -741,21 +740,6 @@ impl Authority {
         };
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
         self.budget.admit(bytes, append).map_err(AttemptError::Local)?;
-        let trace = diagnostic_trace::enabled().then(|| {
-            writes.iter().zip(&records).filter_map(|(write, (at, record))| {
-                let fields = match &write.entry.record {
-                    Record::Tx { payload, .. } => {
-                        let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
-                        ("log_chosen", serde_json::json!({"key_sha256": trace_digest(tx.admission().0)}))
-                    }
-                    record => {
-                        let (original_position, outcome) = terminal_outcome(record)?;
-                        ("log_terminal", serde_json::json!({"original_position": original_position, "outcome": outcome}))
-                    }
-                };
-                Some((*at, trace_digest(&record.bytes), fields))
-            }).collect::<Vec<_>>()
-        });
         if let Some(seat) = self.db_log.seat() {
             let cell = Cell::new(seat.log.db.cell.as_str());
             let db = Db(self.db_log.database);
@@ -781,17 +765,6 @@ impl Authority {
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
             .ok_or_else(|| AttemptError::Local(order_error("The log acknowledged a different group head")))?;
-        if let Some(trace) = trace {
-            for (at, payload_sha256, (event, mut fields)) in trace {
-                diagnostic_trace::record(event, || {
-                    fields["stream_id"] = serde_json::json!(format!("{:032x}", self.db_log.number()));
-                    fields["epoch"] = serde_json::json!(self.writer_epoch.epoch.0);
-                    fields["position"] = serde_json::json!(at.0);
-                    fields["payload_sha256"] = serde_json::json!(payload_sha256);
-                    fields
-                });
-            }
-        }
         Ok(Appended { upper, accepted, frame_digests, restore_opening })
     }
 }
@@ -822,10 +795,6 @@ pub(super) fn record_min_commit_ts(record: &Record) -> Option<Timestamp> {
         }
         _ => None,
     }
-}
-
-fn trace_digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 
 pub(super) enum AttemptError {
@@ -2696,15 +2665,6 @@ impl Writes<'_> {
             Err(error @ SegmentLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::SegmentLog(error)).await),
             Err(error) => return Err(self.mutation_failed(error)),
         };
-        if diagnostic_trace::enabled()
-            && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
-        {
-            diagnostic_trace::record("log_terminal", || serde_json::json!({
-                "stream_id": format!("{:032x}", self.database.log_number()), "epoch": writer_epoch.epoch.0,
-                "position": at.0, "payload_sha256": rtdb_value::ordered_hex::hex_bytes(&tail),
-                "original_position": original_position, "outcome": outcome,
-            }));
-        }
         self.database.certify_replica(writer_epoch, at, &entry.record, exact, None).await?;
         let mut state = self.database
             .seat.health.take_ready()

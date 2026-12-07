@@ -1,46 +1,12 @@
-//! Opt-in counters for Arrow ownership and representation boundaries.
+//! W3C trace context propagation across Arrow-processing tasks.
 
 use std::cell::Cell;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::OnceLock;
 use std::task::{Context, Poll};
 
-#[derive(Default)]
-pub struct Measures {
-    pub layout: Option<&'static str>,
-    pub fallback_reason: Option<&'static str>,
-    pub rows: Option<usize>,
-    pub encoded_bytes: Option<usize>,
-    pub copied_bytes: Option<usize>,
-    pub new_backing_bytes: Option<usize>,
-    pub reservation_bytes: Option<usize>,
-    pub input_buffer: Option<usize>,
-    pub output_buffer: Option<usize>,
-}
-
-pub trait Observer: Send + Sync {
-    fn sample(&self) -> Option<(u128, u64)>;
-    fn record(&self, sample: Sample, edge: &'static str, measures: Measures);
-}
-
-static OBSERVER: OnceLock<&'static dyn Observer> = OnceLock::new();
-
-pub fn install(observer: &'static dyn Observer) {
-    let _ = OBSERVER.set(observer);
-}
-
-#[derive(Clone, Copy)]
-pub struct Sample {
-    pub session: u128,
-    pub operation: u64,
-    pub parent: Option<TraceParent>,
-    observer: &'static dyn Observer,
-}
-
-/// The W3C trace context of the request an operation serves, so events from
-/// Bijection and RTDB join per request.
+/// The W3C trace context of the request an operation serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TraceParent {
     trace: u128,
@@ -114,19 +80,6 @@ impl<F: Future> Future for Traced<F> {
         // SAFETY: `inner` is structurally pinned: it is never moved out of `Traced`.
         let inner = unsafe { self.map_unchecked_mut(|traced| &mut traced.inner) };
         scope(parent, || inner.poll(context))
-    }
-}
-
-pub fn sample() -> Option<Sample> {
-    let observer = *OBSERVER.get()?;
-    let (session, operation) = observer.sample()?;
-    Some(Sample { session, operation, parent: current(), observer })
-}
-
-impl Sample {
-    /// Buffer numbers can follow the same backing through a slice or ownership transfer within this operation.
-    pub fn record(self, edge: &'static str, measures: Measures) {
-        self.observer.record(self, edge, measures);
     }
 }
 
