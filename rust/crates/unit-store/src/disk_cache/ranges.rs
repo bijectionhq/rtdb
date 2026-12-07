@@ -5,6 +5,7 @@ use std::{
 };
 
 use bytes::Bytes;
+use rtdb_budget::credit::{FundedVec, try_reserve};
 use rtdb_value::position::PhysicalObjectVersion;
 
 use super::{DiskCache, Geometry, MAX_FETCH_BYTES, cache_closed};
@@ -84,7 +85,7 @@ impl Part {
 struct Job {
     fetch: Arc<Fetch>,
     completion: Completion,
-    claims: Vec<Range<u64>>,
+    claims: FundedVec<Range<u64>>,
 }
 
 impl Job {
@@ -93,6 +94,8 @@ impl Job {
         for end in boundaries.range((std::ops::Bound::Excluded(range.start), std::ops::Bound::Excluded(range.end)))
             .copied().chain(std::iter::once(range.end))
         {
+            // Admit the rollback record before installing the claim in the index.
+            try_reserve(&mut self.claims, 1).map_err(|_| std::mem::size_of::<Range<u64>>())?;
             index.claim_scan(&object.key, object.length, start..end, &self.fetch)?;
             self.claims.push(start..end);
             start = end;
@@ -214,16 +217,15 @@ impl DiskCache {
             }
         }
         let groups = groups.into_iter().map(|(wire, _, members)| {
-            let cuts = boundaries.range(wire.start..wire.end).count();
-            let pieces = (wire.end - wire.start).div_ceil(geometry.extent_bytes) as usize + cuts + members.len();
-            let charge = self.reserve(std::mem::size_of::<Fetch>().saturating_add(pieces.saturating_mul(128)).saturating_add(256))?;
+            let charge = self.reserve(Fetch::state_bytes())?;
             let (fetch, first, completion) = Fetch::new(wire, charge, self.cancellation.child_token(), object.priority);
             Ok((fetch, first, completion, members))
         }).collect::<Result<Vec<_>>>()?;
         let mut jobs = Vec::with_capacity(groups.len());
         let registered = groups.into_iter().try_for_each(|(fetch, first, completion, members)| {
             let mut first = Some(first);
-            jobs.push(Job { fetch, completion, claims: Vec::new() });
+            let claims = FundedVec::new_in(fetch.allocator());
+            jobs.push(Job { fetch, completion, claims });
             let job = jobs.last_mut().expect("the job was added");
             let mut last_end = job.fetch.range.start;
             for position in members {
