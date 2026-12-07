@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/ipc/java_stream.rs"
+        "rust/crates/format/src/ipc/canonical.rs"
       ],
       "require": {
         "the rebuilt page pads the new bytes with zeros": "fn\\s+encode_padded_record_batch\\(schema:\\s*&Schema,\\s*page:\\s*&RecordBatch,\\s*metadata_length:\\s*i32,\\s*body_length:\\s*i64\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{[\\s\\S]*?block\\.extend_from_slice\\(&metadata\\);\\s*block\\.resize\\(metadata_end,\\s*0\\);\\s*body\\.write\\(&mut\\s+block\\)\\.map_err\\(io_error\\)\\?;\\s*block\\.resize\\(metadata_end\\s*\\+\\s*body_end,\\s*0\\);\\s*Ok\\(block\\)"

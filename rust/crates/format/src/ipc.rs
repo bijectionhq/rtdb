@@ -17,17 +17,14 @@ use rtdb_columnar::{FundedAllocation, FundedColumn, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 
+mod canonical;
 mod decoded_schema;
 mod event_projection;
 pub mod funded;
-mod java_layout;
-mod java_stream;
 mod nulls;
-mod plain_layout;
 mod projection;
 pub use projection::ProjectedPage;
 mod record_spans;
-mod undefined;
 
 pub use record_spans::RecordSpans;
 
@@ -433,11 +430,7 @@ impl PageDecoder {
         let source_schema = Arc::new(crate::ipc_decimal::decode(ipc_schema)?);
         let decoded = decoded_schema::adapt(&source_schema)?;
         let (schema, projection) = ColumnProjection::prepare(&decoded, projection)?;
-        // SAFETY: the reference writer's undefined union cells use type ID -1, which arrow-rs validation rejects.
-        // This decoder is private to `load_dictionary` and `decode_prepared`, and no batch leaves `decode_prepared`
-        // before `undefined::reinstate` has rewritten those cells and run `validate_full` over every column, dictionary
-        // values included; `corrupt_persisted_pages_fail_full_decode_validation` checks that.
-        let mut decoder = unsafe { FileDecoder::new(Arc::clone(&decoded), footer.version()).with_skip_validation(true) };
+        let mut decoder = FileDecoder::new(Arc::clone(&decoded), footer.version());
         if let Some(projection) = &projection { decoder = decoder.with_projection(projection.input_columns.clone()); }
         let blocks: Vec<_> = footer.recordBatches().ok_or_else(|| invalid("Arrow footer has no record-batch inventory"))?.iter().copied().collect();
         let dictionaries: Vec<_> = footer.dictionaries().into_iter().flat_map(|blocks| blocks.iter().copied()).collect();
@@ -628,10 +621,6 @@ impl PageDecoder {
             .filter(|plan| !plan.declines(self.native(version))) else {
             return Ok(ProjectionAttempt::Fallback(ProjectionFallback::PlanDeclined));
         };
-        // Reinstating copies leg 0, so a projection covering most of a page can cost more than decoding all of it.
-        if plan.reinstates_undefined_cells() && plan.bound >= self.full_page_decode_bound(page, bytes)? {
-            return Ok(ProjectionAttempt::Fallback(ProjectionFallback::PlanDeclined));
-        }
         let charge = reserve(plan.bound)?;
         let _workspace = (plan.workspace != 0).then(|| reserve(plan.workspace)).transpose()?;
         let batch = self.decode_projection(&plan, version, selection, indices.as_ref().map(|indices| indices.as_slice()))?;
@@ -701,13 +690,9 @@ impl PageDecoder {
                 let record_batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
                 let body = align_ipc_body(bytes.slice(body_start));
                 let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
-                // SAFETY: `reinstate` restores any of the reference's `-1` undefined cells and validates every column once.
-                let batch = unsafe {
-                    arrow_ipc::reader::read_record_batch_unchecked(
-                        &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
-                    )
-                }.map_err(invalid)?;
-                return undefined::reinstate(batch);
+                return arrow_ipc::reader::read_record_batch(
+                    &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
+                ).map_err(invalid);
             }
             let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
             owned[header].copy_from_slice(&normalized);
@@ -718,8 +703,7 @@ impl PageDecoder {
 
     fn decode_prepared(&self, block: &arrow_ipc::Block, bytes: Buffer) -> Result<RecordBatch> {
         let bytes = align_ipc_block(bytes, usize::try_from(block.metaDataLength()).map_err(invalid)?);
-        let batch = self.decoder.read_record_batch(block, &bytes).map_err(invalid)?.ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
-        undefined::reinstate(batch)
+        self.decoder.read_record_batch(block, &bytes).map_err(invalid)?.ok_or_else(|| invalid("Arrow file ended before its declared page"))
     }
 }
 
@@ -801,7 +785,7 @@ fn prepare_block_header(
     if !needs_normalization { return Ok(None); }
 
     let mut normalized = bytes[header].to_vec();
-    nulls::normalize_inspecting_unions(&mut normalized, body, schema)?;
+    nulls::normalize(&mut normalized, body, schema)?;
     Ok(Some(normalized))
 }
 
@@ -1730,7 +1714,7 @@ pub fn write_file_pages<'a>(schema: &Schema, pages: impl IntoIterator<Item = &'a
 }
 
 pub(crate) fn write_file_pages_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W) -> Result<W> {
-    let mut writer = JavaFile::new(sink, schema)?;
+    let mut writer = CanonicalFile::new(sink, schema)?;
     for page in pages { writer.write(page)?; }
     writer.finish()
 }
@@ -1738,13 +1722,13 @@ pub(crate) fn write_file_pages_to<'a, W: Write>(schema: &Schema, pages: impl Int
 /// `page` encoded as one record-batch block of exactly the given metadata and body lengths, padded with zeros, so that
 /// it stands in for a block of those lengths in a file whose footer stays as written; refused where it outgrows either.
 pub fn encode_padded_page(schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64) -> Result<Vec<u8>> {
-    java_stream::encode_padded_record_batch(schema, &undefined::undefine(page)?, metadata_length, body_length)
+    canonical::encode_padded_record_batch(schema, page, metadata_length, body_length)
 }
 
 /// An Arrow file of `schema` whose record-batch blocks are `blocks`, each an encoded block with its metadata and body
 /// lengths, in order, with the page of the file's [`rtdb_columnar::page_layout::ObjectForm::ArrowIpc`] layout each block is.
 pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> Result<(Vec<u8>, Vec<u32>)> {
-    let mut writer = java_stream::FileWriter::new(Vec::new(), schema)?;
+    let mut writer = canonical::FileWriter::new(Vec::new(), schema)?;
     let mut offsets = Vec::with_capacity(blocks.len());
     for (block, metadata_length, body_length) in blocks {
         offsets.push(writer.position());
@@ -1764,10 +1748,10 @@ pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> R
     Ok((bytes, pages))
 }
 
-/// Incremental JVM-compatible IPC. The sink owns its byte admission, while
+/// Incremental canonical RTDB IPC encoder. The sink owns its byte admission, while
 /// the encoder funds schema, per-page scratch, and the final footer.
 pub struct ArrowFileEncoder<W: Write> {
-    file: JavaFile<W>,
+    file: CanonicalFile<W>,
     schema: Arc<MemoryReservation>,
     blocks: Arc<MemoryReservation>,
     per_page: usize,
@@ -1928,7 +1912,7 @@ impl Write for ArrowFileBuffer {
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
-/// A JVM-layout record-batch frame that can be placed at any position in a file of the same schema.
+/// A canonical record-batch frame that can be placed at any position in a file of the same schema.
 #[derive(Clone)]
 pub struct PreparedArrowPage {
     schema: SchemaRef,
@@ -1945,7 +1929,7 @@ impl PreparedArrowPage {
         let scratch = allocation_add(schema_charge.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
         let _scratch = memory.reserve(scratch)?;
         let mut frame = ArrowFileBuffer::new(memory)?;
-        let encoded = java_stream::encode_record_batch(&schema, &undefined::undefine(page)?, &mut frame);
+        let encoded = canonical::encode_record_batch(&schema, page, &mut frame);
         let (frame, (metadata_length, body_length)) = frame.finish(encoded)?;
         Ok(Self { schema, metadata_length, body_length, frame, _schema: schema_charge })
     }
@@ -1956,7 +1940,7 @@ impl<W: Write> ArrowFileEncoder<W> {
         let grant = memory.reserve(schema_translation_bound(schema)?)?;
         let per_page = allocation_mul(allocation_add(dictionary_count(schema)?, 1)?, 512)?;
         let blocks = memory.reserve(0)?;
-        let file = JavaFile::new(sink, schema)?;
+        let file = CanonicalFile::new(sink, schema)?;
         Ok(Self { file, schema: grant, blocks, per_page })
     }
 
@@ -1984,27 +1968,26 @@ impl<W: Write> ArrowFileEncoder<W> {
     }
 }
 
-/// `ArrowUnloader`'s file mode, `xtdb.arrow.ArrowUnloader.Mode.FILE`: the magic padded to eight bytes, the stream's messages in the
-/// reference's Java layout, its single zero end marker, then the Java-layout footer, its length and the magic.
-struct JavaFile<W: Write> {
-    writer: java_stream::FileWriter<W>,
+/// Canonical RTDB Arrow V5 file writer: magic padded to eight bytes, schema and batch frames,
+/// standard end-of-stream marker, footer, footer length, and trailing magic.
+struct CanonicalFile<W: Write> {
+    writer: canonical::FileWriter<W>,
 }
 
-impl<W: Write> JavaFile<W> {
+impl<W: Write> CanonicalFile<W> {
     fn new(sink: W, schema: &Schema) -> Result<Self> {
-        Ok(Self { writer: java_stream::FileWriter::new(sink, schema)? })
+        Ok(Self { writer: canonical::FileWriter::new(sink, schema)? })
     }
     fn validate_batch(&self, page: &RecordBatch) -> Result<()> { self.writer.validate_batch(page) }
     fn write(&mut self, page: &RecordBatch) -> Result<()> {
         self.validate_batch(page)?;
-        self.write_translated(&undefined::undefine(page)?)
+        self.writer.write_batch(page)
     }
-    fn write_translated(&mut self, page: &RecordBatch) -> Result<()> { self.writer.write_batch(page) }
     fn sink(&mut self) -> &mut W { self.writer.sink() }
     fn finish(self) -> Result<W> { self.writer.finish() }
 }
 
-pub struct ArrowFileWriter<W: Write> { writer: JavaFile<LimitedFile<W>>, allocation: WriterAllocation }
+pub struct ArrowFileWriter<W: Write> { writer: CanonicalFile<LimitedFile<W>>, allocation: WriterAllocation }
 
 enum WriterAllocation {
     CallerReserved,
@@ -2093,7 +2076,7 @@ impl<W: Write> ArrowFileWriter<W> {
     ) -> Result<Self> {
         let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
         let file = BufWriter::with_capacity(capacity, file);
-        let writer = JavaFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit, sha256, page_sha256: None }, schema)?;
+        let writer = CanonicalFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit, sha256, page_sha256: None }, schema)?;
         Ok(Self { writer, allocation: WriterAllocation::CallerReserved })
     }
 
@@ -2119,7 +2102,7 @@ impl<W: Write> ArrowFileWriter<W> {
     }
 
     pub fn write(&mut self, page: &RecordBatch) -> Result<()> {
-        self.write_page(page, &mut None)
+        self.write_page(page)
     }
 
     /// Returns the exact file range and digest of a dictionary-free record page.
@@ -2137,30 +2120,29 @@ impl<W: Write> ArrowFileWriter<W> {
         Ok((start..sink.position, sha2::Digest::finalize(hash).into()))
     }
 
-    /// Writes a compact event page, charging IPC scratch and nested union cleanup through the write.
+    /// Writes a compact event page, charging IPC scratch through the write.
     pub fn write_event_page(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let bound = page.columns().iter().try_fold(schema_translation_bound(page.schema_ref())?, |bytes, column| {
             allocation_add(bytes, allocation_mul(column.get_array_memory_size(), 4)?)
         })?;
         let _encoding = memory.reserve(bound)?;
-        let mut copies = Some(undefined::EventCopies { memory, retained: Vec::new() });
-        self.write_page(page, &mut copies)
+        self.write_page(page)
     }
 
-    fn write_page(&mut self, page: &RecordBatch, copies: &mut Option<undefined::EventCopies<'_>>) -> Result<()> {
+    fn write_page(&mut self, page: &RecordBatch) -> Result<()> {
         self.writer.validate_batch(page)?;
         let block = match &self.allocation {
             WriterAllocation::CallerReserved => None,
             WriterAllocation::Owned { memory, block_bound, .. } => Some(memory.reserve(*block_bound)?),
         };
-        self.writer.write_translated(&undefined::undefine_page(page, copies)?)?;
+        self.writer.write(page)?;
         if let (WriterAllocation::Owned { blocks, .. }, Some(block)) = (&mut self.allocation, block) {
             blocks.push(block);
         }
         Ok(())
     }
 
-    /// Finishes the JVM-compatible end marker and returns the caller-owned file at its end.
+    /// Finishes the canonical Arrow V5 file and returns the caller-owned sink at its end.
     pub fn finish(self) -> Result<W> {
         self.finish_file()?.file.into_inner().map_err(invalid)
     }
@@ -2181,10 +2163,7 @@ impl<W: Write> ArrowFileWriter<W> {
 }
 
 pub fn write_stream(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
-    let mut bytes = write_arrow_stream(schema, pages, write_options()?)?;
-    let end = bytes.len();
-    jvm_end_marker(&mut bytes, end)?;
-    Ok(bytes)
+    write_stream_to(schema, pages, Vec::new())
 }
 
 /// Prepares the schema frame for independently encoded single-row stream messages.
@@ -2419,26 +2398,34 @@ pub fn write_uncompressed_stream_from_buffers(
     Ok(())
 }
 
-/// Writes pages without buffering the complete stream, with metadata in the reference's Java layout; the sink owns and enforces its allocation bound.
-/// The caller reserves the schema translation and initial encoded schema frame through this call.
-/// A page with different native field metadata is rejected before encoding; the sink may already contain a valid prefix.
-/// Dictionary, view, list-view and run-end columns, which XTDB never writes, are written in the plain layout holding the same values,
-/// so every stream stays readable by XTDB.
+/// Writes pages without buffering the complete stream in canonical RTDB Arrow V5 framing; the
+/// sink owns and enforces its allocation bound. The caller reserves schema translation and initial
+/// encoded schema frame through this call. A page with different native field metadata is rejected
+/// before encoding; the sink may already contain a valid prefix.
 pub fn write_stream_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W) -> Result<W> {
-    if java_stream::supports(schema) {
-        return java_stream::write_stream(schema, pages, sink);
+    if canonical::supports(schema) {
+        return canonical::write_stream(schema, pages, sink);
     }
-    let plain = Arc::new(plain_layout::plain_schema(schema));
-    if !java_stream::supports(&plain) {
-        return Err(invalid(format!("Arrow layout XTDB does not write: {schema}")));
+    let decimal_schema = Arc::new(crate::ipc_decimal::DecimalSchema::new(schema)?);
+    let output = FirstSchemaWriter {
+        inner: sink,
+        schema: Arc::clone(&decimal_schema),
+        pending: Vec::new(),
+        expected: None,
+        complete: false,
+    };
+    let mut writer = StreamWriter::try_new_with_options(output, &decimal_schema.wire, write_options()?).map_err(invalid)?;
+    for page in pages {
+        decimal_schema.validate_batch(page)?;
+        let normalized = normalize_stream_slices(page)?;
+        writer.write(&normalized).map_err(invalid)?;
     }
-    let pages = pages.into_iter().map(|page| {
-        if page.schema_ref().as_ref() != schema {
-            return Err(Anomaly::incorrect("rtdb.format/arrow-schema", "Arrow page schema differs from its declared stream schema"));
-        }
-        plain_layout::plain_page(&plain, page)
-    });
-    java_stream::write_pages(&plain, pages, sink)
+    writer.finish().map_err(invalid)?;
+    let output = writer.into_inner().map_err(invalid)?;
+    if !output.complete {
+        return Err(invalid("Arrow stream ended before its schema"));
+    }
+    Ok(output.inner)
 }
 
 pub fn read_schema_message(bytes: &[u8]) -> Result<Schema> {
@@ -2545,16 +2532,6 @@ const STREAM_ALIGNMENT: usize = 8;
 
 fn write_options() -> Result<IpcWriteOptions> {
     IpcWriteOptions::try_new(STREAM_ALIGNMENT, false, arrow_ipc::MetadataVersion::V5).map_err(invalid)
-}
-
-fn jvm_end_marker(bytes: &mut Vec<u8>, end: usize) -> Result<()> {
-    let marker = end.checked_sub(8).ok_or_else(|| invalid("Arrow writer omitted its end marker"))?;
-    if bytes.get(marker..end) != Some(&[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]) {
-        return Err(invalid("Arrow writer produced an unexpected end marker"));
-    }
-    // ArrowUnloader.Mode.STREAM ends with one zero i32, also immediately before a file footer.
-    bytes.drain(marker..marker + 4);
-    Ok(())
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
@@ -2931,110 +2908,6 @@ fn corrupt_persisted_pages_fail_full_decode_validation() {
     assert!(file.pages.decode_event_page(0, wire, &[]).is_err());
 }
 
-#[cfg(test)]
-fn reference_page_with_undefined_union_cells(corrupt: Option<u8>) -> (ArrowFile, Buffer) {
-    let mut bytes = include_bytes!("ipc/java_layout_docs_data.arrow").to_vec();
-    if let Some(id) = corrupt {
-        // The type ids of `struct.a`, whose four null `struct` rows leave it undefined.
-        let ids = [0xff, 0xff, 0xff, 0x00, 0xff, 0x01];
-        let at: Vec<_> = bytes.windows(ids.len()).enumerate().filter(|(_, window)| *window == ids).map(|(at, _)| at).collect();
-        assert_eq!(at.len(), 1);
-        bytes[at[0] + 3] = id;
-    }
-    let bytes = Buffer::from(bytes);
-    let layout = inspect_file(&mut Cursor::new(bytes.as_slice())).unwrap();
-    let file = ArrowFile::from_inspected_buffer(bytes.clone(), None, layout).unwrap();
-    let range = file.pages.page_range(0).unwrap();
-    let wire = bytes.slice_with_length(range.start as usize, (range.end - range.start) as usize);
-    (file, wire)
-}
-
-#[test]
-fn projected_reads_decode_selected_unions_with_undefined_cells_in_place() {
-    let (mut file, wire) = reference_page_with_undefined_union_cells(None);
-    let full = file.pages.decode_page(0, wire.clone()).unwrap();
-    let op = full.schema().index_of("op").unwrap();
-    let values = |page: &RecordBatch| (0..page.num_rows())
-        .map(|row| rtdb_columnar::read_value(page.schema().field(op), page.column(op).as_ref(), row).unwrap())
-        .collect::<Vec<_>>();
-    let expected = values(&full);
-    let memory = MemoryBudget::new(1 << 20);
-    for columns in [vec!["struct".to_string()], vec!["_id".into(), "list".into(), "struct".into()]] {
-        let selection = PageProjection::PutColumns(&columns);
-        let attempt = file.pages.decode_projected_buffer_reserved(0, &wire, selection, |size| memory.reserve(size)).unwrap();
-        let ProjectionAttempt::Selected(page, charge) = attempt else { panic!("{columns:?} fell back to the full page") };
-        let decoded = rtdb_columnar::new_buffer_backing_bytes(&page, &wire).unwrap();
-        assert!(decoded > 0 && charge.bytes() >= decoded, "{columns:?}: {} bytes funded for {decoded}", charge.bytes());
-        assert!(file.pages.decode_projected_page(0, &wire, selection).unwrap().is_some());
-        if columns.len() == 3 {
-            assert_eq!(page, full);
-        } else {
-            let actual = values(&page);
-            for (actual, expected) in actual.iter().zip(&expected) {
-                assert_eq!(actual.field("struct"), expected.field("struct"));
-                assert_eq!(actual.field("_id"), None);
-            }
-            assert!(actual.iter().filter_map(|value| value.field("struct")).any(|value| value.field("a").is_some()));
-        }
-        drop((page, charge));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-    file.project_event_payload(&["struct".into()]);
-    let page = file.read_page(0).unwrap();
-    for (actual, expected) in values(&page).iter().zip(&expected) {
-        assert_eq!(actual.field("struct"), expected.field("struct"));
-    }
-}
-
-#[test]
-fn projections_reinstating_undefined_cells_never_reserve_more_than_the_full_page() {
-    use arrow_array::{Array, Int64Array, StringArray, StructArray, UnionArray};
-    use arrow_buffer::NullBuffer;
-    use arrow_schema::{Field, UnionFields};
-    let fields: Vec<Field> = (0..200).map(|i| Field::new(format!("f{i}"), DataType::Utf8, true)).collect();
-    let columns: Vec<ArrayRef> = (0..200).map(|i| Arc::new(StringArray::from(vec![Some(format!("v{i}"))])) as ArrayRef).collect();
-    let wide = StructArray::try_new(fields.into(), columns, Some(NullBuffer::from(vec![false]))).unwrap();
-    let legs = UnionFields::try_new([0, 1], [Field::new("wide", wide.data_type().clone(), false), Field::new("n", DataType::Int64, false)]).unwrap();
-    let union = UnionArray::try_new(legs, vec![0, 1].into(), Some(vec![0, 0].into()), vec![Arc::new(wide) as ArrayRef, Arc::new(Int64Array::from(vec![7]))]).unwrap();
-    let page = RecordBatch::try_from_iter([("u", Arc::new(union) as ArrayRef)]).unwrap();
-    let bytes = Buffer::from(write_file(page.schema_ref(), std::slice::from_ref(&page)).unwrap());
-    let layout = inspect_file(&mut Cursor::new(bytes.as_slice())).unwrap();
-    let file = ArrowFile::from_inspected_buffer(bytes.clone(), None, layout).unwrap();
-    let range = file.pages.page_range(0).unwrap();
-    let wire = bytes.slice_with_length(range.start as usize, (range.end - range.start) as usize);
-    let full = file.pages.full_page_decode_bound(0, &wire).unwrap();
-    let asked = std::cell::Cell::new(0);
-    let memory = MemoryBudget::new(1 << 30);
-    let attempt = file.pages.decode_projected_buffer_reserved(0, &wire, PageProjection::PutColumns(&[]), |size| {
-        asked.set(asked.get().max(size));
-        memory.reserve(size)
-    }).unwrap();
-    assert!(asked.get() < full, "{} bytes asked of a page that decodes whole in {full}", asked.get());
-    assert!(matches!(attempt, ProjectionAttempt::Fallback(ProjectionFallback::PlanDeclined)));
-}
-
-#[test]
-fn a_negative_union_type_id_other_than_undefined_fails_to_decode() {
-    let (file, wire) = reference_page_with_undefined_union_cells(Some(0x80));
-    let decoded = file.pages.decode_page(0, wire);
-    assert!(decoded.is_err(), "type id -128 decoded as {decoded:?}");
-}
-
-#[test]
-fn corrupt_projected_pages_with_undefined_union_cells_fail_validation() {
-    let (mut file, wire) = reference_page_with_undefined_union_cells(Some(5));
-    let memory = MemoryBudget::new(1 << 20);
-    assert!(file.pages.decode_page(0, wire.clone()).is_err());
-    for columns in [vec!["struct".to_string()], vec!["_id".into(), "list".into(), "struct".into()]] {
-        let selection = PageProjection::PutColumns(&columns);
-        assert!(file.pages.decode_projected_buffer_reserved(0, &wire, selection, |size| memory.reserve(size)).is_err());
-        assert!(file.pages.decode_projected_page(0, &wire, selection).is_err());
-        assert_eq!(memory.used_bytes(), 0);
-    }
-    file.project_event_payload(&["struct".into()]);
-    assert!(file.read_page(0).is_err());
-}
-
 #[test]
 fn projected_page_declines_dictionaries_and_mismatched_schemas_before_decode() {
     use arrow_array::{builder::StringDictionaryBuilder, types::Int8Type};
@@ -3169,10 +3042,10 @@ fn legacy_file_range_keeps_funded_backing_after_null_count_normalization() {
     }
 }
 
-/// One page of `batch` in the Java layout or arrow-rs's own, with its decoder and block range.
+/// One page of `batch` in canonical RTDB layout or arrow-rs's own, with its decoder and block range.
 #[cfg(test)]
-fn single_page_file(batch: &RecordBatch, java_layout: bool) -> (Vec<u8>, PageDecoder, Range<usize>) {
-    let bytes = if java_layout {
+fn single_page_file(batch: &RecordBatch, canonical_layout: bool) -> (Vec<u8>, PageDecoder, Range<usize>) {
+    let bytes = if canonical_layout {
         write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap()
     } else {
         let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
@@ -3213,22 +3086,21 @@ fn pages_declaring_short_buffers_or_mismatched_children_fail_to_decode() {
         (Arc::new(Field::new("y", DataType::Int32, true)), Arc::new(Int32Array::from(vec![Some(4), None, Some(6)])) as ArrayRef),
     ]);
     let integers = || Arc::new(Int64Array::from(vec![Some(1), None, Some(3)])) as ArrayRef;
-    // A Java-layout page's null counts come from its bitmaps, and an empty bitmap there means no nulls.
     let cases: [(&str, ArrayRef, Option<(usize, i64)>, Option<(usize, i64)>, &[bool]); 6] = [
         ("short integer values", integers(), None, Some((1, 8)), &[true, false]),
         ("integer values past the body", integers(), None, Some((1, 1 << 20)), &[true, false]),
-        ("a validity bitmap shorter than its declared nulls", integers(), None, Some((0, 0)), &[false]),
+        ("a validity bitmap shorter than its declared nulls", integers(), None, Some((0, 0)), &[true, false]),
         ("a column longer than its validity bitmap", integers(), Some((0, 64)), None, &[true, false]),
         ("short string offsets", Arc::new(StringArray::from(vec![Some("ab"), None, Some("cd")])), None, Some((1, 4)), &[true, false]),
         ("a struct child longer than its struct", Arc::new(structure), Some((2, 4)), Some((4, 16)), &[true, false]),
     ];
     for (case, column, node, buffer, layouts) in cases {
         let batch = RecordBatch::try_from_iter([("value", column)]).unwrap();
-        for &java_layout in layouts {
-            let (mut bytes, pages, range) = single_page_file(&batch, java_layout);
+        for &canonical_layout in layouts {
+            let (mut bytes, pages, range) = single_page_file(&batch, canonical_layout);
             declare_lengths(&mut bytes, &range, &pages, node, buffer);
             let decoded = pages.decode_page(0, Buffer::from(bytes[range.clone()].to_vec()));
-            assert!(decoded.is_err(), "{case} (Java layout: {java_layout}) decoded as {decoded:?}");
+            assert!(decoded.is_err(), "{case} (canonical layout: {canonical_layout}) decoded as {decoded:?}");
         }
     }
 }

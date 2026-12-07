@@ -272,7 +272,7 @@ fn decoding_a_map_preserves_the_nonnullable_union_key_field() {
 }
 
 #[test]
-fn incremental_sinks_match_buffered_jvm_end_markers() {
+fn incremental_sinks_match_buffered_canonical_end_markers() {
     let batch = page();
     let expected = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
     let mut writer = ArrowFileWriter::new(tempfile::tempfile().unwrap(), &batch.schema()).unwrap();
@@ -283,7 +283,11 @@ fn incremental_sinks_match_buffered_jvm_end_markers() {
     file.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
     let streamed = write_stream_to(&batch.schema(), [&batch], Vec::new()).unwrap();
-    assert_eq!(&streamed[streamed.len() - 4..], [0; 4], "the stream ends with the reference's single zero word");
+    assert_eq!(
+        &streamed[streamed.len() - 8..],
+        [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0],
+        "the stream ends with the canonical Arrow V5 end-of-stream marker"
+    );
     let mut decoded = rtdb_format::ipc::ArrowStream::open(streamed.into(), None).unwrap();
     assert_eq!(decoded.next().unwrap().unwrap(), batch);
     assert!(decoded.next().is_none());

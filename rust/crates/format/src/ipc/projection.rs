@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{
     PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
     compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, field_metadata_bound, invalid,
-    ipc_body_aligned, nulls, schema_metadata_bound, undefined, validate_lz4_frame,
+    ipc_body_aligned, nulls, schema_metadata_bound, validate_lz4_frame,
 };
 
 #[derive(Clone, Copy)]
@@ -142,7 +142,7 @@ impl ProjectedPage {
     pub(super) fn placements(&self) -> &[(Range<u64>, usize)] { &self.ranges }
 
     pub(super) fn write_frame(&self, source: &[u8], frame: &mut Vec<u8>) -> Result<usize> {
-        let metadata_length = super::java_layout::frame(frame, &self.metadata, true).map_err(invalid)?;
+        let metadata_length = super::canonical::frame(frame, &self.metadata, true).map_err(invalid)?;
         frame.resize(allocation_add(metadata_length, self.body_length)?, 0);
         for (index, range) in self.ranges().enumerate() {
             let start = usize::try_from(range.start).map_err(invalid)?;
@@ -249,7 +249,7 @@ fn rewrite_batch(batch: arrow_ipc::RecordBatch<'_>, descriptors: &Descriptors, v
     let batch = arrow_ipc::RecordBatch::create(&mut builder, &arrow_ipc::RecordBatchArgs {
         length: batch.length(), nodes: Some(nodes), buffers: Some(buffers), compression, variadicBufferCounts: counts,
     });
-    super::java_layout::message(builder, version.0, arrow_ipc::MessageHeader::RecordBatch, batch.as_union_value(), length)
+    super::canonical::message(builder, version.0, arrow_ipc::MessageHeader::RecordBatch, batch.as_union_value(), length)
 }
 
 pub(super) fn prepare<'a, 'selection, G>(
@@ -394,16 +394,12 @@ struct Inventory<'a> {
     unknown_null_counts: bool,
     native_incompatible: bool,
     dense_union: bool,
-    /// A selected dense union may hold the reference's undefined cells, which `undefined::reinstate` restores.
-    undefined_cells: bool,
-    /// A selected dictionary, or a selected sparse union that may hold the reference's undefined cells.
+    /// A selected dictionary requires the full file decoder.
     requires_full_decoder: bool,
     bound: usize,
 }
 
 impl<G> Plan<'_, G> {
-    pub(super) fn reinstates_undefined_cells(&self) -> bool { self.inventory.undefined_cells }
-
     /// Unknown null counts are normalized only in a page written under the footer's metadata version.
     pub(super) fn declines(&self, native_version: bool) -> bool {
         self.inventory.unknown_null_counts && !native_version
@@ -509,16 +505,8 @@ impl<G> Plan<'_, G> {
     fn read(
         &self, body: &Buffer, batch: arrow_ipc::RecordBatch<'_>, schema: SchemaRef, indices: Option<&[usize]>,
     ) -> Result<RecordBatch> {
-        if !self.inventory.undefined_cells {
-            return arrow_ipc::reader::read_record_batch(body, batch, schema, &HashMap::new(), indices, &self.version)
-                .map_err(invalid);
-        }
-        // SAFETY: `reinstate` restores the reference's `-1` undefined cells and validates every column in full.
-        let batch = unsafe {
-            arrow_ipc::reader::read_record_batch_unchecked(body, batch, schema, &HashMap::new(), indices, &self.version)
-        }
-        .map_err(invalid)?;
-        undefined::reinstate(batch)
+        arrow_ipc::reader::read_record_batch(body, batch, schema, &HashMap::new(), indices, &self.version)
+            .map_err(invalid)
     }
 }
 
@@ -637,21 +625,6 @@ impl<'a, 'b> Layout<'a, 'b> {
         Ok(())
     }
 
-    /// The reference marks a union cell its row lacks with type id -1, which fails Arrow validation until reinstated.
-    /// Compressed type ids cannot be inspected before decode, so they may hold such cells.
-    fn may_hold_undefined_cells(&self, type_ids: usize, rows: i64) -> Result<bool> {
-        if self.range_length.is_some() { return Ok(true); }
-        let Some(buffers) = self.batch.buffers() else { return Ok(false) };
-        let rows = usize::try_from(rows).map_err(invalid)?;
-        let (span, _, decompresses) = decoded_buffer_span(buffers.get(type_ids), self.body.len(), self.compressed, |start| {
-            compressed_buffer_length(self.body, start)
-        })?;
-        if decompresses { return Ok(true); }
-        let start = if self.compressed && !span.is_empty() { span.start + 8 } else { span.start };
-        let ids = self.body.get(start..span.end).ok_or_else(|| invalid("Arrow union type ids exceed their buffer"))?;
-        Ok(ids.iter().take(rows).any(|id| (*id as i8) < 0))
-    }
-
     fn field(&mut self, field: &FieldRef, selection: Selection<'_>) -> Result<()> {
         if self.wire_error.is_some() {
             return Ok(());
@@ -717,16 +690,10 @@ impl<'a, 'b> Layout<'a, 'b> {
         if self.wire_error.is_some() {
             return Ok(());
         }
-        let mut reinstated = false;
         if keep {
             let dense = matches!(physical, DataType::Union(_, UnionMode::Dense));
-            let undefined = matches!(physical, DataType::Union(..))
-                && self.may_hold_undefined_cells(start.buffer + usize::from(self.version < MetadataVersion::V5), node.length())?;
-            reinstated = dense && undefined;
             self.retained.dense_union |= dense;
-            self.retained.undefined_cells |= reinstated;
-            self.retained.requires_full_decoder |=
-                matches!(field.data_type(), DataType::Dictionary(..)) || (undefined && !dense);
+            self.retained.requires_full_decoder |= matches!(field.data_type(), DataType::Dictionary(..));
             if self.measure {
                 let mut descriptor = field_metadata_bound(field)?;
                 if let DataType::Timestamp(_, Some(zone)) = field.data_type() {
@@ -735,11 +702,6 @@ impl<'a, 'b> Layout<'a, 'b> {
                 let rows = node.length() as usize;
                 self.retained.bound =
                     allocation_add(self.retained.bound, allocation_add(arrow_descriptors(rows)?, descriptor)?)?;
-                if reinstated {
-                    // `reinstate` writes a new type id and offset per row.
-                    self.retained.bound =
-                        allocation_add(self.retained.bound, allocation_add(4096, allocation_mul(rows, 5)?)?)?;
-                }
             }
             let end = self.position;
             if let Some(last) = self.retained.spans.last_mut().filter(|last| last.end == start) {
@@ -760,13 +722,7 @@ impl<'a, 'b> Layout<'a, 'b> {
             }
             DataType::Union(fields, _) => {
                 for (index, (_, field)) in fields.iter().enumerate() {
-                    let before = self.retained.bound;
                     self.child(selection, keep, index, field)?;
-                    if reinstated && index == 0 && self.measure {
-                        // `reinstate` copies leg 0's decoded subtree with one null appended.
-                        let copy = allocation_add(self.retained.bound - before, appended_null_bound(field.data_type(), 1)?)?;
-                        self.retained.bound = allocation_add(self.retained.bound, copy)?;
-                    }
                 }
             }
             DataType::List(field)
@@ -789,38 +745,6 @@ impl<'a, 'b> Layout<'a, 'b> {
         self.retained.nested |= keep && !child.keeps();
         self.field(field, child)
     }
-}
-
-/// Bounds a null array of `slots` rows and those rows' share of a concatenation that appends it.
-fn appended_null_bound(data_type: &DataType, slots: usize) -> Result<usize> {
-    let width = match data_type {
-        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(invalid)?,
-        _ => 0,
-    };
-    let mut bound = allocation_add(1024, allocation_mul(slots, allocation_add(128, allocation_mul(width, 2)?)?)?)?;
-    let mut add = |data_type: &DataType, slots: usize| -> Result<()> {
-        bound = allocation_add(bound, appended_null_bound(data_type, slots)?)?;
-        Ok(())
-    };
-    match data_type {
-        DataType::Struct(fields) => fields.iter().try_for_each(|field| add(field.data_type(), slots))?,
-        DataType::Union(fields, _) => fields.iter().try_for_each(|(_, field)| add(field.data_type(), slots))?,
-        DataType::FixedSizeList(field, size) => {
-            add(field.data_type(), allocation_mul(slots, usize::try_from(*size).map_err(invalid)?)?)?
-        }
-        DataType::List(field)
-        | DataType::LargeList(field)
-        | DataType::Map(field, _)
-        | DataType::ListView(field)
-        | DataType::LargeListView(field) => add(field.data_type(), 0)?,
-        DataType::RunEndEncoded(ends, values) => {
-            add(ends.data_type(), slots)?;
-            add(values.data_type(), slots)?;
-        }
-        DataType::Dictionary(_, values) => add(values, slots)?,
-        _ => {}
-    }
-    Ok(bound)
 }
 
 #[cfg(test)]

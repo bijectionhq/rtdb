@@ -1704,7 +1704,7 @@ fn write_arguments(
         if !ordinal_unions && single.is_none()
             && let Some(spans) = rtdb_format::ipc::RecordSpans::concat(&pages, 8, memory)?
         {
-            return spans.write_java_stream(&Schema::new(fields), output);
+            return spans.write_stream(&Schema::new(fields), output);
         }
         let _reservation = memory.reserve(pages.iter().try_fold(4096usize, |bytes, page| {
             page.get_array_memory_size().checked_mul(4).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow)

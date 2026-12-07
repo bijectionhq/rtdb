@@ -3,12 +3,12 @@ use std::{io::Write, sync::Arc};
 use arrow_array::{OffsetSizeTrait, RecordBatch};
 use arrow_buffer::{BooleanBuffer, BooleanBufferBuilder, Buffer};
 use arrow_data::ArrayData;
-use arrow_ipc::writer::{DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions, write_message};
+use arrow_ipc::writer::{EncodedData, IpcWriteOptions, write_message};
 use arrow_schema::{DataType, Schema, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
-use super::{FirstSchemaWriter, STREAM_ALIGNMENT, allocation_add, allocation_mul, invalid, java_layout, schema_translation_bound, write_options};
+use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, canonical, invalid, schema_translation_bound};
 
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {
@@ -321,25 +321,18 @@ impl RecordSpans {
         Ok(())
     }
 
-    /// Writes this record with the canonical transaction stream framing and schema translation.
-    pub fn write_java_stream(&self, schema: &Schema, sink: impl Write) -> Result<()> {
-        if self.alignment != STREAM_ALIGNMENT { return Err(invalid("Java Arrow stream alignment differs from its record")); }
-        let options = write_options()?;
-        let decimal_schema = Arc::new(crate::ipc_decimal::DecimalSchema::new(schema)?);
-        let mut output = FirstSchemaWriter {
-            inner: java_layout::JavaLayout::new_stream(sink), schema: Arc::clone(&decimal_schema),
-            pending: Vec::new(), expected: None, complete: false,
-        };
-        let header = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(
-            &decimal_schema.wire, &mut DictionaryTracker::new(false), &options,
-        );
-        write_message(&mut output, header, &options).map_err(invalid)?;
+    /// Writes this record with canonical Arrow V5 stream framing and schema translation.
+    pub fn write_stream(&self, schema: &Schema, mut sink: impl Write) -> Result<()> {
+        if self.alignment != STREAM_ALIGNMENT {
+            return Err(invalid("Arrow stream alignment differs from its record"));
+        }
+        let schema_bytes = canonical::schema_message(schema)?;
+        canonical::frame(&mut sink, &schema_bytes, true).map_err(invalid)?;
         let (ipc_message, _) = self.metadata()?;
-        write_message(&mut output, EncodedData { ipc_message, arrow_data: Vec::new() }, &options).map_err(invalid)?;
-        self.write_body(&mut output).map_err(invalid)?;
-        output.inner.write_all(&[0; 4]).map_err(invalid)?;
-        output.inner.flush().map_err(invalid)?;
-        if !output.complete { return Err(invalid("Arrow stream ended before its schema")); }
+        canonical::frame(&mut sink, &ipc_message, true).map_err(invalid)?;
+        self.write_body(&mut sink).map_err(invalid)?;
+        sink.write_all(&canonical::EOS_MARKER).map_err(invalid)?;
+        sink.flush().map_err(invalid)?;
         Ok(())
     }
 }
@@ -524,7 +517,7 @@ mod tests {
 
         let spans = RecordSpans::concat(&pages, STREAM_ALIGNMENT, &memory).unwrap().unwrap();
         let mut stream = Vec::new();
-        spans.write_java_stream(batch.schema_ref(), &mut stream).unwrap();
+        spans.write_stream(batch.schema_ref(), &mut stream).unwrap();
         let expected = super::super::write_stream_to(batch.schema_ref(), [&combined], Vec::new()).unwrap();
         assert_eq!(stream, expected);
     }
