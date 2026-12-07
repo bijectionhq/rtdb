@@ -1,8 +1,5 @@
-use ring::{
-    aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey},
-    hkdf,
-    rand::{SecureRandom, SystemRandom},
-};
+use ring::rand::{SecureRandom, SystemRandom};
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, hkdf_sha256};
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
@@ -11,7 +8,7 @@ use super::{DataKey, invalid_envelope};
 const SALT_LEN: usize = 32;
 
 pub(super) fn sealed_size(plaintext_bytes: usize) -> Option<usize> {
-    plaintext_bytes.checked_add(SALT_LEN + AES_256_GCM.tag_len())
+    plaintext_bytes.checked_add(SALT_LEN + GCM_TAG_BYTES)
 }
 
 pub fn random_key() -> Result<DataKey> {
@@ -32,11 +29,11 @@ pub(super) fn seal(key: &DataKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8
     let key = one_time_key(key, &salt)?;
     let capacity = plaintext
         .len()
-        .checked_add(AES_256_GCM.tag_len())
+        .checked_add(GCM_TAG_BYTES)
         .ok_or_else(invalid_envelope)?;
     let mut ciphertext = Zeroizing::new(Vec::with_capacity(capacity));
     ciphertext.extend_from_slice(plaintext);
-    key.seal_in_place_append_tag(nonce(), Aad::from(aad), &mut *ciphertext)
+    key.seal_in_place_append_tag([0; GCM_NONCE_BYTES], aad, &mut ciphertext)
         .map_err(|_| invalid_envelope())?;
     let mut bytes = Vec::with_capacity(SALT_LEN + ciphertext.len());
     bytes.extend_from_slice(&salt);
@@ -51,26 +48,14 @@ pub(super) fn open(key: &DataKey, aad: &[u8], envelope: &[u8]) -> Result<Zeroizi
     let key = one_time_key(key, salt)?;
     let mut bytes = Zeroizing::new(ciphertext.to_vec());
     let length = key
-        .open_in_place(nonce(), Aad::from(aad), &mut bytes)
+        .open([0; GCM_NONCE_BYTES], aad, &mut bytes)
         .map_err(|_| invalid_envelope())?
         .len();
     bytes.truncate(length);
     Ok(bytes)
 }
 
-fn one_time_key(key: &DataKey, salt: &[u8; SALT_LEN]) -> Result<LessSafeKey> {
-    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, salt);
-    let prk = salt.extract(&**key);
-    let info = [b"rtdb/v1/aes-256-gcm".as_slice()];
-    let okm = prk
-        .expand(&info, &AES_256_GCM)
-        .map_err(|_| invalid_envelope())?;
-    let mut derived = DataKey::new([0; 32]);
-    okm.fill(&mut *derived).map_err(|_| invalid_envelope())?;
-    let key = UnboundKey::new(&AES_256_GCM, &*derived).map_err(|_| invalid_envelope())?;
-    Ok(LessSafeKey::new(key))
-}
-
-fn nonce() -> Nonce {
-    Nonce::assume_unique_for_key([0; NONCE_LEN])
+fn one_time_key(key: &DataKey, salt: &[u8; SALT_LEN]) -> Result<Aes256Gcm> {
+    let derived = hkdf_sha256(salt, key.as_ref(), &[b"rtdb/v1/aes-256-gcm"]).map_err(|_| invalid_envelope())?;
+    Ok(Aes256Gcm::new(&derived))
 }

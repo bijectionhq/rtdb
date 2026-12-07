@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
-use ring::{aead, digest, rand::{SecureRandom, SystemRandom}};
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES};
+use ring::{digest, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, coord::Cut as Basis};
 use rtdb_budget::kernel::LabelScope;
@@ -124,13 +125,12 @@ pub trait ClaimVerifier: Send + Sync {
 }
 
 const CLAIM_DOMAIN: &[u8] = b"rtdb.v1/branch-claim/1";
-const NONCE_BYTES: usize = 12;
 const CLAIM_HEADER_BYTES: usize = Basis::WIDTH + 1;
-const MAX_CLAIM_BYTES: usize = NONCE_BYTES + CLAIM_HEADER_BYTES + MAX_BRANCH_BYTES + 16;
+const MAX_CLAIM_BYTES: usize = GCM_NONCE_BYTES + CLAIM_HEADER_BYTES + MAX_BRANCH_BYTES + GCM_TAG_BYTES;
 
 /// Seals a conservative whole-branch footprint using the database id's stable claim key.
 pub struct ClaimSealer {
-    key: aead::LessSafeKey,
+    key: Aes256Gcm,
     database_id: [u8; 16],
 }
 
@@ -151,9 +151,7 @@ impl ClaimSealer {
         Scoped(self, scope)
     }
     pub fn new(database_id: [u8; 16], key: [u8; 32]) -> Self {
-        let key = aead::UnboundKey::new(&aead::AES_256_GCM, &key)
-            .expect("AES-256-GCM keys are 32 bytes");
-        Self { key: aead::LessSafeKey::new(key), database_id }
+        Self { key: Aes256Gcm::new(&key), database_id }
     }
 
     pub fn seal(&self, scope: &ClaimScope) -> Result<Claim> {
@@ -168,15 +166,13 @@ impl ClaimSealer {
         if scope.basis.database_id() != self.database_id || !valid_branch_name(&scope.branch) {
             return Err(invalid_claim());
         }
-        let mut nonce = [0; NONCE_BYTES];
+        let mut nonce = [0; GCM_NONCE_BYTES];
         SystemRandom::new().fill(&mut nonce)
             .map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
         let mut payload = scope.basis.to_bytes().to_vec();
         payload.push(match scope.layer { Layer::Merged => 0, Layer::Local => 1 });
         payload.extend_from_slice(scope.branch.as_bytes());
-        self.key.seal_in_place_append_tag(
-            aead::Nonce::assume_unique_for_key(nonce), aead::Aad::from(domain), &mut payload,
-        ).map_err(|_| Anomaly::fault("rtdb/claim-seal", "Could not seal query claim"))?;
+        self.key.seal_in_place_append_tag(nonce, domain, &mut payload).map_err(|_| Anomaly::fault("rtdb/claim-seal", "Could not seal query claim"))?;
         let mut bytes = nonce.to_vec();
         bytes.extend(payload);
         Ok(Claim(bytes))
@@ -194,11 +190,9 @@ impl ClaimSealer {
         if claim.0.len() > MAX_CLAIM_BYTES {
             return Err(invalid_claim());
         }
-        let (nonce, payload) = claim.0.split_first_chunk::<NONCE_BYTES>().ok_or_else(invalid_claim)?;
+        let (nonce, payload) = claim.0.split_first_chunk::<GCM_NONCE_BYTES>().ok_or_else(invalid_claim)?;
         let mut payload = payload.to_vec();
-        let plaintext = self.key.open_in_place(
-            aead::Nonce::assume_unique_for_key(*nonce), aead::Aad::from(domain), &mut payload,
-        ).map_err(|_| invalid_claim())?;
+        let plaintext = self.key.open(*nonce, domain, &mut payload).map_err(|_| invalid_claim())?;
         let (basis, rest) = plaintext.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid_claim)?;
         let basis = Basis::from_bytes(basis)?;
         let (layer, branch) = rest.split_first().ok_or_else(invalid_claim)?;

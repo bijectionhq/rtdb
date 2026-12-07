@@ -18,10 +18,8 @@ use rtdb_store::ObjectStore as _;
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use ring::{
-    aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
-    rand::{SecureRandom, SystemRandom},
-};
+use ring::rand::{SecureRandom, SystemRandom};
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_TAG_BYTES};
 use rtdb_budget::{memory::MemoryBudget, memory::MemoryReservation, kernel::LineageId};
 
 use rtdb_store::sha256;
@@ -160,7 +158,7 @@ struct Spilled {
 struct Spill {
     directory: PathBuf,
     capacity: u64,
-    key: LessSafeKey,
+    key: Aes256Gcm,
 }
 
 #[derive(Default)]
@@ -349,7 +347,7 @@ impl PlaintextCache {
 
     fn spill_entry(&self, state: &mut State, key: ObjectKey, entry: &Entry) {
         let Some(spill) = &self.spill else { return };
-        let length = entry.plaintext.len() as u64 + AES_256_GCM.tag_len() as u64;
+        let length = entry.plaintext.len() as u64 + GCM_TAG_BYTES as u64;
         if length > spill.capacity { return; }
         while length > spill.capacity.saturating_sub(state.on_disk) {
             let Some(coldest) = state.spilled.iter().min_by_key(|(_, spilled)| spilled.used).map(|(key, _)| key.clone()) else { return };
@@ -397,14 +395,14 @@ impl Spill {
         std::fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
         let mut bytes = [0; 32];
         random.fill(&mut bytes).map_err(|_| Error::Task("No randomness for the plaintext spill key".into()))?;
-        let key = UnboundKey::new(&AES_256_GCM, &bytes).map_err(|_| Error::Task("The plaintext spill key is invalid".into()))?;
+        let key = Aes256Gcm::new(&bytes);
         bytes.fill(0);
-        Ok(Self { directory, capacity: config.bytes, key: LessSafeKey::new(key) })
+        Ok(Self { directory, capacity: config.bytes, key })
     }
 
     fn write(&self, key: &ObjectKey, plaintext: &[u8], nonce: [u8; 12]) -> Result<PathBuf> {
         let mut sealed = plaintext.to_vec();
-        self.key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(key.as_str().as_bytes()), &mut sealed)
+        self.key.seal_in_place_append_tag(nonce, key.as_str().as_bytes(), &mut sealed)
             .map_err(|_| Error::Task("The plaintext spill could not be sealed".into()))?;
         let mut file = tempfile::NamedTempFile::new_in(&self.directory)
             .map_err(|error| Error::io(&self.directory, error))?;
@@ -419,7 +417,7 @@ impl Spill {
     /// The plaintext of `spilled`, or `None` where the file is gone or does not open under this process's key.
     fn read(&self, key: &ObjectKey, spilled: &Spilled) -> Option<Vec<u8>> {
         let mut sealed = std::fs::read(&spilled.file).ok()?;
-        let opened = self.key.open_in_place(Nonce::assume_unique_for_key(spilled.nonce), Aad::from(key.as_str().as_bytes()), &mut sealed).ok()?;
+        let opened = self.key.open(spilled.nonce, key.as_str().as_bytes(), &mut sealed).ok()?;
         Some(opened.to_vec())
     }
 }
@@ -618,7 +616,7 @@ mod tests {
         assert!(!spilled.0.exists(), "a restart empties the spill");
         let mut copy = sealed.clone();
         let reopened = after.spill.as_ref().unwrap().key
-            .open_in_place(Nonce::assume_unique_for_key(spilled.1), Aad::from(first.as_str().as_bytes()), &mut copy);
+            .open(spilled.1, first.as_str().as_bytes(), &mut copy);
         assert!(reopened.is_err(), "the previous process's spill key died with it");
         assert!(after.lookup(&first).is_none());
     }

@@ -1,0 +1,70 @@
+use aws_lc_rs::{
+    aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
+    error::Unspecified,
+    hkdf::{HKDF_SHA256, KeyType, Salt},
+};
+use zeroize::Zeroizing;
+
+pub const GCM_NONCE_BYTES: usize = 12;
+pub const GCM_TAG_BYTES: usize = 16;
+
+pub struct Aes256Gcm(LessSafeKey);
+
+impl Aes256Gcm {
+    pub fn new(key: &[u8; 32]) -> Self {
+        Self(LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("AES-256 uses a 32-byte key")))
+    }
+
+    pub fn seal_in_place_append_tag(&self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], plaintext: &mut Vec<u8>) -> Result<(), Unspecified> {
+        self.0.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), plaintext)
+    }
+
+    pub fn open<'a>(
+        &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], encrypted: &'a mut [u8],
+    ) -> Result<&'a mut [u8], Unspecified> {
+        self.0.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad), encrypted)
+    }
+
+    pub fn seal_detached(
+        &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], plaintext: &mut [u8],
+    ) -> Result<[u8; GCM_TAG_BYTES], Unspecified> {
+        let tag = self.0.seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), plaintext)?;
+        Ok(tag.as_ref().try_into().expect("AES-GCM uses a 16-byte tag"))
+    }
+
+    pub fn open_detached(
+        &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], tag: &[u8; GCM_TAG_BYTES], ciphertext: &mut [u8],
+    ) -> Result<(), Unspecified> {
+        self.0.open_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), tag, ciphertext).map(drop)
+    }
+
+}
+
+struct Length<const N: usize>;
+
+impl<const N: usize> KeyType for Length<N> {
+    fn len(&self) -> usize { N }
+}
+
+pub fn hkdf_sha256<const N: usize>(salt: &[u8], key: &[u8], info: &[&[u8]]) -> Result<Zeroizing<[u8; N]>, Unspecified> {
+    let extract = Salt::new(HKDF_SHA256, salt).extract(key);
+    let mut output = Zeroizing::new([0; N]);
+    extract.expand(info, Length::<N>)?.fill(output.as_mut())?;
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gcm_authenticates_the_context_before_opening() {
+        let nonce = [0; GCM_NONCE_BYTES];
+        let key = Aes256Gcm::new(&hkdf_sha256(b"salt", b"key", &[b"context"]).unwrap());
+        let mut encrypted = b"sealed entry".to_vec();
+        key.seal_in_place_append_tag(nonce, b"database", &mut encrypted).unwrap();
+        assert_eq!(encrypted.len(), b"sealed entry".len() + GCM_TAG_BYTES);
+        assert!(key.open(nonce, b"another database", &mut encrypted.clone()).is_err());
+        assert_eq!(key.open(nonce, b"database", &mut encrypted).unwrap(), b"sealed entry");
+    }
+}

@@ -4,14 +4,14 @@
 
 use rtdb_store::error::Error;
 use bytes::Bytes;
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, Tag, UnboundKey};
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES};
 use ring::rand::{SecureRandom, SystemRandom};
 use rtdb_value::error::{Anomaly, Result};
 
-pub const SEALED_OVERHEAD: usize = NONCE_LEN + 16;
+pub const SEALED_OVERHEAD: usize = GCM_NONCE_BYTES + GCM_TAG_BYTES;
 
 pub struct Cipher {
-    key: LessSafeKey,
+    key: Aes256Gcm,
     nonces: ring::hmac::Key,
 }
 
@@ -25,12 +25,8 @@ impl Cipher {
             )
             .as_ref(),
         );
-        let key = UnboundKey::new(&AES_256_GCM, key)
-            .map_err(|_| Anomaly::fault("rtdb.multi/key", "A data key has the wrong length"))?;
-        Ok(Self {
-            key: LessSafeKey::new(key),
-            nonces,
-        })
+        let key = key.try_into().map_err(|_| Anomaly::fault("rtdb.multi/key", "A data key has the wrong length"))?;
+        Ok(Self { key: Aes256Gcm::new(key), nonces })
     }
 
     pub fn seal(&self, associated: &str, plaintext: &[u8]) -> rtdb_store::error::Result<Bytes> {
@@ -44,7 +40,7 @@ impl Cipher {
         prefix: &[u8],
         plaintext: &[u8],
     ) -> rtdb_store::error::Result<Bytes> {
-        let mut nonce = [0u8; NONCE_LEN];
+        let mut nonce = [0u8; GCM_NONCE_BYTES];
         SystemRandom::new()
             .fill(&mut nonce)
             .map_err(|_| Error::Task("no randomness for a nonce".into()))?;
@@ -71,19 +67,19 @@ impl Cipher {
         )
     }
 
-    fn deterministic_nonce(&self, associated: &str, plaintext: &[u8]) -> [u8; NONCE_LEN] {
+    fn deterministic_nonce(&self, associated: &str, plaintext: &[u8]) -> [u8; GCM_NONCE_BYTES] {
         let mut context = ring::hmac::Context::with_key(&self.nonces);
         context.update(&(associated.len() as u64).to_be_bytes());
         context.update(associated.as_bytes());
         context.update(plaintext);
-        let mut nonce = [0u8; NONCE_LEN];
-        nonce.copy_from_slice(&context.sign().as_ref()[..NONCE_LEN]);
+        let mut nonce = [0u8; GCM_NONCE_BYTES];
+        nonce.copy_from_slice(&context.sign().as_ref()[..GCM_NONCE_BYTES]);
         nonce
     }
 
     fn seal_with(
         &self,
-        nonce: [u8; NONCE_LEN],
+        nonce: [u8; GCM_NONCE_BYTES],
         associated: &str,
         prefix: &[u8],
         plaintext: &[u8],
@@ -110,7 +106,7 @@ impl Cipher {
 
     fn append_sealed(
         &self,
-        nonce: [u8; NONCE_LEN],
+        nonce: [u8; GCM_NONCE_BYTES],
         associated: &str,
         plaintext: &[u8],
         sealed: &mut Vec<u8>,
@@ -118,11 +114,7 @@ impl Cipher {
         let start = sealed.len();
         sealed.extend_from_slice(&nonce);
         sealed.extend_from_slice(plaintext);
-        let Ok(tag) = self.key.seal_in_place_separate_tag(
-            Nonce::assume_unique_for_key(nonce),
-            Aad::from(associated.as_bytes()),
-            &mut sealed[start + NONCE_LEN..],
-        ) else {
+        let Ok(tag) = self.key.seal_detached(nonce, associated.as_bytes(), &mut sealed[start + GCM_NONCE_BYTES..]) else {
             sealed.truncate(start);
             return Err(Error::Task("encryption failed".into()));
         };
@@ -145,22 +137,12 @@ impl Cipher {
         if sealed.len() < SEALED_OVERHEAD {
             return Err(Error::Task(format!("{associated}: too short to be sealed")));
         }
-        let nonce = Nonce::try_assume_unique_for_key(&sealed[..NONCE_LEN])
-            .map_err(|_| Error::Task("malformed nonce".into()))?;
-        let (ciphertext, tag) = sealed[NONCE_LEN..].split_at(sealed.len() - SEALED_OVERHEAD);
-        let tag = Tag::try_from(tag).expect("fixed AES-GCM tag size");
+        let nonce = sealed[..GCM_NONCE_BYTES].try_into().expect("checked nonce size");
+        let (ciphertext, tag) = sealed[GCM_NONCE_BYTES..].split_at(sealed.len() - SEALED_OVERHEAD);
+        let tag = tag.try_into().expect("fixed AES-GCM tag size");
         let start = out.len();
         out.extend_from_slice(ciphertext);
-        if self
-            .key
-            .open_in_place_separate_tag(
-                nonce,
-                Aad::from(associated.as_bytes()),
-                tag,
-                &mut out[start..],
-                0..,
-            )
-            .is_err()
+        if self.key.open_detached(nonce, associated.as_bytes(), tag, &mut out[start..]).is_err()
         {
             out.truncate(start);
             return Err(Error::Task(format!(
@@ -177,7 +159,10 @@ mod tests {
 
     #[test]
     fn sealing_byte_path_preserves_the_original_nonce_ciphertext_and_tag() {
+        use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+
         let cipher = Cipher::new(&[5; 32]).unwrap();
+        let legacy = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &[5; 32]).unwrap());
         let prefix = [6; 64];
         let associated = "log slot";
         for (body, nonce) in [
@@ -194,9 +179,7 @@ mod tests {
             expected.extend_from_slice(&nonce);
             let start = expected.len();
             expected.extend_from_slice(body);
-            let tag = cipher
-                .key
-                .seal_in_place_separate_tag(
+            let tag = legacy.seal_in_place_separate_tag(
                     Nonce::assume_unique_for_key(nonce),
                     Aad::from(associated.as_bytes()),
                     &mut expected[start..],

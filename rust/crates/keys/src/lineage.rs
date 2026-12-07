@@ -1,3 +1,4 @@
+use rtdb_crypto::symmetric::hkdf_sha256;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, PlacementClass, StatsSeed, TableRef}};
 use std::fmt;
 
@@ -26,12 +27,6 @@ impl LineageKeyMaterial {
         let bytes = lineage_subkey(lineage_secret, info)?;
         Ok(Self { bytes, hmac: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes) })
     }
-}
-
-struct SubkeyLength;
-
-impl ring::hkdf::KeyType for SubkeyLength {
-    fn len(&self) -> usize { 32 }
 }
 
 impl LineageKeys {
@@ -113,12 +108,8 @@ impl fmt::Debug for LineageKeys {
 
 /// The 32-byte subkey of a lineage secret under one HKDF label, so that each use of the secret has a key of its own.
 fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8; 32]> {
-    let failed = |_| Anomaly::fault("rtdb.lineage/key-derivation", "Could not derive a key from the lineage secret");
-    let mut bytes = [0; 32];
-    ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, &[]).extract(lineage_secret)
-        .expand(&[info], SubkeyLength).map_err(failed)?
-        .fill(&mut bytes).map_err(failed)?;
-    Ok(bytes)
+    hkdf_sha256(&[], lineage_secret, &[info]).map(|bytes| *bytes)
+        .map_err(|_| Anomaly::fault("rtdb.lineage/key-derivation", "Could not derive a key from the lineage secret"))
 }
 
 pub fn derive_stats_seed(lineage_secret: &[u8; 32]) -> Result<StatsSeed> {

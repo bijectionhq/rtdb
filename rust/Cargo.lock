@@ -5207,6 +5207,7 @@ dependencies = [
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]
@@ -5851,6 +5852,7 @@ dependencies = [
  "parking_lot",
  "ring",
  "rtdb-budget",
+ "rtdb-crypto",
  "rtdb-testkit",
  "rtdb-value",
  "serde",
@@ -6875,6 +6877,7 @@ dependencies = [
  "ring",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",

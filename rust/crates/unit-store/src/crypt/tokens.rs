@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use aes_siv::{KeyInit, siv::Aes256Siv};
 use async_trait::async_trait;
-use ring::{hkdf, rand::{SecureRandom, SystemRandom}};
+use rtdb_crypto::symmetric::hkdf_sha256;
+use ring::rand::{SecureRandom, SystemRandom};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, Layer, MAIN_BRANCH, MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name}, read_tokens::{CustodyReadProof, PageToken}},
@@ -758,21 +759,8 @@ impl ClaimVerifier for VerifiedClaims {
     }
 }
 
-struct SivKeyLength;
-
-impl hkdf::KeyType for SivKeyLength {
-    fn len(&self) -> usize {
-        64
-    }
-}
-
 fn siv(key: &DataKey) -> Result<Aes256Siv> {
-    let mut derived = Zeroizing::new([0; 64]);
-    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, DERIVATION_CONTEXT);
-    let root = salt.extract(key.as_ref());
-    root.expand(&[DERIVATION_CONTEXT], SivKeyLength)
-        .map_err(|_| invalid_metadata())?
-        .fill(derived.as_mut())
+    let derived = hkdf_sha256::<64>(DERIVATION_CONTEXT, key.as_ref(), &[DERIVATION_CONTEXT])
         .map_err(|_| invalid_metadata())?;
     Ok(Aes256Siv::new((&*derived).into()))
 }

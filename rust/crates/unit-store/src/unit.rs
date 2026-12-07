@@ -11,6 +11,7 @@
 //! table, and the object key, so neither can be moved to another object; only the last chunk is sealed as last, so a
 //! truncated unit does not open.
 
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, hkdf_sha256};
 use std::{
     collections::BTreeSet,
     io::{Read, Write},
@@ -20,9 +21,7 @@ use std::{
 use bytes::Bytes;
 use keyhome::{Keyring, Leaf};
 use ring::{
-    aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     digest::{Context, SHA256},
-    hkdf,
     rand::{SecureRandom, SystemRandom},
 };
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -244,12 +243,6 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
     ring::digest::digest(&SHA256, bytes).as_ref().try_into().expect("SHA-256 has 32 bytes")
 }
 
-struct Len32;
-
-impl hkdf::KeyType for Len32 {
-    fn len(&self) -> usize { 32 }
-}
-
 struct Frames<'a> {
     keyring: &'a Keyring,
     object: &'a ObjectKey,
@@ -262,30 +255,27 @@ impl<'a> Frames<'a> {
     }
 
     /// Chunk `chunk`'s key: its page key's key for this sealing, or its column's chunk key's.
-    fn key(&self, chunk: usize) -> rtdb_store::error::Result<LessSafeKey> {
+    fn key(&self, chunk: usize) -> rtdb_store::error::Result<Aes256Gcm> {
         let entry = &self.header.entries[chunk];
         let page_key = self.keyring.page_key(Leaf { object: u32::from(self.header.seal.object), page: entry.page })
             .map_err(|error| key_error(self.object, error))?;
         let key = match entry.of {
             ChunkOf::Page => *page_key.seal_key(&self.header.salt).as_bytes(),
             ChunkOf::Column(column) => {
-                let mut key = [0; 32];
-                hkdf::Salt::new(hkdf::HKDF_SHA256, &self.header.salt)
-                    .extract(page_key.chunk_key(&column.to_string()).as_bytes())
-                    .expand(&[b"rtdb/unit/chunk-seal/v1"], Len32)
-                    .and_then(|okm| okm.fill(&mut key))
-                    .map_err(|_| Error::Task("HKDF refused a chunk key".into()))?;
-                key
+                *hkdf_sha256(
+                    &self.header.salt,
+                    page_key.chunk_key(&column.to_string()).as_bytes(),
+                    &[b"rtdb/unit/chunk-seal/v1"],
+                ).map_err(|_| Error::Task("HKDF refused a chunk key".into()))?
             }
         };
-        let key = UnboundKey::new(&AES_256_GCM, &key).map_err(|_| Error::Task("AES-GCM refused a chunk key".into()))?;
-        Ok(LessSafeKey::new(key))
+        Ok(Aes256Gcm::new(&key))
     }
 
-    fn nonce(chunk: usize) -> Nonce {
-        let mut nonce = [0; 12];
+    fn nonce(chunk: usize) -> [u8; GCM_NONCE_BYTES] {
+        let mut nonce = [0; GCM_NONCE_BYTES];
         nonce[4..].copy_from_slice(&(chunk as u64).to_be_bytes());
-        Nonce::assume_unique_for_key(nonce)
+        nonce
     }
 
     fn aad(&self, chunk: usize) -> Vec<u8> {
@@ -296,12 +286,12 @@ impl<'a> Frames<'a> {
     }
 
     fn seal(&self, chunk: usize, buffer: &mut Vec<u8>) -> rtdb_store::error::Result<()> {
-        self.key(chunk)?.seal_in_place_append_tag(Self::nonce(chunk), Aad::from(self.aad(chunk)), buffer)
+        self.key(chunk)?.seal_in_place_append_tag(Self::nonce(chunk), &self.aad(chunk), buffer)
             .map_err(|_| Error::Task("AES-GCM refused a unit chunk".into()))
     }
 
     fn open<'b>(&self, chunk: usize, buffer: &'b mut [u8]) -> rtdb_store::error::Result<&'b mut [u8]> {
-        self.key(chunk)?.open_in_place(Self::nonce(chunk), Aad::from(self.aad(chunk)), buffer)
+        self.key(chunk)?.open(Self::nonce(chunk), &self.aad(chunk), buffer)
             .map_err(|_| corrupt(self.object, "A unit chunk does not authenticate"))
     }
 }
@@ -496,10 +486,10 @@ mod tests {
         let columns: Vec<usize> = (0..header.entries.len()).filter(|chunk| header.entries[*chunk].of != ChunkOf::Page).collect();
         assert_eq!(columns.len(), 2, "both columns of the batch are chunks: {:?}", header.entries);
         let page = |chunk: usize| keys.page_key(Leaf { object: u32::from(SEAL.object), page: header.entries[chunk].page }).unwrap();
-        let unkeyed = UnboundKey::new(&AES_256_GCM, page(columns[0]).seal_key(&header.salt).as_bytes()).unwrap();
+        let unkeyed = Aes256Gcm::new(page(columns[0]).seal_key(&header.salt).as_bytes());
         let physical = header.physical(&(columns[0]..columns[0] + 1));
         let mut bytes = sealed[physical.start as usize..physical.end as usize].to_vec();
-        assert!(LessSafeKey::new(unkeyed).open_in_place(Frames::nonce(columns[0]), Aad::from(frames.aad(columns[0])), &mut bytes).is_err(),
+        assert!(unkeyed.open(Frames::nonce(columns[0]), &frames.aad(columns[0]), &mut bytes).is_err(),
             "a column chunk does not open under its page's own key");
         let mut bytes = sealed[physical.start as usize..physical.end as usize].to_vec();
         assert!(frames.open(columns[0], &mut bytes).is_ok());
