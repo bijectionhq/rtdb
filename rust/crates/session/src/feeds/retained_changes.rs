@@ -59,11 +59,11 @@ pub fn changes<'a, G>(
     after: u64,
     through: u64,
     seen: u64,
-    admit: impl FnMut(Basis, &G) -> GroupAdmission,
+    mut admit: impl FnMut(Basis, &G) -> GroupAdmission,
 ) -> Result<Page<'a, G>, Refusal> {
     let window = admitted_entries(history, after, through, seen)?;
     let basis = window.basis;
-    let (_, batches) = project_batches(window, after, None, admit)?;
+    let (_, batches) = project_batches(window, after, None, |basis, _, group| admit(basis, group))?;
     Ok(Page {
         after,
         basis,
@@ -76,7 +76,7 @@ fn project_batches<'a, G>(
     window: Window<'a, G>,
     after: u64,
     limit: Option<NonZeroUsize>,
-    mut admit: impl FnMut(Basis, &G) -> GroupAdmission,
+    mut admit: impl FnMut(Basis, u64, &G) -> GroupAdmission,
 ) -> Result<(u64, Vec<Batch<'a, G>>), Refusal> {
     let Window { basis, entries } = window;
     let mut batches = Vec::new();
@@ -85,7 +85,7 @@ fn project_batches<'a, G>(
         let at = after + offset as u64 + 1;
         let mut groups = Vec::new();
         for group in batch {
-            if group_visible(basis, at, admit(basis, group))? {
+            if group_visible(basis, at, admit(basis, at, group))? {
                 groups.push(group);
             }
         }

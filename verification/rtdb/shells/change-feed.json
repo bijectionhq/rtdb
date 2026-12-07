@@ -75,6 +75,22 @@
       "require": {
         "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery": "(?s)self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*let page = self\\.route\\.changes\\(&self\\.call, request, wait\\)\\.await;\\s*let snapshot = self\\.call\\.monotonic\\.now\\(\\);\\s*self\\.call\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*page.*?async fn bound_scope\\(&self\\) -> Outcome<\\(\\)> \\{.*?let now = self\\.wall\\.now\\(\\);\\s*self\\.principal\\s*\\.revalidate\\(rtdb_value::timestamp::Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\s*\\.await\\s*\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*if let Some\\(capability\\) = self\\.principal\\.capability\\(\\) \\{\\s*capability\\.check\\(now\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*\\}.*?async fn bound_scope_after_snapshot\\(&self, snapshot: rtdb_effects::Tick\\) -> Outcome<\\(\\)> \\{.*?assert!\\(snapshot <= self\\.monotonic\\.now\\(\\), .*?\\);\\s*self\\.bound_scope\\(\\)\\.await\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/ordered_reads.rs"
+      ],
+      "require": {
+        "the change-feed snapshot applies erase masking before range filtering": "(?s)pub async fn open\\(.*?rtdb_fold_persisted::read::check_erasure_pending\\(head, cut, &table_list\\)\\.await\\?;.*?let erasures = rtdb_fold_persisted::read::masks\\(&head\\);.*?pub async fn seek\\(.*?let counts = \\|events: &\\[StoredEvent\\]\\| self\\.visible\\(table, events\\)\\.is_some\\(\\);\\s*let seek = self\\.storage\\.seek_ranges\\(&self\\.head, table, self\\.cut, &seeks, &counts, &mut budget\\.0\\)\\.await\\?;.*?pub fn visible<'e>\\(.*?visible\\(events, self\\.cut\\.system_time, \\|event\\| rtdb_fold_persisted::snapshot::hides_stored_event\\(&self\\.erasures, table, event\\)\\).*?fn visible\\(.*?if let StoredOperation::Erase = event\\.operation \\{\\s*erased_from\\.observe\\(event\\);\\s*\\}.*?\\.filter\\(\\|event\\| !erased\\(event\\) && !erased_from\\.covers\\(event\\)\\)\\s*\\.filter\\(\\|event\\| event\\.system_from <= at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/feeds/retained_changes/feed.rs"
+      ],
+      "require": {
+        "the change-feed delta projection applies erase masking before range filtering": "(?s)fn project<'a, G>\\(.*?let mut admission = admit\\(basis, effect\\);\\s*if matches!\\(touch, Touch::Erase\\(_\\)\\) \\{\\s*admission\\.latest_erasure = None;\\s*\\}\\s*if admission\\s*\\.latest_erasure\\s*\\.is_some_and\\(\\|erasure\\| erasure <= basis\\.seen && at < erasure\\)\\s*\\{\\s*return GroupAdmission \\{\\s*visible: false,\\s*withheld: false,\\s*latest_erasure: admission\\.latest_erasure,\\s*\\};\\s*\\}\\s*if !selection\\.selects\\(touch\\) \\{.*?fn selected_page<'a, G>\\(.*?project_batches\\(.*?\\|basis, at, effect\\| project\\(request\\.selection, basis, at, effect, &mut admit\\)"
+      }
     }
   ]
 }

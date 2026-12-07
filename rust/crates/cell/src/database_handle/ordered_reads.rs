@@ -35,6 +35,8 @@ pub struct OrderedRanges<'a> {
 impl<'a> OrderedRanges<'a> {
     pub async fn open(head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
         let head = head.fold();
+        let table_list: Vec<_> = tables.iter().cloned().collect();
+        rtdb_fold_persisted::read::check_erasure_pending(head, cut, &table_list).await?;
         let missing = head.unresident(tables);
         let head = if missing.is_empty() { Cow::Borrowed(head) } else { Cow::Owned(head.make_resident(&missing).await?) };
         let erasures = rtdb_fold_persisted::read::masks(&head);
@@ -124,14 +126,20 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
     })
 }
 
-/// The put visible at `at` in a newest-first history, which an erase ends.
+/// The put visible at `at` in a newest-first history, masking erased events before cut/valid filtering.
 fn visible(events: &[StoredEvent], at: Timestamp, erased: impl Fn(&StoredEvent) -> bool) -> Option<&StoredEvent> {
+    let mut erased_from = SeenRangeErase::default();
+    for event in events {
+        if let StoredOperation::Erase = event.operation {
+            erased_from.observe(event);
+        }
+    }
     let version = events.iter()
+        .filter(|event| !erased(event) && !erased_from.covers(event))
         .filter(|event| event.system_from <= at)
-        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
         .find(|event| event.valid_time.contains(at))?;
     match &version.operation {
-        StoredOperation::Put(_) if !erased(version) => Some(version),
+        StoredOperation::Put(_) => Some(version),
         _ => None,
     }
 }
@@ -161,5 +169,9 @@ mod tests {
         assert_eq!(visible(&history, Timestamp(35), |_| true), None, "hidden by the lineage's erase ledger");
         let erased = [event(40, StoredOperation::Erase), put(10)];
         assert_eq!(visible(&erased, Timestamp(45), |_| false), None, "an erase ends the history");
+        assert_eq!(visible(&erased, Timestamp(25), |_| false), None, "an erase masks earlier versions even at a historical cut before it");
+        let re_put = [put(50), event(40, StoredOperation::Erase), put(10)];
+        assert_eq!(visible(&re_put, Timestamp(25), |_| false), None, "an erase hides puts before it when re-put later");
+        assert_eq!(visible(&re_put, Timestamp(55), |_| false).map(|e| e.system_from), Some(Timestamp(50)));
     }
 }

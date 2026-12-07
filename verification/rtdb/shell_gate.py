@@ -2644,6 +2644,91 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
 
+    def test_change_feed_snapshot_and_delta_mask_erased_events_before_range_filtering(self):
+        snap_law = "the change-feed snapshot applies erase masking before range filtering"
+        self.check_rejected_replacements(
+            "change-feed", snap_law,
+            "rtdb_fold_persisted::read::check_erasure_pending(head, cut, &table_list).await?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", snap_law,
+            "        .filter(|event| !erased(event) && !erased_from.covers(event))\n        .filter(|event| event.system_from <= at)",
+            (
+                "        .filter(|event| event.system_from <= at)",
+                "        .filter(|event| event.system_from <= at)\n        .filter(|event| !erased(event) && !erased_from.covers(event))",
+            ),
+        )
+        self.check_rejected_replacements(
+            "change-feed", snap_law,
+            "let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();",
+            ("let counts = |_: &[StoredEvent]| true;",),
+        )
+
+        delta_law = "the change-feed delta projection applies erase masking before range filtering"
+        delta_block = (
+            "    let mut admission = admit(basis, effect);\n"
+            "    if matches!(touch, Touch::Erase(_)) {\n"
+            "        admission.latest_erasure = None;\n"
+            "    }\n"
+            "    if admission\n"
+            "        .latest_erasure\n"
+            "        .is_some_and(|erasure| erasure <= basis.seen && at < erasure)\n"
+            "    {\n"
+            "        return GroupAdmission {\n"
+            "            visible: false,\n"
+            "            withheld: false,\n"
+            "            latest_erasure: admission.latest_erasure,\n"
+            "        };\n"
+            "    }\n"
+            "    if !selection.selects(touch) {\n"
+            "        return GroupAdmission {\n"
+            "            visible: false,\n"
+            "            withheld: false,\n"
+            "            latest_erasure: None,\n"
+            "        };\n"
+            "    }"
+        )
+        delta_swapped = (
+            "    if !selection.selects(touch) {\n"
+            "        return GroupAdmission {\n"
+            "            visible: false,\n"
+            "            withheld: false,\n"
+            "            latest_erasure: None,\n"
+            "        };\n"
+            "    }\n"
+            "    let mut admission = admit(basis, effect);\n"
+            "    if matches!(touch, Touch::Erase(_)) {\n"
+            "        admission.latest_erasure = None;\n"
+            "    }\n"
+            "    if admission\n"
+            "        .latest_erasure\n"
+            "        .is_some_and(|erasure| erasure <= basis.seen && at < erasure)\n"
+            "    {\n"
+            "        return GroupAdmission {\n"
+            "            visible: false,\n"
+            "            withheld: false,\n"
+            "            latest_erasure: admission.latest_erasure,\n"
+            "        };\n"
+            "    }"
+        )
+        delta_dropped = (
+            "    let mut admission = admit(basis, effect);\n"
+            "    if matches!(touch, Touch::Erase(_)) {\n"
+            "        admission.latest_erasure = None;\n"
+            "    }\n"
+            "    if !selection.selects(touch) {\n"
+            "        return GroupAdmission {\n"
+            "            visible: false,\n"
+            "            withheld: false,\n"
+            "            latest_erasure: None,\n"
+            "        };\n"
+            "    }"
+        )
+        self.check_rejected_replacements(
+            "change-feed", delta_law, delta_block, (delta_swapped, delta_dropped),
+        )
+
     def test_writable_attachment_cannot_omit_its_writer_role(self):
         accessor = "pub fn write(&self) -> WritePort<'_> { WritePort(self) }"
         self.check_rejected_replacements(

@@ -169,20 +169,31 @@ impl FirstTouchPage<'_> {
 fn project<'a, G>(
     selection: Selection<'_>,
     basis: Basis,
+    at: u64,
     effect: &Effect<'a, G>,
     admit: &mut impl FnMut(Basis, &Effect<'a, G>) -> GroupAdmission,
 ) -> GroupAdmission {
     let touch = effect.touch();
+    let mut admission = admit(basis, effect);
+    if matches!(touch, Touch::Erase(_)) {
+        admission.latest_erasure = None;
+    }
+    if admission
+        .latest_erasure
+        .is_some_and(|erasure| erasure <= basis.seen && at < erasure)
+    {
+        return GroupAdmission {
+            visible: false,
+            withheld: false,
+            latest_erasure: admission.latest_erasure,
+        };
+    }
     if !selection.selects(touch) {
         return GroupAdmission {
             visible: false,
             withheld: false,
             latest_erasure: None,
         };
-    }
-    let mut admission = admit(basis, effect);
-    if matches!(touch, Touch::Erase(_)) {
-        admission.latest_erasure = None;
     }
     admission
 }
@@ -199,7 +210,7 @@ fn selected_page<'a, G>(
         window,
         request.after,
         request.limit_groups,
-        |basis, effect| project(request.selection, basis, effect, &mut admit),
+        |basis, at, effect| project(request.selection, basis, at, effect, &mut admit),
     )?;
     Ok(SelectedPage {
         after: request.after,
@@ -559,5 +570,48 @@ mod tests {
         assert_eq!(page(0, 2, 3), Vec::<u64>::new(), "from its admission the erased puts are masked below the cut");
         assert_eq!(page(0, 4, 4), [3, 4]);
         assert_eq!(page(2, 4, 4), [3, 4]);
+    }
+
+    #[test]
+    fn a_ranged_delta_projection_masks_erased_events_inside_the_requested_range() {
+        let entries = [
+            Some(vec![
+                Effect::Key { key: b"b/erased", group: "secret" },
+                Effect::Key { key: b"b/live", group: "kept" },
+            ]),
+            None,
+            Some(vec![Effect::Erase {
+                scope: KeyRange::new(b"b/erased", Some(b"b/erased\0")).unwrap(),
+            }]),
+        ];
+        let ranges = [KeyRange::new(b"b/", Some(b"c/")).unwrap()];
+        let request = Request {
+            after: 0,
+            through: Some(2),
+            selection: Selection::Ranges(&ranges),
+            wait: Wait::Immediate,
+            limit_groups: None,
+        };
+        let admit = |_, effect: &Effect<'_, &str>| match effect {
+            Effect::Key { key: b"b/erased", .. } => GroupAdmission {
+                latest_erasure: Some(3),
+                ..VISIBLE
+            },
+            _ => VISIBLE,
+        };
+        let Poll::Ready(full) = selected(retained(&entries), request, 3, admit).unwrap() else {
+            panic!("expected ready full page");
+        };
+        assert_eq!(full.batches.len(), 1);
+        assert_eq!(full.batches[0].at, 1);
+        assert_eq!(
+            full.batches[0].groups.iter().map(|e| e.touch()).collect::<Vec<_>>(),
+            vec![Touch::Key(b"b/live")],
+        );
+        let Poll::Ready(first) = first_touch(retained(&entries), request, 3, admit).unwrap() else {
+            panic!("expected ready first-touch page");
+        };
+        let hit = first.first.expect("live key in range must be delivered");
+        assert_eq!(hit.touches, vec![Touch::Key(b"b/live")]);
     }
 }

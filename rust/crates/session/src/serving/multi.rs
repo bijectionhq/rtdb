@@ -2538,6 +2538,24 @@ mod tests {
             vec![(kept_put, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec()))],
             "both the put and delete of an erased key are masked even when the erase lies past through",
         );
+
+        let ranged = AdapterChangesRequest {
+            table: table.clone(),
+            ranges: vec![(b"a".to_vec(), Some(b"z".to_vec()))],
+            after: 0,
+            through: Some(kept_put),
+            scope: None,
+        };
+        let AdapterChanges::Touches { touches: ranged_touches, .. } =
+            read_adapter_changes_from_floor(&head, &files, &ranged, 0).await.unwrap()
+        else {
+            panic!("expected ranged masked changes through kept_put");
+        };
+        assert_eq!(
+            ranged_touches.into_iter().map(|touch| (touch.at, touch.key, touch.change)).collect::<Vec<_>>(),
+            vec![(kept_put, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec()))],
+            "an erased event inside the requested range is never delivered",
+        );
     }
 
     #[tokio::test]
