@@ -207,5 +207,20 @@ pub fn a_witness_behind_the_speculative_predecessor_steps_one_past_it() {
     assert(first == Ok(500));
 }
 
+// LAW TIME-WITNESSED-NOT-BEFORE (Pass E-window, §3.2, X1f). `decide_request` admits a write with `not_before` only once
+// the keepers' witnessed lower bound reaches it, and the grant assigns this time over the same witness's upper bound, so
+// a committed write is never before `not_before`: `t >= hi >= lo >= not_before`.
+pub fn a_write_admitted_at_its_window_is_never_before_not_before(
+    previous: Option<i64>, lower: i64, upper: i64, not_before: i64,
+)
+    requires not_before <= lower, lower <= upper,
+{
+    let assigned = assign(None, previous, TimeReq::Observed(upper));
+    if let Ok(time) = assigned {
+        assert(time as int == step_past(previous, upper as int));
+        assert(upper <= time);
+        assert(not_before <= time);
+    }
+}
 
 }

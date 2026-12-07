@@ -13,4 +13,8 @@ const CORRESPONDENCE: &[&str] = &[
     include_str!("../../../rust/crates/session/src/connection/placed_write.rs"),
     include_str!("../../../rust/crates/tx/src/transact/decide.rs"),
     include_str!("../../../rust/crates/tx/src/transact/state.rs"),
+    include_str!("../../../rust/crates/tx/src/time.rs"),
+    include_str!("../../../rust/crates/tx/src/decide.rs"),
+    include_str!("../../../rust/crates/writer/src/speculation.rs"),
+    include_str!("../../../rust/crates/writer/src/multi/writer.rs"),
 ];

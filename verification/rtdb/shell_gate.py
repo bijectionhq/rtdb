@@ -479,6 +479,52 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_write_before_its_window_is_pending_without_a_position_or_a_receipt(self):
+        shell = "window-pending"
+        one = "a single write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time"
+        group = "a grouped write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time"
+        decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
+        stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
+        one_now = "\n            Some(time) => time.lower(),\n"
+        group_now = "\n                    Some(time) => time.lower(),\n"
+        one_grant = "\n            Some(time) => writer.grant_witnessed(stream, &time)?,\n"
+        one_retry = "        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
+        group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
+        took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
+        for law, original, replacement in (
+            ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
+             "(witnessed_lo < start)", "(witnessed_lo <= start)"),
+            ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
+             "start.0.saturating_sub(witnessed_lo.0)", "start.0"),
+            ("window-pending is a non-terminal Busy reply carrying retry_after",
+             'AnomalyCategory::Busy, "rtdb/window-pending"', 'AnomalyCategory::Conflict, "rtdb/window-pending"'),
+            (decide, "crate::decide::check_not_before(not_before, now)", "crate::decide::check_not_before(not_before, time.unwrap_or(now))"),
+            (decide, stored,
+             "    if let Some(retry_after) = crate::decide::check_not_before(request.window.not_before, now) {\n"
+             "        return Ok(Decision::NotYet { retry_after });\n    }\n" + stored),
+            ("a kernel decision stages only a Decided dispatch, and a window-pending answer returns before staging",
+             "Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),",
+             "Dispatched::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(SpeculationDecision::NotYet { retry_after }) }"),
+            ("a resolved window-pending answer returns before staging",
+             "Resolved::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),",
+             "Resolved::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(Decision::NotYet { retry_after }) }"),
+            ("a timed witnessed grant is the witnessed grant with its terminal version",
+             "let mut grant = self.grant_witnessed(stream, witnessed)?;",
+             "let mut grant = self.grant(stream, GrantRequest::observed(witnessed.lower(), true))?;"),
+            ("only an appended decision takes the next log position",
+             took, took.replace("        Ok(())", "        if let Decision::NotYet { .. } = decision { self.next = next(self.next)?; }\n        Ok(())")),
+            ("a write with not_before is witnessed by the keepers",
+             "physical_erase || request.window.not_before.is_some())", "physical_erase)"),
+            (one, one_now, one_now.replace("Some(time) => time.lower()", "Some(_) => (self.database.clock)()")),
+            (one, one_now, one_now.replace("time.lower()", "time.upper()")),
+            (one, one_grant, one_grant.replace("Some(time) => writer.grant_witnessed(stream, &time)?",
+                                               "Some(_) => writer.grant(stream, GrantRequest::of(request, now, false))?")),
+            (one, one_retry, ""),
+            (group, group_now, group_now.replace("Some(time) => time.lower()", "Some(_) => (self.database.clock)()")),
+            (group, group_retry, ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"

@@ -24,6 +24,7 @@ import RTDB.Writer.Controls
 import RTDB.Writer.Handoff
 import RTDB.Writer.Outcome
 import RTDB.Writer.Kafka
+import RTDB.Writer.Window
 import RTDB.Multi.Activation
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.InheritedRestore
