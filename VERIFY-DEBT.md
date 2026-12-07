@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): add PoolFeed reader and FeedSubscription over keeper advances with LKVIEW-v1 opaque FeedPosition` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell pool_feed`.
+
 - `refactor(cell): add MembershipAgent Active Object, PoolMembership Monitor, RoutingPort, and per-protocol peer framing` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell membership::agent`, `cargo test --locked -p rtdb-cell routing`, and `cargo test --locked -p rtdb-cell peer_protocol`.
 
 - `refactor(writer): suspension and quarantine share an admission state` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib suspension` and `cargo test --locked -p rtdb-writer --lib equivocation`.
