@@ -24,13 +24,14 @@ use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 use time::OffsetDateTime;
 
 use rtdb_identity::{
-    Certificate, Certified, Clock, IdentityPort, NodeKey, Subject, Trust, Usage, issuance::CertificateAuthority,
+    Certificate, Certified, Clock, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage, issuance::CertificateAuthority,
 };
 
 pub struct FakeAuthority {
     issuer: Issuer<'static, KeyPair>,
     root: CertificateDer<'static>,
     trust: Trust,
+    codec: Arc<dyn SubjectCodec>,
     clock: Arc<dyn Clock>,
     lifetime: Duration,
     serial: AtomicU64,
@@ -39,7 +40,7 @@ pub struct FakeAuthority {
 
 impl FakeAuthority {
     /// `lifetime` is `T_cert`.
-    pub fn new(clock: Arc<dyn Clock>, lifetime: Duration) -> Result<Arc<Self>> {
+    pub fn new(clock: Arc<dyn Clock>, lifetime: Duration, codec: impl SubjectCodec + 'static) -> Result<Arc<Self>> {
         let key = KeyPair::generate().map_err(fault)?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
@@ -52,11 +53,13 @@ impl FakeAuthority {
         params.not_after = OffsetDateTime::from(SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 36));
         params.serial_number = Some(SerialNumber::from(1u64));
         let root = params.self_signed(&key).map_err(fault)?.der().clone();
-        let trust = Trust::new(std::slice::from_ref(&root))?;
+        let codec: Arc<dyn SubjectCodec> = Arc::new(codec);
+        let trust = Trust::new(std::slice::from_ref(&root), Arc::clone(&codec))?;
         Ok(Arc::new(Self {
             issuer: Issuer::new(params, key),
             root,
             trust,
+            codec,
             clock,
             lifetime,
             serial: AtomicU64::new(2),
@@ -77,14 +80,14 @@ impl FakeAuthority {
     }
 
     /// A port for one simulated process whose task role maps to `subject`.
-    pub fn caller(self: &Arc<Self>, subject: Subject) -> FakePort {
+    pub fn caller(self: &Arc<Self>, subject: NodeSubject) -> FakePort {
         FakePort {
             authority: Arc::clone(self),
             subject,
         }
     }
 
-    fn sign(&self, csr: &[u8], subject: &Subject, not_after: SystemTime) -> Result<Certificate> {
+    fn sign(&self, csr: &[u8], subject: &NodeSubject, not_after: SystemTime) -> Result<Certificate> {
         if !self.reachable.load(Ordering::SeqCst) {
             return Err(Anomaly::new(
                 AnomalyCategory::Unavailable,
@@ -103,8 +106,7 @@ impl FakeAuthority {
         params
             .distinguished_name
             .push(DnType::CommonName, subject.node.to_string());
-        params.subject_alt_names = subject
-            .uris()
+        params.subject_alt_names = self.codec.encode(subject)
             .into_iter()
             .map(|uri| Ia5String::try_from(uri).map(SanType::URI).map_err(fault))
             .collect::<Result<_>>()?;
@@ -126,14 +128,14 @@ impl FakeAuthority {
 
 #[async_trait]
 impl CertificateAuthority for FakeAuthority {
-    async fn issue(&self, csr: &[u8], subject: &Subject, not_after: SystemTime) -> Result<Certificate> {
+    async fn issue(&self, csr: &[u8], subject: &NodeSubject, not_after: SystemTime) -> Result<Certificate> {
         self.sign(csr, subject, not_after)
     }
 }
 
 pub struct FakePort {
     authority: Arc<FakeAuthority>,
-    subject: Subject,
+    subject: NodeSubject,
 }
 
 impl FakePort {

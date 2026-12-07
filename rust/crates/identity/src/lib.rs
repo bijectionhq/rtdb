@@ -3,9 +3,8 @@
 //! A channel's peer key belongs to the subject of an unexpired certificate
 //! under the regional root. The certificate names `{node, cell, pool}`: never
 //! a role and never a database. The control plane's certificates name the
-//! cell's [`CONTROL_POOL`]. The subject's `{cell, pool}` comes from the
-//! caller's ECS task role, never from a
-//! field the caller chose. A process keeps one key for its life; renewal is
+//! cell's [`CONTROL_POOL`]. The configured platform attestation port checks
+//! the caller and supplies the names for issuance. A process keeps one key for its life; renewal is
 //! a CSR over that same key.
 //!
 //! - [`IdentityPort`] is the thin port: `obtain`, `renew`, `verify`.
@@ -31,5 +30,5 @@ pub use key::NodeKey;
 pub use node::{Admit, NodeIdentity, admit_any, admit_cell, admit_pool};
 pub use port::IdentityPort;
 pub use renewal::{Clock, InstallHook, Policy, Renewal, Standing, SystemClock};
-pub use subject::{CONTROL_POOL, Certified, KEEPERS_POOL, NodeId, Scope, Subject, valid_name};
+pub use subject::{CONTROL_POOL, Certified, NodeId, NodeSubject, Scope, SubjectCodec, UrnSubjectCodec, valid_name};
 pub use trust::{Trust, Usage};

@@ -29,7 +29,7 @@ use aws_smithy_runtime_api::client::identity::Identity;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateDer;
 
-use rtdb_identity::{Certificate, Certified, Clock, IdentityPort, NodeKey, Subject, Trust, Usage,
+use rtdb_identity::{Certificate, Certified, Clock, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::CertificateAuthority};
 
 pub mod issuance;
@@ -45,20 +45,22 @@ fn unavailable(code: &'static str, error: impl std::fmt::Display) -> Anomaly {
 pub struct PrivateCa {
     client: aws_sdk_acmpca::Client,
     authority_arn: String,
+    codec: Arc<dyn SubjectCodec>,
 }
 
 impl PrivateCa {
-    pub fn new(client: aws_sdk_acmpca::Client, authority_arn: impl Into<String>) -> Self {
+    pub fn new(client: aws_sdk_acmpca::Client, authority_arn: impl Into<String>, codec: Arc<dyn SubjectCodec>) -> Self {
         Self {
             client,
             authority_arn: authority_arn.into(),
+            codec,
         }
     }
 }
 
 #[async_trait]
 impl CertificateAuthority for PrivateCa {
-    async fn issue(&self, csr: &[u8], subject: &Subject, not_after: SystemTime) -> Result<Certificate> {
+    async fn issue(&self, csr: &[u8], subject: &NodeSubject, not_after: SystemTime) -> Result<Certificate> {
         let seconds = not_after
             .duration_since(UNIX_EPOCH)
             .map_err(|_| unavailable("rtdb.identity/private-ca", "validity precedes 1970"))?
@@ -80,7 +82,7 @@ impl CertificateAuthority for PrivateCa {
                     .build(),
             )
             .key_usage(KeyUsage::builder().digital_signature(true).build());
-        for uri in subject.uris() {
+        for uri in self.codec.encode(subject) {
             extensions = extensions.subject_alternative_names(
                 GeneralName::builder().uniform_resource_identifier(uri).build(),
             );

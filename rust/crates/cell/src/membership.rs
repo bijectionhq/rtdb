@@ -450,7 +450,7 @@ mod tests {
 
     #[tokio::test]
     async fn membership_non_refreshers_do_not_read_the_authoritative_version() {
-        let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60)).unwrap();
+        let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
@@ -477,7 +477,7 @@ mod tests {
 
     #[tokio::test]
     async fn membership_recovers_from_an_expired_snapshot_using_live_advertisements() {
-        let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60)).unwrap();
+        let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");

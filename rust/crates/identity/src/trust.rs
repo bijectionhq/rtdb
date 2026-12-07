@@ -10,7 +10,7 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{Admit, Certified, certificate::parse_leaf, subject::invalid};
+use crate::{Admit, Certified, SubjectCodec, certificate::parse_leaf, subject::invalid};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
@@ -21,22 +21,23 @@ pub enum Usage {
 #[derive(Clone)]
 pub struct Trust {
     verifier: Arc<PeerChainVerifier>,
+    codec: Arc<dyn SubjectCodec>,
 }
 
 impl Trust {
-    pub fn new(roots: &[CertificateDer<'_>]) -> Result<Self> {
+    pub fn new(roots: &[CertificateDer<'_>], codec: Arc<dyn SubjectCodec>) -> Result<Self> {
         if roots.is_empty() {
             return Err(invalid("No trust anchors"));
         }
         let verifier = PeerChainVerifier::new(roots).map_err(|_| invalid("Invalid trust anchor"))?;
-        Ok(Self { verifier: Arc::new(verifier) })
+        Ok(Self { verifier: Arc::new(verifier), codec })
     }
 
-    pub fn from_pem(pem: &[u8]) -> Result<Self> {
+    pub fn from_pem(pem: &[u8], codec: Arc<dyn SubjectCodec>) -> Result<Self> {
         let roots = CertificateDer::pem_slice_iter(pem)
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|_| invalid("Invalid trust anchor PEM"))?;
-        Self::new(&roots)
+        Self::new(&roots, codec)
     }
 
     pub fn root_store(&self) -> rustls::RootCertStore {
@@ -55,20 +56,20 @@ impl Trust {
             Usage::Client => self.verifier.verify_client(leaf, intermediates, now),
             Usage::Server => self.verifier.verify_server(leaf, intermediates, now, None),
         }.map_err(|_| invalid("The certificate does not chain to the regional root"))?;
-        certified(leaf)
+        certified(leaf, self.codec.as_ref())
     }
 
     pub(crate) fn client_verifier(&self, admit: Admit) -> Arc<dyn rustls::server::danger::ClientCertVerifier> {
-        self.verifier.client_verifier(peer_admission(admit), true)
+        self.verifier.client_verifier(peer_admission(admit, Arc::clone(&self.codec)), true)
     }
 
     pub(crate) fn server_verifier(&self, admit: Admit) -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
-        self.verifier.server_verifier(peer_admission(admit))
+        self.verifier.server_verifier(peer_admission(admit, Arc::clone(&self.codec)))
     }
 }
 
-fn certified(leaf: &CertificateDer<'_>) -> Result<Certified> {
-    let leaf = parse_leaf(leaf)?;
+fn certified(leaf: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Certified> {
+    let leaf = parse_leaf(leaf, codec)?;
     Ok(Certified {
         node: leaf.subject.node,
         scope: leaf.subject.scope,
@@ -77,9 +78,9 @@ fn certified(leaf: &CertificateDer<'_>) -> Result<Certified> {
     })
 }
 
-fn peer_admission(admit: Admit) -> PeerAdmission {
+fn peer_admission(admit: Admit, codec: Arc<dyn SubjectCodec>) -> PeerAdmission {
     Arc::new(move |leaf| {
-        let peer = certified(leaf).map_err(|error| rustls::Error::General(error.message.unwrap_or(error.code)))?;
+        let peer = certified(leaf, codec.as_ref()).map_err(|error| rustls::Error::General(error.message.unwrap_or(error.code)))?;
         if admit(&peer) {
             Ok(())
         } else {
@@ -106,14 +107,14 @@ mod tests {
         let mut params = CertificateParams::default();
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
         params.subject_alt_names = [
-            format!("urn:logkeeper:node:{node}"),
-            "urn:logkeeper:cell:cell".to_owned(),
-            "urn:logkeeper:pool:pool".to_owned(),
+            format!("urn:rtdb:node:{node}"),
+            "urn:rtdb:cell:cell".to_owned(),
+            "urn:rtdb:pool:pool".to_owned(),
         ].into_iter().map(|name| SanType::URI(name.try_into().unwrap())).collect();
         let leaf_key = KeyPair::generate().unwrap();
         let leaf = params.signed_by(&leaf_key, &issuer).unwrap();
         let leaf_chain = [leaf.der().clone()];
-        let trust = Trust::new(&[ca.der().clone()]).unwrap();
+        let trust = Trust::new(&[ca.der().clone()], Arc::new(crate::UrnSubjectCodec::rtdb())).unwrap();
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         assert_eq!(trust.verify(&leaf_chain, now, Usage::Client).unwrap().node.0, node);
         assert!(trust.verify(&leaf_chain, now, Usage::Server).is_err());

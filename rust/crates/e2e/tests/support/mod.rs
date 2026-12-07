@@ -27,7 +27,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
 use rtdb_cell::registers::due::DueKind;
 use rtdb_testkit::identity::FakeAuthority;
-use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
+use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, NodeSubject, SystemClock};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_log::keeper::LogTier;
@@ -192,7 +192,7 @@ impl Cell {
             keepers,
             registers: Registers::new(objects.clone()),
             register_store,
-            authority: FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(3600)).expect("a fake cell CA"),
+            authority: FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),
@@ -221,7 +221,7 @@ impl Cell {
 
     /// Starts one node as `options` says.
     pub async fn start_node_with(&self, options: NodeOptions) -> Result<Node> {
-        let subject = Subject {
+        let subject = NodeSubject {
             node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
             scope: Scope::new(CELL, options.pool.as_str())?,
         };
@@ -377,7 +377,7 @@ impl Cell {
     /// A node certificate for `{CELL, pool}` and a fresh node id over `key`, as the cell's CA issues it, and what a
     /// keeper derives from it: the names it carries and the key's digest.
     pub async fn certificate(&self, pool: &str, key: &NodeKey) -> Result<Certified> {
-        let port = self.authority.caller(Subject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: Scope::new(CELL, pool)? });
+        let port = self.authority.caller(NodeSubject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: Scope::new(CELL, pool)? });
         let certificate = port.obtain(key).await?;
         port.verify(certificate.chain(), SystemTime::now())
     }

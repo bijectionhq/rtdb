@@ -15,6 +15,7 @@
 //! - `RTDB_ISSUER_ACCOUNT`: the account whose task roles may obtain certificates;
 //! - `RTDB_ISSUER_CELL`: the cell this instance serves;
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
+//! - `RTDB_ISSUER_SUBJECT_CODEC`: `rtdb` by default, or `logkeeper` for a cell backed by Logkeeper.
 //!
 //! It keeps no state between invocations and reads no database fact.
 
@@ -99,6 +100,15 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority);
-    Ok((Issuance::new(AwsAttestation::new(account, cell)), ca))
+    use rtdb_identity::{SubjectCodec, UrnSubjectCodec};
+    use rtdb_log::keeper::subject::{KEEPERS_POOL, LogkeeperSubjectCodec};
+    use std::{env::VarError, sync::Arc};
+
+    let (codec, reserved_pool): (Arc<dyn SubjectCodec>, _) = match std::env::var("RTDB_ISSUER_SUBJECT_CODEC").as_deref() {
+        Ok("rtdb") | Err(VarError::NotPresent) => (Arc::new(UrnSubjectCodec::rtdb()), None),
+        Ok("logkeeper") => (Arc::new(LogkeeperSubjectCodec), Some(KEEPERS_POOL)),
+        _ => return Err("RTDB_ISSUER_SUBJECT_CODEC must be rtdb or logkeeper".into()),
+    };
+    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec);
+    Ok((Issuance::new(AwsAttestation::new(account, cell, reserved_pool)), ca))
 }

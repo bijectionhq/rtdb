@@ -1,10 +1,4 @@
-//! What a node certificate names: `{node, cell, pool}`, who is speaking, never what they may do (IDEAL L7).
-//!
-//! The names travel as URI SANs, exactly one of each: `urn:logkeeper:node:<uuid>`, `urn:logkeeper:cell:<cell>` and
-//! `urn:logkeeper:pool:<pool>`. Authorization is the receiver's: keepers check the writer key and the segment's
-//! `{cell, pool}` scope, IAM confines storage and the registers, and a node acts only for its own pool.
-//! A role URI (`urn:logkeeper:role:…`), which older certificates carried, names nothing and [`Subject::from_uris`]
-//! ignores it.
+//! The node name and isolation address established by a node certificate.
 
 use std::{fmt, time::SystemTime};
 
@@ -12,19 +6,9 @@ use rtdb_crypto::KeyDigest;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
-const PREFIX: &str = "urn:logkeeper:";
-const NODE: &str = "urn:logkeeper:node:";
-const CELL: &str = "urn:logkeeper:cell:";
-const POOL: &str = "urn:logkeeper:pool:";
-const ROLE: &str = "urn:logkeeper:role:";
-
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
 /// operator requests to a pool's nodes. No database lives in it.
 pub const CONTROL_POOL: &str = "control";
-
-/// The pool name Logkeeper reserves for its keepers. Keepers obtain no certificate from RTDB's issuance function
-/// (their role, `rtdb.<cell>.keeper`, is not an RTDB task role), so no RTDB certificate may name it.
-pub const KEEPERS_POOL: &str = "keepers";
 
 /// One process for its life. ECS task ids become node ids, so the caller
 /// never chooses its own.
@@ -93,48 +77,63 @@ pub fn valid_name(name: &str) -> bool {
 
 /// The names a certificate carries.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Subject {
+pub struct NodeSubject {
     pub node: NodeId,
     pub scope: Scope,
 }
 
-impl Subject {
-    pub fn uris(&self) -> [String; 3] {
+pub trait SubjectCodec: Send + Sync {
+    fn encode(&self, subject: &NodeSubject) -> [String; 3];
+    fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject>;
+}
+
+pub struct UrnSubjectCodec {
+    prefix: &'static str,
+}
+
+impl UrnSubjectCodec {
+    pub const fn new(prefix: &'static str) -> Self {
+        Self { prefix }
+    }
+
+    pub const fn rtdb() -> Self {
+        Self::new("urn:rtdb:")
+    }
+}
+
+impl SubjectCodec for UrnSubjectCodec {
+    fn encode(&self, subject: &NodeSubject) -> [String; 3] {
+        let prefix = self.prefix;
         [
-            format!("{NODE}{}", self.node.0.hyphenated()),
-            format!("{CELL}{}", self.scope.cell),
-            format!("{POOL}{}", self.scope.pool),
+            format!("{prefix}node:{}", subject.node.0.hyphenated()),
+            format!("{prefix}cell:{}", subject.scope.cell),
+            format!("{prefix}pool:{}", subject.scope.pool),
         ]
     }
 
-    /// Exactly one node, cell and pool URI, any role URIs, ignored, and no other `urn:logkeeper:` URI.
-    pub fn from_uris<'a>(uris: impl IntoIterator<Item = &'a str>) -> Result<Self> {
+    fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
         let (mut node, mut cell, mut pool) = (None, None, None);
-        for uri in uris {
-            let Some(_) = uri.strip_prefix(PREFIX) else {
-                continue;
-            };
-            let repeated = if let Some(value) = uri.strip_prefix(NODE) {
+        for name in names {
+            let Some(name) = name.strip_prefix(self.prefix) else { continue; };
+            let repeated = if let Some(value) = name.strip_prefix("node:") {
                 let id = Uuid::parse_str(value)
                     .ok()
                     .filter(|id| !id.is_nil() && id.hyphenated().to_string() == value)
                     .ok_or_else(|| invalid("A node URI needs a canonical nonzero UUID"))?;
                 node.replace(NodeId(id)).is_some()
-            } else if let Some(value) = uri.strip_prefix(CELL) {
-                cell.replace(value.to_owned()).is_some()
-            } else if let Some(value) = uri.strip_prefix(POOL) {
-                pool.replace(value.to_owned()).is_some()
-            } else if uri.starts_with(ROLE) {
-                continue;
+            } else if let Some(value) = name.strip_prefix("cell:") {
+                cell.replace(value).is_some()
+            } else if let Some(value) = name.strip_prefix("pool:") {
+                pool.replace(value).is_some()
             } else {
-                return Err(invalid("The certificate carries an unknown Logkeeper URI"));
+                return Err(invalid("The certificate carries an unknown subject URI"));
             };
             if repeated {
                 return Err(invalid("The certificate repeats a URI kind"));
             }
         }
         match (node, cell, pool) {
-            (Some(node), Some(cell), Some(pool)) => Ok(Self { node, scope: Scope::new(cell, pool)? }),
+            (Some(node), Some(cell), Some(pool)) => Ok(NodeSubject { node, scope: Scope::new(cell, pool)? }),
             _ => Err(invalid("The certificate lacks a node, cell or pool URI")),
         }
     }
@@ -151,8 +150,8 @@ pub struct Certified {
 }
 
 impl Certified {
-    pub fn subject(&self) -> Subject {
-        Subject {
+    pub fn subject(&self) -> NodeSubject {
+        NodeSubject {
             node: self.node,
             scope: self.scope.clone(),
         }
@@ -171,34 +170,32 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
 mod tests {
     use super::*;
 
-    fn subject(pool: &str) -> Subject {
-        Subject { node: NodeId(Uuid::from_u128(1)), scope: Scope::new("cell-a", pool).unwrap() }
+    fn subject(pool: &str) -> NodeSubject {
+        NodeSubject { node: NodeId(Uuid::from_u128(1)), scope: Scope::new("cell-a", pool).unwrap() }
     }
 
     #[test]
-    fn a_certificate_names_node_cell_and_pool_only() {
+    fn the_rtdb_codec_names_node_cell_and_pool_in_its_selected_namespace() {
+        let codec = UrnSubjectCodec::rtdb();
         let subject = subject("pool-a");
-        let uris = subject.uris();
-        assert!(uris.iter().all(|uri| !uri.starts_with(ROLE)));
-        assert_eq!(Subject::from_uris(uris.iter().map(String::as_str)).unwrap(), subject);
-    }
+        let uris = codec.encode(&subject);
+        assert!(uris.iter().all(|uri| uri.starts_with("urn:rtdb:")));
+        assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), subject);
+        let another = UrnSubjectCodec::new("urn:other:");
+        assert!(codec.decode(&mut another.encode(&subject).iter().map(String::as_str)).is_err());
 
-    #[test]
-    fn a_role_uri_names_nothing_and_is_ignored() {
-        for role in ["node", "worker", "ingress", "control", "steward", "keeper"] {
-            let mut uris = subject("pool-a").uris().to_vec();
-            uris.push(format!("{ROLE}{role}"));
-            uris.push(format!("{ROLE}{role}"));
-            assert_eq!(Subject::from_uris(uris.iter().map(String::as_str)).unwrap(), subject("pool-a"), "{role}");
-        }
+        let mut duplicate = uris.to_vec();
+        duplicate.push(uris[1].clone());
+        assert!(codec.decode(&mut duplicate.iter().map(String::as_str)).is_err());
     }
 
     #[test]
     fn there_is_no_cell_wide_pool() {
+        let codec = UrnSubjectCodec::rtdb();
         assert!(Scope::new("cell-a", "*").is_err());
-        let mut uris = subject("pool-a").uris().to_vec();
-        uris[2] = format!("{POOL}*");
-        assert!(Subject::from_uris(uris.iter().map(String::as_str)).is_err());
+        let mut uris = codec.encode(&subject("pool-a"));
+        uris[2] = "urn:rtdb:pool:*".into();
+        assert!(codec.decode(&mut uris.iter().map(String::as_str)).is_err());
     }
 
     #[test]

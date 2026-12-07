@@ -53,6 +53,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client.
 `rtdb-tls` supplies TLS material and validates certificate paths.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
+The `rtdb-log` Logkeeper adapter implements the identity subject codec for its transport.
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.
@@ -63,6 +64,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-unit-store -> rtdb-keys` for authenticated unit sealing and opening, and `rtdb-unit-store -> rtdb-scratch` for plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
 - `rtdb-trust` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
+- `rtdb-log -> rtdb-identity` for the Logkeeper subject codec.
 - The host assembles certificate identity with the keeper transport.
 - `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-store`, `rtdb-keys` and `rtdb-unit-store` to implement the object and versioned-storage ports.
 

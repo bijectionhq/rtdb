@@ -41,7 +41,7 @@ pub struct MembershipClient {
 
 impl MembershipClient {
     pub fn from_pem(cell: &str, pem: &[u8]) -> Result<Self> {
-        Self::new(cell, Trust::from_pem(pem)?)
+        Self::new(cell, Trust::from_pem(pem, Arc::new(rtdb_log::keeper::subject::LogkeeperSubjectCodec))?)
     }
 
     pub fn new(cell: &str, trust: Trust) -> Result<Self> {
@@ -122,7 +122,7 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_identity::{Certified, NodeIdentity, Scope, Subject, SystemClock};
+    use rtdb_identity::{Certified, NodeIdentity, Scope, NodeSubject, SystemClock};
     use rtdb_testkit::{identity::FakeAuthority, memory_store::MemoryStore};
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
@@ -147,9 +147,9 @@ mod tests {
 
     #[tokio::test]
     async fn membership_gossips_changed_versions_to_a_keyless_client() {
-        let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60)).unwrap();
+        let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
-        let subject = Subject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: Scope::new("cell", pool.as_str()).unwrap() };
+        let subject = NodeSubject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: Scope::new("cell", pool.as_str()).unwrap() };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemClock.now()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let now = SystemClock.unix_millis();

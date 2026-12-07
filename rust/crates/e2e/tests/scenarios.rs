@@ -1816,8 +1816,9 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         }
     }
 
-    let subject = rtdb_identity::Subject { node: foreign.node, scope: foreign.scope.clone() };
-    assert!(!subject.uris().iter().any(|uri| uri.starts_with("urn:logkeeper:role:")), "a certificate carries no role SAN");
+    let subject = rtdb_identity::NodeSubject { node: foreign.node, scope: foreign.scope.clone() };
+    let names = rtdb_identity::SubjectCodec::encode(&rtdb_log::keeper::subject::LogkeeperSubjectCodec, &subject);
+    assert!(!names.iter().any(|uri| uri.starts_with("urn:logkeeper:role:")), "a certificate carries no role SAN");
 
     let (head, version) = writer.head_version(db).await.unwrap();
     assert!(matches!(head, Head::Hot { segment: now, .. } if now == segment) && version == HeadVersion(2), "the head is unchanged");

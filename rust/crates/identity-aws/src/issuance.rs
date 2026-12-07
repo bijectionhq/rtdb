@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use base64::Engine;
-use rtdb_identity::{CONTROL_POOL, Certificate, KEEPERS_POOL, NodeId, Scope, Subject, valid_name,
+use rtdb_identity::{CONTROL_POOL, Certificate, NodeId, NodeSubject, Scope, valid_name,
     issuance::{CertificateAuthority, Issuance, PlatformAttestation}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -9,18 +9,19 @@ use uuid::Uuid;
 pub struct AwsAttestation {
     account: String,
     cell: String,
+    reserved_pool: Option<&'static str>,
 }
 
 impl AwsAttestation {
-    pub fn new(account: impl Into<String>, cell: impl Into<String>) -> Self {
-        Self { account: account.into(), cell: cell.into() }
+    pub fn new(account: impl Into<String>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
+        Self { account: account.into(), cell: cell.into(), reserved_pool }
     }
 }
 
 impl PlatformAttestation for AwsAttestation {
     type Identity = str;
 
-    fn subject(&self, caller_arn: &str) -> Result<Subject> {
+    fn subject(&self, caller_arn: &str) -> Result<NodeSubject> {
         let rest = caller_arn
             .strip_prefix("arn:aws:sts::")
             .ok_or_else(|| forbidden("The caller is not an assumed role"))?;
@@ -39,7 +40,7 @@ impl PlatformAttestation for AwsAttestation {
         let parts: Vec<&str> = role_name.split('.').collect();
         let (cell, pool) = match parts.as_slice() {
             ["rtdb", cell, "control"] => (*cell, CONTROL_POOL),
-            ["rtdb", cell, pool, "node" | "worker"] if *pool != CONTROL_POOL && *pool != KEEPERS_POOL => (*cell, *pool),
+            ["rtdb", cell, pool, "node" | "worker"] if *pool != CONTROL_POOL && Some(*pool) != self.reserved_pool => (*cell, *pool),
             _ => return Err(forbidden("The caller's role is not an RTDB task role")),
         };
         if cell != self.cell {
@@ -49,7 +50,7 @@ impl PlatformAttestation for AwsAttestation {
             return Err(forbidden("The caller's role names an invalid pool"));
         }
         let scope = Scope::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell"))?;
-        Ok(Subject {
+        Ok(NodeSubject {
             node: NodeId(task_node(session)?),
             scope,
         })
@@ -170,7 +171,7 @@ mod tests {
 
     #[test]
     fn pool_tasks_name_their_pool_and_nothing_else() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a");
+        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
         let node = issuance.subject(&caller("rtdb.cell-a.pool-1.node")).unwrap();
         let worker = issuance.subject(&caller("rtdb.cell-a.pool-1.worker")).unwrap();
         assert_eq!(node, worker, "a certificate does not say which kind of task asked for it");
@@ -179,16 +180,15 @@ mod tests {
 
     #[test]
     fn the_control_plane_is_the_control_pool() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a");
+        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
         let subject = issuance.subject(&caller("rtdb.cell-a.control")).unwrap();
         assert_eq!(subject.scope, Scope::control("cell-a").unwrap());
-        assert_eq!(Subject::from_uris(subject.uris().iter().map(String::as_str)).unwrap(), subject);
     }
 
     #[test]
     fn no_pool_task_names_a_reserved_pool() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a");
-        for pool in [CONTROL_POOL, KEEPERS_POOL] {
+        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
+        for pool in [CONTROL_POOL, "keepers"] {
             for kind in ["node", "worker"] {
                 let role = format!("rtdb.cell-a.{pool}.{kind}");
                 assert!(issuance.subject(&caller(&role)).is_err(), "{role}");
@@ -198,16 +198,17 @@ mod tests {
 
     #[test]
     fn no_issued_certificate_has_a_role() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a");
+        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
         for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
-            let uris = issuance.subject(&caller(role)).unwrap().uris();
-            assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:role:")), "{role}");
+            let subject = issuance.subject(&caller(role)).unwrap();
+            let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &subject);
+            assert!(uris.iter().all(|uri| !uri.starts_with("urn:rtdb:role:")), "{role}");
         }
     }
 
     #[test]
     fn any_other_task_role_is_refused() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a");
+        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
         for role in [
             "rtdb.cell-a.node",
             "rtdb.cell-a.worker",
@@ -236,12 +237,12 @@ mod tests {
 
         #[async_trait::async_trait]
         impl CertificateAuthority for UnusedCa {
-            async fn issue(&self, _: &[u8], _: &Subject, _: SystemTime) -> Result<Certificate> {
+            async fn issue(&self, _: &[u8], _: &NodeSubject, _: SystemTime) -> Result<Certificate> {
                 panic!("an event that lacks a CSR cannot reach the certificate authority");
             }
         }
 
-        let issuance = Issuance::new(AwsAttestation::new("111122223333", "cell-a"));
+        let issuance = Issuance::new(AwsAttestation::new("111122223333", "cell-a", Some("keepers")));
         let event = serde_json::json!({
             "requestContext": { "authorizer": { "iam": { "userArn": caller("rtdb.cell-a.pool-1.node") } } }
         });

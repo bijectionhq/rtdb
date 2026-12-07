@@ -6,4 +6,5 @@
 
 pub use tier::{LogTier, Placement, Scale, Zones};
 
+pub mod subject;
 mod tier;

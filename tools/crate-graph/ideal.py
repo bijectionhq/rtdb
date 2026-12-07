@@ -64,6 +64,7 @@ USES = {
     'fold-persisted': 'fold-core',
     'identity': 'tls',
     'identity-aws': 'identity',
+    'log': 'identity',
     'trust': 'log',
     'store': 'log',
     'unit-store': 'keys log scratch store trust',

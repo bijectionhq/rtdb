@@ -230,7 +230,7 @@ fn current(key: &NodeKey, trust: &Trust, certificate: Certificate, now: SystemTi
     if certified.key != key.digest() {
         return Err(invalid("The certificate does not certify this process's key"));
     }
-    let not_before = certificate.leaf()?.not_before;
+    let not_before = certificate.not_before()?;
     let rustls = CertifiedKey::from_der(
         certificate.chain().to_vec(),
         key.private_key_der(),

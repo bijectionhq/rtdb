@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 
+use rtdb_log::keeper::subject::KEEPERS_POOL;
 use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, Scope, Usage, admit_cell};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -47,9 +48,6 @@ pub fn parse_db_id(text: &str) -> Result<LineageDbId> {
     uuid::Uuid::try_parse(text).map(LineageDbId)
         .map_err(|_| Anomaly::incorrect("rtdb.multi/database_id", format!("{text} is not a database id")))
 }
-
-/// The pool name the cell's keepers run under: Logkeeper's, never a data pool.
-pub const KEEPERS_POOL: &str = "keepers";
 
 /// Refuses `pool` as a data pool when it is reserved: the control pool ([`CONTROL_POOL`]) or the keepers'
 /// ([`KEEPERS_POOL`]). No database lives in either.

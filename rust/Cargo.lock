@@ -5740,6 +5740,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rtdb-identity",
  "rtdb-identity-aws",
+ "rtdb-log",
  "serde_json",
  "tokio",
 ]
@@ -5876,6 +5877,7 @@ dependencies = [
  "ring",
  "rtdb-effects",
  "rtdb-history",
+ "rtdb-identity",
  "rtdb-value",
  "serde",
  "serde_json",

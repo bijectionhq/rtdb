@@ -757,7 +757,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, &crate::TestHostClock);
-    let authority = crate::identity::FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60)).unwrap();
+    let authority = crate::identity::FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
     let client = rtdb_cell::membership::MembershipClient::new("c", authority.trust()).unwrap();
     edge.membership().refresh_node(&registers, &client, &p, &NodeId::new("x"), &SystemClock, Duration::from_secs(10), false).await.unwrap();
     // The edge caches a ring in which only x exists.

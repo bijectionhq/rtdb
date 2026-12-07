@@ -131,9 +131,10 @@ resource "aws_lambda_function" "multi_issuer" {
   timeout = 15
   environment {
     variables = {
-      RTDB_ISSUER_ACCOUNT = data.aws_caller_identity.current.account_id
-      RTDB_ISSUER_CELL    = local.multi_config.cell
-      RTDB_ISSUER_CA_ARN  = aws_acmpca_certificate_authority.multi_cell[0].arn
+      RTDB_ISSUER_ACCOUNT       = data.aws_caller_identity.current.account_id
+      RTDB_ISSUER_CELL          = local.multi_config.cell
+      RTDB_ISSUER_CA_ARN        = aws_acmpca_certificate_authority.multi_cell[0].arn
+      RTDB_ISSUER_SUBJECT_CODEC = "logkeeper"
     }
   }
   logging_config {

@@ -4091,7 +4091,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
 }
 
 async fn tls_identity(authority: &Arc<rtdb_testkit::identity::FakeAuthority>, cell: &str) -> rtdb_identity::NodeIdentity {
-    let subject = rtdb_identity::Subject {
+    let subject = rtdb_identity::NodeSubject {
         node: rtdb_identity::NodeId(Uuid::new_v4()), scope: rtdb_identity::Scope::new(cell, "pool").unwrap(),
     };
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
@@ -4108,7 +4108,7 @@ async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
     use rtdb_identity::{Scope, admit_any, admit_pool};
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot};
     let cell = Cell::new();
-    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
     let (worker, db_writer, stranger) = (tls_identity(&authority, "cell").await, tls_identity(&authority, "cell").await,
         tls_identity(&authority, "other").await);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

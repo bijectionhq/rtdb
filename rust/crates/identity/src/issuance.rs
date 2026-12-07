@@ -6,19 +6,19 @@ use rtdb_crypto::PublicKey;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateSigningRequestDer;
 
-use crate::{Certificate, Subject};
+use crate::{Certificate, NodeSubject};
 
 pub const T_CERT: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub trait PlatformAttestation: Send + Sync {
     type Identity: ?Sized + Sync;
 
-    fn subject(&self, identity: &Self::Identity) -> Result<Subject>;
+    fn subject(&self, identity: &Self::Identity) -> Result<NodeSubject>;
 }
 
 #[async_trait]
 pub trait CertificateAuthority: Send + Sync {
-    async fn issue(&self, csr: &[u8], subject: &Subject, not_after: SystemTime) -> Result<Certificate>;
+    async fn issue(&self, csr: &[u8], subject: &NodeSubject, not_after: SystemTime) -> Result<Certificate>;
 }
 
 pub struct Issuance<A> {

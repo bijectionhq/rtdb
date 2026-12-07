@@ -6,9 +6,9 @@ use base64::Engine;
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_value::error::Result;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
-use x509_parser::{extensions::GeneralName, parse_x509_certificate};
+use x509_parser::{certificate::X509Certificate, extensions::GeneralName, parse_x509_certificate};
 
-use crate::{Subject, subject::invalid};
+use crate::{NodeSubject, SubjectCodec, subject::invalid};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Certificate {
@@ -19,7 +19,7 @@ pub struct Certificate {
 /// validating the chain.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Leaf {
-    pub subject: Subject,
+    pub subject: NodeSubject,
     pub not_before: SystemTime,
     pub not_after: SystemTime,
     pub key: KeyDigest,
@@ -31,7 +31,7 @@ impl Certificate {
             return Err(invalid("An empty certificate chain"));
         }
         let certificate = Self { chain };
-        certificate.leaf()?;
+        parse_certificate(&certificate.chain[0])?;
         Ok(certificate)
     }
 
@@ -53,22 +53,27 @@ impl Certificate {
             .collect()
     }
 
-    pub fn leaf(&self) -> Result<Leaf> {
-        parse_leaf(&self.chain[0])
+    pub(crate) fn not_before(&self) -> Result<SystemTime> {
+        instant(parse_certificate(&self.chain[0])?.validity().not_before.timestamp())
     }
 }
 
-pub(crate) fn parse_leaf(der: &CertificateDer<'_>) -> Result<Leaf> {
+fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509Certificate<'a>> {
     let (rest, certificate) =
         parse_x509_certificate(der.as_ref()).map_err(|_| invalid("Unparseable certificate"))?;
     if !rest.is_empty() {
         return Err(invalid("Trailing certificate bytes"));
     }
+    Ok(certificate)
+}
+
+pub(crate) fn parse_leaf(der: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Leaf> {
+    let certificate = parse_certificate(der)?;
     let san = certificate
         .subject_alternative_name()
         .map_err(|_| invalid("Malformed subject alternative names"))?
         .ok_or_else(|| invalid("The certificate has no subject alternative names"))?;
-    let subject = Subject::from_uris(san.value.general_names.iter().filter_map(|name| match name {
+    let subject = codec.decode(&mut san.value.general_names.iter().filter_map(|name| match name {
         GeneralName::URI(uri) => Some(*uri),
         _ => None,
     }))?;

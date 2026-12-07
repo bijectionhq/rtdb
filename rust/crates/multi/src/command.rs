@@ -202,7 +202,10 @@ pub fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
 /// The process identity, its renewal standing, and the renewal task that must live as long as the process.
 pub async fn identity(arguments: &Arguments, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
     let clock: Arc<dyn Clock> = Arc::new(runtime_clock);
-    let trust = Trust::from_pem(&std::fs::read(arguments.required("trust")?).map_err(io)?)?;
+    let trust = Trust::from_pem(
+        &std::fs::read(arguments.required("trust")?).map_err(io)?,
+        Arc::new(rtdb_log::keeper::subject::LogkeeperSubjectCodec),
+    )?;
     if let Some(url) = arguments.optional("identity-url") {
         return issued(url, trust, clock).await;
     }
