@@ -1,19 +1,25 @@
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 
+use async_trait::async_trait;
+use futures::StreamExt;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{Scan, ScanPath};
+use rtdb_plan::{ClaimShape, Scan, ScanPath};
 use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_query_operators::join_filters::Pushdowns;
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, JoinFilterBuild, JoinFilterObservation, PartitionRead, PartitionScan, PreparedSearchQuery, ScanFragment, ScanMatch, ScanObservation, ScanPart, ScanParts, basis::bounds};
-use {rtdb_value::{error::Result, time::TemporalBounds}, rtdb_budget::memory::MemoryReservation};
+use rtdb_query_scan::{BoundMerge, CandidateIids, ConstantEvaluator, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, PreparedSearchQuery, ScanFragment, ScanMatch, ScanObservation, ScanPart, ScanParts, basis::bounds};
+use {rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds}, rtdb_budget::memory::MemoryReservation};
 
-use crate::{accelerate::{ExecutionConstants, SearchQueries,
+use crate::{Decline, DeclinePolicy, IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext, PartitionRoute, ReadOutcome,
+    accelerate::{ExecutionConstants, SearchQueries,
     access_path::{AccessPathSelection, PartitionAccess, PrimaryAccess},
     point_read::{PointOutcome, PointRead}, verifier::ScanVerifier}, context::Execution, invalid};
 
 use super::{PushdownFilters, ScanCursor, admission::{IidAdmission, ScanAdmission}, bind_partition, persisted_bytes};
 
+const ORDERED_HEAD_WINDOW: usize = 64;
+
+#[derive(Clone)]
 struct ScanProjection {
     queries: Vec<Option<Arc<PreparedSearchQuery>>>,
     slots: Vec<Option<usize>>,
@@ -30,10 +36,14 @@ impl ScanProjection {
     }
 
     fn primary(&self, iids: IidAdmission<'_>) -> PrimaryAccess {
+        self.primary_candidates(iids.candidates().cloned())
+    }
+
+    fn primary_candidates(&self, candidate_iids: Option<CandidateIids>) -> PrimaryAccess {
         let matches = self.queries.iter().map(|query| ScanMatch {
             query: query.as_deref().map(PreparedSearchQuery::parsed), files: None,
         }).collect();
-        PrimaryAccess { candidate_iids: iids.candidates().cloned(), matches }
+        PrimaryAccess { candidate_iids, matches }
     }
 
     fn open(
@@ -124,12 +134,133 @@ impl ScanCursor {
         let verifiers: Vec<_> = database_partitions.iter().map(|partition| ScanVerifier {
             scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, canonical_entity_iids, observation: Arc::clone(&observation),
         }).collect();
+        let active_claim = accelerate
+            .then(|| scan.access.claim())
+            .flatten()
+            .and_then(|claim| {
+                execution
+                    .context
+                    .side_indexes()
+                    .reader(&claim.kind)
+                    .map(|reader| (claim, reader))
+            });
+        let bound_parameters = active_claim
+            .as_ref()
+            .map(|_| plan_bound_parameters(&execution.parameters))
+            .transpose()?;
+        let decline_policy = DeclinePolicy::default();
         let mut parts = VecDeque::new();
+        let mut ordered_heads: Vec<Box<dyn OrderedHeadSource>> = Vec::new();
+        let mut exact_scans: VecDeque<PartitionScan<Execution>> = VecDeque::new();
         for (partition, verifier) in verifiers.iter().enumerate() {
             let snapshot = verifier.partition;
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = database.share(partition).of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let bounds = bounds(&scan, snapshot, &execution).await?;
+            if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
+                let declaration = snapshot
+                    .table_catalog()
+                    .index_declaration(&scan.table.name.table, &claim.declaration_name)
+                    .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation);
+                let outcome = match declaration {
+                    Some(declaration) => {
+                        let read_context = PartitionReadContext {
+                            database: &scan.table.name.database,
+                            snapshot,
+                            share: database.share(partition),
+                            storage,
+                            bounds,
+                            parameters,
+                            memory: &execution.context.memory,
+                            cancellation: &execution.context.cancellation,
+                        };
+                        reader.read(claim, declaration, &read_context).await
+                    }
+                    None => Ok(ReadOutcome::Decline(Decline::NotCovered)),
+                };
+                match decline_policy.decide(&scan.table.name.database, &claim.kind, &scan.table.name.table, outcome)? {
+                    PartitionRoute::Indexed(IndexAnswer::Ordered(stream))
+                        if matches!(claim.shape, ClaimShape::Ordered { .. }) =>
+                    {
+                        if let Some(analysis) = &execution.analysis {
+                            analysis.record_scan_path(ScanPath::Claimed)?;
+                        }
+                        ordered_heads.push(Box::new(OrderedPartitionHead {
+                            stream,
+                            buffered: None,
+                            stream_exhausted: false,
+                            current_bound: None,
+                            pending_batches: VecDeque::new(),
+                            admitted_iids: iids.candidates().cloned(),
+                            snapshot: snapshot.clone(),
+                            storage: Arc::clone(storage),
+                            scan: scan.clone(),
+                            execution: execution.clone(),
+                            bounds,
+                            confined,
+                            projection: projection.clone(),
+                            observation: Arc::clone(&observation),
+                            join_filter: join_filter.clone(),
+                            pushdowns: pushdowns.clone(),
+                            canonical_entity_iids,
+                        }));
+                        continue;
+                    }
+                    PartitionRoute::Indexed(IndexAnswer::Candidates(candidates)) => {
+                        if let Some(analysis) = &execution.analysis {
+                            analysis.record_scan_path(ScanPath::Claimed)?;
+                        }
+                        let candidates = intersect_candidates(candidates, iids.candidates(), &execution.context.memory)?;
+                        if candidates.is_empty() {
+                            continue;
+                        }
+                        let primary = projection.primary_candidates(Some(candidates));
+                        let mut read = partition_read(
+                            scan.clone(),
+                            &execution,
+                            snapshot,
+                            storage,
+                            bounds,
+                            &primary,
+                            pushdowns.clone(),
+                            canonical_entity_iids,
+                        )?;
+                        read.confined = confined;
+                        let part = projection.open(read, primary, Arc::clone(&observation), join_filter.clone());
+                        if matches!(claim.shape, ClaimShape::Ordered { .. }) {
+                            exact_scans.push_back(part);
+                        } else {
+                            parts.push_back(ScanPart::Local(part));
+                        }
+                        continue;
+                    }
+                    PartitionRoute::Exact(_) if matches!(claim.shape, ClaimShape::Ordered { .. }) => {
+                        if let Some(analysis) = &execution.analysis {
+                            analysis.record_scan_path(AccessPathSelection::primary_path(&scan, iids.candidates()))?;
+                        }
+                        let primary = projection.primary(iids);
+                        let mut read = partition_read(
+                            scan.clone(),
+                            &execution,
+                            snapshot,
+                            storage,
+                            bounds,
+                            &primary,
+                            pushdowns.clone(),
+                            canonical_entity_iids,
+                        )?;
+                        read.confined = confined;
+                        exact_scans.push_back(projection.open(
+                            read,
+                            primary,
+                            Arc::clone(&observation),
+                            join_filter.clone(),
+                        ));
+                        continue;
+                    }
+                    PartitionRoute::Exact(_) | PartitionRoute::Indexed(IndexAnswer::Ordered(_)) => {}
+                }
+            }
             let (path, opened) = if accelerate {
                 let selector = AccessPathSelection { verifier, database };
                 open_index_path(&selector, &projection, bounds, iids).await?
@@ -174,8 +305,154 @@ impl ScanCursor {
         if restoring_indexes != 0 {
             observation.record_restoring_indexes(restoring_indexes);
         }
+        if !ordered_heads.is_empty()
+            && let Some(ClaimShape::Ordered { descending, nulls_first, .. }) = scan.access.claim().map(|claim| &claim.shape)
+        {
+            let merge = BoundMerge::new(
+                ordered_heads,
+                exact_scans,
+                Direction::new(*descending, *nulls_first),
+                Arc::clone(&execution.context.memory),
+            )?;
+            return Ok(Self { parts: ScanParts::ordered(merge), _reservation: reservation });
+        }
+        for exact in exact_scans {
+            parts.push_back(ScanPart::Local(exact));
+        }
         let parts = ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory));
         Ok(Self { parts, _reservation: reservation })
+    }
+}
+
+fn plan_bound_parameters(
+    params: &rtdb_eval::parameters::BoundParameters,
+) -> Result<rtdb_plan::BoundParameters> {
+    let mut values = Vec::with_capacity(params.width());
+    for idx in 0..params.width() {
+        let value = params
+            .get(idx)?
+            .cloned()
+            .unwrap_or(rtdb_value::value::Value::Null);
+        values.push(value);
+    }
+    rtdb_plan::BoundParameters::bind(&[], values)
+}
+
+fn intersect_candidates(
+    indexed: CandidateIids,
+    admitted: Option<&CandidateIids>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<CandidateIids> {
+    match admitted {
+        None => Ok(indexed),
+        Some(admitted) => indexed.retain(|iid| admitted.contains(iid), memory),
+    }
+}
+
+struct OrderedPartitionHead {
+    stream: OrderedStream,
+    buffered: Option<OrderedEntry>,
+    stream_exhausted: bool,
+    current_bound: Option<OrderBound>,
+    pending_batches: VecDeque<ColumnBatch>,
+    admitted_iids: Option<CandidateIids>,
+    snapshot: Snapshot,
+    storage: Arc<BufferPool>,
+    scan: Scan,
+    execution: Execution,
+    bounds: TemporalBounds,
+    confined: Option<(Iid, Iid)>,
+    projection: ScanProjection,
+    observation: Arc<dyn ScanObservation>,
+    join_filter: Option<Arc<dyn JoinFilterObservation>>,
+    pushdowns: Option<Arc<Pushdowns>>,
+    canonical_entity_iids: bool,
+}
+
+#[async_trait]
+impl OrderedHeadSource for OrderedPartitionHead {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        if let Some(batch) = self.pending_batches.pop_front() {
+            if self.pending_batches.is_empty() {
+                self.current_bound = self.buffered.as_ref().map(|entry| entry.bound.clone());
+            }
+            return Ok(Some(batch));
+        }
+        while !self.stream_exhausted {
+            let mut window = BTreeSet::new();
+            let mut window_bound: Option<OrderBound> = None;
+            while window.len() < ORDERED_HEAD_WINDOW {
+                let next = match self.buffered.take() {
+                    Some(entry) => Some(entry),
+                    None => self.stream.next().await.transpose()?,
+                };
+                let Some(entry) = next else {
+                    self.stream_exhausted = true;
+                    break;
+                };
+                if window_bound.is_none() {
+                    window_bound = Some(entry.bound.clone());
+                }
+                if self
+                    .admitted_iids
+                    .as_ref()
+                    .is_none_or(|allowed| allowed.contains(entry.iid))
+                {
+                    window.insert(entry.iid);
+                }
+            }
+            if !self.stream_exhausted && self.buffered.is_none() {
+                match self.stream.next().await.transpose()? {
+                    Some(next) => self.buffered = Some(next),
+                    None => self.stream_exhausted = true,
+                }
+            }
+            if window.is_empty() {
+                self.current_bound = self.buffered.as_ref().map(|entry| entry.bound.clone());
+                continue;
+            }
+            let candidates = CandidateIids::from_set(window, &self.execution.context.memory)?;
+            let primary = self.projection.primary_candidates(Some(candidates));
+            let mut read = partition_read(
+                self.scan.clone(),
+                &self.execution,
+                &self.snapshot,
+                &self.storage,
+                self.bounds,
+                &primary,
+                self.pushdowns.clone(),
+                self.canonical_entity_iids,
+            )?;
+            read.confined = self.confined;
+            let mut part = self.projection.open(
+                read,
+                primary,
+                Arc::clone(&self.observation),
+                self.join_filter.clone(),
+            );
+            while let Some(batch) = part.next_batch().await? {
+                self.pending_batches.push_back(batch);
+            }
+            if let Some(batch) = self.pending_batches.pop_front() {
+                self.current_bound = if self.pending_batches.is_empty() {
+                    self.buffered.as_ref().map(|entry| entry.bound.clone())
+                } else {
+                    window_bound
+                };
+                return Ok(Some(batch));
+            }
+            self.current_bound = self.buffered.as_ref().map(|entry| entry.bound.clone());
+        }
+        self.current_bound = None;
+        Ok(None)
+    }
+
+    fn remaining(&self) -> Option<OrderBound> {
+        (!self.is_exhausted()).then(|| self.current_bound.clone()).flatten()
+    }
+
+    fn is_exhausted(&self) -> bool {
+        self.stream_exhausted && self.pending_batches.is_empty()
     }
 }
 

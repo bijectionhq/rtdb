@@ -58,15 +58,23 @@ enum PredOp {
     GtEq,
 }
 
-fn find_lead_predicate<'a>(expr: &'a Expr, lead_col: &str) -> Option<(PredOp, &'a Expr)> {
+fn find_lead_predicate<'a>(
+    expr: &'a Expr,
+    lead_col: &str,
+    columns: &[rtdb_plan::Field],
+) -> Option<(PredOp, &'a Expr)> {
+    let col_name = |id: rtdb_plan::ColumnId| {
+        columns.iter().find(|field| field.id == id).map(|field| field.name.as_str())
+    };
     match expr {
         Expr::Binary {
             op: BinaryOp::And,
             left,
             right,
-        } => find_lead_predicate(left, lead_col).or_else(|| find_lead_predicate(right, lead_col)),
+        } => find_lead_predicate(left, lead_col, columns)
+            .or_else(|| find_lead_predicate(right, lead_col, columns)),
         Expr::Binary { op, left, right } => match (left.as_ref(), right.as_ref()) {
-            (Expr::Column { name, .. }, rhs) if name == lead_col => {
+            (Expr::Column { id, .. }, rhs) if col_name(*id) == Some(lead_col) => {
                 let mapped = match op {
                     BinaryOp::Eq => PredOp::Eq,
                     BinaryOp::Lt => PredOp::Lt,
@@ -77,7 +85,7 @@ fn find_lead_predicate<'a>(expr: &'a Expr, lead_col: &str) -> Option<(PredOp, &'
                 };
                 Some((mapped, rhs))
             }
-            (lhs, Expr::Column { name, .. }) if name == lead_col => {
+            (lhs, Expr::Column { id, .. }) if col_name(*id) == Some(lead_col) => {
                 let mapped = match op {
                     BinaryOp::Eq => PredOp::Eq,
                     BinaryOp::Lt => PredOp::Gt,
@@ -121,7 +129,7 @@ impl OrderedIndexAccelerator {
                 .scan
                 .predicates
                 .iter()
-                .find_map(|pred| find_lead_predicate(pred, lead))
+                .find_map(|pred| find_lead_predicate(pred, lead, &request.scan.columns))
             else {
                 continue;
             };

@@ -9,7 +9,6 @@ publish.workspace = true
 [features]
 default = ["search"]
 search = []
-fts-experiments = ["search", "rtdb-search/experiments"]
 
 [dev-dependencies]
 rtdb-blob.workspace = true

@@ -7,6 +7,16 @@ use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, Ru
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
+/// The immutable row-local function catalog assembled at host startup with built-ins and side-index scalars.
+pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
+    let catalog = rtdb_lang::FunctionCatalogBuilder::with_builtins()
+        .register_plugin_scalars(rtdb_search::scalar_defs())
+        .register_plugin_scalars(rtdb_spatial::scalar_defs())
+        .register_plugin_scalars(rtdb_vector::scalar_defs())
+        .build()?;
+    Ok(Arc::new(catalog))
+}
+
 /// The immutable side-index plug-in registry assembled at host startup.
 pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
     Ok(Arc::new(rtdb_query::SideIndexes::new([
@@ -80,4 +90,31 @@ pub async fn open_with_memory(
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new()),
     };
     Node::open_with_memory(options, services, memory, assembly).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_lang::{Resolved, ScalarId};
+
+    #[test]
+    fn host_assembly_registers_side_index_plugins_and_row_local_scalars() {
+        let plugins = default_side_indexes().expect("default side-index plug-ins assemble cleanly");
+        assert!(plugins.get(&rtdb_search::SEARCH_KIND).is_some());
+        assert!(plugins.get(&rtdb_vector::VECTOR_KIND).is_some());
+        assert!(plugins.get(&rtdb_spatial::SPATIAL_KIND).is_some());
+        assert!(plugins.get(&rtdb_ordered_index::ORDERED_KIND).is_some());
+
+        let catalog = default_function_catalog().expect("default function catalog assembles cleanly");
+        assert_eq!(catalog.resolve("match"), Some(Resolved::Scalar(ScalarId::Match)));
+        assert_eq!(catalog.resolve("search_score"), Some(Resolved::Scalar(ScalarId::SearchScore)));
+        assert_eq!(catalog.resolve("search_length"), Some(Resolved::Scalar(ScalarId::SearchLength)));
+        assert_eq!(catalog.resolve("search_token_count"), Some(Resolved::Scalar(ScalarId::SearchTokenCount)));
+        assert_eq!(catalog.resolve("search_terms"), Some(Resolved::Scalar(ScalarId::SearchTerms)));
+        assert_eq!(catalog.resolve("search_term_matches"), Some(Resolved::Scalar(ScalarId::SearchTermMatches)));
+        assert_eq!(catalog.resolve("cosine_distance"), Some(Resolved::Scalar(ScalarId::CosineDistance)));
+        assert_eq!(catalog.resolve("cosine_distance_f32"), Some(Resolved::Scalar(ScalarId::CosineDistanceF32)));
+        assert_eq!(catalog.resolve("spatial_match"), Some(Resolved::Scalar(ScalarId::SpatialMatch)));
+        assert_eq!(catalog.resolve("spatial_distance"), Some(Resolved::Scalar(ScalarId::SpatialDistance)));
+    }
 }

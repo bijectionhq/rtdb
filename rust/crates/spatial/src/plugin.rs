@@ -138,7 +138,7 @@ impl ClaimProvider for SpatialClaimProvider {
                 continue;
             }
             let Some(column) = declaration.columns.first() else { continue; };
-            if context.predicates.iter().any(|predicate| matches_spatial_predicate(predicate, column)) {
+            if context.predicates.iter().any(|predicate| matches_spatial_predicate(predicate, column, context)) {
                 claims.push(AccessClaim {
                     kind: SPATIAL_KIND,
                     declaration_name: declaration.name.clone(),
@@ -153,13 +153,13 @@ impl ClaimProvider for SpatialClaimProvider {
     }
 }
 
-fn matches_spatial_predicate(expr: &Expr, column: &str) -> bool {
+fn matches_spatial_predicate(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> bool {
     match expr {
         Expr::Binary { op: BinaryOp::And, left, right } => {
-            matches_spatial_predicate(left, column) || matches_spatial_predicate(right, column)
+            matches_spatial_predicate(left, column, context) || matches_spatial_predicate(right, column, context)
         }
         Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::SpatialMatch => {
-            matches!(args.first(), Some(Expr::Column { name: col, .. }) if col == column)
+            matches!(args.first(), Some(Expr::Column { id, .. }) if context.column_name(*id) == Some(column))
         }
         _ => false,
     }
@@ -223,6 +223,20 @@ pub fn spatial_plugin_with_encodings(encodings: GeometryEncodings) -> SideIndexP
         reader: Arc::new(SpatialReader),
         builder: Arc::new(SpatialDerivedBuilder),
     }
+}
+
+/// Returns the row-local spatial scalar definitions registered into [`rtdb_lang::FunctionCatalog`]
+/// at host assembly (Pass K §2, K-14).
+pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
+    rtdb_lang::functions::spatial::defs()
+        .into_iter()
+        .filter(|def| {
+            matches!(
+                def.id,
+                rtdb_lang::ScalarId::SpatialMatch | rtdb_lang::ScalarId::SpatialDistance
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

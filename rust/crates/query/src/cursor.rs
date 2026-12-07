@@ -393,9 +393,20 @@ impl PreparedQuery {
             return Ok(cursor);
         }
         let parameters = Arc::new(bind(&context.memory)?);
-        let runtime_schema = self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?;
+        let runtime_schema = if !context.side_indexes().is_empty() {
+            let declarations = collect_index_declarations(&context.catalog);
+            let providers = context.side_indexes().claim_providers();
+            let claimed = rtdb_plan::attach_claims(Arc::clone(self.relation()), &providers, &declarations)?;
+            if Arc::ptr_eq(&claimed, self.relation()) {
+                self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?
+            } else {
+                EmittedRelation::derive(claimed, parameters.types(), &context.memory)?
+            }
+        } else {
+            self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?
+        };
         let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) || crate::trace::operator_evidence_enabled(&context) {
-            Some(crate::analysis::AnalysisNode::new(&self.physical, &context)?)
+            Some(crate::analysis::AnalysisNode::new(runtime_schema.physical(), &context)?)
         } else { None };
         let execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
         let cancellation = context.cancellation.clone();
@@ -993,6 +1004,21 @@ enum ReportRows {
     Plan { plan: Arc<rtdb_plan::ExplainPlan>, _reservation: Arc<MemoryReservation> },
 }
 impl Drop for QueryCursor { fn drop(&mut self) { self.context.cancellation.cancel(); self.finish_trace(); } }
+
+fn collect_index_declarations(
+    catalog: &crate::CatalogSnapshot,
+) -> Vec<rtdb_format::derived::IndexDeclaration> {
+    let mut seen = std::collections::BTreeMap::new();
+    for (db, database) in catalog.database_snapshots() {
+        for snapshot in database.partitions() {
+            for decl in snapshot.index_declarations() {
+                seen.entry((db.as_str(), decl.table.clone(), decl.name.clone()))
+                    .or_insert_with(|| decl.clone());
+            }
+        }
+    }
+    seen.into_values().collect()
+}
 
 #[cfg(test)]
 mod tests {

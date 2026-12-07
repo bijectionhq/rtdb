@@ -208,8 +208,8 @@ impl ClaimProvider for OrderedClaimProvider {
                 continue;
             };
             if let Some([first, ..]) = context.order_by
-                && let Expr::Column { name: col_name, .. } = &first.expr
-                && col_name == lead
+                && let Expr::Column { id, .. } = &first.expr
+                && context.column_name(*id) == Some(lead.as_str())
             {
                 claims.push(AccessClaim {
                     kind: ORDERED_KIND,
@@ -227,7 +227,7 @@ impl ClaimProvider for OrderedClaimProvider {
             if let Some(predicate_payload) = context
                 .predicates
                 .iter()
-                .find_map(|predicate| extract_ordered_predicate(predicate, lead))
+                .find_map(|predicate| extract_ordered_predicate(predicate, lead, context))
             {
                 claims.push(AccessClaim {
                     kind: ORDERED_KIND,
@@ -243,17 +243,21 @@ impl ClaimProvider for OrderedClaimProvider {
     }
 }
 
-fn extract_ordered_predicate(expr: &Expr, column: &str) -> Option<OrderedClaimPayload> {
+fn extract_ordered_predicate(
+    expr: &Expr,
+    column: &str,
+    context: &ClaimContext<'_>,
+) -> Option<OrderedClaimPayload> {
     match expr {
         Expr::Binary {
             op: BinaryOp::And,
             left,
             right,
-        } => extract_ordered_predicate(left, column)
-            .or_else(|| extract_ordered_predicate(right, column)),
+        } => extract_ordered_predicate(left, column, context)
+            .or_else(|| extract_ordered_predicate(right, column, context)),
         Expr::Binary { op, left, right } => {
             let (claim_op, rhs) = match (left.as_ref(), right.as_ref()) {
-                (Expr::Column { name, .. }, other) if name == column => {
+                (Expr::Column { id, .. }, other) if context.column_name(*id) == Some(column) => {
                     let mapped = match op {
                         BinaryOp::Eq => ClaimOp::Eq,
                         BinaryOp::Lt => ClaimOp::Lt,
@@ -264,7 +268,7 @@ fn extract_ordered_predicate(expr: &Expr, column: &str) -> Option<OrderedClaimPa
                     };
                     (mapped, other)
                 }
-                (other, Expr::Column { name, .. }) if name == column => {
+                (other, Expr::Column { id, .. }) if context.column_name(*id) == Some(column) => {
                     let mapped = match op {
                         BinaryOp::Eq => ClaimOp::Eq,
                         BinaryOp::Lt => ClaimOp::Gt,

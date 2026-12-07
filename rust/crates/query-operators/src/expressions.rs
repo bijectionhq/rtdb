@@ -336,7 +336,6 @@ pub struct BatchExpressions {
     input: BoxBatchCursor,
     schema: Arc<rtdb_plan::Schema>,
     expressions: Arc<[rtdb_plan::Expr]>,
-    cosine: Option<Vec<Option<crate::cosine::Projection>>>,
     programs: Arc<[Option<Program>]>,
     execution: ExpressionExecution,
     validate_input: bool,
@@ -362,7 +361,6 @@ impl BatchExpressions {
             input,
             schema: Arc::new(schema),
             expressions,
-            cosine: None,
             programs,
             execution,
             validate_input: false,
@@ -383,7 +381,6 @@ impl BatchExpressions {
             input,
             schema: Arc::clone(&projections.schema),
             expressions: Arc::clone(&projections.expressions),
-            cosine: None,
             programs: Arc::clone(&projections.programs),
             execution,
             validate_input: false,
@@ -422,21 +419,6 @@ impl BatchCursor for BatchExpressions {
         if self.validate_input {
             batch.validate_readable(self.execution.context.as_ref())?;
         }
-        if self.cosine.is_none() && batch.len != 0 {
-            self.cosine = Some(
-                self.expressions
-                    .iter()
-                    .map(|expr| {
-                        crate::cosine::Projection::bind(
-                            expr,
-                            &self.schema,
-                            &self.execution.parameters,
-                            self.execution.context.memory(),
-                        )
-                    })
-                    .collect::<Result<_>>()?,
-            );
-        }
         let memory = self.execution.context.memory();
         let width = self.expressions.len();
         let base = projection_page_bytes(width)?;
@@ -449,30 +431,6 @@ impl BatchCursor for BatchExpressions {
         let mut owners = vec![None; width];
         let mut columns = Vec::with_capacity(width);
         for (index, expression) in self.expressions.iter().enumerate() {
-            if let Some(projection) = self.cosine.as_ref().and_then(|items| items[index].as_ref()) {
-                let bytes = batch
-                    .len
-                    .checked_mul(9)
-                    .and_then(|bytes| bytes.checked_add(512))
-                    .ok_or_else(size_error)?;
-                if let Ok(mut scratch) = self.execution.context.memory().reserve(bytes)
-                    && let Some(column) = projection.column(&batch)
-                {
-                    let charge = Arc::get_mut(&mut scratch)
-                        .expect("Cosine projection owns its reservation");
-                    let retained = column.retained_bytes()?;
-                    if retained <= charge.bytes() {
-                        charge.shrink_to(retained)?;
-                    } else {
-                        charge.grow_to(retained)?;
-                    }
-                    let lease = Arc::get_mut(&mut reservation)
-                        .expect("Batch projection owns its reservation");
-                    lease.absorb(charge)?;
-                    columns.push(column);
-                    continue;
-                }
-            }
             let (column, owner) = if let Some(program) = self.programs[index].as_ref() {
                 self.execution.eval_program_column(program, &batch)?
             } else {

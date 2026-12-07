@@ -95,7 +95,8 @@ impl ClaimStatistics {
     pub fn from_score_args(args: &[Expr]) -> Option<Self> {
         match args {
             [_, _] | [_, _, _] => Some(Self::Unit),
-            [_, _, documents, tokens, frequencies] => {
+            [_, _, documents, tokens, frequencies]
+            | [_, _, documents, tokens, frequencies, _] => {
                 let documents = fixed_i64(documents)?;
                 let tokens = fixed_i64(tokens)?;
                 let frequencies = fixed_i64_list(frequencies)?;
@@ -427,7 +428,8 @@ impl ClaimProvider for SearchClaimProvider {
                 && first.descending
                 && let Expr::Call { dispatch, args, .. } = &first.expr
                 && dispatch.scalar_id() == ScalarId::SearchScore
-                && let Some(Expr::Column { name: col_name, .. }) = args.first()
+                && let Some(Expr::Column { id, .. }) = args.first()
+                && let Some(col_name) = context.column_name(*id)
                 && declaration.columns.iter().any(|c| c == col_name)
                 && let Some(query) = args.get(1).and_then(fixed_text)
                 && rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(spec.analyzer)
@@ -435,7 +437,7 @@ impl ClaimProvider for SearchClaimProvider {
                 && stats.is_admitted_literal_domain()
             {
                 let payload = SearchClaimPayload {
-                    column: col_name.clone(),
+                    column: col_name.to_owned(),
                     query,
                     statistics: Some(stats),
                 };
@@ -455,7 +457,7 @@ impl ClaimProvider for SearchClaimProvider {
             if let Some((col_name, query)) = context
                 .predicates
                 .iter()
-                .find_map(|predicate| find_search_predicate(predicate, &declaration.columns, spec.analyzer))
+                .find_map(|predicate| find_search_predicate(predicate, &declaration.columns, spec.analyzer, context))
             {
                 let payload = SearchClaimPayload {
                     column: col_name.to_owned(),
@@ -476,14 +478,20 @@ impl ClaimProvider for SearchClaimProvider {
     }
 }
 
-fn find_search_predicate<'a>(expr: &'a Expr, columns: &[String], analyzer: Analyzer) -> Option<(&'a str, Fixed<String>)> {
+fn find_search_predicate<'a>(
+    expr: &'a Expr,
+    columns: &[String],
+    analyzer: Analyzer,
+    context: &ClaimContext<'a>,
+) -> Option<(&'a str, Fixed<String>)> {
     match expr {
         Expr::Binary { op: rtdb_plan::BinaryOp::And, left, right } => {
-            find_search_predicate(left, columns, analyzer)
-                .or_else(|| find_search_predicate(right, columns, analyzer))
+            find_search_predicate(left, columns, analyzer, context)
+                .or_else(|| find_search_predicate(right, columns, analyzer, context))
         }
         Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::Match => {
-            let Expr::Column { name: col, .. } = args.first()? else { return None; };
+            let Expr::Column { id, .. } = args.first()? else { return None; };
+            let col = context.column_name(*id)?;
             if !columns.iter().any(|c| c == col) {
                 return None;
             }
@@ -491,7 +499,7 @@ fn find_search_predicate<'a>(expr: &'a Expr, columns: &[String], analyzer: Analy
                 return None;
             }
             let query = args.get(1).and_then(fixed_text)?;
-            Some((col.as_str(), query))
+            Some((col, query))
         }
         _ => None,
     }
@@ -859,8 +867,19 @@ pub fn search_plugin() -> SideIndexPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_plan::{ColumnId, QualifiedTable, SortExpr, TableBinding};
+    use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
     use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+
+    fn body_field() -> Field {
+        Field {
+            id: ColumnId(0),
+            name: "body".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Utf8),
+        }
+    }
 
     #[test]
     fn search_spec_codec_validates_and_renders_options() {
@@ -881,7 +900,7 @@ mod tests {
 
     #[test]
     fn claim_statistics_admits_unit_literal_and_bare_parameter_only() {
-        let col = Expr::Column { id: ColumnId(0), name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8) };
+        let col = Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::Utf8));
         let q = Expr::Literal(Value::Utf8("rust".into()));
         assert_eq!(ClaimStatistics::from_score_args(&[col.clone(), q.clone()]), Some(ClaimStatistics::Unit));
 
@@ -891,6 +910,7 @@ mod tests {
             Expr::Literal(Value::I64(100)),
             Expr::Literal(Value::I64(500)),
             Expr::List(vec![Expr::Literal(Value::I64(7))]),
+            Expr::Literal(Value::Utf8("simple".into())),
         ]).unwrap();
         assert!(lit_stats.is_admitted_literal_domain());
         assert_eq!(ClaimStatistics::decode(&lit_stats.encode()).unwrap(), lit_stats);
@@ -938,6 +958,7 @@ mod tests {
             None,
             StructFields::from([("body".into(), LogicalType::Scalar(ScalarType::Utf8))]),
         );
+        let columns = vec![body_field()];
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "docs"),
             name: "docs_body".into(),
@@ -947,17 +968,25 @@ mod tests {
             generation: 4,
             spec: SearchSpec { analyzer: Analyzer::Simple, history: false }.encode(),
         };
-        let col = Expr::Column { id: ColumnId(0), name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8) };
+        let col = body_field().expression();
         let order_ok = SortExpr {
             expr: Expr::call(
                 ScalarId::SearchScore,
-                vec![col.clone(), Expr::Literal(Value::Utf8("hello".into()))],
+                vec![
+                    col.clone(),
+                    Expr::Literal(Value::Utf8("hello".into())),
+                    Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) },
+                    Expr::Parameter { index: 1, data_type: LogicalType::Scalar(ScalarType::I64) },
+                    Expr::Parameter { index: 2, data_type: LogicalType::list(LogicalType::Scalar(ScalarType::I64)) },
+                    Expr::Literal(Value::Utf8("simple".into())),
+                ],
             ).unwrap(),
             descending: true,
             nulls_first: false,
         };
         let context = ClaimContext {
             table: &table,
+            columns: &columns,
             predicates: &[],
             order_by: Some(&[order_ok]),
             declarations: std::slice::from_ref(&declaration),
@@ -968,6 +997,7 @@ mod tests {
         let decoded = SearchClaimPayload::decode(&claims[0].payload).unwrap();
         assert_eq!(decoded.column, "body");
         assert_eq!(decoded.query, Fixed::Literal("hello".into()));
+        assert!(matches!(decoded.statistics, Some(ClaimStatistics::Supplied { .. })));
 
         // Negative document count literal is outside admitted weight domain -> no claim.
         let order_bad = SortExpr {
@@ -986,6 +1016,7 @@ mod tests {
         };
         let bad_context = ClaimContext {
             table: &table,
+            columns: &columns,
             predicates: &[],
             order_by: Some(&[order_bad]),
             declarations: std::slice::from_ref(&declaration),

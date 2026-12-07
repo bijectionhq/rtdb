@@ -411,14 +411,6 @@ pub enum Statistics<'a> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Corpus { pub documents: u64, pub tokens: u64, pub frequencies: BTreeMap<String, u64> }
 
-impl Corpus {
-    pub fn add(&mut self, other: &Corpus) {
-        self.documents += other.documents;
-        self.tokens += other.tokens;
-        for (term, frequency) in &other.frequencies { *self.frequencies.entry(term.clone()).or_default() += frequency; }
-    }
-}
-
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
 

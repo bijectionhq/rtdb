@@ -819,6 +819,25 @@ impl FunctionCatalogBuilder {
         self
     }
 
+    /// Binds a side-index plug-in's concrete row-local scalar definition at host assembly,
+    /// replacing any placeholder entry with the same [`ScalarId`] while still rejecting name clashes
+    /// across distinct callables during [`Self::build`] (Pass K §2, K-14, K-31).
+    pub fn register_plugin_scalar(mut self, def: FunctionDef) -> Self {
+        self.scalars.retain(|existing| existing.id != def.id);
+        self.scalars.push(def);
+        self
+    }
+
+    pub fn register_plugin_scalars(
+        mut self,
+        defs: impl IntoIterator<Item = FunctionDef>,
+    ) -> Self {
+        for def in defs {
+            self = self.register_plugin_scalar(def);
+        }
+        self
+    }
+
     pub fn add_aggregate(mut self, def: AggregateDef) -> Self {
         self.aggregates.push(def);
         self

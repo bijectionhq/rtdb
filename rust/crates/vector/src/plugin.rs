@@ -126,7 +126,8 @@ impl ClaimProvider for VectorClaimProvider {
         if dispatch.scalar_id() != ScalarId::CosineDistance {
             return claims;
         }
-        let [Expr::Column { name: col_name, .. }, probe] = args.as_slice() else { return claims; };
+        let [Expr::Column { id, .. }, probe] = args.as_slice() else { return claims; };
+        let Some(col_name) = context.column_name(*id) else { return claims; };
         if !matches!(probe, Expr::Literal(_) | Expr::Parameter { .. }) {
             return claims;
         }
@@ -134,7 +135,7 @@ impl ClaimProvider for VectorClaimProvider {
             if declaration.kind != VECTOR_KIND || declaration.table != context.table.name.table {
                 continue;
             }
-            if declaration.columns.first().map(String::as_str) != Some(col_name.as_str()) {
+            if declaration.columns.first().map(String::as_str) != Some(col_name) {
                 continue;
             }
             if VectorSpec::decode(&declaration.spec).is_err() {
@@ -211,6 +212,20 @@ pub fn vector_plugin() -> SideIndexPlugin {
         reader: Arc::new(VectorReader),
         builder: Arc::new(VectorDerivedBuilder),
     }
+}
+
+/// Returns the row-local vector similarity scalar definitions registered into [`rtdb_lang::FunctionCatalog`]
+/// at host assembly (Pass K K-14r, K-31: single `cosine_distance` kernel; `approximate_nearest` has no row form).
+pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
+    rtdb_lang::functions::search::defs()
+        .into_iter()
+        .filter(|def| {
+            matches!(
+                def.id,
+                rtdb_lang::ScalarId::CosineDistance | rtdb_lang::ScalarId::CosineDistanceF32
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

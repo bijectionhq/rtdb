@@ -23,10 +23,8 @@ pub const MAX_NEAREST_SHADOWS: usize = 64;
 const MAX_NEAREST_CANDIDATES: usize = 100_000;
 
 /// A validated probe, its filters and the size of the ranked window.
-#[derive(Clone, Debug)]
 pub struct NearestQuery {
-    probe: Vec<f32>,
-    norm: f64,
+    cosine: rtdb_lang::CosineVector,
     filters: Vec<BTreeSet<Vec<u8>>>,
     k: usize,
 }
@@ -41,15 +39,15 @@ impl NearestQuery {
         {
             return Err(Anomaly::incorrect("rtdb.owned/nearest-limit", "Owned nearest exceeds its probe, filter or result bound"));
         }
-        let norm = probe.iter().map(|&value| f64::from(value) * f64::from(value)).sum::<f64>().sqrt();
-        if norm == 0.0 || !norm.is_finite() {
-            return Err(Anomaly::incorrect("rtdb.owned/nearest-probe", "Owned nearest requires a nonzero probe"));
-        }
-        Ok(Self { probe, norm, filters, k })
+        let cosine = rtdb_lang::CosineVector::prepare_components(
+            probe.iter().map(|&value| Ok(f64::from(value))),
+            probe.len(),
+        )
+        .map_err(|_| Anomaly::incorrect("rtdb.owned/nearest-probe", "Owned nearest requires a nonzero probe"))?;
+        Ok(Self { cosine, filters, k })
     }
 
-
-    pub fn dimensions(&self) -> usize { self.probe.len() }
+    pub fn dimensions(&self) -> usize { self.cosine.dimensions() }
     pub fn filter_count(&self) -> usize { self.filters.len() }
     pub fn k(&self) -> usize { self.k }
 
@@ -58,27 +56,12 @@ impl NearestQuery {
             && cells.zip(&self.filters).all(|(cell, values)| cell.is_some_and(|cell| values.contains(cell)))
     }
 
-    /// The cosine distance, or `None` for a zero-norm vector.
-    fn distance(&self, vector: impl ExactSizeIterator<Item = f64>) -> Distance {
-        if vector.len() != self.probe.len() {
+    /// The cosine distance from the single [`rtdb_lang::CosineVector`] kernel, or `None` for a zero-norm vector.
+    fn distance(&self, vector: impl ExactSizeIterator<Item = f64> + Clone) -> Distance {
+        if vector.len() != self.cosine.dimensions() || !vector.clone().all(f64::is_finite) {
             return Err(InvalidComponents);
         }
-        let mut dot = 0.0;
-        let mut norm = 0.0;
-        for (&left, right) in self.probe.iter().zip(vector) {
-            if !right.is_finite() { return Err(InvalidComponents); }
-            dot += f64::from(left) * right;
-            norm += right * right;
-        }
-        self.finish_distance(dot, norm)
-    }
-
-    fn finish_distance(&self, dot: f64, norm: f64) -> Distance {
-        let norm = norm.sqrt();
-        if norm == 0.0 { return Ok(None); }
-        let distance = 1.0 - dot / (self.norm * norm);
-        if !distance.is_finite() { return Ok(None); }
-        Ok(Some(distance))
+        Ok(self.cosine.score(vector))
     }
 }
 
@@ -339,9 +322,7 @@ fn read_vector<'a>(cell: ArrowCell<'a>, query: &NearestQuery, fallback_memory: O
 
 fn score_decoded_list(list: &ListValue, query: &NearestQuery) -> Result<Distance> {
     let list = list.view();
-    let mut valid = list.len() == query.dimensions();
-    let mut dot = 0.0;
-    let mut norm = 0.0;
+    let mut components = Vec::with_capacity(list.len());
     for index in 0..list.len() {
         let component = match list.float_component(index) {
             Some(component) => component,
@@ -355,14 +336,9 @@ fn score_decoded_list(list: &ListValue, query: &NearestQuery) -> Result<Distance
                 _ => return Err(not_a_vector()),
             },
         };
-        // A malformed cell is a decode error even if dimension or finiteness has already failed.
-        valid &= component.is_finite();
-        if valid {
-            dot += f64::from(query.probe[index]) * component;
-            norm += component * component;
-        }
+        components.push(component);
     }
-    Ok(if valid { query.finish_distance(dot, norm) } else { Err(InvalidComponents) })
+    Ok(query.distance(components.into_iter()))
 }
 
 fn identity_charge(id: EntityIdRef<'_>) -> usize {

@@ -253,6 +253,7 @@ rtdb-host	rust/crates/multi/src/metric_export/mod.rs	struct MetricExportHandle	C
 rtdb-host	rust/crates/multi/src/metric_export/mod.rs	struct MetricsExporter	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/multi/src/metric_export/points.rs	impl Points > fn new	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/multi/src/node_assembly.rs	fn default_artefact_kinds	Installs the session, listeners, and derived artefact providers.
+rtdb-host	rust/crates/multi/src/node_assembly.rs	fn default_function_catalog	Assembles built-in and side-index plug-in row-local scalars into FunctionCatalog.
 rtdb-host	rust/crates/multi/src/node_assembly.rs	fn default_side_indexes	Installs the immutable side-index plug-in registry.
 rtdb-host	rust/crates/multi/src/node_assembly.rs	fn local_services	Installs the session, listeners, and derived artefact providers.
 rtdb-host	rust/crates/multi/src/node_assembly.rs	fn local_services_with_artefacts	Installs the session, listeners, and derived artefact providers.

@@ -13,6 +13,7 @@ pub mod plugin;
 #[allow(dead_code)]
 mod rank_windows;
 pub mod runtime;
+pub mod scalars;
 
 pub use accelerate::SearchAccelerator;
 pub use definitions::{SearchDefinition, definitions_in};
@@ -27,3 +28,4 @@ pub use plugin::{
     ScorerStatistics, SearchClaimPayload, SearchSpec, search_plugin,
 };
 pub use runtime::SearchRuntime;
+pub use scalars::scalar_defs;

@@ -11,7 +11,6 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
 pub mod spill;
 pub mod expression_execution;
 pub mod expressions;
-mod cosine;
 pub mod trace;
 pub mod join_filters;
 

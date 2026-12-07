@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use rtdb_format::derived::{IndexDeclaration, KindId};
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::{Expr, SortExpr, TableBinding};
+use crate::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SortExpr, TableBinding};
 
 /// The shape of a side-index access claim placed on a `Scan`.
 ///
@@ -33,9 +36,20 @@ pub struct AccessClaim {
 /// The bound plan context visible to a [`ClaimProvider`] during claim selection.
 pub struct ClaimContext<'a> {
     pub table: &'a TableBinding,
+    pub columns: &'a [Field],
     pub predicates: &'a [Expr],
     pub order_by: Option<&'a [SortExpr]>,
     pub declarations: &'a [IndexDeclaration],
+}
+
+impl<'a> ClaimContext<'a> {
+    /// Resolves a scanned column [`ColumnId`] to its stored column name in this scan.
+    pub fn column_name(&self, id: ColumnId) -> Option<&'a str> {
+        self.columns
+            .iter()
+            .find(|field| field.id == id)
+            .map(|field| field.name.as_str())
+    }
 }
 
 /// Passive claim provider port implemented by each side-index plug-in.
@@ -56,11 +70,209 @@ pub fn select_claim(providers: &[&dyn ClaimProvider], context: &ClaimContext<'_>
         })
 }
 
+/// Walks a bound plan top-down and attaches at most one costed [`AccessClaim`] to each [`crate::Scan`].
+///
+/// Propagates enclosing `Sort` / `SortLimit` order keys downward through `Filter`, `Project`, `Extend`,
+/// and `Rename` (substituting projected column references back to their input expressions so plug-ins
+/// see the underlying order-key expression over scan columns). Claims carry no limit: `ORDER BY ... LIMIT`
+/// always remains the ordinary `SortLimit` operator above the scan.
+pub fn attach_claims(
+    relation: Arc<Relation>,
+    providers: &[&dyn ClaimProvider],
+    declarations: &[IndexDeclaration],
+) -> Result<Arc<Relation>> {
+    if providers.is_empty() || declarations.is_empty() {
+        return Ok(relation);
+    }
+    attach_claims_inner(relation, providers, declarations, None)
+}
+
+fn attach_claims_inner(
+    relation: Arc<Relation>,
+    providers: &[&dyn ClaimProvider],
+    declarations: &[IndexDeclaration],
+    enclosing_order: Option<&[SortExpr]>,
+) -> Result<Arc<Relation>> {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
+        RelationNode::Sort { input, order_by } => {
+            let next = attach_claims_inner(
+                Arc::clone(input),
+                providers,
+                declarations,
+                Some(order_by.as_slice()),
+            )?;
+            if Arc::ptr_eq(&next, input) {
+                return Ok(relation);
+            }
+            Ok(Arc::new(Relation::new(
+                relation.schema().clone(),
+                RelationNode::Sort { input: next, order_by: order_by.clone() },
+            )?))
+        }
+        RelationNode::SortLimit { input, order_by, offset, fetch } => {
+            let next = attach_claims_inner(
+                Arc::clone(input),
+                providers,
+                declarations,
+                Some(order_by.as_slice()),
+            )?;
+            if Arc::ptr_eq(&next, input) {
+                return Ok(relation);
+            }
+            Ok(Arc::new(Relation::new(
+                relation.schema().clone(),
+                RelationNode::SortLimit {
+                    input: next,
+                    order_by: order_by.clone(),
+                    offset: offset.clone(),
+                    fetch: fetch.clone(),
+                },
+            )?))
+        }
+        RelationNode::Filter { input, predicate } => {
+            let next = attach_claims_inner(
+                Arc::clone(input),
+                providers,
+                declarations,
+                enclosing_order,
+            )?;
+            if Arc::ptr_eq(&next, input) {
+                return Ok(relation);
+            }
+            Ok(Arc::new(Relation::new(
+                relation.schema().clone(),
+                RelationNode::Filter { input: next, predicate: predicate.clone() },
+            )?))
+        }
+        RelationNode::Project { input, expressions } => {
+            let translated = enclosing_order.map(|order| translate_order(order, expressions));
+            let next = attach_claims_inner(
+                Arc::clone(input),
+                providers,
+                declarations,
+                translated.as_deref(),
+            )?;
+            if Arc::ptr_eq(&next, input) {
+                return Ok(relation);
+            }
+            Ok(Arc::new(Relation::new(
+                relation.schema().clone(),
+                RelationNode::Project { input: next, expressions: expressions.clone() },
+            )?))
+        }
+        RelationNode::Extend { input, expressions } => {
+            let translated = enclosing_order.map(|order| translate_order(order, expressions));
+            let next = attach_claims_inner(
+                Arc::clone(input),
+                providers,
+                declarations,
+                translated.as_deref(),
+            )?;
+            if Arc::ptr_eq(&next, input) {
+                return Ok(relation);
+            }
+            Ok(Arc::new(Relation::new(
+                relation.schema().clone(),
+                RelationNode::Extend { input: next, expressions: expressions.clone() },
+            )?))
+        }
+        RelationNode::Rename { input, prefix, expressions } => {
+            let translated = enclosing_order.map(|order| translate_order(order, expressions));
+            let next = attach_claims_inner(
+                Arc::clone(input),
+                providers,
+                declarations,
+                translated.as_deref(),
+            )?;
+            if Arc::ptr_eq(&next, input) {
+                return Ok(relation);
+            }
+            Ok(Arc::new(Relation::new(
+                relation.schema().clone(),
+                RelationNode::Rename {
+                    input: next,
+                    prefix: prefix.clone(),
+                    expressions: expressions.clone(),
+                },
+            )?))
+        }
+        RelationNode::Scan(scan) => {
+            let context = ClaimContext {
+                table: &scan.table,
+                columns: &scan.columns,
+                predicates: &scan.predicates,
+                order_by: enclosing_order,
+                declarations,
+            };
+            let next_claim = select_claim(providers, &context);
+            if scan.access.claim() == next_claim.as_ref() {
+                return Ok(relation);
+            }
+            let mut updated = scan.clone();
+            updated.access.set_claim(next_claim);
+            Ok(Arc::new(Relation::new(
+                relation.schema().clone(),
+                RelationNode::Scan(updated),
+            )?))
+        }
+        _ => crate::with_children(&relation, |child| {
+            attach_claims_inner(Arc::clone(child), providers, declarations, None)
+        }),
+    })
+}
+
+fn translate_order(order_by: &[SortExpr], expressions: &[NamedExpr]) -> Vec<SortExpr> {
+    order_by
+        .iter()
+        .map(|sort| SortExpr {
+            expr: substitute_named(&sort.expr, expressions),
+            descending: sort.descending,
+            nulls_first: sort.nulls_first,
+        })
+        .collect()
+}
+
+fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
+    match expr {
+        Expr::Column { id, .. } => expressions
+            .iter()
+            .find(|named| named.field.id == *id)
+            .map_or_else(|| expr.clone(), |named| named.expr.clone()),
+        Expr::Unary { op, expr } => Expr::Unary {
+            op: *op,
+            expr: Box::new(substitute_named(expr, expressions)),
+        },
+        Expr::Binary { op, left, right } => Expr::Binary {
+            op: *op,
+            left: Box::new(substitute_named(left, expressions)),
+            right: Box::new(substitute_named(right, expressions)),
+        },
+        Expr::Call { dispatch, args, return_type } => Expr::Call {
+            dispatch: dispatch.clone(),
+            args: args.iter().map(|arg| substitute_named(arg, expressions)).collect(),
+            return_type: return_type.clone(),
+        },
+        Expr::Cast { expr, plan } => Expr::Cast {
+            expr: Box::new(substitute_named(expr, expressions)),
+            plan: plan.clone(),
+        },
+        Expr::List(items) => Expr::List(
+            items.iter().map(|item| substitute_named(item, expressions)).collect(),
+        ),
+        _ => expr.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{id::TableRef, ordered::StructFields};
-    use crate::QualifiedTable;
+    use rtdb_value::{
+        id::TableRef,
+        logical::{LogicalType, ScalarType},
+        ordered::StructFields,
+        value::Value,
+    };
+    use crate::{QualifiedTable, Scan, ScanAccess, TemporalFilter};
 
     struct StaticProvider {
         kind: KindId,
@@ -71,6 +283,42 @@ mod tests {
         fn kind(&self) -> KindId { self.kind.clone() }
         fn propose(&self, _: &ClaimContext<'_>) -> Vec<AccessClaim> {
             self.claim.clone().into_iter().collect()
+        }
+    }
+
+    struct OrderAwareProvider;
+
+    impl ClaimProvider for OrderAwareProvider {
+        fn kind(&self) -> KindId { KindId::literal("search") }
+
+        fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
+            let Some([first, ..]) = context.order_by else {
+                return Vec::new();
+            };
+            let Expr::Call { dispatch, args, .. } = &first.expr else {
+                return Vec::new();
+            };
+            if dispatch.scalar_id() != crate::ScalarId::SearchScore {
+                return Vec::new();
+            }
+            let Some(Expr::Column { id, .. }) = args.first() else {
+                return Vec::new();
+            };
+            if context.column_name(*id) != Some("body") {
+                return Vec::new();
+            }
+            vec![AccessClaim {
+                kind: KindId::literal("search"),
+                declaration_name: "docs_body".into(),
+                declaration_generation: 1,
+                shape: ClaimShape::Ordered {
+                    order_key: first.expr.clone(),
+                    descending: first.descending,
+                    nulls_first: first.nulls_first,
+                },
+                cost: 10,
+                payload: Vec::new(),
+            }]
         }
     }
 
@@ -99,7 +347,94 @@ mod tests {
         };
         let a = StaticProvider { kind: KindId::literal("ordered"), claim: Some(pricey) };
         let b = StaticProvider { kind: KindId::literal("search"), claim: Some(cheap.clone()) };
-        let context = ClaimContext { table: &table, predicates: &[], order_by: None, declarations: &[] };
+        let context = ClaimContext {
+            table: &table,
+            columns: &[],
+            predicates: &[],
+            order_by: None,
+            declarations: &[],
+        };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap));
+    }
+
+    #[test]
+    fn attach_claims_propagates_sort_limit_order_through_project_to_scan() {
+        let body_field = Field {
+            id: ColumnId(0),
+            name: "body".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Utf8),
+        };
+        let score_field = Field {
+            id: ColumnId(1),
+            name: "score".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::F64).maybe(),
+        };
+        let scan = Scan {
+            table: TableBinding::new(
+                QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") },
+                None,
+                StructFields::from([("body".into(), LogicalType::Scalar(ScalarType::Utf8))]),
+            ),
+            columns: vec![body_field.clone()],
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            access: ScanAccess::default(),
+            predicates: Vec::new(),
+            nullness: Default::default(),
+        };
+        let scan_rel = Arc::new(Relation::scan(scan).unwrap());
+        let score_expr = Expr::call(
+            crate::ScalarId::SearchScore,
+            vec![body_field.expression(), Expr::Literal(Value::Utf8("rust".into()))],
+        )
+        .unwrap();
+        let projected = Arc::new(
+            scan_rel
+                .project(vec![
+                    NamedExpr { field: body_field.clone(), expr: body_field.expression() },
+                    NamedExpr { field: score_field.clone(), expr: score_expr },
+                ])
+                .unwrap(),
+        );
+        let top_k = Arc::new(
+            Relation::new(
+                projected.schema().clone(),
+                RelationNode::SortLimit {
+                    input: projected,
+                    order_by: vec![SortExpr {
+                        expr: score_field.expression(),
+                        descending: true,
+                        nulls_first: false,
+                    }],
+                    offset: None,
+                    fetch: Some(Expr::Literal(Value::I64(10))),
+                },
+            )
+            .unwrap(),
+        );
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "docs"),
+            name: "docs_body".into(),
+            kind: KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: vec![],
+            generation: 1,
+            spec: vec![1],
+        };
+        let provider = OrderAwareProvider;
+        let attached = attach_claims(top_k, &[&provider], std::slice::from_ref(&declaration)).unwrap();
+        let RelationNode::SortLimit { input, .. } = attached.node() else { panic!("expected SortLimit"); };
+        let RelationNode::Project { input, .. } = input.node() else { panic!("expected Project"); };
+        let RelationNode::Scan(attached_scan) = input.node() else { panic!("expected Scan"); };
+        let claim = attached_scan.access.claim().expect("ordered claim attached across Project");
+        assert_eq!(claim.declaration_name, "docs_body");
+        assert!(matches!(claim.shape, ClaimShape::Ordered { descending: true, .. }));
     }
 }
