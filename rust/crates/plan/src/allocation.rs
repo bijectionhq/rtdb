@@ -92,8 +92,8 @@ pub fn local_relation_allocation_bound(relation: &Relation) -> Result<usize> {
             for bound in [offset, fetch].into_iter().flatten() { expression(bound)?; }
         }
         RelationNode::Limit { offset, fetch, .. } => for bound in [offset, fetch].into_iter().flatten() { expression(bound)?; },
-        RelationNode::PatchGaps { from, to, .. } => { expression(from)?; expression(to)?; }
-        RelationNode::ArrowLiteralPages { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Set { .. } | RelationNode::Distinct { .. } | RelationNode::Ordinality { .. } => {}
+        RelationNode::Effect { args, .. } => for arg in args { expression(arg)?; },
+        RelationNode::PatchGaps { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Set { .. } | RelationNode::Distinct { .. } | RelationNode::Ordinality { .. } => {}
     }
     match relation.node() {
         RelationNode::Aggregate { aggregates, .. } => for aggregate in aggregates { bytes = add(bytes, multiply(aggregate.function.retained_bytes()?, 8)?)?; },

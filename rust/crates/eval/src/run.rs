@@ -1,0 +1,851 @@
+//! Single-owner synchronous `ProgramRun` driving both `Lowered` and `RowOnly` nodes over
+//! `ColumnBatch` with lazy run-constant memoisation (Pass I §3.3, M12b, D1).
+//!
+//! - `Slot::{Pending, Ready(Value)}`: no `Failed` state — an error on first reach is raised
+//!   immediately and never cached.
+//! - Short-circuiting selection nodes pass active [`RowMask`]s so untaken branches (and any
+//!   `RunConstSlot` inside them) are never evaluated.
+//! - Always returns `Result<ChargedColumn>` — zero probing, zero decline, zero row interpreter.
+
+use std::cmp::Ordering;
+
+use rtdb_columnar::ChargedColumn;
+use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand};
+use rtdb_plan::{BinaryOp, UnaryOp, parameters::BoundParameters};
+use rtdb_query_columnar::{Column, ColumnBatch};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    list_value::ListValue,
+    logical::LogicalType,
+    numeric::integer,
+    order::{OrderKey, compare_values},
+    ordered::StructFields,
+    value::Value,
+};
+
+use crate::program::{LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
+use crate::regex_cache::compile_like_pattern;
+use crate::selection::{RowMask, SelectionNode};
+
+/// Lazy run-constant slot state (Pass I M12b: no `Failed` variant; errors are uncached).
+#[derive(Clone, Debug)]
+enum Slot {
+    Pending,
+    Ready(Value),
+}
+
+/// Single-owner transient run of one [`Program`] over any number of [`ColumnBatch`]es.
+pub struct ProgramRun<'a> {
+    program: &'a Program,
+    catalog: &'a FunctionCatalog,
+    parameters: &'a BoundParameters,
+    slots: Vec<Slot>,
+}
+
+impl<'a> ProgramRun<'a> {
+    pub fn new(
+        program: &'a Program,
+        catalog: &'a FunctionCatalog,
+        parameters: &'a BoundParameters,
+    ) -> Self {
+        Self {
+            program,
+            catalog,
+            parameters,
+            slots: vec![Slot::Pending; program.run_const_count],
+        }
+    }
+
+    /// Evaluates the bound program over `batch`, returning a charged Arrow column.
+    pub fn eval_batch(
+        &mut self,
+        batch: &ColumnBatch,
+        ctx: &EvalContext<'_>,
+    ) -> Result<ChargedColumn> {
+        ctx.check_cancelled()?;
+        let len = batch.len;
+        if len == 0 {
+            let ty = normalize_output_type(&self.program.result_type, &[]);
+            let array = rtdb_columnar::build_array(&ty, &[])?;
+            return ChargedColumn::built(array, ctx.budget);
+        }
+        let mask = RowMask::All(len);
+        let values = self.eval_node_masked(&self.program.root, batch, &mask, ctx)?;
+        let ty = normalize_output_type(&self.program.result_type, &values);
+        let array = rtdb_columnar::build_array(&ty, &values)?;
+        ChargedColumn::built(array, ctx.budget)
+    }
+
+    /// Evaluates the bound program over `batch` and returns the row values directly.
+    pub fn eval_values(
+        &mut self,
+        batch: &ColumnBatch,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        ctx.check_cancelled()?;
+        if batch.len == 0 {
+            return Ok(Vec::new());
+        }
+        let mask = RowMask::All(batch.len);
+        self.eval_node_masked(&self.program.root, batch, &mask, ctx)
+    }
+
+    /// Evaluates a column-free program on a single virtual row (used for constant folding and
+    /// pruning keys with the same lazy run-constant slots).
+    pub fn eval_scalar(&mut self, ctx: &EvalContext<'_>) -> Result<Value> {
+        ctx.check_cancelled()?;
+        let batch = ColumnBatch::with_column_capacity(1, 0, ctx.budget)?;
+        let mask = RowMask::All(1);
+        let mut values = self.eval_node_masked(&self.program.root, &batch, &mask, ctx)?;
+        Ok(values.pop().unwrap_or(Value::Null))
+    }
+
+    fn eval_run_const(
+        &mut self,
+        slot: RunConstSlot,
+        inner: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        if mask.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Slot::Ready(value) = &self.slots[slot.0] {
+            return Ok(vec![value.clone(); mask.len()]);
+        }
+        let single_mask = RowMask::Indices(vec![mask.iter().next().unwrap_or(0)]);
+        let mut evaluated = self.eval_node_masked(inner, batch, &single_mask, ctx)?;
+        let value = evaluated.pop().unwrap_or(Value::Null);
+        self.slots[slot.0] = Slot::Ready(value.clone());
+        Ok(vec![value; mask.len()])
+    }
+
+    fn eval_node_masked(
+        &mut self,
+        node: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        if mask.is_empty() {
+            return Ok(Vec::new());
+        }
+        ctx.check_cancelled()?;
+        match node {
+            ProgramNode::Lowered(lowered) => self.eval_lowered(lowered, batch, mask, ctx),
+            ProgramNode::RowOnly(row_only) => self.eval_row_only(row_only, batch, mask, ctx),
+        }
+    }
+
+    fn eval_row_only(
+        &mut self,
+        node: &RowOnlyNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        match node {
+            RowOnlyNode::RunConst { slot, inner, .. } => {
+                self.eval_run_const(*slot, inner, batch, mask, ctx)
+            }
+            RowOnlyNode::Call { dispatch, args, result_type } => {
+                self.eval_call(dispatch, args, result_type, batch, mask, ctx)
+            }
+        }
+    }
+
+    fn eval_lowered(
+        &mut self,
+        node: &LoweredNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        match node {
+            LoweredNode::Literal { value, .. } => Ok(vec![value.clone(); mask.len()]),
+
+            LoweredNode::Column { index, .. } => {
+                let col = batch.columns.get(*index).ok_or_else(|| {
+                    Anomaly::fault("rtdb.eval/column-index", "Column index out of batch bounds")
+                })?;
+                let mut out = Vec::with_capacity(mask.len());
+                for (i, row) in mask.iter().enumerate() {
+                    if i & 0x3ff == 0 {
+                        ctx.check_cancelled()?;
+                    }
+                    out.push(read_column_row(col, row)?);
+                }
+                Ok(out)
+            }
+
+            LoweredNode::Parameter { index, .. } => {
+                let value = self.parameters.get(*index)?.clone();
+                Ok(vec![value; mask.len()])
+            }
+
+            LoweredNode::RunConst { slot, inner, .. } => {
+                self.eval_run_const(*slot, inner, batch, mask, ctx)
+            }
+
+            LoweredNode::Call { dispatch, args, result_type } => {
+                self.eval_call(dispatch, args, result_type, batch, mask, ctx)
+            }
+
+            LoweredNode::Cast { input, plan } => {
+                let vals = self.eval_node_masked(input, batch, mask, ctx)?;
+                let mut out = Vec::with_capacity(vals.len());
+                for (i, v) in vals.iter().enumerate() {
+                    if i & 0x3ff == 0 {
+                        ctx.check_cancelled()?;
+                    }
+                    out.push(plan.apply_value(v, ctx)?);
+                }
+                Ok(out)
+            }
+
+            LoweredNode::Unary { op, input, .. } => {
+                let vals = self.eval_node_masked(input, batch, mask, ctx)?;
+                let mut out = Vec::with_capacity(vals.len());
+                for v in &vals {
+                    out.push(eval_unary(*op, v, self.catalog, ctx)?);
+                }
+                Ok(out)
+            }
+
+            LoweredNode::Binary { op, left, right, .. } => {
+                let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
+                let rvals = self.eval_node_masked(right, batch, mask, ctx)?;
+                let mut out = Vec::with_capacity(lvals.len());
+                for (i, (l, r)) in lvals.iter().zip(rvals.iter()).enumerate() {
+                    if i & 0x3ff == 0 {
+                        ctx.check_cancelled()?;
+                    }
+                    out.push(eval_binary(*op, l, r, self.catalog, ctx)?);
+                }
+                Ok(out)
+            }
+
+            LoweredNode::Selection(sel) => self.eval_selection(sel, batch, mask, ctx),
+
+            LoweredNode::Field { input, name, .. } => {
+                let vals = self.eval_node_masked(input, batch, mask, ctx)?;
+                let mut out = Vec::with_capacity(vals.len());
+                for v in vals {
+                    match v {
+                        Value::Null | Value::Undefined => out.push(Value::Null),
+                        Value::Struct(fields) => {
+                            out.push(fields.get(name).cloned().unwrap_or(Value::Null));
+                        }
+                        _ => out.push(Value::Null),
+                    }
+                }
+                Ok(out)
+            }
+
+            LoweredNode::Subscript { input, index, .. } => {
+                let containers = self.eval_node_masked(input, batch, mask, ctx)?;
+                let indices = self.eval_node_masked(index, batch, mask, ctx)?;
+                let mut out = Vec::with_capacity(containers.len());
+                for (container, idx_val) in containers.iter().zip(indices.iter()) {
+                    if is_null(container) || is_null(idx_val) {
+                        out.push(Value::Null);
+                        continue;
+                    }
+                    let Some(idx) = integer(idx_val) else {
+                        return Err(Anomaly::incorrect(
+                            "xtdb.expression/function-type-mismatch",
+                            "Subscript index must be an integer",
+                        ));
+                    };
+                    // SQL array subscripts are 1-based; out-of-range returns NULL.
+                    if idx < 1 {
+                        out.push(Value::Null);
+                        continue;
+                    }
+                    let zero_based = usize::try_from(idx - 1).unwrap_or(usize::MAX);
+                    match container {
+                        Value::List(list) | Value::FixedSizeList(list) => {
+                            out.push(
+                                list.view()
+                                    .get(zero_based)
+                                    .map(|cow| cow.into_owned())
+                                    .unwrap_or(Value::Null),
+                            );
+                        }
+                        Value::Set(items) => {
+                            out.push(items.get(zero_based).cloned().unwrap_or(Value::Null));
+                        }
+                        _ => out.push(Value::Null),
+                    }
+                }
+                Ok(out)
+            }
+
+            LoweredNode::List { items, .. } => {
+                let mut evaluated = Vec::with_capacity(items.len());
+                for item in items {
+                    evaluated.push(self.eval_node_masked(item, batch, mask, ctx)?);
+                }
+                let n = mask.len();
+                let mut out = Vec::with_capacity(n);
+                for row_pos in 0..n {
+                    let mut row_items = Vec::with_capacity(evaluated.len());
+                    for col in &evaluated {
+                        row_items.push(col[row_pos].clone());
+                    }
+                    out.push(Value::List(ListValue::from(row_items)));
+                }
+                Ok(out)
+            }
+
+            LoweredNode::Struct { fields, .. } => {
+                let mut evaluated = Vec::with_capacity(fields.len());
+                for (name, field_node) in fields {
+                    evaluated.push((name.as_str(), self.eval_node_masked(field_node, batch, mask, ctx)?));
+                }
+                let n = mask.len();
+                let mut out = Vec::with_capacity(n);
+                for row_pos in 0..n {
+                    let mut map = StructFields::with_capacity(evaluated.len());
+                    for (name, col) in &evaluated {
+                        map.insert((*name).to_owned(), col[row_pos].clone());
+                    }
+                    out.push(Value::Struct(map));
+                }
+                Ok(out)
+            }
+
+            LoweredNode::RowCopy { columns, .. } => {
+                let mut out = Vec::with_capacity(mask.len());
+                for (i, row) in mask.iter().enumerate() {
+                    if i & 0x3ff == 0 {
+                        ctx.check_cancelled()?;
+                    }
+                    let mut map = StructFields::with_capacity(columns.len());
+                    for (col_idx, name, _) in columns {
+                        let col = batch.columns.get(*col_idx).ok_or_else(|| {
+                            Anomaly::fault("rtdb.eval/column-index", "RowCopy column out of bounds")
+                        })?;
+                        map.insert(name.clone(), read_column_row(col, row)?);
+                    }
+                    out.push(Value::Struct(map));
+                }
+                Ok(out)
+            }
+
+            LoweredNode::Like { input, pattern, escape, case_insensitive, negated, .. } => {
+                let inputs = self.eval_node_masked(input, batch, mask, ctx)?;
+                let mut out = Vec::with_capacity(inputs.len());
+                match pattern {
+                    LikePattern::Compiled(re) => {
+                        for v in &inputs {
+                            match v {
+                                Value::Null | Value::Undefined => out.push(Value::Null),
+                                Value::Utf8(text) => {
+                                    let matched = re.is_match(text);
+                                    out.push(Value::Bool(if *negated { !matched } else { matched }));
+                                }
+                                _ => {
+                                    return Err(Anomaly::incorrect(
+                                        "xtdb.expression/function-type-mismatch",
+                                        "LIKE requires text operand",
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    LikePattern::Dynamic(pat_node) => {
+                        let patterns = self.eval_node_masked(pat_node, batch, mask, ctx)?;
+                        for (v, p) in inputs.iter().zip(patterns.iter()) {
+                            if is_null(v) || is_null(p) {
+                                out.push(Value::Null);
+                                continue;
+                            }
+                            let (Value::Utf8(text), Value::Utf8(pat)) = (v, p) else {
+                                return Err(Anomaly::incorrect(
+                                    "xtdb.expression/function-type-mismatch",
+                                    "LIKE requires text operands",
+                                ));
+                            };
+                            let re = compile_like_pattern(pat, *escape, *case_insensitive)?;
+                            let matched = re.is_match(text);
+                            out.push(Value::Bool(if *negated { !matched } else { matched }));
+                        }
+                    }
+                }
+                Ok(out)
+            }
+        }
+    }
+
+    fn eval_call(
+        &mut self,
+        dispatch: &ComputeDispatch,
+        args: &[ProgramNode],
+        result_type: &LogicalType,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        let mut eval_args = Vec::with_capacity(args.len());
+        for arg in args {
+            eval_args.push(self.eval_node_masked(arg, batch, mask, ctx)?);
+        }
+        let n = mask.len();
+        let mut out = Vec::with_capacity(n);
+        let mut row_args = Vec::with_capacity(args.len());
+
+        match dispatch {
+            ComputeDispatch::Single(handle) => {
+                let ov = self.catalog.compute_overload(*handle)?;
+                // Structural column kernels run via eval_column when operating over full columns.
+                if let rtdb_lang::Kernel::Column(_) = ov.kernel {
+                    let mut arrays = Vec::with_capacity(args.len());
+                    let mut fields = Vec::with_capacity(args.len());
+                    let mut logicals = Vec::with_capacity(args.len());
+                    for (idx, col_vals) in eval_args.iter().enumerate() {
+                        let ty = normalize_output_type(args[idx].data_type(), col_vals);
+                        let arr = rtdb_columnar::build_array(&ty, col_vals)?;
+                        let field = rtdb_columnar::to_field("arg", &ty)?;
+                        arrays.push(arr);
+                        fields.push(field);
+                        logicals.push(ty);
+                    }
+                    let operands: Vec<Operand<'_>> = (0..args.len())
+                        .map(|i| Operand::Column {
+                            array: arrays[i].as_ref(),
+                            field: &fields[i],
+                            logical: Some(&logicals[i]),
+                        })
+                        .collect();
+                    let charged = ov.kernel.eval_column(&operands, n, result_type, ctx)?;
+                    let out_field = rtdb_columnar::to_field("result", result_type)?;
+                    for row in 0..n {
+                        out.push(rtdb_columnar::read_execution_value_as(
+                            result_type,
+                            &out_field,
+                            charged.array().as_ref(),
+                            row,
+                        )?);
+                    }
+                    return Ok(out);
+                }
+
+                for row_pos in 0..n {
+                    if row_pos & 0x3ff == 0 {
+                        ctx.check_cancelled()?;
+                    }
+                    row_args.clear();
+                    for col in &eval_args {
+                        row_args.push(col[row_pos].clone());
+                    }
+                    out.push(ov.kernel.eval_row(&row_args, result_type, ctx)?);
+                }
+            }
+            ComputeDispatch::PerLeg(legs) => {
+                for row_pos in 0..n {
+                    if row_pos & 0x3ff == 0 {
+                        ctx.check_cancelled()?;
+                    }
+                    row_args.clear();
+                    for col in &eval_args {
+                        row_args.push(col[row_pos].clone());
+                    }
+                    let handle = select_leg_handle(legs, &row_args)?;
+                    let ov = self.catalog.compute_overload(handle)?;
+                    out.push(ov.kernel.eval_row(&row_args, result_type, ctx)?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn eval_selection(
+        &mut self,
+        sel: &SelectionNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        let row_indices: Vec<usize> = mask.iter().collect();
+        let n = row_indices.len();
+        match sel {
+            SelectionNode::Case { branches, otherwise, .. } => {
+                let mut results = vec![Value::Null; n];
+                let mut remaining: Vec<usize> = (0..n).collect();
+                for (cond, val) in branches {
+                    if remaining.is_empty() {
+                        break;
+                    }
+                    let sub_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
+                    let cond_vals = self.eval_node_masked(cond, batch, &sub_mask, ctx)?;
+                    let mut matched_pos = Vec::new();
+                    let mut next_remaining = Vec::new();
+                    for (&pos, c) in remaining.iter().zip(cond_vals.iter()) {
+                        if matches!(c, Value::Bool(true)) {
+                            matched_pos.push(pos);
+                        } else {
+                            next_remaining.push(pos);
+                        }
+                    }
+                    if !matched_pos.is_empty() {
+                        let val_mask = RowMask::Indices(matched_pos.iter().map(|&p| row_indices[p]).collect());
+                        let branch_vals = self.eval_node_masked(val, batch, &val_mask, ctx)?;
+                        for (pos, v) in matched_pos.into_iter().zip(branch_vals) {
+                            results[pos] = v;
+                        }
+                    }
+                    remaining = next_remaining;
+                }
+                if !remaining.is_empty() {
+                    let ow_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
+                    let ow_vals = self.eval_node_masked(otherwise, batch, &ow_mask, ctx)?;
+                    for (pos, v) in remaining.into_iter().zip(ow_vals) {
+                        results[pos] = v;
+                    }
+                }
+                Ok(results)
+            }
+
+            SelectionNode::SimpleCase { operand, branches, otherwise, .. } => {
+                let op_vals = self.eval_node_masked(operand, batch, mask, ctx)?;
+                let mut results = vec![Value::Null; n];
+                let mut remaining: Vec<usize> = (0..n).collect();
+                for (cand, val) in branches {
+                    if remaining.is_empty() {
+                        break;
+                    }
+                    let sub_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
+                    let cand_vals = self.eval_node_masked(cand, batch, &sub_mask, ctx)?;
+                    let mut matched_pos = Vec::new();
+                    let mut next_remaining = Vec::new();
+                    for (&pos, c) in remaining.iter().zip(cand_vals.iter()) {
+                        if sql_eq_true(&op_vals[pos], c, ctx)? {
+                            matched_pos.push(pos);
+                        } else {
+                            next_remaining.push(pos);
+                        }
+                    }
+                    if !matched_pos.is_empty() {
+                        let val_mask = RowMask::Indices(matched_pos.iter().map(|&p| row_indices[p]).collect());
+                        let branch_vals = self.eval_node_masked(val, batch, &val_mask, ctx)?;
+                        for (pos, v) in matched_pos.into_iter().zip(branch_vals) {
+                            results[pos] = v;
+                        }
+                    }
+                    remaining = next_remaining;
+                }
+                if !remaining.is_empty() {
+                    let ow_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
+                    let ow_vals = self.eval_node_masked(otherwise, batch, &ow_mask, ctx)?;
+                    for (pos, v) in remaining.into_iter().zip(ow_vals) {
+                        results[pos] = v;
+                    }
+                }
+                Ok(results)
+            }
+
+            SelectionNode::Coalesce { items, .. } => {
+                let mut results = vec![Value::Null; n];
+                let mut remaining: Vec<usize> = (0..n).collect();
+                for item in items {
+                    if remaining.is_empty() {
+                        break;
+                    }
+                    let sub_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
+                    let vals = self.eval_node_masked(item, batch, &sub_mask, ctx)?;
+                    let mut next_remaining = Vec::new();
+                    for (pos, v) in remaining.into_iter().zip(vals) {
+                        if is_null(&v) {
+                            next_remaining.push(pos);
+                        } else {
+                            results[pos] = v;
+                        }
+                    }
+                    remaining = next_remaining;
+                }
+                Ok(results)
+            }
+
+            SelectionNode::And { left, right, .. } => {
+                let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
+                let mut results = vec![Value::Null; n];
+                let mut need_right = Vec::new();
+                for (pos, lv) in lvals.iter().enumerate() {
+                    match lv {
+                        Value::Bool(false) => results[pos] = Value::Bool(false),
+                        Value::Bool(true) | Value::Null | Value::Undefined => need_right.push(pos),
+                        _ => {
+                            return Err(Anomaly::incorrect(
+                                "xtdb.expression/function-type-mismatch",
+                                "AND requires boolean operands",
+                            ));
+                        }
+                    }
+                }
+                if !need_right.is_empty() {
+                    let r_mask = RowMask::Indices(need_right.iter().map(|&p| row_indices[p]).collect());
+                    let rvals = self.eval_node_masked(right, batch, &r_mask, ctx)?;
+                    for (pos, rv) in need_right.into_iter().zip(rvals) {
+                        results[pos] = match (&lvals[pos], rv) {
+                            (_, Value::Bool(false)) => Value::Bool(false),
+                            (Value::Bool(true), Value::Bool(true)) => Value::Bool(true),
+                            (_, Value::Bool(true) | Value::Null | Value::Undefined) => Value::Null,
+                            _ => {
+                                return Err(Anomaly::incorrect(
+                                    "xtdb.expression/function-type-mismatch",
+                                    "AND requires boolean operands",
+                                ));
+                            }
+                        };
+                    }
+                }
+                Ok(results)
+            }
+
+            SelectionNode::Or { left, right, .. } => {
+                let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
+                let mut results = vec![Value::Null; n];
+                let mut need_right = Vec::new();
+                for (pos, lv) in lvals.iter().enumerate() {
+                    match lv {
+                        Value::Bool(true) => results[pos] = Value::Bool(true),
+                        Value::Bool(false) | Value::Null | Value::Undefined => need_right.push(pos),
+                        _ => {
+                            return Err(Anomaly::incorrect(
+                                "xtdb.expression/function-type-mismatch",
+                                "OR requires boolean operands",
+                            ));
+                        }
+                    }
+                }
+                if !need_right.is_empty() {
+                    let r_mask = RowMask::Indices(need_right.iter().map(|&p| row_indices[p]).collect());
+                    let rvals = self.eval_node_masked(right, batch, &r_mask, ctx)?;
+                    for (pos, rv) in need_right.into_iter().zip(rvals) {
+                        results[pos] = match (&lvals[pos], rv) {
+                            (_, Value::Bool(true)) => Value::Bool(true),
+                            (Value::Bool(false), Value::Bool(false)) => Value::Bool(false),
+                            (_, Value::Bool(false) | Value::Null | Value::Undefined) => Value::Null,
+                            _ => {
+                                return Err(Anomaly::incorrect(
+                                    "xtdb.expression/function-type-mismatch",
+                                    "OR requires boolean operands",
+                                ));
+                            }
+                        };
+                    }
+                }
+                Ok(results)
+            }
+
+            SelectionNode::Between { operand, low, high, symmetric, .. } => {
+                let op_vals = self.eval_node_masked(operand, batch, mask, ctx)?;
+                let lo_vals = self.eval_node_masked(low, batch, mask, ctx)?;
+                let hi_vals = self.eval_node_masked(high, batch, mask, ctx)?;
+                let mut out = Vec::with_capacity(n);
+                for ((op, lo), hi) in op_vals.iter().zip(lo_vals.iter()).zip(hi_vals.iter()) {
+                    let ge_lo = sql_cmp(op, lo, |o| o != Ordering::Less, ctx)?;
+                    let le_hi = sql_cmp(op, hi, |o| o != Ordering::Greater, ctx)?;
+                    let forward = sql_and(ge_lo, le_hi);
+                    if !*symmetric {
+                        out.push(forward);
+                    } else {
+                        let ge_hi = sql_cmp(op, hi, |o| o != Ordering::Less, ctx)?;
+                        let le_lo = sql_cmp(op, lo, |o| o != Ordering::Greater, ctx)?;
+                        let backward = sql_and(ge_hi, le_lo);
+                        out.push(sql_or(forward, backward));
+                    }
+                }
+                Ok(out)
+            }
+
+            SelectionNode::In { input, values, negated, .. } => {
+                let lhs = self.eval_node_masked(input, batch, mask, ctx)?;
+                let mut state: Vec<Option<bool>> = vec![Some(false); n];
+                let mut active: Vec<usize> = (0..n).collect();
+                for cand in values {
+                    if active.is_empty() {
+                        break;
+                    }
+                    let sub_mask = RowMask::Indices(active.iter().map(|&p| row_indices[p]).collect());
+                    let rhs = self.eval_node_masked(cand, batch, &sub_mask, ctx)?;
+                    let mut next_active = Vec::new();
+                    for (pos, rv) in active.into_iter().zip(rhs) {
+                        if is_null(&lhs[pos]) || is_null(&rv) {
+                            state[pos] = None;
+                            next_active.push(pos);
+                        } else {
+                            let ka = OrderKey::from_value(&lhs[pos], ctx.timezone)?;
+                            let kb = OrderKey::from_value(&rv, ctx.timezone)?;
+                            match ka.sql_eq(&kb) {
+                                Some(true) => state[pos] = Some(true),
+                                Some(false) => next_active.push(pos),
+                                None => {
+                                    state[pos] = None;
+                                    next_active.push(pos);
+                                }
+                            }
+                        }
+                    }
+                    active = next_active;
+                }
+                Ok(state
+                    .into_iter()
+                    .map(|s| match s {
+                        Some(b) => Value::Bool(if *negated { !b } else { b }),
+                        None => Value::Null,
+                    })
+                    .collect())
+            }
+        }
+    }
+}
+
+fn is_null(v: &Value) -> bool {
+    matches!(v, Value::Null | Value::Undefined)
+}
+
+fn read_column_row(col: &Column, row: usize) -> Result<Value> {
+    col.value(row)
+}
+
+fn normalize_output_type(declared: &LogicalType, values: &[Value]) -> LogicalType {
+    if !matches!(declared, LogicalType::Nothing) {
+        return declared.clone();
+    }
+    if values.is_empty() {
+        return LogicalType::Null;
+    }
+    LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>())
+}
+
+fn select_leg_handle(
+    legs: &[(Vec<LogicalType>, ComputeHandle)],
+    row_args: &[Value],
+) -> Result<ComputeHandle> {
+    let actual: Vec<LogicalType> = row_args.iter().map(Value::logical_type).collect();
+    for (combo, handle) in legs {
+        if combo.len() == actual.len()
+            && combo
+                .iter()
+                .zip(actual.iter())
+                .all(|(expected, got)| {
+                    got == expected
+                        || matches!(got, LogicalType::Null | LogicalType::Nothing)
+                        || expected.legs().contains(got)
+                })
+        {
+            return Ok(*handle);
+        }
+    }
+    legs.first().map(|(_, h)| *h).ok_or_else(|| {
+        Anomaly::fault("rtdb.eval/empty-per-leg", "Empty PerLeg compute dispatch")
+    })
+}
+
+fn eval_unary(
+    op: UnaryOp,
+    val: &Value,
+    catalog: &FunctionCatalog,
+    ctx: &EvalContext<'_>,
+) -> Result<Value> {
+    match op {
+        UnaryOp::IsNull => Ok(Value::Bool(is_null(val))),
+        UnaryOp::IsNotNull => Ok(Value::Bool(!is_null(val))),
+        UnaryOp::IsTrue => Ok(Value::Bool(matches!(val, Value::Bool(true)))),
+        UnaryOp::IsFalse => Ok(Value::Bool(matches!(val, Value::Bool(false)))),
+        UnaryOp::IsUnknown => Ok(Value::Bool(is_null(val))),
+        UnaryOp::Not => match val {
+            Value::Null | Value::Undefined => Ok(Value::Null),
+            Value::Bool(b) => Ok(Value::Bool(!b)),
+            _ => Err(Anomaly::incorrect(
+                "xtdb.expression/function-type-mismatch",
+                "NOT requires a boolean operand",
+            )),
+        },
+        UnaryOp::Negate => {
+            let Selected::Compute { dispatch: ComputeDispatch::Single(h), result_type } =
+                catalog.select_scalar(rtdb_lang::ScalarId::Negate, &[val.logical_type()])?
+            else {
+                return Err(Anomaly::fault("rtdb.eval/negate", "Negate must be compute"));
+            };
+            catalog
+                .compute_overload(h)?
+                .kernel
+                .eval_row(std::slice::from_ref(val), &result_type, ctx)
+        }
+        UnaryOp::BitNot => {
+            let Selected::Compute { dispatch: ComputeDispatch::Single(h), result_type } =
+                catalog.select_scalar(rtdb_lang::ScalarId::BitNot, &[val.logical_type()])?
+            else {
+                return Err(Anomaly::fault("rtdb.eval/bitnot", "BitNot must be compute"));
+            };
+            catalog
+                .compute_overload(h)?
+                .kernel
+                .eval_row(std::slice::from_ref(val), &result_type, ctx)
+        }
+    }
+}
+
+fn eval_binary(
+    op: BinaryOp,
+    left: &Value,
+    right: &Value,
+    catalog: &FunctionCatalog,
+    ctx: &EvalContext<'_>,
+) -> Result<Value> {
+    let Some(scalar) = crate::program::binary_op_to_scalar(op) else {
+        return Err(Anomaly::fault("rtdb.eval/binary-op", "Logical binary op must lower to Selection"));
+    };
+    let arg_types = [left.logical_type(), right.logical_type()];
+    let Selected::Compute { dispatch, result_type } = catalog.select_scalar(scalar, &arg_types)? else {
+        return Err(Anomaly::fault("rtdb.eval/binary-effect", "Binary operator cannot be an effect"));
+    };
+    let handle = match dispatch {
+        ComputeDispatch::Single(h) => h,
+        ComputeDispatch::PerLeg(legs) => select_leg_handle(&legs, &[left.clone(), right.clone()])?,
+    };
+    let ov = catalog.compute_overload(handle)?;
+    ov.kernel.eval_row(&[left.clone(), right.clone()], &result_type, ctx)
+}
+
+fn sql_eq_true(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
+    if is_null(a) || is_null(b) {
+        return Ok(false);
+    }
+    let ka = OrderKey::from_value(a, ctx.timezone)?;
+    let kb = OrderKey::from_value(b, ctx.timezone)?;
+    Ok(ka.sql_eq(&kb) == Some(true))
+}
+
+fn sql_cmp(
+    a: &Value,
+    b: &Value,
+    pred: impl FnOnce(Ordering) -> bool,
+    ctx: &EvalContext<'_>,
+) -> Result<Value> {
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    let ord = compare_values(a, b, ctx.timezone)?;
+    Ok(Value::Bool(pred(ord)))
+}
+
+fn sql_and(a: Value, b: Value) -> Value {
+    match (a, b) {
+        (Value::Bool(false), _) | (_, Value::Bool(false)) => Value::Bool(false),
+        (Value::Bool(true), Value::Bool(true)) => Value::Bool(true),
+        _ => Value::Null,
+    }
+}
+
+fn sql_or(a: Value, b: Value) -> Value {
+    match (a, b) {
+        (Value::Bool(true), _) | (_, Value::Bool(true)) => Value::Bool(true),
+        (Value::Bool(false), Value::Bool(false)) => Value::Bool(false),
+        _ => Value::Null,
+    }
+}

@@ -82,6 +82,7 @@ mod tests {
     fn builtins_catalog_builds_without_name_clashes_and_resolves_all_kinds() {
         let catalog = FunctionCatalog::builtins();
         assert_eq!(catalog.resolve("abs"), Some(Resolved::Scalar(ScalarId::Abs)));
+        assert_eq!(catalog.resolve("mod"), Some(Resolved::Scalar(ScalarId::Mod)));
         assert_eq!(catalog.resolve("ceiling"), Some(Resolved::Scalar(ScalarId::Ceil)));
         assert_eq!(catalog.resolve("every"), Some(Resolved::Aggregate(AggregateId::BoolAnd)));
         assert_eq!(catalog.resolve("stddev"), Some(Resolved::Aggregate(AggregateId::StddevSamp)));

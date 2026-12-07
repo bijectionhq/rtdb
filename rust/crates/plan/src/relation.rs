@@ -417,7 +417,10 @@ pub enum RelationNode {
     Set { left: Arc<Relation>, right: Arc<Relation>, operator: SetOperator, all: bool },
     Unnest { input: Arc<Relation>, expr: Expr, element: Field, ordinality: Option<Field>, outer: bool },
     /// Input is ordered by IID then valid-from, with nonoverlapping intervals per IID.
-    PatchGaps { input: Arc<Relation>, iid: ColumnId, valid_from: ColumnId, valid_to: ColumnId, document: ColumnId, from: Expr, to: Expr },
+    PatchGaps { input: Arc<Relation>, iid: ColumnId, valid_from: ColumnId, valid_to: ColumnId, document: ColumnId, from: crate::PatchEndpoint, to: crate::PatchEndpoint },
+    /// Hoisted suspending effect overload (`sleep`, `pg_sleep`, `pg_sleep_for`, host effect extensions)
+    /// awaited by the executor through pass G's effect port (Pass I §3.3, M12a).
+    Effect { input: Arc<Relation>, dispatch: rtdb_lang::EffectDispatch, args: Vec<Expr>, output: Field },
     #[serde(rename(serialize = "LiteralPages"), skip_deserializing)]
     ArrowLiteralPages { #[serde(serialize_with = "LiteralArrowPages::serialize_legacy")] pages: LiteralArrowPages },
 }
@@ -498,6 +501,10 @@ impl Relation {
     pub fn limit(self: Arc<Self>, offset: Option<Expr>, fetch: Option<Expr>) -> Result<Self> {
         Self::new(self.schema.clone(), RelationNode::Limit { input: self, offset, fetch })
     }
+    pub fn effect(self: Arc<Self>, dispatch: rtdb_lang::EffectDispatch, args: Vec<Expr>, output: Field) -> Result<Self> {
+        let schema = Schema::new(self.schema.fields().iter().cloned().chain([output.clone()]).collect())?;
+        Self::new(schema, RelationNode::Effect { input: self, dispatch, args, output })
+    }
 
     pub fn children(&self) -> Vec<&Arc<Self>> {
         match &self.node {
@@ -505,7 +512,7 @@ impl Relation {
             RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. } | RelationNode::Filter { input, .. }
             | RelationNode::Aggregate { input, .. } | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. } | RelationNode::SortLimit { input, .. }
             | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
-            | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } => vec![input],
+            | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => vec![input],
             RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => vec![left, right],
             RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } => vec![input, dependent],
             RelationNode::Let { binding, body } => vec![&binding.relation, body],
@@ -531,8 +538,8 @@ impl Relation {
             RelationNode::Window { order_by, .. } => order_by.iter().map(|order| &order.expr).collect(),
             RelationNode::Limit { offset, fetch, .. } => offset.iter().chain(fetch.iter()).collect(),
             RelationNode::Unnest { expr, .. } | RelationNode::List { expr, .. } | RelationNode::ColumnTable { expr, .. } => vec![expr],
-            RelationNode::PatchGaps { from, to, .. } => vec![from, to],
-            RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Ordinality { .. } => vec![],
+            RelationNode::Effect { args, .. } => args.iter().collect(),
+            RelationNode::PatchGaps { .. } | RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Ordinality { .. } => vec![],
         }
     }
 
@@ -545,6 +552,11 @@ impl Relation {
         if let RelationNode::Aggregate { aggregates, .. } = &self.node {
             for aggregate in aggregates {
                 if let AggregateFunction::Percentile { fraction: PercentileFraction::Parameter { index }, .. } = &aggregate.function { indices.insert(*index); }
+            }
+        }
+        if let RelationNode::PatchGaps { from, to, .. } = &self.node {
+            for endpoint in [from, to] {
+                if let crate::PatchEndpoint::Parameter(index) = endpoint { indices.insert(index.0); }
             }
         }
         for expr in self.expressions() {
@@ -581,6 +593,11 @@ impl Relation {
             }
         }
         let inputs: BTreeSet<ColumnId> = if matches!(self.node, RelationNode::Scan(_)) { self.schema.ids() } else { self.children().iter().flat_map(|child| child.schema.ids()).collect() };
+        if let RelationNode::PatchGaps { from, to, .. } = &self.node {
+            for endpoint in [from, to] {
+                if let crate::PatchEndpoint::Parameter(index) = endpoint { indices.insert(index.0); }
+            }
+        }
         for expr in self.expressions() { expr.validate_columns(&inputs)?; }
         let invalid = |message| Err(Anomaly::fault("rtdb.plan/invalid-relation", message));
         match &self.node {
@@ -689,20 +706,21 @@ impl Relation {
                     return invalid("Unnest fields differ from output schema");
                 }
             }
-            RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, from, to } => {
-                crate::PatchEndpoint::from_expr(from)?;
-                crate::PatchEndpoint::from_expr(to)?;
+            RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, .. } => {
                 if [*iid, *valid_from, *valid_to, *document].into_iter().collect::<BTreeSet<_>>().len() != 4 { return invalid("Patch gap columns must be distinct"); }
                 for id in [iid, valid_from, valid_to, document] {
                     if input.schema.get(*id).is_none() { return invalid("Patch gap column is absent from input"); }
                 }
-                from.validate_columns(&BTreeSet::new())?;
-                to.validate_columns(&BTreeSet::new())?;
                 let fields = input.schema.fields().iter().cloned().map(|mut field| {
                     if field.id == *document { field.data_type = field.data_type.maybe(); }
                     field
                 }).collect();
                 if self.schema != Schema::new(fields)? { return invalid("Patch gap schema must make only its document nullable"); }
+            }
+            RelationNode::Effect { input, output, .. } => {
+                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain([output])) {
+                    return invalid("Effect schema differs from its input and output");
+                }
             }
         }
         Ok(())

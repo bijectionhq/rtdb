@@ -339,7 +339,7 @@ async fn patch_operator_preserves_a_values_page_across_output_batches() {
     let input = Arc::new(Relation::new(Schema::new(fields.clone()).unwrap(), RelationNode::Values { rows }).unwrap());
     let mut output = fields;
     output[3].data_type = output[3].data_type.clone().maybe();
-    let relation = Arc::new(Relation::new(Schema::new(output).unwrap(), RelationNode::PatchGaps { input, iid: ColumnId(0), valid_from: ColumnId(1), valid_to: ColumnId(2), document: ColumnId(3), from: Expr::Literal(timestamp(0)), to: Expr::Literal(timestamp(50)) }).unwrap());
+    let relation = Arc::new(Relation::new(Schema::new(output).unwrap(), RelationNode::PatchGaps { input, iid: ColumnId(0), valid_from: ColumnId(1), valid_to: ColumnId(2), document: ColumnId(3), from: rtdb_plan::PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(0)), to: rtdb_plan::PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(50)) }).unwrap());
     let cursor = PreparedQuery::new(Arc::clone(&relation)).unwrap().execute(query_context(QueryOptions::default()), vec![]).await.unwrap();
     assert_eq!(cursor.runtime_schema(), cursor.schema());
     assert!(cursor.runtime_schema().get(ColumnId(3)).unwrap().data_type.nullable());

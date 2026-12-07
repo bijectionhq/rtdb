@@ -119,11 +119,12 @@ The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` a
 
 ## 5. Query engine
 
-**Crates.** `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-columnar`, `rtdb-query-functions`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-columnar`, `rtdb-query-functions`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL syntax and binds it into `rtdb-plan` contracts.
 `rtdb-xtql` binds XTQL into the same representation.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, `Kernel`, `Operand`, lifts, and `EvalContext`.
+`rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-expr` owns scalar built-in semantics, name normalization and the shared value and plain Arrow kernels.
 `rtdb-query-functions` owns batch function selection, typed expression plans, funded parameter bindings and Arrow projection.
@@ -147,6 +148,7 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 
 - `rtdb-plan -> rtdb-keys` derives the places and row keys a bound plan can read.
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
+- `rtdb-eval -> rtdb-lang`, `rtdb-eval -> rtdb-plan`, and `rtdb-eval -> rtdb-query-columnar` bind and execute synchronous `Program`s over `ColumnBatch`.
 - `rtdb-sql -> rtdb-plan`, `rtdb-sql -> rtdb-expr` and `rtdb-sql -> rtdb-xtql` supply plan binding, scalar semantics and embedded XTQL binding respectively.
 - `rtdb-xtql`, `rtdb-expr` and `rtdb-query-columnar` may use `rtdb-plan` for shared expression, schema and plan contracts.
 - `rtdb-query-functions` may use `rtdb-expr`, `rtdb-plan` and `rtdb-query-columnar` to bind and run batch kernels.

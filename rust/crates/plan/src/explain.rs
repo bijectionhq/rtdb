@@ -502,9 +502,17 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             fields.finish()?
         }
         Op::PatchGaps { from, to, .. } => map(work, [
-            ("valid-from", text(work_patch_endpoint(from, expression(from)?)?)?),
-            ("valid-to", text(work_patch_endpoint(to, expression(to)?)?)?),
+            ("valid-from", text(work_patch_endpoint(from, &input_columns, work)?)?),
+            ("valid-to", text(work_patch_endpoint(to, &input_columns, work)?)?),
         ])?,
+        Op::Effect { args, output, .. } => {
+            let mut rendered = ScratchVec::new(work);
+            for arg in args { rendered.push(expression(arg)?)?; }
+            map(work, [
+                ("output", text(field_symbol(output, work)?)?),
+                ("args", strings(work, rendered)?),
+            ])?
+        }
         Op::Join { kind: JoinKind::Cross, .. } => work.null(),
         Op::Join { condition, .. } => {
             let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
@@ -654,13 +662,18 @@ fn aggregate_form<'work>(aggregate: &crate::AggregateExpr, columns: &Columns<'wo
     if !options.values.is_empty() { parts.push(joined(work, "{", &options, ", ", "}")?)?; }
     joined(work, "(", &parts, " ", ")")
 }
-fn work_patch_endpoint<'work>(expr: &Expr, rendered: WorkText<'work>) -> Result<WorkText<'work>> {
-    let work = rendered.work;
-    match crate::PatchEndpoint::from_expr(expr)? {
+fn work_patch_endpoint<'work>(endpoint: crate::PatchEndpoint, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    match endpoint {
         crate::PatchEndpoint::Default => work.copy_text("nil"),
-        crate::PatchEndpoint::CurrentTime => work.pieces(&[RenderPiece::Text("[:now "), RenderPiece::Text(if matches!(expr, Expr::Call { .. }) { "(current-timestamp)" } else { rendered.as_str() }), RenderPiece::Text("]")]),
-        crate::PatchEndpoint::DateTime(_) => work.pieces(&[RenderPiece::Text("[:literal "), RenderPiece::Text(rendered.as_str()), RenderPiece::Text("]")]),
-        crate::PatchEndpoint::Parameter(_) => work.pieces(&[RenderPiece::Text("[:param "), RenderPiece::Text(rendered.as_str()), RenderPiece::Text("]")]),
+        crate::PatchEndpoint::CurrentTime => work.copy_text("[:now (current-timestamp)]"),
+        crate::PatchEndpoint::At(dt) => {
+            let rendered = form(&dt.to_expr(), columns, work)?;
+            work.pieces(&[RenderPiece::Text("[:literal "), RenderPiece::Text(rendered.as_str()), RenderPiece::Text("]")])
+        }
+        crate::PatchEndpoint::Parameter(index) => {
+            let rendered = form(&Expr::Parameter { index: index.0, data_type: rtdb_value::logical::LogicalType::Nothing }, columns, work)?;
+            work.pieces(&[RenderPiece::Text("[:param "), RenderPiece::Text(rendered.as_str()), RenderPiece::Text("]")])
+        }
     }
 }
 fn call<'work>(work: &'work ExplainWork, name: &str, args: &ScratchVec<'work, WorkText<'work>>) -> Result<WorkText<'work>> {

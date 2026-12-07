@@ -257,6 +257,11 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             let input = child()?;
             Schema::new(input.fields().iter().cloned().chain([field.clone()]).collect())?
         }
+        Op::Effect { args, output, .. } => {
+            let input = child()?;
+            for arg in args { type_of(arg, &input)?; }
+            Schema::new(input.fields().iter().cloned().chain([output.clone()]).collect())?
+        }
         Op::Unnest { expr, element, ordinality, outer: nullable } => {
             let input = child()?;
             let ty = rtdb_plan::unnest_element_type(&type_of(expr, &input)?);

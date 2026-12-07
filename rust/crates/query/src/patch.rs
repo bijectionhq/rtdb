@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use std::sync::Arc;
-use rtdb_plan::{ColumnId, Expr, PatchEndpoint, Schema};
+use rtdb_plan::{ColumnId, PatchEndpoint, Schema};
 use rtdb_value::transit_value::{TransitValue, to_json_value};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, value::Value};
 
@@ -27,17 +27,22 @@ fn read_iid(value: &Value) -> Result<Iid> {
 }
 
 impl PatchLayout {
-    fn new(schema: &Schema, columns: [ColumnId; 4], from: &Expr, to: &Expr, execution: Execution) -> Result<Self> {
+    fn new(schema: &Schema, columns: [ColumnId; 4], from: PatchEndpoint, to: PatchEndpoint, execution: Execution) -> Result<Self> {
         let scope = execution.scope()?;
-        fn bound(expr: &Expr, lower: bool, execution: &Execution, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Timestamp> {
-            let value = match PatchEndpoint::from_expr(expr)? {
-                PatchEndpoint::Default if !lower => return Ok(Timestamp::MAX),
-                PatchEndpoint::Default | PatchEndpoint::CurrentTime => return execution.context.current_time.as_micros(),
-                PatchEndpoint::DateTime(value) => value,
-                PatchEndpoint::Parameter(index) => execution.parameters.get(index)?.ok_or_else(|| invalid("patch-parameter", "Patch endpoint parameter is absent"))?,
-            };
-            scope.reserve(value.retained_bytes()?.checked_add(execution.context.timezone.len()).and_then(|bytes|bytes.checked_mul(8)).and_then(|bytes|bytes.checked_add(16_384)).ok_or_else(||invalid("patch-endpoint-size", "Patch endpoint conversion exceeds addressable memory"))?)?;
-            rtdb_expr::query_clock_instant(value, &execution.context.timezone)?.as_micros()
+        fn bound(endpoint: PatchEndpoint, lower: bool, execution: &Execution, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Timestamp> {
+            match endpoint {
+                PatchEndpoint::Default if !lower => Ok(Timestamp::MAX),
+                PatchEndpoint::Default | PatchEndpoint::CurrentTime => execution.context.current_time.as_micros(),
+                PatchEndpoint::At(dt) => {
+                    let zone = rtdb_value::zone::ZoneId::parse(&execution.context.timezone)?;
+                    dt.resolve(zone)?.as_micros()
+                }
+                PatchEndpoint::Parameter(index) => {
+                    let value = execution.parameters.get(index.0)?.ok_or_else(|| invalid("patch-parameter", "Patch endpoint parameter is absent"))?;
+                    scope.reserve(value.retained_bytes()?.checked_add(execution.context.timezone.len()).and_then(|bytes|bytes.checked_mul(8)).and_then(|bytes|bytes.checked_add(16_384)).ok_or_else(||invalid("patch-endpoint-size", "Patch endpoint conversion exceeds addressable memory"))?)?;
+                    rtdb_expr::query_clock_instant(value, &execution.context.timezone)?.as_micros()
+                }
+            }
         }
         let from = bound(from, true, &execution, &scope)?;
         let to = bound(to, false, &execution, &scope)?;
@@ -104,7 +109,7 @@ impl PatchLayout {
 }
 
 impl BatchPatchGaps {
-    pub fn new(input: BoxBatchCursor, schema: &Schema, columns: [ColumnId; 4], from: &Expr, to: &Expr, execution: Execution) -> Result<Self> {
+    pub fn new(input: BoxBatchCursor, schema: &Schema, columns: [ColumnId; 4], from: PatchEndpoint, to: PatchEndpoint, execution: Execution) -> Result<Self> {
         Ok(Self { input, layout: PatchLayout::new(schema, columns, from, to, execution)? })
     }
 }

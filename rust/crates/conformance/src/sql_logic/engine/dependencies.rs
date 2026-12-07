@@ -37,7 +37,7 @@ fn collect(source: &Relation, catalog: &dyn Catalog, bindings: &mut Vec<TableBin
         | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. }
         | RelationNode::SortLimit { input, .. } | RelationNode::Limit { input, .. }
         | RelationNode::Distinct { input } | RelationNode::Unnest { input, .. }
-        | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } => collect(input, catalog, bindings)?,
+        | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => collect(input, catalog, bindings)?,
         RelationNode::Let { binding, body } => { collect(&binding.relation, catalog, bindings)?; collect(body, catalog, bindings)?; }
         RelationNode::Reference { binding } => collect(&binding.relation, catalog, bindings)?,
         RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => {
@@ -109,7 +109,8 @@ impl Rebuilder {
             RelationNode::Limit { input, offset, fetch } => { *input = self.relation(input)?; self.expressions(offset.iter_mut())?; self.expressions(fetch.iter_mut())?; }
             RelationNode::Distinct { input } | RelationNode::Ordinality { input, .. } => *input = self.relation(input)?,
             RelationNode::Unnest { input, expr, .. } => { *input = self.relation(input)?; self.expression(expr)?; }
-            RelationNode::PatchGaps { input, from, to, .. } => { *input = self.relation(input)?; self.expression(from)?; self.expression(to)?; }
+            RelationNode::PatchGaps { input, .. } => *input = self.relation(input)?,
+            RelationNode::Effect { input, args, .. } => { *input = self.relation(input)?; self.expressions(args)?; }
             RelationNode::Let { binding, body } => { *binding = self.binding(binding)?; *body = self.relation(body)?; }
             RelationNode::Reference { binding } => *binding = self.binding(binding)?,
             RelationNode::Join { left, right, condition, .. } => {
@@ -308,7 +309,7 @@ mod tests {
             ("ColumnTable", relation(Schema::new(vec![element.clone()]).unwrap(), RelationNode::ColumnTable { expr: Expr::List(vec![Expr::Literal(V::I64(3))]), element: element.clone() })),
             ("Ordinality", Arc::new(Arc::clone(&input).with_ordinality(ordinal.clone(), rtdb_plan::OrdinalityScope::Relation).unwrap())),
             ("Unnest", relation(input.schema().concat(&Schema::new(vec![element.clone(), ordinal.clone()]).unwrap()).unwrap(), RelationNode::Unnest { input, expr: Expr::List(vec![Expr::Literal(V::I64(3))]), element, ordinality: Some(ordinal), outer: true })),
-            ("PatchGaps", relation(Schema::new(patch_output).unwrap(), RelationNode::PatchGaps { input: patch, iid: ColumnId(0), valid_from: ColumnId(1), valid_to: ColumnId(2), document: ColumnId(3), from: Expr::Literal(V::Null), to: Expr::Literal(V::Null) })),
+            ("PatchGaps", relation(Schema::new(patch_output).unwrap(), RelationNode::PatchGaps { input: patch, iid: ColumnId(0), valid_from: ColumnId(1), valid_to: ColumnId(2), document: ColumnId(3), from: rtdb_plan::PatchEndpoint::Default, to: rtdb_plan::PatchEndpoint::Default })),
         ]
     }
 
@@ -370,8 +371,9 @@ mod tests {
                 }
                 RelationNode::PatchGaps { iid, valid_from, valid_to, document, from, to, .. } => {
                     assert_eq!([*iid, *valid_from, *valid_to, *document], [ColumnId(0), ColumnId(1), ColumnId(2), ColumnId(3)]);
-                    assert_eq!(from, &Expr::Literal(V::Null)); assert_eq!(to, &Expr::Literal(V::Null));
+                    assert_eq!(from, &rtdb_plan::PatchEndpoint::Default); assert_eq!(to, &rtdb_plan::PatchEndpoint::Default);
                 }
+                RelationNode::Effect { .. } => {}
             }
             assert_eq!(wire(&source), before);
         }

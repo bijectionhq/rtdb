@@ -41,7 +41,10 @@ pub fn with_children(relation: &Arc<Relation>, mut f: impl FnMut(&Arc<Relation>)
             input: map(input)?, expr: expr.clone(), element: element.clone(), ordinality: ordinality.clone(), outer: *outer,
         },
         RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, from, to } => RelationNode::PatchGaps {
-            input: map(input)?, iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: from.clone(), to: to.clone(),
+            input: map(input)?, iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to,
+        },
+        RelationNode::Effect { input, dispatch, args, output } => RelationNode::Effect {
+            input: map(input)?, dispatch: dispatch.clone(), args: args.clone(), output: output.clone(),
         },
     };
     if !changed { return Ok(Arc::clone(relation)); }

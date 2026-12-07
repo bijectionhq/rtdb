@@ -236,6 +236,13 @@ async fn build_batches_at(
             let ordinal = crate::list::BatchOrdinality::new(input, field.name.clone(), scope, execution.context);
             Ok(Some((Box::new(ordinal), projected)))
         }
+        Op::Effect { dispatch, args, .. } => {
+            let child = runtime.child(0)?;
+            let schema = child.schema().clone();
+            let Some((input, projected)) = build_batch_input(child, execution.child(0), None, output).await? else { return Ok(None); };
+            let effect = crate::effect::BatchEffect::new(input, schema, dispatch.clone(), args.clone(), execution);
+            Ok(Some((Box::new(effect), projected)))
+        }
         Op::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
@@ -710,6 +717,7 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
         Op::Limit { .. } => batch_shape(&runtime.child(0)?)?,
         Op::Unnest { .. } => batch_shape(&runtime.child(0)?)?,
         Op::Ordinality { .. } => batch_shape(&runtime.child(0)?)?,
+        Op::Effect { .. } => batch_shape(&runtime.child(0)?)?,
         Op::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
             if !BatchWindow::supports(child.schema(), partition_by, &[], expressions) { return Ok(None); }

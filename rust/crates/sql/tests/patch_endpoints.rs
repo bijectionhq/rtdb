@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use rtdb_plan::{Binder,Catalog,Expr,NamedExpr,PatchEndpoint,QualifiedTable,Relation,RelationNode,TableBinding,TemporalFilter};
+use rtdb_plan::{Binder,Catalog,Expr,NamedExpr,QualifiedTable,Relation,RelationNode,TableBinding,TemporalFilter};
 use rtdb_sql::{Mutation, PrepareOptions, prepare_patch};
 use rtdb_value::{error::Result, value::Value};
 
@@ -14,12 +14,12 @@ impl Catalog for EmptyCatalog {
 
 #[test]
 fn patch_lowering_preserves_direct_endpoint_forms_and_rejects_scalar_operators() {
-    for clause in ["","FOR VALID_TIME FROM NULL TO NULL","FOR VALID_TIME FROM FALSE TO FALSE","FOR VALID_TIME FROM CURRENT_TIMESTAMP","FOR VALID_TIME FROM NOW()","FOR VALID_TIME FROM CURRENT_TIMESTAMP() TO NOW()","FOR VALID_TIME FROM DATE '2020-01-01' TO TIMESTAMP '2021-01-01Z'","FOR VALID_TIME FROM $1 TO $2"] {
+    for clause in ["","FOR VALID_TIME FROM NULL TO NULL","FOR VALID_TIME FROM CURRENT_TIMESTAMP","FOR VALID_TIME FROM NOW()","FOR VALID_TIME FROM CURRENT_TIMESTAMP() TO NOW()","FOR VALID_TIME FROM DATE '2020-01-01' TO TIMESTAMP '2021-01-01Z'","FOR VALID_TIME FROM $1 TO $2"] {
         let sql = format!("PATCH INTO docs {clause} RECORDS {{_id: 1, v: 2}}");
         let Mutation::Patch { input,.. } = prepare_tx(&sql,&EmptyCatalog,&PrepareOptions::default()).unwrap_or_else(|error| panic!("{sql}: {error:?}")) else { panic!() };
         assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(),["doc","_valid_from","_valid_to"],"{sql}");
     }
-    for bound in ["CURRENT_TIMESTAMP(6)","CURRENT_DATE","COALESCE($1, TIMESTAMP '2020-01-01Z')","CAST('2020-01-01Z' AS TIMESTAMP)","CAST(CURRENT_TIMESTAMP AS TIMESTAMP WITH TIME ZONE)","CAST(NOW() AS TIMESTAMP)","'2020-01-01Z'","1","TIMESTAMP '2020-01-01Z' + INTERVAL '1' DAY"] {
+    for bound in ["FALSE","CURRENT_TIMESTAMP(6)","CURRENT_DATE","COALESCE($1, TIMESTAMP '2020-01-01Z')","CAST('2020-01-01Z' AS TIMESTAMP)","CAST(CURRENT_TIMESTAMP AS TIMESTAMP WITH TIME ZONE)","CAST(NOW() AS TIMESTAMP)","'2020-01-01Z'","1","TIMESTAMP '2020-01-01Z' + INTERVAL '1' DAY"] {
         let sql = format!("PATCH INTO docs FOR VALID_TIME FROM {bound} RECORDS {{_id: 1, v: 2}}");
         assert_eq!(prepare_tx(&sql,&EmptyCatalog,&PrepareOptions::default()).unwrap_err().code,"rtdb.plan/patch-endpoint","{sql}");
     }
@@ -28,9 +28,7 @@ fn patch_lowering_preserves_direct_endpoint_forms_and_rejects_scalar_operators()
 #[test]
 fn a_patch_of_supplied_iids_still_fills_valid_time_gaps() {
     fn gaps(input: &Relation) -> usize {
-        let here = if let RelationNode::PatchGaps { from,to,.. } = input.node() {
-            PatchEndpoint::from_expr(from).unwrap();PatchEndpoint::from_expr(to).unwrap();1
-        } else { 0 };
+        let here = usize::from(matches!(input.node(), RelationNode::PatchGaps { .. }));
         here + input.children().iter().map(|child|gaps(child)).sum::<usize>()
     }
     let Mutation::Patch { table,input } = prepare_tx("PATCH INTO docs RECORDS {_id: 1, v: 2}",&EmptyCatalog,&PrepareOptions::default()).unwrap() else { panic!() };

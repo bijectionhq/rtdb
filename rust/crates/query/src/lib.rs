@@ -23,6 +23,7 @@ mod scan;
 #[doc(hidden)]
 mod fragment;
 mod patch;
+mod effect;
 mod system;
 mod inspection;
 mod trace;

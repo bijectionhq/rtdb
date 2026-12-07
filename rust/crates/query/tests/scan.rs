@@ -1035,7 +1035,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
         let expressions = source.schema().fields().iter().map(|field|NamedExpr { field: field.clone(),expr: field.expression() }).collect();
         let source = Arc::new(source.project(expressions).unwrap());
         let mut fields = source.schema().fields().to_vec();fields[3].data_type = fields[3].data_type.clone().maybe();
-        let patch = Arc::new(Relation::new(Schema::new(fields).unwrap(),RelationNode::PatchGaps { input: source,iid: ColumnId(0),valid_from: ColumnId(1),valid_to: ColumnId(2),document: ColumnId(3),from: Expr::Literal(timestamp(0)),to: Expr::Literal(timestamp(50)) }).unwrap());
+        let patch = Arc::new(Relation::new(Schema::new(fields).unwrap(),RelationNode::PatchGaps { input: source,iid: ColumnId(0),valid_from: ColumnId(1),valid_to: ColumnId(2),document: ColumnId(3),from: rtdb_plan::PatchEndpoint::at_timestamp(Timestamp(0)),to: rtdb_plan::PatchEndpoint::at_timestamp(Timestamp(50)) }).unwrap());
         let rows = collect(patch,Arc::clone(&context)).await.unwrap();
         assert_eq!(rows.iter().map(|row|(row[1].clone(),row[2].clone(),row[3].clone())).collect::<Vec<_>>(),[(timestamp(0),timestamp(10),Value::Null),(timestamp(10),timestamp(20),Value::I64(1)),(timestamp(20),timestamp(30),Value::Null),(timestamp(30),timestamp(40),Value::I64(2)),(timestamp(40),timestamp(50),Value::Null)]);
         assert_eq!(context.memory.used_bytes(),0);assert_eq!(context.spill_bytes(),0);

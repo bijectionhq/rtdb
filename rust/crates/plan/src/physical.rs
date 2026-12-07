@@ -76,7 +76,8 @@ pub enum PhysicalOperator<'a> {
     Distinct,
     Set { operator: SetOperator, all: bool },
     Unnest { expr: &'a Expr, element: &'a Field, ordinality: &'a Option<Field>, outer: bool },
-    PatchGaps { iid: ColumnId, valid_from: ColumnId, valid_to: ColumnId, document: ColumnId, from: &'a Expr, to: &'a Expr },
+    PatchGaps { iid: ColumnId, valid_from: ColumnId, valid_to: ColumnId, document: ColumnId, from: crate::PatchEndpoint, to: crate::PatchEndpoint },
+    Effect { dispatch: &'a rtdb_lang::EffectDispatch, args: &'a Vec<Expr>, output: &'a Field },
 }
 
 impl PhysicalNode {
@@ -143,8 +144,9 @@ impl PhysicalNode {
             RelationNode::Set { operator, all, .. } => Op::Set { operator: *operator, all: *all },
             RelationNode::Unnest { expr, element, ordinality, outer, .. } => Op::Unnest { expr, element, ordinality, outer: *outer },
             RelationNode::PatchGaps { iid, valid_from, valid_to, document, from, to, .. } => Op::PatchGaps {
-                iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from, to,
+                iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to,
             },
+            RelationNode::Effect { dispatch, args, output, .. } => Op::Effect { dispatch, args, output },
         }
     }
 }
@@ -194,6 +196,7 @@ impl PhysicalOperator<'_> {
                 ApplyKind::Single | ApplyKind::Scalar | ApplyKind::Pull | ApplyKind::PullMany => "apply-single-join",
             },
             Self::PatchGaps { .. } => "patch-gaps",
+            Self::Effect { .. } => "effect",
         }
     }
 }

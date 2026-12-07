@@ -146,7 +146,7 @@ fn lower_dml(dml: Dml) -> Result<Mutation> {
             if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("PATCH requires _id")); }
             let (from, to) = patch_endpoints(valid_time)?;
             let doc = Expr::Struct(input.schema().fields().iter().map(|field| (field.name.clone(), field.expression())).collect());
-            let expressions = [("doc", doc), ("_valid_from", instant_cast(from)), ("_valid_to", instant_cast(to))].into_iter()
+            let expressions = [("doc", doc), ("_valid_from", instant_cast(from.to_expr(true))), ("_valid_to", instant_cast(to.to_expr(false)))].into_iter()
                 .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
             Mutation::Patch { table, input: Arc::new(input.project(expressions)?) }
         }
@@ -172,6 +172,8 @@ fn lower_ddl(ddl: Ddl) -> Mutation {
 /// The put it lowers to carries no `_iid`: its writer derives each row's iid from the patched document's `_id`.
 pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, iids: Option<BTreeSet<Iid>>, catalog: &dyn Catalog) -> Result<Mutation> {
     let (from, to) = patch_endpoints(valid_time)?;
+    let from_expr = from.to_expr(true);
+    let to_expr = to.to_expr(false);
     let new_iid = input.schema().fields().iter().find(|field| field.name == "_iid").ok_or_else(|| invalid("PATCH input has no IID"))?.expression();
     let new_doc = input.schema().fields().iter().find(|field| field.name == "doc").ok_or_else(|| invalid("PATCH input has no document"))?.expression();
     let mut binder = allocator(&input)?;
@@ -183,7 +185,7 @@ pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: Te
     columns.insert("_valid_to".into(), instant_type().maybe());
     let fields = columns.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?;
     let old = match binding {
-        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: from.clone(), to: to.clone() }, system_time: TemporalFilter::Default, clamp_valid_time: true, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), })?),
+        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: from_expr.clone(), to: to_expr.clone() }, system_time: TemporalFilter::Default, clamp_valid_time: true, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), })?),
         None => Arc::new(Relation::empty(Schema::new(fields)?)),
     };
     let find = |name: &str| old.schema().fields().iter().find(|field| field.name == name).map(Field::expression).ok_or_else(|| invalid("PATCH old column is absent"));
@@ -192,37 +194,55 @@ pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: Te
     let [old_iid, old_from, old_to, old_doc]: [Field; 4] = old.schema().fields().to_vec().try_into().map_err(|_| invalid("PATCH old shape"))?;
     let old = Arc::new(old.sort(vec![SortExpr { expr: old_iid.expression(), descending: false, nulls_first: false }, SortExpr { expr: old_from.expression(), descending: false, nulls_first: false }])?);
     let schema = Schema::new(old.schema().fields().iter().cloned().map(|mut field| { if field.id == old_doc.id { field.data_type = field.data_type.maybe(); } field }).collect())?;
-    let old = Arc::new(Relation::new(schema, RelationNode::PatchGaps { input: old, iid: old_iid.id, valid_from: old_from.id, valid_to: old_to.id, document: old_doc.id, from: from.clone(), to: to.clone() })?);
+    let old = Arc::new(Relation::new(schema, RelationNode::PatchGaps { input: old, iid: old_iid.id, valid_from: old_from.id, valid_to: old_to.id, document: old_doc.id, from, to })?);
     let schema = input.schema().concat(&old.schema().nullable()?)?;
     let joined = Arc::new(Relation::new(schema, RelationNode::Join { left: input, right: old, kind: JoinKind::Left, condition: Some(Expr::binary(BinaryOp::Eq, new_iid.clone(), old_iid.expression())) })?);
     let doc_args = vec![Expr::column(old_doc.id, old_doc.data_type.maybe()), new_doc];
     let doc = Expr::call(rtdb_plan::BuiltinFunction::Patch.into(), doc_args)?;
-    let expressions = [("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
+    let expressions = [("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from_expr]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to_expr]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
     Ok(Mutation::Put { table, input: Arc::new(joined.project(expressions)?) })
 }
 
-/// Endpoints must be datetime literals, direct parameters or a zero-argument current timestamp; unsupported expressions return a planning anomaly.
-/// Literal NULL clause endpoints become start/end-of-time, and omitted valid time starts at the captured query clock.
-fn patch_endpoints(valid_time: TemporalFilter) -> Result<(Expr, Expr)> {
-    let now = Expr::Call { name: "current_timestamp".into(), args: vec![], return_type: instant_type() };
-    let (from, to) = match valid_time {
-        TemporalFilter::Default => (now, timestamp_literal(i64::MAX)),
-        TemporalFilter::All => (timestamp_literal(i64::MIN), timestamp_literal(i64::MAX)),
-        TemporalFilter::FromTo { from, to } => (patch_bound(from, i64::MIN), patch_bound(to, i64::MAX)),
-        _ => return Err(invalid("PATCH requires ALL or FROM/TO valid time")),
-    };
-    PatchEndpoint::from_expr(&from)?;
-    PatchEndpoint::from_expr(&to)?;
-    Ok((from, to))
+/// Builds typed [`PatchEndpoint`]s directly from the valid-time clause (Pass I §3.6, M23).
+/// Rejects arbitrary expressions and non-datetime literals (`false`, strings, numbers) with
+/// `rtdb.plan/patch-endpoint`.
+fn patch_endpoints(valid_time: TemporalFilter) -> Result<(PatchEndpoint, PatchEndpoint)> {
+    match valid_time {
+        TemporalFilter::Default => Ok((PatchEndpoint::CurrentTime, PatchEndpoint::Default)),
+        TemporalFilter::All => Ok((
+            PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(i64::MIN)),
+            PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(i64::MAX)),
+        )),
+        TemporalFilter::FromTo { from, to } => Ok((
+            bind_patch_endpoint(from, i64::MIN)?,
+            bind_patch_endpoint(to, i64::MAX)?,
+        )),
+        _ => Err(invalid("PATCH requires ALL or FROM/TO valid time")),
+    }
 }
 
-fn patch_bound(expression: Expr, fallback: i64) -> Expr {
+fn bind_patch_endpoint(expression: Expr, unbounded: i64) -> Result<PatchEndpoint> {
     match expression {
-        Expr::Literal(Value::Null | Value::Bool(false)) => timestamp_literal(fallback),
+        Expr::Literal(Value::Null) => Ok(PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(unbounded))),
+        Expr::Literal(value @ (Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. })) => {
+            Ok(PatchEndpoint::At(rtdb_plan::PatchDateTime::from_value(&value)?))
+        }
+        Expr::Parameter { index, .. } => Ok(PatchEndpoint::parameter(index)),
+        Expr::Call { name, args, .. }
+            if (name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) || name.spelling() == "now")
+                && args.is_empty() =>
+        {
+            Ok(PatchEndpoint::CurrentTime)
+        }
         Expr::Cast { expr, target: CastTarget::Temporal(rtdb_plan::TemporalCast { kind: rtdb_plan::TemporalKind::TimestampZone(_), precision: None, .. }) }
-            if matches!(expr.as_ref(), Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) && args.is_empty()) => patch_bound(*expr, fallback),
-        Expr::Call { name,args,return_type } if name.spelling() == "now" && args.is_empty() => Expr::Call { name: "current_timestamp".into(),args,return_type },
-        expression => expression,
+            if matches!(expr.as_ref(), Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) && args.is_empty()) =>
+        {
+            Ok(PatchEndpoint::CurrentTime)
+        }
+        _ => Err(rtdb_value::error::Anomaly::incorrect(
+            "rtdb.plan/patch-endpoint",
+            "Patch gap endpoints require a datetime literal, parameter or current timestamp",
+        )),
     }
 }
 

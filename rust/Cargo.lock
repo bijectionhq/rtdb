@@ -5125,6 +5125,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-eval"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "rtdb-budget",
+ "rtdb-columnar",
+ "rtdb-effects",
+ "rtdb-lang",
+ "rtdb-plan",
+ "rtdb-query-columnar",
+ "rtdb-value",
+]
+
+[[package]]
 name = "rtdb-expr"
 version = "0.1.0"
 dependencies = [
@@ -6038,6 +6052,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-keys",
+ "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-columnar",

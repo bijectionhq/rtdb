@@ -324,7 +324,16 @@ pub fn defs() -> Vec<FunctionDef> {
         binary_arith_def(ScalarId::Sub, eval_sub),
         binary_arith_def(ScalarId::Mul, eval_mul),
         binary_arith_def(ScalarId::Div, eval_div),
-        binary_arith_def(ScalarId::Mod, eval_mod),
+        FunctionDef {
+            id: ScalarId::Mod,
+            names: Nameable::named("mod"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+                result: ResultRule::PromoteArgs,
+                kernel: Kernel::Elementwise(eval_mod),
+                volatility: Volatility::Immutable,
+            }]),
+        },
         FunctionDef {
             id: ScalarId::Negate,
             names: Nameable::SyntaxOnly,
