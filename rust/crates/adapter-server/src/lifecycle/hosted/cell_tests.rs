@@ -927,17 +927,6 @@ async fn a_drop_rejects_an_oversized_caller_label_before_ending_the_database() {
     assert_eq!(registers.control_records().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
 }
 
-#[test]
-fn a_drop_retry_reply_without_the_caller_label_is_refused() {
-    let reply = proto::DropReply {
-        database_id: Bytes::new(),
-        outcome: Some(proto::drop_reply::Outcome::Dropped(proto::Dropped {
-            database_id: Bytes::new(), unreadable_by_micros: 10, caller_label: None,
-        })),
-    };
-    assert!(super::decode_reply(super::Verb::Drop, &reply.encode_to_vec()).is_none());
-}
-
 #[tokio::test]
 async fn fork_replay_returns_the_identical_child_cut_and_exact_seal_after_a_lost_reply() {
     let registers = registers();

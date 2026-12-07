@@ -123,15 +123,86 @@ pub enum Outcome {
 
 pub type ServingResult<T> = std::result::Result<T, LifecycleRefusal>;
 
-pub enum Served {
-    Fresh(Outcome),
-    Recorded(String),
+/// Cell-owned serializable form of [`Outcome`] persisted directly in retry receipts
+/// (replacing hex-encoded wire replies and `ReceiptFormat`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum StoredOutcome {
+    Created { scope: ServingScope, birth: Vec<u8> },
+    Dropped { db: Db, record: DropRecord },
+    Forked { scope: ServingScope, birth: Vec<u8> },
+    ForkDiscarded { child: Db, pool: Pool, cell: Cell, feed_key: Vec<u8>, order: ForkDiscard, fence: ForkDiscardFence },
+    Restored { db: Db, kept: Option<Db>, receipt: Box<RestoreReceipt> },
+    SourceBound { db: Db, bound_at: u64 },
+    SourceUnbound { db: Db },
+    Terminal { db: Db, answer: TerminalAnswer },
+    Suspended { pool: Pool, cell: Cell, suspension: Suspension },
+    Running(ServingScope),
+    Resumed { pool: Pool, cell: Cell, resume: Resume, successor_epoch: u64 },
 }
 
-/// The retry register keeps the caller's receipt encoding.
-pub trait ReceiptFormat: Sync {
-    fn encode(&self, outcome: &ServingResult<Outcome>) -> Result<String>;
-    fn admits_fork(&self, outcome: &str, child: Db) -> bool;
+/// Cell-owned settled lifecycle result persisted in a retry receipt.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum RecordedOutcome {
+    Ok(StoredOutcome),
+    Err(LifecycleRefusal),
+}
+
+impl RecordedOutcome {
+    pub fn from_result(result: &ServingResult<Outcome>) -> Result<Self> {
+        Ok(match result {
+            Ok(outcome) => Self::Ok(match outcome {
+                Outcome::Created { scope, birth } => StoredOutcome::Created { scope: scope.clone(), birth: birth.encode()? },
+                Outcome::Dropped { db, record } => StoredOutcome::Dropped { db: *db, record: record.clone() },
+                Outcome::Forked { scope, birth } => StoredOutcome::Forked { scope: scope.clone(), birth: birth.encode()? },
+                Outcome::ForkDiscarded { child, pool, cell, feed_key, order, fence } => StoredOutcome::ForkDiscarded {
+                    child: *child, pool: pool.clone(), cell: cell.clone(),
+                    feed_key: feed_key.clone(), order: *order, fence: fence.clone(),
+                },
+                Outcome::Restored { db, kept, receipt } => StoredOutcome::Restored {
+                    db: *db, kept: *kept, receipt: receipt.clone(),
+                },
+                Outcome::SourceBound { db, bound_at } => StoredOutcome::SourceBound { db: *db, bound_at: *bound_at },
+                Outcome::SourceUnbound { db } => StoredOutcome::SourceUnbound { db: *db },
+                Outcome::Terminal { db, answer } => StoredOutcome::Terminal { db: *db, answer: answer.clone() },
+                Outcome::Suspended { pool, cell, suspension } => StoredOutcome::Suspended {
+                    pool: pool.clone(), cell: cell.clone(), suspension: suspension.clone(),
+                },
+                Outcome::Running(scope) => StoredOutcome::Running(scope.clone()),
+                Outcome::Resumed { pool, cell, resume, successor_epoch } => StoredOutcome::Resumed {
+                    pool: pool.clone(), cell: cell.clone(), resume: resume.clone(), successor_epoch: *successor_epoch,
+                },
+            }),
+            Err(refusal) => Self::Err(refusal.clone()),
+        })
+    }
+
+    pub fn into_result(self) -> Result<ServingResult<Outcome>> {
+        Ok(match self {
+            Self::Ok(stored) => Ok(match stored {
+                StoredOutcome::Created { scope, birth } => Outcome::Created { scope, birth: Box::new(SealedBirth::decode(&birth)?) },
+                StoredOutcome::Dropped { db, record } => Outcome::Dropped { db, record },
+                StoredOutcome::Forked { scope, birth } => Outcome::Forked { scope, birth: Box::new(SealedBirth::decode(&birth)?) },
+                StoredOutcome::ForkDiscarded { child, pool, cell, feed_key, order, fence } => Outcome::ForkDiscarded {
+                    child, pool, cell, feed_key, order, fence,
+                },
+                StoredOutcome::Restored { db, kept, receipt } => Outcome::Restored { db, kept, receipt },
+                StoredOutcome::SourceBound { db, bound_at } => Outcome::SourceBound { db, bound_at },
+                StoredOutcome::SourceUnbound { db } => Outcome::SourceUnbound { db },
+                StoredOutcome::Terminal { db, answer } => Outcome::Terminal { db, answer },
+                StoredOutcome::Suspended { pool, cell, suspension } => Outcome::Suspended { pool, cell, suspension },
+                StoredOutcome::Running(scope) => Outcome::Running(scope),
+                StoredOutcome::Resumed { pool, cell, resume, successor_epoch } => Outcome::Resumed {
+                    pool, cell, resume, successor_epoch,
+                },
+            }),
+            Self::Err(refusal) => Err(refusal),
+        })
+    }
+
+    /// True iff this recorded receipt admits attaching `child`.
+    pub fn admits_fork(&self, child: Db) -> bool {
+        matches!(self, Self::Ok(StoredOutcome::Forked { scope, .. }) if scope.r#ref.database_id == child)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -168,8 +239,8 @@ enum Mutation<'a> {
 
 impl CellLifecycle {
     pub async fn serve(
-        &self, caller: &Caller, principal: &str, request: Request<'_>, format: &impl ReceiptFormat,
-    ) -> ServingResult<Served> {
+        &self, caller: &Caller, principal: &str, request: Request<'_>,
+    ) -> ServingResult<Outcome> {
         if let Some(db) = request.command.subject() {
             self.require_access(db, principal).await??;
         }
@@ -201,7 +272,7 @@ impl CellLifecycle {
                 let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
                 if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }
                 if matches!(order?, Order::Replay) {
-                    return self.replay_fork(caller, &id, &fingerprint, child, &fork, format).await;
+                    return self.replay_fork(caller, &id, &fingerprint, child, &fork).await;
                 }
                 (id, fingerprint, Plan::Fixed(child), Mutation::Fork(fork))
             }
@@ -211,10 +282,10 @@ impl CellLifecycle {
                 if let Some(filter) = &filter { crate::lifecycle::admit_fork_filter(filter)?; }
                 let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
                 if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }
-                return self.discard_fork(caller, &id, &fingerprint, child, &fork).await.map(Served::Fresh);
+                return self.discard_fork(caller, &id, &fingerprint, child, &fork).await;
             }
             Command::Attach { child, name, grants } => {
-                return self.attach_fork(caller, &id, child?, name, grants, format).await.map(Served::Fresh);
+                return self.attach_fork(caller, &id, child?, name, grants).await;
             }
             Command::Restore { scope, cut, keep_as, request_bytes } => {
                 let plan = if keep_as.is_some() { Plan::Allocate } else { Plan::Unneeded };
@@ -225,24 +296,23 @@ impl CellLifecycle {
             Command::SealTerminal { db, decision, order } => {
                 let order = order?;
                 let decision = decision?;
-                return self.terminal(caller, db?, decision, order).await.map(Served::Fresh);
+                return self.terminal(caller, db?, decision, order).await;
             }
             Command::Suspend { scope } => {
                 self.retries.begin(&id, &fingerprint, None, None).await?;
-                return self.suspension(caller, scope.reference()?, SuspensionCommand::Suspend(retry_key)).await.map(Served::Fresh);
+                return self.suspension(caller, scope.reference()?, SuspensionCommand::Suspend(retry_key)).await;
             }
             Command::ReadSuspension { scope } => {
-                return self.suspension_status(caller, scope.reference()?).await.map(Served::Fresh);
+                return self.suspension_status(caller, scope.reference()?).await;
             }
             Command::Resume { scope, expected_head } => (id, fingerprint, Plan::Unneeded, Mutation::Resume { scope, retry_key, expected_head }),
         };
-        self.decide(caller, &id, &fingerprint, plan, &mutation, format).await
+        self.decide(caller, &id, &fingerprint, plan, &mutation).await
     }
 
     async fn decide(
         &self, caller: &Caller, id: &RetryId, fingerprint: &str, plan: Plan, mutation: &Mutation<'_>,
-        format: &impl ReceiptFormat,
-    ) -> ServingResult<Served> {
+    ) -> ServingResult<Outcome> {
         let is_fork = matches!(mutation, Mutation::Fork(_));
         let fork_pool = if let Mutation::Fork(fork) = mutation {
             match self.retries.fork_retry(id).await? {
@@ -254,7 +324,7 @@ impl CellLifecycle {
             None
         };
         let (mut record, attempt) = match self.retries.begin(id, fingerprint, plan.database(), fork_pool).await? {
-            Begun::Recorded(outcome) => return Ok(Served::Recorded(outcome)),
+            Begun::Recorded(outcome) => return outcome.into_result()?,
             Begun::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
             Begun::Drive { record, attempt } => (record, attempt),
         };
@@ -278,8 +348,8 @@ impl CellLifecycle {
             }
         }
         if match &outcome { Ok(_) => true, Err(reason) => reason.settled() } {
-            let encoded = format.encode(&outcome)?;
-            let saved = self.retries.record_outcome(id, &record, encoded).await;
+            let recorded = RecordedOutcome::from_result(&outcome)?;
+            let saved = self.retries.record_outcome(id, &record, recorded).await;
             if matches!(&outcome, Ok(Outcome::Dropped { .. })) || is_fork {
                 match saved {
                     Ok(PutOutcome::Applied(_)) => {}
@@ -290,10 +360,10 @@ impl CellLifecycle {
                 tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
             }
         }
-        outcome.map(Served::Fresh)
+        outcome
     }
 
-    async fn replay(&self, id: &RetryId, fingerprint: &str, is_fork: bool) -> ServingResult<Served> {
+    async fn replay(&self, id: &RetryId, fingerprint: &str, is_fork: bool) -> ServingResult<Outcome> {
         let record = if is_fork {
             match self.retries.fork_retry(id).await.map_err(|_| LifecycleRefusal::Unavailable)? {
                 ForkReceipt::Recorded(record) => record.value,
@@ -305,7 +375,7 @@ impl CellLifecycle {
                 .ok_or(LifecycleRefusal::NoDecision)?.value
         };
         if record.request != fingerprint { return Err(LifecycleRefusal::KeyConflict); }
-        record.outcome.map(Served::Recorded).ok_or(LifecycleRefusal::Unavailable)
+        record.outcome.ok_or(LifecycleRefusal::Unavailable)?.into_result()?
     }
 
     async fn drive(
@@ -351,7 +421,7 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, name: &str, birth: &Birth<'_>, source: Option<SourceDeclaration>,
         window_micros: Option<u64>, planned: Option<Planned>, fingerprint: &str,
     ) -> ServingResult<Outcome> {
-        let pool = self.placement(caller).ok_or(LifecycleRefusal::Unsupported("create.pool"))?;
+        let pool = self.placement(caller).ok_or_else(|| LifecycleRefusal::Unsupported("create.pool".into()))?;
         crate::DatabaseName::parse(name)?;
         let window_secs = window_secs(window_micros)?;
         if let Some(secs) = window_secs { check_window(self.options.history_policy, Duration::from_secs(secs))?; }
@@ -443,8 +513,7 @@ impl CellLifecycle {
 
     async fn replay_fork(
         &self, caller: &Caller, id: &RetryId, fingerprint: &str, child: Db, fork: &ForkOrder<'_>,
-        format: &impl ReceiptFormat,
-    ) -> ServingResult<Served> {
+    ) -> ServingResult<Outcome> {
         let record = match self.retries.fork_retry(id).await? {
             ForkReceipt::Missing => return Err(LifecycleRefusal::NoDecision),
             ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
@@ -455,7 +524,7 @@ impl CellLifecycle {
         }
         let pool = &record.value.fork.as_ref().ok_or_else(unplanned)?.pool;
         if !caller.admits(pool) { return Err(LifecycleRefusal::Forbidden); }
-        if let Some(outcome) = record.value.outcome { return Ok(Served::Recorded(outcome)); }
+        if let Some(outcome) = record.value.outcome { return outcome.into_result()?; }
 
         let named = self.registers.control_records().named(&self.cell, child).await?
             .ok_or(LifecycleRefusal::Unavailable)?;
@@ -467,9 +536,10 @@ impl CellLifecycle {
         }
         let acted = self.act(pool, Some(child), &Act::ReadForkBirth { child }).await?;
         let outcome = self.fork_outcome(pool, child, fork, &acted)?;
-        let encoded = format.encode(&Ok(outcome))?;
-        match self.retries.record_outcome(id, &record, encoded.clone()).await? {
-            PutOutcome::Applied(_) => Ok(Served::Recorded(encoded)),
+        let result = Ok(outcome);
+        let recorded = RecordedOutcome::from_result(&result)?;
+        match self.retries.record_outcome(id, &record, recorded).await? {
+            PutOutcome::Applied(_) => result,
             PutOutcome::Conflict => self.replay(id, fingerprint, true).await,
         }
     }
@@ -538,11 +608,10 @@ impl CellLifecycle {
     }
 
     async fn attach_fork(
-        &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String], format: &impl ReceiptFormat,
+        &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String],
     ) -> ServingResult<Outcome> {
         crate::DatabaseName::parse(name)?;
-        let ForkPlacement { pool, binding, attached_epoch } = self.attach(caller, child, id, name, grants,
-            |outcome| format.admits_fork(outcome, child)).await??;
+        let ForkPlacement { pool, binding, attached_epoch } = self.attach(caller, child, id, name, grants).await??;
         if let Some(writer_epoch) = attached_epoch {
             let scope = ServingScope { r#ref: ScopeRef { database_id: child, writer_epoch }, pool: pool.clone(), cell: self.cell.clone() };
             let acted = self.act(&pool, Some(child), &Act::ReadForkBirth { child }).await?;
@@ -694,6 +763,7 @@ enum SuspensionCommand<'a> {
     Resume(&'a [u8], TerminalCut),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CutRefusal { Retired, Unsealable, SealUnavailable }
 
 impl From<Anomaly> for LifecycleRefusal {
@@ -782,16 +852,6 @@ mod tests {
         }
     }
 
-    struct OpaqueReceipt;
-
-    impl ReceiptFormat for OpaqueReceipt {
-        fn encode(&self, _: &ServingResult<Outcome>) -> Result<String> {
-            panic!("a recorded retry must not regenerate the receipt")
-        }
-
-        fn admits_fork(&self, _: &str, _: Db) -> bool { false }
-    }
-
     fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
 
     fn lifecycle(registers: Registers) -> CellLifecycle {
@@ -806,7 +866,8 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let Begun::Drive { record, .. } = cell.retries.begin(&id, "original", Some(db), None).await.unwrap()
         else { panic!("a new key should drive") };
-        assert!(matches!(cell.retries.record_outcome(&id, &record, "sealed reply".into()).await.unwrap(), PutOutcome::Applied(_)));
+        let stored = RecordedOutcome::Ok(StoredOutcome::SourceUnbound { db });
+        assert!(matches!(cell.retries.record_outcome(&id, &record, stored).await.unwrap(), PutOutcome::Applied(_)));
 
         let request = |fingerprint| Request {
             retry_key: b"key", fingerprint,
@@ -817,10 +878,26 @@ mod tests {
                 source: Ok(None), window_micros: None,
             },
         };
-        assert!(matches!(cell.serve(&Caller::Control, "alice", request("original"), &OpaqueReceipt).await,
-            Ok(Served::Recorded(outcome)) if outcome == "sealed reply"));
-        assert!(matches!(cell.serve(&Caller::Control, "alice", request("another"), &OpaqueReceipt).await,
+        assert!(matches!(cell.serve(&Caller::Control, "alice", request("original")).await,
+            Ok(Outcome::SourceUnbound { db: returned }) if returned == db));
+        assert!(matches!(cell.serve(&Caller::Control, "alice", request("another")).await,
             Err(LifecycleRefusal::Anomaly(error)) if error.code == RETRY_KEY_REUSED));
+    }
+
+    #[test]
+    fn recorded_outcome_admits_fork_matches_typed_child_only() {
+        let child = Db(uuid::Uuid::from_u128(11));
+        let other = Db(uuid::Uuid::from_u128(12));
+        let scope = ServingScope {
+            r#ref: ScopeRef { database_id: child, writer_epoch: 1 },
+            pool: Pool::new("p"),
+            cell: Cell::new("c"),
+        };
+        let forked = RecordedOutcome::Ok(StoredOutcome::Forked { scope, birth: vec![1, 2, 3] });
+        assert!(forked.admits_fork(child));
+        assert!(!forked.admits_fork(other));
+        assert!(!RecordedOutcome::Ok(StoredOutcome::SourceUnbound { db: child }).admits_fork(child));
+        assert!(!RecordedOutcome::Err(LifecycleRefusal::Forbidden).admits_fork(child));
     }
 
     #[test]

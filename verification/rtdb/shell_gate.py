@@ -3165,15 +3165,18 @@ class ShellTests(unittest.TestCase):
         evidence = "return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;"
         for law, original, replacement in (
             ("a retained retry outcome is returned before the lifecycle request drives again",
-             "Begun::Recorded(outcome) => return Ok(Served::Recorded(outcome)),",
+             "Begun::Recorded(outcome) => return outcome.into_result()?,",
              "Begun::Recorded(_) => return Err(unavailable()),"),
+            ("the adapter renders every fresh or retained typed cell outcome for the requested verb",
+             "Ok(outcome) => render(verb, fork_request, &outcome).unwrap_or_else(|error| Err(refusal(&error))),",
+             "Ok(_) => Err(unavailable()),"),
             ("a matching resume retry reuses its register decision",
              "ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }",
              "ResumeStep::Busy"),
             ("the suspend retry uses its register decision after reserving the key",
              f"{guard}\n                return self.suspension(caller, scope.reference()?, "
-             "SuspensionCommand::Suspend(retry_key)).await.map(Served::Fresh);",
-             "return self.suspension(caller, scope.reference()?, SuspensionCommand::Suspend(retry_key)).await.map(Served::Fresh);"),
+             "SuspensionCommand::Suspend(retry_key)).await;",
+             "return self.suspension(caller, scope.reference()?, SuspensionCommand::Suspend(retry_key)).await;"),
             ("a terminal seal checks admission after rereading the head", terminal, ""),
             ("resume clears at the verified park before waking", observed,
              "let retired_through = parked.head.version.0;"),
@@ -3181,6 +3184,27 @@ class ShellTests(unittest.TestCase):
              f"call.bound_scope().await?;\n            {evidence}"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        manifest = RULES / "suspension.json"
+        forbid_check = next(
+            check for check in json.loads(manifest.read_text())["checks"]
+            if "the adapter does not persist or decode wire-encoded retry receipts" in check.get("forbid", {})
+        )
+        relative, = forbid_check["paths"]
+        source = (ROOT / relative).read_text()
+        anchor = "Ok(outcome) => render(verb, fork_request, &outcome)"
+        self.assertEqual(source.count(anchor), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / relative
+            target.parent.mkdir(parents=True)
+            trial = root / "suspension.json"
+            trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": forbid_check["forbid"]}]}))
+            target.write_text(source)
+            self.assertEqual(check_shell(root, trial), [])
+            target.write_text(source.replace(anchor, "let _ = decode_reply; " + anchor, 1))
+            failures = check_shell(root, trial)
+            self.assertEqual(len(failures), 1, failures)
+            self.assertIn("forbidden the adapter does not persist or decode wire-encoded retry receipts", failures[0])
 
     def test_suspension_requires_verified_parks_and_fresh_resume_epochs(self):
         for law, original, replacement in (

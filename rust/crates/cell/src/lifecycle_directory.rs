@@ -79,6 +79,7 @@ struct Resolved {
     named: NamedRecord,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LifecycleRefusal {
     Gone(NameGone),
     Forbidden,
@@ -89,7 +90,7 @@ pub enum LifecycleRefusal {
     DiscardSelected,
     KeyConflict,
     Redirect(Option<NodeRef>),
-    Unsupported(&'static str),
+    Unsupported(String),
     Cut { db: Db, cut: TerminalCut, reason: serve::CutRefusal },
     Undone { db: Db, mark: crate::seam::RestoreMark },
     Suspension { pool: Pool, cell: Cell, refusal: SuspensionRefusal },
@@ -176,7 +177,7 @@ impl CellLifecycle {
     }
 
     async fn attach(
-        &self, caller: &Caller, db: Db, id: &RetryId, name: &str, grants: &[String], committed: impl FnOnce(&str) -> bool,
+        &self, caller: &Caller, db: Db, id: &RetryId, name: &str, grants: &[String],
     ) -> Result<std::result::Result<ForkPlacement, LifecycleRefusal>> {
         let binding = ForkName { name: name.to_owned(), principals: grant_principals(grants)? };
         let records = self.registers.control_records();
@@ -194,7 +195,7 @@ impl CellLifecycle {
                     ForkReceipt::Recorded(record) if record.value.fork.is_some() && record.value.request == provisioned.request => record.value.outcome,
                     _ => None,
                 };
-                if !admitted.as_deref().is_some_and(committed) {
+                if !admitted.as_ref().is_some_and(|outcome| outcome.admits_fork(db)) {
                     return Ok(Err(LifecycleRefusal::ForkNeverAdmitted));
                 }
                 let claim = ForkDisposition::Attaching { binding: binding.clone() };

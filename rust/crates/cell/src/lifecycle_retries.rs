@@ -9,9 +9,10 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallCl
 pub use crate::records::RetryId;
 use crate::control::{Acts, RETRY_FOR, RETRY_KEY_REUSED};
 use crate::lifecycle::millis;
+use crate::lifecycle_directory::serve::RecordedOutcome;
 use crate::wire::Act;
 
-const RETRY_FORMAT: u32 = 4;
+const RETRY_FORMAT: u32 = 5;
 
 /// One lifecycle request under its retry key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +22,7 @@ pub struct RetryRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<Db>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub outcome: Option<String>,
+    pub outcome: Option<RecordedOutcome>,
     pub expires_at: Millis,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork: Option<ForkRetry>,
@@ -111,8 +112,8 @@ pub(super) enum Attempt {
 
 /// A retry record as `begin` found or made it.
 pub(super) enum Begun {
-    /// The request finished before: its outcome, encoded.
-    Recorded(String),
+    /// The request finished before: its typed outcome.
+    Recorded(RecordedOutcome),
     Expired,
     Drive { record: Tagged<RetryRecord>, attempt: Attempt },
 }
@@ -149,7 +150,7 @@ impl LifecycleRetries {
     }
 
     pub async fn record_outcome(
-        &self, id: &RetryId, record: &Tagged<RetryRecord>, outcome: String,
+        &self, id: &RetryId, record: &Tagged<RetryRecord>, outcome: RecordedOutcome,
     ) -> Result<PutOutcome> {
         let value = RetryRecord { outcome: Some(outcome), ..record.value.clone() };
         put_retry_record(self.registers(), &self.retry_pool, id, Some(&record.tag), &value).await
@@ -288,7 +289,10 @@ mod tests {
         put_retry_record(&registers, &pool, &alice, None, &record).await.unwrap().applied().unwrap();
         assert_eq!(put_retry_record(&registers, &pool, &alice, None, &record).await.unwrap(), PutOutcome::Conflict);
         let observed = retry_record(&registers, &pool, &alice).await.unwrap().unwrap();
-        let finished = RetryRecord { outcome: Some("0a".into()), ..record };
+        let finished = RetryRecord {
+            outcome: Some(RecordedOutcome::Ok(crate::lifecycle_directory::serve::StoredOutcome::SourceUnbound { db: db(3) })),
+            ..record
+        };
         put_retry_record(&registers, &pool, &alice, Some(&observed.tag), &finished).await.unwrap().applied().unwrap();
         assert_eq!(retry_record(&registers, &pool, &alice).await.unwrap().unwrap().value, finished);
         let work = registers.timers().due(&pool, &marker.prefix(), 50, 10).await.unwrap().pop().unwrap();
@@ -312,7 +316,7 @@ mod tests {
         assert!(!expire_retry_record(&registers, &timer, observed).await.unwrap());
         assert_eq!(retry_record(&registers, &pool, &id).await.unwrap().unwrap().value, next);
         let old = RetryId::new("alice", &[9; 16]);
-        registers.shared().objects().put_if(&old.record_key(&pool).unwrap(), rtdb_store::directory::registers::encode_at(3, &record).unwrap(), Condition::Absent).await.unwrap();
+        registers.shared().objects().put_if(&old.record_key(&pool).unwrap(), rtdb_store::directory::registers::encode_at(4, &record).unwrap(), Condition::Absent).await.unwrap();
         assert_eq!(retry_record(&registers, &pool, &old).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
@@ -329,7 +333,10 @@ mod tests {
         let tag = put_retry_record(&registers, &pool, &id, None, &record).await.unwrap().applied().unwrap();
         let observed = retry_record(&registers, &pool, &id).await.unwrap();
         assert!(expire_retry_record(&registers, &timer, observed).await.unwrap());
-        let reply = RetryRecord { outcome: Some("0a".into()), ..record };
+        let reply = RetryRecord {
+            outcome: Some(RecordedOutcome::Ok(crate::lifecycle_directory::serve::StoredOutcome::SourceUnbound { db: db(3) })),
+            ..record
+        };
         assert_eq!(put_retry_record(&registers, &pool, &id, Some(&tag), &reply).await.unwrap(), PutOutcome::Conflict);
         assert!(retry_record(&registers, &pool, &id).await.unwrap().is_none());
         assert!(fork_retired(&registers, &pool, &id).await.unwrap());

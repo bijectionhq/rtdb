@@ -193,7 +193,7 @@
         "rust/crates/cell/src/lifecycle_directory/serve.rs"
       ],
       "require": {
-        "a retained retry outcome is returned before the lifecycle request drives again": "let\\s+id\\s*=\\s*RetryId::new\\(&caller\\.principal\\(principal\\),\\s*retry_key\\);[\\s\\S]*?self\\.decide\\(caller,\\s*&id,\\s*&fingerprint,\\s*plan,\\s*&mutation,\\s*format\\)\\.await[\\s\\S]*?Begun::Recorded\\(outcome\\)\\s*=>\\s*return\\s+Ok\\(Served::Recorded\\(outcome\\)\\),[\\s\\S]*?self\\.drive\\(caller,\\s*id,\\s*mutation,\\s*planned,\\s*&record\\.value,\\s*attempt\\)\\.await;"
+        "a retained retry outcome is returned before the lifecycle request drives again": "let\\s+id\\s*=\\s*RetryId::new\\(&caller\\.principal\\(principal\\),\\s*retry_key\\);[\\s\\S]*?self\\.decide\\(caller,\\s*&id,\\s*&fingerprint,\\s*plan,\\s*&mutation\\)\\.await[\\s\\S]*?Begun::Recorded\\(outcome\\)\\s*=>\\s*return\\s+outcome\\.into_result\\(\\)\\?,[\\s\\S]*?self\\.drive\\(caller,\\s*id,\\s*mutation,\\s*planned,\\s*&record\\.value,\\s*attempt\\)\\.await;"
       }
     },
     {
@@ -201,7 +201,10 @@
         "rust/crates/adapter-server/src/lifecycle/hosted.rs"
       ],
       "require": {
-        "the adapter decodes a retained reply with the verb's codec": "Ok\\(Served::Recorded\\(outcome\\)\\)\\s*=>\\s*unhex\\(&outcome\\)\\.and_then\\(\\|bytes\\|\\s*decode_reply\\(wire\\.verb\\(\\),\\s*&bytes\\)\\)\\.ok_or_else\\(unavailable\\)\\?"
+        "the adapter renders every fresh or retained typed cell outcome for the requested verb": "match\\s+self\\.cell\\.serve\\(caller,\\s*principal,\\s*request\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*render\\(verb,\\s*fork_request,\\s*&outcome\\)\\.unwrap_or_else\\(\\|error\\|\\s*Err\\(refusal\\(&error\\)\\)\\),\\s*Err\\(reason\\)\\s*=>\\s*Err\\(lifecycle_refusal\\(&reason\\)\\),"
+      },
+      "forbid": {
+        "the adapter does not persist or decode wire-encoded retry receipts": "ReceiptFormat|WireReplies|encode_reply|decode_reply|\\bunhex\\("
       }
     },
     {
@@ -217,7 +220,7 @@
         "rust/crates/cell/src/lifecycle_directory/serve.rs"
       ],
       "require": {
-        "the suspend retry uses its register decision after reserving the key": "Command::Suspend\\s*\\{\\s*scope\\s*\\}\\s*=>\\s*\\{\\s*self\\.retries\\.begin\\(&id,\\s*&fingerprint,\\s*None,\\s*None\\)\\.await\\?;\\s*return\\s+self\\.suspension\\(caller,\\s*scope\\.reference\\(\\)\\?,\\s*SuspensionCommand::Suspend\\(retry_key\\)\\)\\.await\\.map\\(Served::Fresh\\);"
+        "the suspend retry uses its register decision after reserving the key": "Command::Suspend\\s*\\{\\s*scope\\s*\\}\\s*=>\\s*\\{\\s*self\\.retries\\.begin\\(&id,\\s*&fingerprint,\\s*None,\\s*None\\)\\.await\\?;\\s*return\\s+self\\.suspension\\(caller,\\s*scope\\.reference\\(\\)\\?,\\s*SuspensionCommand::Suspend\\(retry_key\\)\\)\\.await;"
       }
     },
     {

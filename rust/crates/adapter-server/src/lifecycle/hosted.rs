@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, Scope, Served, ServingResult, SourceBinding}};
+use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, Request as CellRequest, Scope, ServingResult, SourceBinding}};
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
@@ -14,8 +14,8 @@ use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Redirect, Unsupported};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
 use super::{
-    Done, Request, Verb, custody_seal, decode_reply, encode_reply, fork_evidence, hex, refusal,
-    resumption_receipt, suspension_receipt, unavailable, unhex,
+    Done, Request, Verb, custody_seal, fork_evidence, refusal, resumption_receipt,
+    suspension_receipt, unavailable,
 };
 #[cfg(test)]
 use super::{BoundLifecycle, placed_ref};
@@ -56,7 +56,7 @@ impl LifecycleApi {
                 name: &request.deployment, birth: Ok(Birth::Deployment(chosen)), source: Ok(None), window_micros: None,
             },
         };
-        self.exchange(caller, "", request, WireReplies::CreateDeployment).await
+        self.exchange(caller, "", request, Verb::Create, None).await
     }
 
     pub(super) async fn delete_deployment(&self, caller: &Caller, request: &admin::DeleteDeploymentRequest) -> Reply<Done> {
@@ -64,21 +64,28 @@ impl LifecycleApi {
             retry_key: &[], fingerprint: "",
             command: Command::DeleteDeployment { name: &request.deployment },
         };
-        self.exchange(caller, "", request, WireReplies::DeleteDeployment).await
+        self.exchange(caller, "", request, Verb::DeleteDeployment, None).await
     }
 
-    async fn exchange(&self, caller: &Caller, principal: &str, request: CellRequest<'_>, wire: WireReplies<'_>) -> Reply<Done> {
-        match self.cell.serve(caller, principal, request, &wire).await {
-            Ok(Served::Fresh(outcome)) => wire.render(&outcome).unwrap_or_else(|error| Err(refusal(&error))),
-            Ok(Served::Recorded(outcome)) => unhex(&outcome).and_then(|bytes| decode_reply(wire.verb(), &bytes)).ok_or_else(unavailable)?,
+    async fn exchange(
+        &self, caller: &Caller, principal: &str, request: CellRequest<'_>,
+        verb: Verb, fork_request: Option<&proto::ForkRequest>,
+    ) -> Reply<Done> {
+        match self.cell.serve(caller, principal, request).await {
+            Ok(outcome) => render(verb, fork_request, &outcome).unwrap_or_else(|error| Err(refusal(&error))),
             Err(reason) => Err(lifecycle_refusal(&reason)),
         }
     }
+
     pub(super) async fn dispatch(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
         let call = CellRequest {
             retry_key: request.retry_key(), fingerprint: &request.digest(), command: command(&request),
         };
-        self.exchange(caller, principal, call, WireReplies::Adapter(&request)).await
+        let fork_request = match &request {
+            Request::Fork(fork) => Some(fork),
+            _ => None,
+        };
+        self.exchange(caller, principal, call, request.verb(), fork_request).await
     }
 }
 
@@ -129,7 +136,7 @@ fn order(mode: i32) -> ServingResult<Order> {
     match proto::LifecycleMode::try_from(mode) {
         Ok(proto::LifecycleMode::Order) => Ok(Order::Decide),
         Ok(proto::LifecycleMode::ReplayOnly) => Ok(Order::Replay),
-        Err(_) => Err(LifecycleRefusal::Unsupported("mode")),
+        Err(_) => Err(LifecycleRefusal::Unsupported("mode".into())),
     }
 }
 
@@ -177,120 +184,89 @@ fn source_binding(request: &proto::BindSourceRequest) -> Result<SourceBinding> {
     Ok(SourceBinding { declaration: declaration(spec)?, cursor: request.cursor.as_ref().map(source_cursor).transpose()? })
 }
 
-enum WireReplies<'a> {
-    Adapter(&'a Request),
-    CreateDeployment,
-    DeleteDeployment,
-}
-
-impl WireReplies<'_> {
-    fn verb(&self) -> Verb {
-        match self {
-            Self::Adapter(request) => request.verb(),
-            Self::CreateDeployment => Verb::Create,
-            Self::DeleteDeployment => Verb::DeleteDeployment,
+fn render(verb: Verb, fork_request: Option<&proto::ForkRequest>, outcome: &Outcome) -> Result<Reply<Done>> {
+    Ok(Ok(match outcome {
+        Outcome::Created { scope, birth } => Done::Created(proto::Created {
+            database_id: wire(scope.r#ref.database_id), scope: Some(scope_proto(scope)),
+            birth: Some(crate::protocol::seal_evidence::birth_evidence(birth)?),
+        }),
+        Outcome::Dropped { db, record } => Done::Dropped(proto::Dropped {
+            database_id: wire(*db), unreadable_by_micros: record.unreadable_by_micros,
+            caller_label: Some(Bytes::copy_from_slice(&record.origin.caller_label)),
+        }),
+        Outcome::Forked { scope, birth } => {
+            let Some(request) = fork_request else {
+                return Err(rtdb_log::seal_pack::malformed());
+            };
+            let birth = crate::protocol::seal_evidence::fork_birth(birth)?;
+            Done::Forked(proto::Forked {
+                database_id: wire(scope.r#ref.database_id), at: request.parent_cut.clone(), sealed: request.parent_seal.clone(),
+                scope: Some(scope_proto(scope)), birth: Some(birth),
+            })
         }
-    }
-
-    fn render(&self, outcome: &Outcome) -> Result<Reply<Done>> {
-        Ok(Ok(match outcome {
-            Outcome::Created { scope, birth } => Done::Created(proto::Created {
-                database_id: wire(scope.r#ref.database_id), scope: Some(scope_proto(scope)),
-                birth: Some(crate::protocol::seal_evidence::birth_evidence(birth)?),
-            }),
-            Outcome::Dropped { db, record } => Done::Dropped(proto::Dropped {
-                database_id: wire(*db), unreadable_by_micros: record.unreadable_by_micros,
-                caller_label: Some(Bytes::copy_from_slice(&record.origin.caller_label)),
-            }),
-            Outcome::Forked { scope, birth } => {
-                let Self::Adapter(Request::Fork(request)) = self else {
-                    return Err(rtdb_log::seal_pack::malformed());
-                };
-                let birth = crate::protocol::seal_evidence::fork_birth(birth)?;
-                Done::Forked(proto::Forked {
-                    database_id: wire(scope.r#ref.database_id), at: request.parent_cut.clone(), sealed: request.parent_seal.clone(),
-                    scope: Some(scope_proto(scope)), birth: Some(birth),
-                })
-            }
-            Outcome::ForkDiscarded { child, cell, pool, feed_key, order, fence } => {
-                use rtdb_cell::records::{DiscardedBirth, ForkDiscardFence};
-                use proto::{discarded_fork_head::Birth, fork_discarded::Fence};
-                let fence = match fence {
-                    ForkDiscardFence::Unborn(receipt) => Fence::RetiredUnborn(Bytes::copy_from_slice(receipt)),
-                    ForkDiscardFence::Born { head_version, position, unreadable_by_micros, birth } => {
-                        let birth = match birth {
-                            DiscardedBirth::Sealed(bytes) => {
-                                let birth = rtdb_log::sealed_frame::SealedBirth::decode(bytes)?;
-                                Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
-                            }
-                            DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),
-                        };
-                        Fence::Ended(proto::DiscardedForkHead { head_version: *head_version, position: *position,
-                            unreadable_by_micros: *unreadable_by_micros, birth: Some(birth) })
-                    }
-                };
-                Done::ForkDiscarded(proto::ForkDiscarded { database_id: wire(*child), cell: cell.as_str().to_owned(),
-                    pool: pool.as_str().to_owned(), feed_key: Bytes::copy_from_slice(feed_key),
-                    reservation: Bytes::copy_from_slice(&order.reservation), decision: Bytes::copy_from_slice(&order.decision), fence: Some(fence) })
-            }
-            Outcome::Restored { db, kept, receipt } => {
-                let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
-                    Some(cut) => (
-                        Some(proto::ChangesRestored {
-                            cap: Some(cut.mark.cap), at: Some(cut.mark.at), cap_time_micros: cut.mark.cap_time_micros,
-                        }),
-                        Some(proto::RestoreCutEvidence {
-                            surviving_cut: Some(proto::Cut {
-                                database_id: wire(*db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
-                            }),
-                            source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
-                            proof: Some(restore_cut_proof(&cut.proof)?),
-                        }),
-                        Some(proto::RestoreMarkerEvidence {
-                            cut: Some(proto::Cut {
-                                database_id: wire(*db), position: cut.mark.at, time_micros: cut.mark.cap_time_micros,
-                            }),
-                            exact: Some(restore_cut_anchor(&cut.marker)?),
-                        }),
-                    ),
-                    None => (None, None, None),
-                };
-                Done::Restored(proto::RestoreDone {
-                    restored, cut_evidence, marker_evidence, kept_database_id: kept.map(wire),
-                    predecessor: Some(scope_proto(&receipt.predecessor)), successor: Some(scope_proto(&receipt.successor)),
-                })
-            }
-            Outcome::SourceBound { db, bound_at } => Done::SourceBound(proto::SourceBound { database_id: wire(*db), bound_at: *bound_at }),
-            Outcome::SourceUnbound { db } => Done::SourceUnbound(proto::SourceUnbound { database_id: wire(*db) }),
-            Outcome::Terminal { db, answer } => return terminal_reply(*db, answer).map(|reply| reply.map(Done::TerminalSealed)),
-            Outcome::Suspended { pool, cell, suspension } => {
-                let receipt = suspension_receipt(suspension.into(), pool.as_str(), cell.as_str())?;
-                match self.verb() {
-                    Verb::ReadSuspension => Done::SuspensionRead(SuspensionRead::Suspended(receipt)),
-                    _ => Done::Suspended(receipt),
+        Outcome::ForkDiscarded { child, cell, pool, feed_key, order, fence } => {
+            use rtdb_cell::records::{DiscardedBirth, ForkDiscardFence};
+            use proto::{discarded_fork_head::Birth, fork_discarded::Fence};
+            let fence = match fence {
+                ForkDiscardFence::Unborn(receipt) => Fence::RetiredUnborn(Bytes::copy_from_slice(receipt)),
+                ForkDiscardFence::Born { head_version, position, unreadable_by_micros, birth } => {
+                    let birth = match birth {
+                        DiscardedBirth::Sealed(bytes) => {
+                            let birth = rtdb_log::sealed_frame::SealedBirth::decode(bytes)?;
+                            Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
+                        }
+                        DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),
+                    };
+                    Fence::Ended(proto::DiscardedForkHead { head_version: *head_version, position: *position,
+                        unreadable_by_micros: *unreadable_by_micros, birth: Some(birth) })
                 }
+            };
+            Done::ForkDiscarded(proto::ForkDiscarded { database_id: wire(*child), cell: cell.as_str().to_owned(),
+                pool: pool.as_str().to_owned(), feed_key: Bytes::copy_from_slice(feed_key),
+                reservation: Bytes::copy_from_slice(&order.reservation), decision: Bytes::copy_from_slice(&order.decision), fence: Some(fence) })
+        }
+        Outcome::Restored { db, kept, receipt } => {
+            let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
+                Some(cut) => (
+                    Some(proto::ChangesRestored {
+                        cap: Some(cut.mark.cap), at: Some(cut.mark.at), cap_time_micros: cut.mark.cap_time_micros,
+                    }),
+                    Some(proto::RestoreCutEvidence {
+                        surviving_cut: Some(proto::Cut {
+                            database_id: wire(*db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
+                        }),
+                        source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
+                        proof: Some(restore_cut_proof(&cut.proof)?),
+                    }),
+                    Some(proto::RestoreMarkerEvidence {
+                        cut: Some(proto::Cut {
+                            database_id: wire(*db), position: cut.mark.at, time_micros: cut.mark.cap_time_micros,
+                        }),
+                        exact: Some(restore_cut_anchor(&cut.marker)?),
+                    }),
+                ),
+                None => (None, None, None),
+            };
+            Done::Restored(proto::RestoreDone {
+                restored, cut_evidence, marker_evidence, kept_database_id: kept.map(wire),
+                predecessor: Some(scope_proto(&receipt.predecessor)), successor: Some(scope_proto(&receipt.successor)),
+            })
+        }
+        Outcome::SourceBound { db, bound_at } => Done::SourceBound(proto::SourceBound { database_id: wire(*db), bound_at: *bound_at }),
+        Outcome::SourceUnbound { db } => Done::SourceUnbound(proto::SourceUnbound { database_id: wire(*db) }),
+        Outcome::Terminal { db, answer } => return terminal_reply(*db, answer).map(|reply| reply.map(Done::TerminalSealed)),
+        Outcome::Suspended { pool, cell, suspension } => {
+            let receipt = suspension_receipt(suspension.into(), pool.as_str(), cell.as_str())?;
+            match verb {
+                Verb::ReadSuspension => Done::SuspensionRead(SuspensionRead::Suspended(receipt)),
+                _ => Done::Suspended(receipt),
             }
-            Outcome::Running(scope) => Done::SuspensionRead(SuspensionRead::Running(scope_proto(scope))),
-            Outcome::Resumed { pool, cell, resume, successor_epoch } => {
-                Done::Resumed(resumption_receipt(resume.into(), *successor_epoch, pool.as_str(), cell.as_str())?)
-            }
-        }))
-    }
-}
-
-impl ReceiptFormat for WireReplies<'_> {
-    fn encode(&self, outcome: &ServingResult<Outcome>) -> Result<String> {
-        let reply = match outcome {
-            Ok(outcome) => self.render(outcome)?,
-            Err(reason) => Err(lifecycle_refusal(reason)),
-        };
-        Ok(hex(&encode_reply(self.verb(), &reply)))
-    }
-
-    fn admits_fork(&self, outcome: &str, child: Db) -> bool {
-        let admitted = unhex(outcome).and_then(|bytes| decode_reply(Verb::Fork, &bytes));
-        matches!(admitted, Some(Ok(Done::Forked(forked))) if forked.database_id.as_ref() == child.0.as_bytes())
-    }
+        }
+        Outcome::Running(scope) => Done::SuspensionRead(SuspensionRead::Running(scope_proto(scope))),
+        Outcome::Resumed { pool, cell, resume, successor_epoch } => {
+            Done::Resumed(resumption_receipt(resume.into(), *successor_epoch, pool.as_str(), cell.as_str())?)
+        }
+    }))
 }
 
 fn terminal_reply(db: Db, answer: &TerminalAnswer) -> Result<Reply<proto::TerminalSealed>> {
@@ -360,7 +336,7 @@ fn lifecycle_refusal(reason: &LifecycleRefusal) -> Reason {
             node: member.as_ref().map(|member| member.node.clone()),
             addr: member.as_ref().and_then(|member| member.addr.clone()),
         }),
-        LifecycleRefusal::Unsupported(feature) => Reason::Unsupported(Unsupported { feature: (*feature).to_owned() }),
+        LifecycleRefusal::Unsupported(feature) => Reason::Unsupported(Unsupported { feature: feature.clone() }),
         LifecycleRefusal::Cut { db, cut, reason } => {
             let cut = Some(proto::Cut { database_id: wire(*db), position: cut.position, time_micros: cut.time_micros });
             match reason {
@@ -606,7 +582,9 @@ mod tests {
     }
 
     #[test]
-    fn a_suspension_receipt_anchors_its_fence_and_round_trips_with_its_resumption() {
+    fn a_suspension_receipt_anchors_its_fence_and_renders_identically_from_typed_receipts() {
+        use rtdb_cell::lifecycle_directory::serve::RecordedOutcome;
+
         let pool = Pool::new("p");
         let cell = Cell::new("c");
         let receipt = suspension_receipt((&suspension(0)).into(), pool.as_str(), cell.as_str()).unwrap();
@@ -616,33 +594,24 @@ mod tests {
         assert_eq!(receipt.fence_cut.as_ref().map(|cut| (cut.position, cut.time_micros)), Some((7, Some(7))));
         assert!(matches!(receipt.cut_evidence.as_ref().and_then(|evidence| evidence.anchor.as_ref()),
             Some(proto::read_cut_evidence::Anchor::Record(record)) if record.frame_digest.as_ref() == [3; 32]));
-        let suspended: Reply<Done> = Ok(Done::Suspended(receipt.clone()));
-        assert_eq!(decode_reply(Verb::Suspend, &encode_reply(Verb::Suspend, &suspended)), Some(suspended));
+        let suspended_outcome = Outcome::Suspended { pool: pool.clone(), cell: cell.clone(), suspension: suspension(7) };
+        let recorded = RecordedOutcome::from_result(&Ok(suspended_outcome)).unwrap();
+        let replayed = recorded.into_result().unwrap().unwrap();
+        assert_eq!(render(Verb::Suspend, None, &replayed).unwrap(), Ok(Done::Suspended(receipt.clone())));
+        assert_eq!(render(Verb::ReadSuspension, None, &replayed).unwrap(),
+            Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt.clone()))));
         let resume = Resume { suspension: suspension(7), retry_key: vec![8; 16], resumed: TerminalCut { position: 9, time_micros: Some(9) }, sealed: None };
         let resumed = resumption_receipt((&resume).into(), 11, pool.as_str(), cell.as_str()).unwrap();
         assert_eq!(placed_ref(resumed.successor.as_ref()).map(|scope| scope.writer_epoch), Some(11));
         assert_eq!(resumed.suspension, Some(receipt.clone()), "a resumption carries the suspension it cleared");
-        let resumed: Reply<Done> = Ok(Done::Resumed(resumed));
-        assert_eq!(decode_reply(Verb::Resume, &encode_reply(Verb::Resume, &resumed)), Some(resumed));
-        let running = placed_scope(suspension(0).scope, &pool, &cell);
-        for read in [
-            Ok(Done::SuspensionRead(SuspensionRead::Running(running))),
-            Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt))),
-        ] {
-            assert_eq!(decode_reply(Verb::ReadSuspension, &encode_reply(Verb::ReadSuspension, &read)), Some(read));
-        }
-    }
-
-    #[test]
-    fn logical_census_refuses_saved_suspension_replies_without_a_fence_version() {
-        let mut receipt = suspension_receipt((&suspension(0)).into(), "p", "c").unwrap();
-        receipt.fence_head_version = 0;
-        for (verb, done) in [
-            (Verb::Suspend, Done::Suspended(receipt.clone())),
-            (Verb::ReadSuspension, Done::SuspensionRead(SuspensionRead::Suspended(receipt))),
-        ] {
-            assert!(decode_reply(verb, &encode_reply(verb, &Ok(done))).is_none());
-        }
+        let resumed_outcome = Outcome::Resumed { pool: pool.clone(), cell: cell.clone(), resume, successor_epoch: 11 };
+        let recorded = RecordedOutcome::from_result(&Ok(resumed_outcome)).unwrap();
+        let replayed = recorded.into_result().unwrap().unwrap();
+        assert_eq!(render(Verb::Resume, None, &replayed).unwrap(), Ok(Done::Resumed(resumed)));
+        let running = Outcome::Running(rtdb_cell::wire::ServingScope { r#ref: suspension(0).scope, pool: pool.clone(), cell: cell.clone() });
+        let expected_running = placed_scope(suspension(0).scope, &pool, &cell);
+        assert_eq!(render(Verb::ReadSuspension, None, &running).unwrap(),
+            Ok(Done::SuspensionRead(SuspensionRead::Running(expected_running))));
     }
 
     #[test]
