@@ -201,12 +201,12 @@ impl SealedRestore {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (&version, mut cursor) = bytes.split_first().ok_or_else(malformed)?;
         if version != 1 { return Err(malformed()); }
-        let take_vec = |input: &mut &[u8]| -> Result<&[u8]> {
+        fn take_vec<'a>(input: &mut &'a [u8]) -> Result<&'a [u8]> {
             let (len, tail) = input.split_first_chunk::<4>().ok_or_else(malformed)?;
             let (slice, tail) = tail.split_at_checked(u32::from_be_bytes(*len) as usize).ok_or_else(malformed)?;
             *input = tail;
             Ok(slice)
-        };
+        }
         let witness_bytes = take_vec(&mut cursor)?;
         let frame_bytes = take_vec(&mut cursor)?;
         let (index, tail) = cursor.split_first_chunk::<8>().ok_or_else(malformed)?;
@@ -219,7 +219,6 @@ impl SealedRestore {
             siblings.push(*hash);
             tail = next;
         }
-        let mut tail = tail;
         let opening_bytes = take_vec(&mut tail)?;
         if !tail.is_empty() { return Err(malformed()); }
         let sealed = WriterSeal::decode(witness_bytes).ok_or_else(malformed)?;
@@ -232,5 +231,123 @@ impl SealedRestore {
         let db = restore.sealed.genesis.db.clone();
         restore.verify(&db)?;
         Ok(restore)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_contract::{
+        BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
+        PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
+    };
+
+    use crate::frame_header::{
+        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening,
+        RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf,
+        restore_open_salt,
+    };
+    use crate::writer_seal::WriterSeal;
+
+    use super::{SealedFrames, SealedRestore};
+
+    fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
+        let members = (1..=3)
+            .map(|id| Member {
+                keeper: KeeperId(id),
+                zone: Zone::new(format!("zone-{id}")).unwrap(),
+            })
+            .collect();
+        SegmentGenesis {
+            format: LOG_FORMAT,
+            db: DbRef {
+                cell: CellId::new("cell").unwrap(),
+                pool: PoolId::new("pool").unwrap(),
+                db: DbId(7),
+            },
+            feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: signer.public_key(),
+            base,
+            predecessor: Predecessor::Empty,
+            members,
+            masking_base: Lsn(0),
+            nonce: 1,
+        }
+    }
+
+    #[test]
+    fn sealed_restore_round_trips_with_siblings_and_refuses_trailing_or_malformed_bytes() {
+        let signer = Signer::generate();
+        let genesis = test_genesis(&signer, Lsn(1));
+
+        let prior_opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates::default(),
+                digest: hiding_digest(&[0x11; 32], b"prior-frame"),
+                restore_digest: None,
+            }),
+            record_leaf: record_leaf(&[0x11; 32], b"prior-frame"),
+        };
+
+        let record_salt = [0xaa; 32];
+        let salt_r = restore_open_salt(&record_salt);
+        let fields = RestoredControlFields {
+            marker_position: 2,
+            cap_position: 1,
+            cap_time_micros: Some(400),
+            previous_marker: None,
+            restore_time_micros: Some(400),
+        };
+        let restore_opening = RestoredRecordOpening { fields, salt: salt_r };
+        let restore_frame_opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates::default(),
+                digest: hiding_digest(&record_salt, b"restored-record"),
+                restore_digest: Some(restore_opening.digest().unwrap()),
+            }),
+            record_leaf: record_leaf(&record_salt, b"restored-record"),
+        };
+
+        let commits = [
+            prior_opening.commitment().unwrap(),
+            restore_frame_opening.commitment().unwrap(),
+        ];
+        let root = plain_root(Lsn(1), commits.into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(
+            &signer,
+            genesis.id(),
+            Lsn(2),
+            Lsn(0),
+            chain_base(genesis.id()),
+            [9; 32],
+            root,
+            Lsn(2),
+        );
+        let witness = WriterSeal { genesis, seal: Some(seal) };
+        let batch = SealedFrames::open(witness.clone(), vec![prior_opening, restore_frame_opening]).unwrap();
+        assert_eq!(batch.frames.len(), 2);
+        let frame = batch.frames[1].clone();
+        assert!(!frame.path.siblings.is_empty());
+
+        let restore = SealedRestore {
+            sealed: witness,
+            frame,
+            opening: restore_opening,
+        };
+        let encoded = restore.encode().unwrap();
+        assert_eq!(SealedRestore::decode(&encoded).unwrap(), restore);
+
+        let mut trailing = encoded.clone();
+        trailing.push(0);
+        assert!(SealedRestore::decode(&trailing).is_err());
+
+        let mut wrong_version = encoded.clone();
+        wrong_version[0] = 2;
+        assert!(SealedRestore::decode(&wrong_version).is_err());
+
+        assert!(SealedRestore::decode(&encoded[..encoded.len() - 1]).is_err());
     }
 }
