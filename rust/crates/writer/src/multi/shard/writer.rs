@@ -448,6 +448,32 @@ impl ShardWriter {
         self.append_control(Record::Beacon).await
     }
 
+    /// Covers this writer's stream while it is idle (V5, SHARD-v1 §4): where its stream lies below a frame home
+    /// appended since ([`ShardPort::lags`]), or a submission's outcome is unknown, appends a marker frame at a fresh
+    /// grant, above every version this shard was granted. A shard is complete through `v` iff its stream holds a frame
+    /// at or above `v`, or the sequencer's `last_grant` is in it or voided by a fence; a follower sees no grant, only
+    /// the log, so the marker is how `last_grant` reaches it, and it proves completeness from the stream alone. The
+    /// lane calls this once its writer has waited idle for the lane's `IDLE_MARK`, which bounds how long
+    /// a follower waits on an idle shard. A terminal still owed is settled first, since a marker above it would leave
+    /// its version a hole. Does nothing once the writer is fenced. Returns whether it appended a marker.
+    pub async fn mark_idle(&mut self) -> Result<bool> {
+        if self.fenced() {
+            return Ok(false);
+        }
+        let uncertain = self.uncertain;
+        if !(uncertain || self.owed.is_some() || self.port.lags(self.shard)) {
+            return Ok(false);
+        }
+        if self.owed.is_some() {
+            self.settle_owed().await?;
+        }
+        if self.pipeline.awaiting_terminal().next().is_some() || !(uncertain || self.port.lags(self.shard)) {
+            return Ok(false);
+        }
+        self.append_control(Record::Beacon).await?;
+        Ok(true)
+    }
+
     /// Appends `record`, a control record that takes no time and folds into no shard's rows (a marker `Beacon`, home's
     /// `Punctured`), as one frame of this writer's stream at a fresh grant, after catching up where an outcome is
     /// unknown.

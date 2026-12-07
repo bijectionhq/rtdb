@@ -826,6 +826,31 @@ async fn a_lost_submission_keeps_its_versions_until_the_shard_s_next_frame() {
 }
 
 #[tokio::test]
+async fn an_idle_shard_covers_its_stream_with_a_marker_above_another_shard_s_later_frame() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    home.transact(&[delete(b"a", Place::Home)]).await.remove(0).unwrap();
+    let written = Version(version(&one.transact(&[delete(b"b", ONE)]).await[0]));
+    assert!(!one.mark_idle().await.unwrap(), "shard 1's stream holds the latest frame");
+    assert!(database.home.stream_head(ShardId::HOME) < Some(written), "home's stream lags shard 1's later frame");
+
+    assert!(home.mark_idle().await.unwrap());
+    let marker = database.home.stream_head(ShardId::HOME).unwrap();
+    assert!(marker > written, "the marker lies above every version granted, so home is complete through shard 1's frame");
+    let (lsn, frame) = database.log.frames().last().cloned().unwrap();
+    assert!(matches!(frame.record, Record::Beacon));
+    assert!(matches!(frame.coordinates.stream, FrameStream::Home));
+    assert_eq!(frame.version(lsn).unwrap(), marker);
+
+    let frames = database.log.frames().len();
+    assert!(!home.mark_idle().await.unwrap(), "a covered stream writes no second marker");
+    assert!(!one.mark_idle().await.unwrap(), "a marker raises no other stream's lag, so markers do not chase each other");
+    assert_eq!(database.log.frames().len(), frames);
+}
+
+#[tokio::test]
 async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

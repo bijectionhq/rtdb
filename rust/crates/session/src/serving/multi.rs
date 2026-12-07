@@ -213,11 +213,11 @@ impl MultiFollower {
         let head = self.follower_head().await?;
         let placement = head.shard_placement();
         if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
-            let heads = self.serving.handle.follower_shard_heads(&self.owner).await?;
-            let every = heads.iter().map(|(shard, _)| *shard).collect();
+            let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
+            let every = parts.iter().map(|part| part.shard).collect();
             let touched = cut::route(&head, &source.reads, &every)?;
-            let heads = heads.into_iter().filter(|(shard, _)| touched.contains(shard)).collect();
-            let cuts = sharded_read::complete_cuts(heads, &self.serving.storage, at).await?;
+            let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
+            let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at).await?;
             return Ok((head, Selection::Shards(cuts)));
         }
         let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;

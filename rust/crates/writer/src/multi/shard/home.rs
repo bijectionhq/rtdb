@@ -70,6 +70,10 @@ struct HomeState {
     meta: FoldMeta,
     /// The highest version appended to home's log, of any stream.
     appended: Version,
+    /// The highest version of a frame appended to home's log, of any stream, that is more than a marker `Beacon`: a
+    /// stream below it lags (V5), and its idle writer covers it with a marker ([`ShardPort::lags`]). Markers never
+    /// raise it, so covering a stream asks no other stream to cover itself again.
+    content: Version,
     /// The last version appended for each stream: the next frame of a stream lies above it (V1).
     streams: BTreeMap<ShardId, Version>,
     /// Versions granted and neither appended nor released, by shard.
@@ -305,6 +309,7 @@ impl Home {
                 previous: last_time,
                 meta,
                 appended: last,
+                content: last,
                 streams,
                 outstanding: BTreeMap::new(),
                 armed: BTreeSet::new(),
@@ -721,11 +726,15 @@ impl Home {
                 // unknown, and each stream goes on above the group's versions so no later frame lands below one.
                 {
                     let mut state = self.lock();
-                    for (version, index, ..) in &frames {
+                    for (version, index, record, _) in &frames {
                         let shard = accepted[*index].0.shard;
                         let last = state.streams.entry(shard).or_insert(*version);
                         *last = (*last).max(*version);
                         state.appended = state.appended.max(*version);
+                        // It may have landed: every other stream covers it as if it had.
+                        if !matches!(record, Record::Beacon) {
+                            state.content = state.content.max(*version);
+                        }
                         if let Some(outstanding) = state.outstanding.get_mut(&shard) {
                             outstanding.remove(version);
                         }
@@ -751,6 +760,9 @@ impl Home {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
+                if !matches!(record, Record::Beacon) {
+                    state.content = state.content.max(version);
+                }
                 state.streams.insert(shard, version);
                 resumed |= state.passed(shard, version);
                 if shard == ShardId::HOME {
@@ -963,6 +975,11 @@ impl ShardPort for Home {
     }
 
     fn witnessed_lower(&self) -> Timestamp { self.log.witnessed_lower() }
+
+    fn lags(&self, shard: ShardId) -> bool {
+        let state = self.lock();
+        state.streams.get(&shard).copied().unwrap_or(Version(0)) < state.content
+    }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
         let state = self.lock();

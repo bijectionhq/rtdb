@@ -19,13 +19,14 @@ impl DatabaseHandle {
         Ok(head.into())
     }
 
-    /// The assigned follower's head of every shard, home's first (SHARD-v1 §4); home's alone at one shard.
-    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, CapturedHead)>> {
+    /// The assigned follower's head of every shard, home's first (SHARD-v1 §4); home's alone at one shard. Each comes
+    /// with the last version of its shard's stream the follower read, through which the shard is complete (V5).
+    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<Vec<super::sharded_read::FollowerPart>> {
         let heads = self.writes.follower_shard_heads(owner).await?;
         let mut captured = Vec::with_capacity(heads.len());
-        for (shard, head) in heads {
+        for (shard, head, streamed) in heads {
             require_plain_follower(head.meta.as_ref())?;
-            captured.push((shard, head.into()));
+            captured.push(super::sharded_read::FollowerPart { shard, head: head.into(), streamed: streamed.0 });
         }
         Ok(captured)
     }

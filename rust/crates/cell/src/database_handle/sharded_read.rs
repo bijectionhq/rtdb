@@ -109,14 +109,34 @@ pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &Da
     cuts_at(heads, storage, version, at).await
 }
 
+/// One shard as a follower folded it from home's multiplexed log: its head, and the last version of its own stream the
+/// follower read, a marker frame's included.
+#[derive(Clone, Debug)]
+pub struct FollowerPart {
+    pub shard: ShardId,
+    pub head: CapturedHead,
+    pub streamed: u64,
+}
+
+impl FollowerPart {
+    /// The version this shard is complete through, from the log alone (V5): a shard is complete through `v` iff its
+    /// stream holds a frame at or above `v`, since home appends a stream's frames only above its last and a lower
+    /// version granted and never written is a hole. A follower sees no grant, so the sequencer's `last_grant` reaches
+    /// it only as a frame: an idle shard's writer covers its grants with a marker frame within a bounded delay
+    /// (`ShardWriter::mark_idle`), and its stream's last version is then at or above every version it was granted.
+    pub fn complete_through(&self) -> u64 { self.head.cut().basis.position().max(self.streamed) }
+}
+
 /// The cuts of a read across shards from heads a follower folded from home's multiplexed log (SHARD-v1 §4), home's
-/// first. A shard's stream is in version order, so each shard is complete through its own head and the read is
-/// complete through the lowest of them, `v_c`: `Latest` and `AtLeast` answer at `v_c`, `Exactly` at its basis, and
-/// `AsOf` at the last version at or below its time and `v_c`. A basis above `v_c` is refused [`SHARD_INCOMPLETE`]
-/// (Busy) until the follower has folded every touched shard through it; a linearizable read is the writer's.
-pub async fn complete_cuts(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, at: At) -> Result<ShardCuts> {
-    let complete = heads.iter().map(|(_, head)| head.cut().basis.position()).min()
+/// first. Each shard is complete through the last version of its stream the follower read
+/// ([`FollowerPart::complete_through`]), and the read through the lowest of them, `v_c`: `Latest` and `AtLeast` answer
+/// at `v_c`, `Exactly` at its basis, and `AsOf` at the last version at or below its time and `v_c`. A basis above `v_c`
+/// is refused [`SHARD_INCOMPLETE`] (Busy) until the follower has read a frame at or above it on every touched shard,
+/// which an idle shard's marker gives within a bounded delay; a linearizable read is the writer's.
+pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, at: At) -> Result<ShardCuts> {
+    let complete = parts.iter().map(FollowerPart::complete_through).min()
         .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
+    let heads: Vec<(ShardId, CapturedHead)> = parts.into_iter().map(|part| (part.shard, part.head)).collect();
     let version = match at {
         At::Linearizable => return Err(Anomaly::unsupported("rtdb/follower-source", "A linearizable read is the writer's")),
         At::Latest => complete,

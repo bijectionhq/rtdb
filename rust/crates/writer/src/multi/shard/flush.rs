@@ -210,6 +210,8 @@ impl ShardPort for TrimGate {
 
     fn witnessed_lower(&self) -> rtdb_value::timestamp::Timestamp { self.port.witnessed_lower() }
 
+    fn lags(&self, shard: ShardId) -> bool { self.port.lags(shard) }
+
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }

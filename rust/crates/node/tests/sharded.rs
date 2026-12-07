@@ -137,20 +137,30 @@ async fn a_full_query_at_two_shards_through_the_session() {
             .map(|row| row.after.as_ref().unwrap()["note"].clone()).collect();
         assert_eq!(opened, [Value::Utf8("far".into()), Value::Utf8("near".into()), Value::Utf8("far again".into())]);
 
-        // A follower folds both shards from home's log. Home's last write is below shard 1's, so both are complete
-        // only through home's: the follower reads there, without shard 1's later row, and refuses a later basis.
+        // A follower folds both shards from home's log. Home's last write is below shard 1's, so the follower proves
+        // home complete through shard 1's later write only once home's idle writer has covered its stream with a
+        // marker frame (V5), and refuses that basis Busy until then. Within the lanes' idle period the marker is in
+        // the log, and a follower assigned after it reads at the writer's version, every row once.
         let fresh = writer.query().head(At::Latest, node.now(), &cancellation).await.unwrap().cut.basis;
-        let follower = Arc::new(Attachment::new(
-            rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.reader(placed.database_id("xtdb")).await),
-            Arc::clone(&placed.cell.memory),
-        ));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let (follower, assigned, view) = loop {
+            let follower = Arc::new(Attachment::new(
+                rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.reader(placed.database_id("xtdb")).await),
+                Arc::clone(&placed.cell.memory),
+            ));
+            let assigned = follower.assign_follower().await.unwrap();
+            match assigned.query(QuerySource::new(At::AtLeast(fresh), Reads::Unknown), node.now(), false, &cancellation).await {
+                Ok((view, _)) => break (follower, assigned, view),
+                Err(error) if error.code == "rtdb.shard/incomplete" && tokio::time::Instant::now() < deadline => {
+                    drop((assigned, follower));
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(error) => panic!("an idle home covers its stream, and the follower reads at the writer's version: {error:?}"),
+            }
+        };
         let files = QueryFiles::from(follower.handle().files());
-        let assigned = follower.assign_follower().await.unwrap();
-        let (view, _) = assigned.query(QuerySource::new(At::Latest, Reads::Unknown), node.now(), false, &cancellation).await.unwrap();
-        assert!(view.cut.basis.position() < fresh.position());
-        assert_eq!(view_notes(view, &files, &placed).await, [note("far"), note("near")]);
-        let ahead = assigned.query(QuerySource::new(At::AtLeast(fresh), Reads::Unknown), node.now(), false, &cancellation).await;
-        assert_eq!(ahead.err().expect("the follower is not complete through the writer's version").code, "rtdb.shard/incomplete");
+        assert!(view.cut.basis.position() >= fresh.position());
+        assert_eq!(view_notes(view, &files, &placed).await, [note("far"), note("near"), note("far again")]);
 
         // A follower read bounded to shard 1 is complete through shard 1's head, and reads its later row.
         let bounded = Reads::Sql { database: "xtdb".into(), sql: format!("SELECT note FROM orders WHERE customer = {far}") };

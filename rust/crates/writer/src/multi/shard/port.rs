@@ -234,6 +234,15 @@ pub trait ShardPort: Send + Sync {
     /// decision due before `T` is known late once it reaches `T`. `Timestamp::MIN` from a port that witnesses nothing.
     fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }
 
+    /// Whether `shard`'s stream lies below a frame home appended, of any stream, that is more than a marker (V5). A
+    /// follower sees only the log, so it proves `shard` complete through a version only by a frame of `shard`'s stream
+    /// at or above it; an idle writer whose stream lags covers it with a marker frame
+    /// ([`ShardWriter::mark_idle`](super::ShardWriter::mark_idle)). `false` from a port that tracks no stream.
+    fn lags(&self, shard: ShardId) -> bool {
+        let _ = shard;
+        false
+    }
+
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
     /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`
     /// with a `Place`, so nothing of the old epoch lands after it (home's own stream needs no fence, home being the one

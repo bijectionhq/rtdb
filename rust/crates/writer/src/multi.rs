@@ -504,16 +504,26 @@ impl MultiDatabase {
     /// [`Self::follower_head`]; across shards, beside home's, each shard home's placement gives places, folded from its
     /// root and its own stream's frames in home's multiplexed log through the follower's prefix. Each shard's replay
     /// is kept and advanced with home's; one a trim restarted as home's opens from its root again.
-    pub async fn follower_shard_heads(&mut self, owner: &Arc<()>) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState)>> {
+    ///
+    /// Beside each head, the last version of that shard's own stream the follower read through its prefix, a marker
+    /// frame's included (`ShardWriter::mark_idle`), 0 for a stream it holds no frame of: by V5 the shard is complete
+    /// through it, which the follower proves from the log alone.
+    pub async fn follower_shard_heads(
+        &mut self, owner: &Arc<()>,
+    ) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>> {
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_tx::replay::FoldScope;
         let state = self.follower_state(owner)?;
         let (end, home) = (state.head, state.transactions.head().clone());
+        // Home's replay reads every frame of the multiplexed log, so it knows each stream's last version; a stream's
+        // ordinal is its shard's number.
+        let streamed: std::collections::BTreeMap<u32, Version> = state.streams.heads().collect();
+        let streamed = |shard: ShardId| streamed.get(&shard.0).copied().unwrap_or(Version(0));
         let placement = home.meta.shard_placement().clone();
         let shards: Vec<ShardId> = placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
         let mut kept = std::mem::take(&mut self.seat.follower_shards);
-        let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home))];
+        let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home), streamed(ShardId::HOME))];
         let retention = self.options.adapter_receipt_retention;
         for shard in shards {
             let replayed = match kept.remove(&shard).filter(|previous| previous.head <= end) {
@@ -527,7 +537,7 @@ impl MultiDatabase {
                     .map_err(follower_replay_failure)?,
                 Err(error) => return Err(follower_replay_failure(error)),
             };
-            heads.push((shard, self.erasure().masked(replayed.transactions.head())));
+            heads.push((shard, self.erasure().masked(replayed.transactions.head()), streamed(shard)));
             self.seat.follower_shards.insert(shard, replayed);
         }
         Ok(heads)
