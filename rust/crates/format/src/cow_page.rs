@@ -26,8 +26,6 @@ pub const MAX_LEAF_ROWS: usize = 2048;
 pub const MAX_FANOUT: usize = 64;
 const MAX_HEIGHT: u8 = 64;
 pub const MAX_PAGE_BYTES: u64 = 128 << 20;
-const PAGE_SALT: &str = "rtdb.cow-tree.salt";
-const ROOT_MAGIC: &[u8; 8] = b"RTDBCOW1";
 const ALLOCATED_ROOT_MAGIC: &[u8; 8] = b"RTDBCOW2";
 const ALLOCATION_BYTES: usize = 24;
 pub const COW_TREE_ERROR: &str = "rtdb.format/cow-tree";
@@ -35,49 +33,46 @@ pub const COW_TREE_ERROR: &str = "rtdb.format/cow-tree";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PageDigest(pub [u8; 32]);
 
+/// Integrity metadata for a page before its storage address is allocated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageDescriptor {
+    pub digest: PageDigest,
+    pub length: u64,
+    pub height: u8,
+}
+
+impl PageDescriptor {
+    pub fn validate(&self) -> Result<()> {
+        validate_reference(self.height, self.length)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
-    pub address: PageAddress,
+    pub address: PhysicalObjectName,
     pub digest: PageDigest,
     pub length: u64,
     pub height: u8,
     pub summary: Vec<u8>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum PageAddress {
-    Digest,
-    Allocated(PhysicalObjectName),
-}
-
 impl RootRef {
-    /// Constructs a reference to a page stored at its digest-based address.
-    pub fn legacy(digest: PageDigest, length: u64, height: u8, summary: Vec<u8>) -> Self {
-        Self {
-            address: PageAddress::Digest,
-            digest,
-            length,
-            height,
-            summary,
+    pub fn descriptor(&self) -> PageDescriptor {
+        PageDescriptor {
+            digest: self.digest,
+            length: self.length,
+            height: self.height,
         }
     }
 
-    pub fn object_key(&self, prefix: &str) -> String {
-        match self.address {
-            PageAddress::Digest => page_key(prefix, self.digest),
-            PageAddress::Allocated(name) => name.to_string(),
-        }
+    pub fn object_key(&self) -> String {
+        self.address.to_string()
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        match self.address {
-            PageAddress::Digest => bytes.extend_from_slice(ROOT_MAGIC),
-            PageAddress::Allocated(name) => {
-                bytes.extend_from_slice(ALLOCATED_ROOT_MAGIC);
-                bytes.extend_from_slice(&encode_allocation(name));
-            }
-        }
+        let mut bytes = Vec::with_capacity(ALLOCATED_ROOT_MAGIC.len() + ALLOCATION_BYTES + 41 + self.summary.len());
+        bytes.extend_from_slice(ALLOCATED_ROOT_MAGIC);
+        bytes.extend_from_slice(&encode_allocation(self.address));
         bytes.extend_from_slice(&self.digest.0);
         bytes.extend_from_slice(&self.length.to_be_bytes());
         bytes.push(self.height);
@@ -86,19 +81,13 @@ impl RootRef {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let (address, fields) = if let Some(fields) = bytes.strip_prefix(ROOT_MAGIC) {
-            (PageAddress::Digest, fields)
-        } else if let Some(fields) = bytes.strip_prefix(ALLOCATED_ROOT_MAGIC) {
-            let (allocation, fields) = fields
-                .split_at_checked(ALLOCATION_BYTES)
-                .ok_or_else(|| invalid("Truncated page allocation address"))?;
-            (
-                PageAddress::Allocated(decode_allocation(allocation)?),
-                fields,
-            )
-        } else {
-            return Err(invalid("Invalid root encoding"));
-        };
+        let fields = bytes
+            .strip_prefix(ALLOCATED_ROOT_MAGIC)
+            .ok_or_else(|| invalid("Invalid root encoding"))?;
+        let (allocation, fields) = fields
+            .split_at_checked(ALLOCATION_BYTES)
+            .ok_or_else(|| invalid("Truncated page allocation address"))?;
+        let address = decode_allocation(allocation)?;
         if fields.len() < 41 {
             return Err(invalid("Truncated page reference"));
         }
@@ -173,7 +162,7 @@ impl Page {
     }
 }
 
-fn schema(height: u8, allocated: bool) -> &'static SchemaRef {
+fn schema(height: u8) -> &'static SchemaRef {
     static LEAF: LazyLock<SchemaRef> = LazyLock::new(|| {
         Arc::new(Schema::new(vec![
             Field::new("key", DataType::Binary, false),
@@ -187,18 +176,10 @@ fn schema(height: u8, allocated: bool) -> &'static SchemaRef {
             Field::new("digest", DataType::FixedSizeBinary(32), false),
             Field::new("length", DataType::UInt64, false),
             Field::new("summary", DataType::Binary, false),
+            Field::new("allocation", DataType::Binary, false),
         ]))
     });
-    static ALLOCATED_BRANCH: LazyLock<SchemaRef> = LazyLock::new(|| {
-        let mut fields = BRANCH.fields().to_vec();
-        fields.push(Arc::new(Field::new("allocation", DataType::Binary, false)));
-        Arc::new(Schema::new(fields))
-    });
-    match (height, allocated) {
-        (0, _) => &LEAF,
-        (_, false) => &BRANCH,
-        _ => &ALLOCATED_BRANCH,
-    }
+    if height == 0 { &LEAF } else { &BRANCH }
 }
 
 fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
@@ -209,8 +190,7 @@ fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
     builder.finish()
 }
 
-pub fn encode(page: &Page, height: u8, salt: Option<Uuid>) -> Result<Bytes> {
-    let mut allocated = false;
+pub fn encode(page: &Page, height: u8) -> Result<Bytes> {
     let columns: Vec<Arc<dyn Array>> = match page {
         Page::Leaf(rows) => vec![
             Arc::new(binary(rows.iter().map(|row| row.key.as_slice()))),
@@ -218,10 +198,12 @@ pub fn encode(page: &Page, height: u8, salt: Option<Uuid>) -> Result<Bytes> {
         ],
         Page::Branch(children) => {
             let mut digests = FixedSizeBinaryBuilder::with_capacity(children.len(), 32);
+            let mut allocations = BinaryBuilder::new();
             for child in children {
                 digests.append_value(child.root.digest.0).map_err(invalid)?;
+                allocations.append_value(encode_allocation(child.root.address));
             }
-            let mut columns: Vec<Arc<dyn Array>> = vec![
+            vec![
                 Arc::new(binary(children.iter().map(|child| child.first.as_slice()))),
                 Arc::new(binary(children.iter().map(|child| child.last.as_slice()))),
                 Arc::new(digests.finish()),
@@ -231,31 +213,11 @@ pub fn encode(page: &Page, height: u8, salt: Option<Uuid>) -> Result<Bytes> {
                 Arc::new(binary(
                     children.iter().map(|child| child.root.summary.as_slice()),
                 )),
-            ];
-            allocated = children
-                .iter()
-                .any(|child| matches!(child.root.address, PageAddress::Allocated(_)));
-            if allocated {
-                let mut allocations = BinaryBuilder::new();
-                for child in children {
-                    match child.root.address {
-                        PageAddress::Digest => allocations.append_value(&[]),
-                        PageAddress::Allocated(name) => {
-                            allocations.append_value(encode_allocation(name))
-                        }
-                    }
-                }
-                columns.push(Arc::new(allocations.finish()));
-            }
-            columns
+                Arc::new(allocations.finish()),
+            ]
         }
     };
-    let schema = match salt {
-        Some(salt) => Arc::new(schema(height, allocated).as_ref().clone().with_metadata(
-            std::collections::HashMap::from([(PAGE_SALT.to_owned(), salt.to_string())]),
-        )),
-        None => Arc::clone(schema(height, allocated)),
-    };
+    let schema = Arc::clone(schema(height));
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(invalid)?;
     let mut bytes = Vec::new();
     {
@@ -322,7 +284,7 @@ pub struct BranchRows {
     digests: FixedSizeBinaryArray,
     lengths: UInt64Array,
     summaries: BinaryArray,
-    addresses: Option<Vec<PageAddress>>,
+    addresses: Vec<PhysicalObjectName>,
     child_height: u8,
 }
 
@@ -340,10 +302,7 @@ impl BranchRows {
                     first: first.to_vec(),
                     last: last.to_vec(),
                     root: RootRef {
-                        address: self
-                            .addresses
-                            .as_ref()
-                            .map_or(PageAddress::Digest, |addresses| addresses[row]),
+                        address: self.addresses[row],
                         digest: PageDigest(
                             self.digests.value(row).try_into().expect("digest width"),
                         ),
@@ -381,28 +340,14 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     let blocks = footer
         .recordBatches()
         .ok_or_else(|| invalid("Arrow footer has no record batches"))?;
-    let field_count = ipc_schema.fields().map_or(0, |fields| fields.len());
-    let legacy = schema(height, false).fields();
-    let allocated = schema(height, true).fields();
-    let expected = if field_count == legacy.len() {
-        legacy
-    } else if field_count == allocated.len() {
-        allocated
-    } else {
-        return Err(invalid("Unexpected Arrow page layout"));
-    };
+    let expected = schema(height).fields();
     let actual = Arc::new(arrow_ipc::convert::fb_to_schema(ipc_schema));
     if actual.fields() != expected
         || blocks.len() != 1
         || footer
             .dictionaries()
             .is_some_and(|dictionaries| !dictionaries.is_empty())
-        || (!actual.metadata().is_empty()
-            && (actual.metadata().len() != 1
-                || !actual
-                    .metadata()
-                    .get(PAGE_SALT)
-                    .is_some_and(|salt| Uuid::parse_str(salt).is_ok())))
+        || !actual.metadata().is_empty()
     {
         return Err(invalid("Unexpected Arrow page layout"));
     }
@@ -517,23 +462,10 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
         .as_any()
         .downcast_ref::<UInt64Array>()
         .expect("validated length column");
-    let addresses = if batch.num_columns() == 6 {
-        let allocations = binary(5);
-        Some(
-            (0..count)
-                .map(|row| {
-                    let allocation = allocations.value(row);
-                    if allocation.is_empty() {
-                        Ok(PageAddress::Digest)
-                    } else {
-                        Ok(PageAddress::Allocated(decode_allocation(allocation)?))
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?,
-        )
-    } else {
-        None
-    };
+    let allocations = binary(5);
+    let addresses = (0..count)
+        .map(|row| decode_allocation(allocations.value(row)))
+        .collect::<Result<Vec<_>>>()?;
     let child_height = height - 1;
     for row in 0..count {
         let (first, last) = (firsts.value(row), lasts.value(row));
@@ -554,16 +486,20 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
 }
 
 pub fn decode_referenced(bytes: Bytes, root: &RootRef) -> Result<DecodedPage> {
-    root.validate()?;
-    if bytes.len() as u64 != root.length || digest(&bytes) != root.digest {
+    decode_described(bytes, root.descriptor())
+}
+
+fn decode_described(bytes: Bytes, page: PageDescriptor) -> Result<DecodedPage> {
+    page.validate()?;
+    if bytes.len() as u64 != page.length || digest(&bytes) != page.digest {
         return Err(invalid("Page digest or length differs from its reference"));
     }
-    decode(bytes, root.height)
+    decode(bytes, page.height)
 }
 
 /// Returns immediate child references from a page that matches the recorded length, digest and height.
-pub fn page_children(bytes: Bytes, root: &RootRef) -> Result<Vec<RootRef>> {
-    match decode_referenced(bytes, root)? {
+pub fn page_children(bytes: Bytes, page: PageDescriptor) -> Result<Vec<RootRef>> {
+    match decode_described(bytes, page)? {
         DecodedPage::Leaf(_) => Ok(Vec::new()),
         DecodedPage::Branch(children) => Ok(children
             .into_edges(None)
@@ -577,16 +513,6 @@ pub fn digest(bytes: &[u8]) -> PageDigest {
     PageDigest(Sha256::digest(bytes).into())
 }
 
-pub fn page_key(prefix: &str, digest: PageDigest) -> String {
-    use std::fmt::Write;
-    let mut key = format!("{prefix}/pages/");
-    for byte in digest.0 {
-        write!(key, "{byte:02x}").expect("writing to a string succeeds");
-    }
-    key.push_str(".arrow");
-    key
-}
-
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault(COW_TREE_ERROR, message.to_string())
 }
@@ -594,6 +520,15 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_ref_refuses_legacy_digest_magic() {
+        let mut bytes = b"RTDBCOW1".to_vec();
+        bytes.extend_from_slice(&[1; 32]);
+        bytes.extend_from_slice(&64u64.to_be_bytes());
+        bytes.push(0);
+        assert!(RootRef::decode(&bytes).is_err());
+    }
 
     #[test]
     fn allocated_reference_rejects_an_address_outside_the_default_producer_space() {
@@ -619,7 +554,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let bytes = encode(&page, 0, None).unwrap();
+        let bytes = encode(&page, 0).unwrap();
         let address = bytes.as_ptr() as usize;
         let file = address..address + bytes.len();
         let DecodedPage::Leaf(leaf) = decode(bytes.clone(), 0).unwrap() else {
@@ -648,7 +583,7 @@ mod tests {
             key: key(0),
             value: key(1),
         }]);
-        let mut bytes = encode(&page, 0, None).unwrap().to_vec();
+        let mut bytes = encode(&page, 0).unwrap().to_vec();
         let tail = bytes.len() - 10;
         let footer_length = read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
         let footer = arrow_ipc::root_as_footer(&bytes[tail - footer_length..tail]).unwrap();

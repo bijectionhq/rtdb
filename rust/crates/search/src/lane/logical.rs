@@ -475,7 +475,7 @@ impl SearchBuilder {
         update: DirectoryUpdate<'_>, cancellation: &CancellationToken)
         -> Result<(TermDirectoryRoot, [u8; 32])> {
         let entry = snapshot.table_entry(&index.table).ok_or_else(|| fault("Term directory has no table slug"))?;
-        let pages = ObjectPageStore { store: Arc::clone(&self.store), storage: Arc::clone(&self.storage), prefix: term_directory::page_prefix(&entry.slug) };
+        let pages = ObjectPageStore::new(Arc::clone(&self.store), Arc::clone(&self.storage));
         let before = index.records(snapshot);
         let current = index.term_directory(snapshot);
         let basis = term_directory::publication_basis(current, before.iter().map(|run| run.identity()).collect::<Result<Vec<_>>>()?);

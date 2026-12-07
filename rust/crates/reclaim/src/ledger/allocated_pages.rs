@@ -1,11 +1,12 @@
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_fold_persisted::cow_tree::{AllocatedPageStore, PageReader};
-use rtdb_format::cow_page::{PageAddress, RootRef, page_children};
-use rtdb_columnar::object_keys::PhysicalObjectName;
-use crate::{Edges, Position};
 use rtdb_budget::kernel::Edge;
+use rtdb_columnar::object_keys::PhysicalObjectName;
+use rtdb_fold_persisted::cow_tree::{AllocatedPageStore, PageReader};
+use rtdb_format::cow_page::{PageDescriptor, RootRef, page_children};
 use rtdb_value::error::{Anomaly, Result};
+
+use crate::{Edges, Position};
 
 use super::{
     allocate::{AllocationWriter, StoredAllocation},
@@ -52,22 +53,14 @@ impl PageReader for AllocatedPages<'_> {
 
 #[async_trait::async_trait]
 impl AllocatedPageStore for AllocatedPages<'_> {
-    async fn put_allocated(&self, reference: &RootRef, bytes: Bytes) -> Result<PhysicalObjectName> {
-        let edges = page_children(bytes.clone(), reference)?
+    async fn put_allocated(&self, page: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
+        let edges = page_children(bytes.clone(), page)?
             .into_iter()
-            .map(|child| {
-                let PageAddress::Allocated(name) = child.address else {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.storage/unregistered-page-child",
-                        "Rebuild digest-addressed directory pages before publishing an allocated parent",
-                    ));
-                };
-                Ok(Edge {
-                    name: ObjectCoordinate::Default(name).name(),
-                    digest: child.digest.0,
-                })
+            .map(|child| Edge {
+                name: ObjectCoordinate::Default(child.address).name(),
+                digest: child.digest.0,
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Vec<_>>();
         let written = self
             .writer
             .put_at(self.head, self.history, &edges, bytes)
@@ -75,7 +68,7 @@ impl AllocatedPageStore for AllocatedPages<'_> {
         let name = written.name;
         let recorded_digest = written.digest;
         self.written.lock().push(written);
-        if recorded_digest != reference.digest.0 {
+        if recorded_digest != page.digest.0 {
             return Err(Anomaly::fault(
                 "rtdb.storage/cow-page-digest",
                 "The allocated page and its reference have different digests",
@@ -87,37 +80,31 @@ impl AllocatedPageStore for AllocatedPages<'_> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use std::{collections::BTreeMap, ops::RangeInclusive, sync::Arc};
 
     use super::*;
-    use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_blob::key::ObjectKey;
-    use rtdb_unit_store::{ObjectStore, ledger::Ledger};
-    use rtdb_unit_store::cipher::Cipher;
-    use rtdb_fold_persisted::cow_tree::{self, DigestPageStore, Edit, NoSummary};
-    use rtdb_format::cow_page::{MAX_LEAF_ROWS, PageDigest, Row, page_key};
     use super::super::ReclamationLedger;
-    use {crate::{EdgeSet, SourcePosition, SourceWatermarks}, rtdb_budget::kernel::{DatabaseId, Src}};
+    use rtdb_blob::key::ObjectKey;
     use rtdb_budget::memory::MemoryBudget;
+    use rtdb_fold_persisted::cow_tree::{self, Edit, NoSummary};
+    use rtdb_format::cow_page::Row;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_unit_store::cipher::Cipher;
+    use rtdb_unit_store::{ObjectStore, ledger::Ledger};
+    use {
+        crate::{EdgeSet, SourcePosition, SourceWatermarks},
+        rtdb_budget::kernel::{DatabaseId, Src},
+    };
 
     struct StoredPages {
         store: Arc<dyn ObjectStore>,
-        prefix: String,
     }
 
     #[async_trait::async_trait]
     impl PageReader for StoredPages {
         async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-            Ok(self.store.read_object(&ObjectKey::new(page.object_key(&self.prefix))?, ObjectRead::Whole).await?)
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl DigestPageStore for StoredPages {
-        async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
-            Ok(self.store.put(&ObjectKey::new(page_key(&self.prefix, digest))?, bytes).await?)
+            Ok(self.store.read_object(&ObjectKey::new(page.object_key())?, ObjectRead::Whole).await?)
         }
     }
 
@@ -151,7 +138,7 @@ mod tests {
     #[tokio::test]
     async fn allocated_cow_pages_have_distinct_storage_addresses_and_matching_receipts() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let pages = StoredPages { store: Arc::clone(&store), prefix: "tables/public$docs/term-directory".into() };
+        let pages = StoredPages { store: Arc::clone(&store) };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
             DatabaseId([15; 32]),
@@ -167,7 +154,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let mut roots = Vec::new();
         for _ in 0..2 {
-            let root = cow_tree::apply_allocated(
+            let root = cow_tree::apply(
                 &build,
                 None,
                 vec![Edit::Put(row.clone())],
@@ -185,7 +172,7 @@ mod tests {
         let receipts = build.into_allocations();
         assert_eq!(roots.len(), receipts.len());
         for (root, receipt) in roots.into_iter().zip(receipts) {
-            assert_eq!(root.address, PageAddress::Allocated(receipt.name));
+            assert_eq!(root.address, receipt.name);
             assert_eq!(root.digest.0, receipt.digest);
             assert_eq!(
                 cow_tree::scan(&pages, &root, vec![0]..vec![1], &memory)
@@ -194,53 +181,5 @@ mod tests {
                 [row.clone()]
             );
         }
-    }
-
-    #[tokio::test]
-    async fn an_allocated_cow_parent_refuses_an_unregistered_legacy_child() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let pages = StoredPages { store: Arc::clone(&store), prefix: "tables/public$docs/term-directory".into() };
-        let ledger = Arc::new(ReclamationLedger::new(
-            Ledger::memory(),
-            DatabaseId([15; 32]),
-            Arc::new(Cipher::new(&[2; 32]).unwrap()),
-        ));
-        ledger.initialize(1, Bytes::new()).await.unwrap();
-        let writer = AllocationWriter::new(Arc::clone(&ledger), store);
-        let build = AllocatedPages::new(&pages, &writer, 0, &EmptyHistory);
-        let row = |index: usize| Row {
-            key: (index as u32).to_be_bytes().into(),
-            value: vec![1],
-        };
-        let memory = MemoryBudget::new(16 << 20);
-        let (legacy, _) = cow_tree::apply(
-            &pages,
-            None,
-            (0..=MAX_LEAF_ROWS)
-                .map(|index| Edit::Put(row(index)))
-                .collect(),
-            &NoSummary,
-            &memory,
-        )
-        .await
-        .unwrap();
-        let error = cow_tree::apply_allocated(
-            &build,
-            legacy.as_ref(),
-            vec![Edit::Put(row(0))],
-            &NoSummary,
-            &memory,
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.code, "rtdb.storage/unregistered-page-child");
-        let uploaded = build.into_allocations();
-        let state = ledger.read().await.unwrap().state().to_image();
-        assert_eq!(state.allocations.len(), 1);
-        assert!(
-            state
-                .allocations
-                .contains_key(&ObjectCoordinate::Default(uploaded[0].name).name())
-        );
     }
 }

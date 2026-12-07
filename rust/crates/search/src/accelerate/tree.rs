@@ -2,7 +2,7 @@
 use async_lock::OnceCell;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_value::error::AnomalyKind;
-use rtdb_format::{log::proto::{SearchRun, TermDirectoryRoot}, term_directory};
+use rtdb_format::log::proto::{SearchRun, TermDirectoryRoot};
 use rtdb_plan::ColumnId;
 use rtdb_fold_persisted::io::ObjectPageStore;
 use rtdb_query::VerifiedRankRow;
@@ -128,12 +128,11 @@ impl LogicalCoverage<'_> {
             if directory.runs() != self.runs.len() as i64 {
                 return Err(Anomaly::fault("rtdb.search/term-directory", "Directory run count differs from its snapshot"));
             }
-            let table = request.snapshot.table_entry(&definition.table)
+            let _table = request.snapshot.table_entry(&definition.table)
                 .ok_or_else(|| Anomaly::fault("rtdb.search/term-directory", "Directory table has no storage slug"))?;
             let _charge = request.memory.reserve(4096usize.saturating_add(self.runs.len().saturating_mul(80)))?;
             let runs = self.runs.iter().enumerate().map(|(index, run)| Ok((run.identity()?, index))).collect::<Result<BTreeMap<_, _>>>()?;
-            let store = ObjectPageStore { store: Arc::clone(request.storage.object_store()), storage: Arc::clone(request.storage),
-                prefix: term_directory::page_prefix(&table.slug) };
+            let store = ObjectPageStore::new(Arc::clone(request.storage.object_store()), Arc::clone(request.storage));
             let root = directory.page_root()?;
             read_routes(&store, root.as_ref(), field as u32, matching, scoring, &runs, request.memory).await
         };

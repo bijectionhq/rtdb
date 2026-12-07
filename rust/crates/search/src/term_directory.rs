@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, btree_map::Entry}, ops::Range, sync::Arc};
 
 use arrow_array::{Array, StructArray, cast::AsArray, types::UInt32Type};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_persisted::cow_tree::{self, DigestPageStore, Edit, PageReader, Summary};
+use rtdb_fold_persisted::cow_tree::{self, AllocatedPageStore, Edit, PageReader, Summary};
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_text::{Query, RankScorer};
 use rtdb_value::error::{Anomaly, Result};
@@ -143,7 +143,7 @@ impl TermEdits {
         Ok(())
     }
 
-    pub async fn apply(self, store: &dyn DigestPageStore, base: Option<&RootRef>) -> Result<Option<RootRef>> {
+    pub async fn apply(self, store: &dyn AllocatedPageStore, base: Option<&RootRef>) -> Result<Option<RootRef>> {
         let Self { edits, mut charge, .. } = self;
         let lease = Arc::get_mut(&mut charge).expect("unpublished term edits own their reservation");
         let vector = edits.len().saturating_mul(size_of::<Edit>());
@@ -158,8 +158,7 @@ impl TermEdits {
             });
         }
         lease.shrink_to(retained)?;
-        let (root, _) = cow_tree::apply_admitted(store, base, sorted, charge, &MaxUnitBound).await?;
-        Ok(root)
+        cow_tree::apply_admitted(store, base, sorted, charge, &MaxUnitBound).await
     }
 }
 
@@ -257,27 +256,33 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
     use bytes::Bytes;
-    use rtdb_format::cow_page::{PageAddress, PageDigest};
+    use rtdb_columnar::object_keys::PhysicalObjectName;
+    use rtdb_format::cow_page::PageDescriptor;
     use rtdb_text::{Corpus, Scorer, unit_term_score};
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     #[derive(Default)]
-    struct Pages(std::sync::Mutex<BTreeMap<PageDigest, Bytes>>);
+    struct Pages {
+        pages: std::sync::Mutex<BTreeMap<PhysicalObjectName, Bytes>>,
+        next: AtomicU64,
+    }
 
     #[async_trait::async_trait]
     impl PageReader for Pages {
         async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-            if page.address != PageAddress::Digest {
-                return Err(invalid("Expected a digest-addressed test page"));
-            }
-            self.0.lock().unwrap().get(&page.digest).cloned().ok_or_else(|| invalid("Missing test page"))
+            self.pages.lock().unwrap().get(&page.address).cloned().ok_or_else(|| invalid("Missing test page"))
         }
     }
 
     #[async_trait::async_trait]
-    impl DigestPageStore for Pages {
-        async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
-            self.0.lock().unwrap().insert(digest, bytes);
-            Ok(())
+    impl AllocatedPageStore for Pages {
+        async fn put_allocated(&self, _: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
+            let name = PhysicalObjectName {
+                database_id: uuid::Uuid::from_u128(0x00000000_0000_4000_8000_000000000001),
+                sequence: self.next.fetch_add(1, Ordering::Relaxed),
+            };
+            self.pages.lock().unwrap().insert(name, bytes);
+            Ok(name)
         }
     }
 
@@ -356,9 +361,10 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let slug = rtdb_columnar::object_keys::TableSlug::recorded("public$docs").unwrap();
-        let pages = rtdb_fold_persisted::io::ObjectPageStore { store: Arc::clone(&store), storage: Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock)),
-            prefix: rtdb_format::term_directory::page_prefix(&slug) };
+        let pages = rtdb_fold_persisted::io::ObjectPageStore::new(
+            Arc::clone(&store),
+            Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock)),
+        );
         let build = async || {
             let before: std::collections::BTreeSet<_> = store.list(None).await.unwrap().into_iter().map(|object| object.key).collect();
             let mut edits = TermEdits::new(&memory).unwrap();
@@ -390,8 +396,8 @@ mod tests {
         let abandoned = rebuild().await.unwrap().unwrap();
         let sweep = cow_tree::reachable(&pages, &abandoned).await.unwrap();
         let published = rebuild().await.unwrap().unwrap();
-        for digest in sweep {
-            pages.0.lock().unwrap().remove(&digest).unwrap();
+        for page in sweep {
+            pages.pages.lock().unwrap().remove(&page.address).unwrap();
         }
 
         let routes = read_term(&pages, &published, 0, "report", &BTreeMap::from([(run, 0)]), &memory).await.unwrap();

@@ -1,8 +1,9 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::cow_page::{PageAddress, PageDigest, RootRef, Row, digest};
+use rtdb_columnar::object_keys::PhysicalObjectName;
+use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::{RowDeadlineRoots, row::{Armed, FiredPending, Slot, Slots}};
 use rtdb_store::{Condition, directory::{Db, Pool, RegisterObjects, obligations::RowDeadlineTimer, registers::{decode_at, encode_at}}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -10,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::cow_tree::{self, DigestPageStore, Edit, NoSummary, PageReader};
+use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
 
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 2;
 
@@ -181,6 +182,8 @@ impl FiredRow {
 struct DeadlinePages<'a> {
     objects: &'a RegisterObjects,
     prefix: String,
+    allocation: Uuid,
+    next: AtomicU64,
 }
 
 impl DeadlinePages<'_> {
@@ -192,6 +195,10 @@ impl DeadlinePages<'_> {
             write!(key, "{byte:02x}").expect("writing to a string succeeds");
         }
         key
+    }
+
+    fn page_key(&self, name: PhysicalObjectName) -> String {
+        format!("{}/pages/{}/{:016x}", self.prefix, name.database_id.simple(), name.sequence)
     }
 
     async fn get(&self, key: &str) -> Result<Bytes> {
@@ -209,6 +216,10 @@ impl DeadlinePages<'_> {
         Ok(())
     }
 
+    async fn put_copied(&self, page: &RootRef, bytes: Bytes) -> Result<()> {
+        self.create(&self.page_key(page.address), bytes).await
+    }
+
     async fn root(&self, root: Option<[u8; 32]>) -> Result<Option<RootRef>> {
         let Some(expected) = root.map(PageDigest) else { return Ok(None) };
         Ok(Some(self.root_at(expected).await?.0))
@@ -218,7 +229,6 @@ impl DeadlinePages<'_> {
         let bytes = self.get(&self.key(expected, "roots")).await?;
         if digest(&bytes) != expected { return Err(invalid("The deadline index root differs from its address")); }
         let root = RootRef::decode(&bytes)?;
-        if root.address != PageAddress::Digest { return Err(invalid("The deadline index root must be addressed by digest")); }
         Ok((root, bytes))
     }
 }
@@ -226,15 +236,19 @@ impl DeadlinePages<'_> {
 #[async_trait::async_trait]
 impl PageReader for DeadlinePages<'_> {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-        if page.address != PageAddress::Digest { return Err(invalid("The deadline index page must be addressed by digest")); }
-        self.get(&self.key(page.digest, "pages")).await
+        self.get(&self.page_key(page.address)).await
     }
 }
 
 #[async_trait::async_trait]
-impl DigestPageStore for DeadlinePages<'_> {
-    async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
-        self.create(&self.key(digest, "pages"), bytes).await
+impl AllocatedPageStore for DeadlinePages<'_> {
+    async fn put_allocated(&self, _: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
+        let name = PhysicalObjectName {
+            database_id: self.allocation,
+            sequence: self.next.fetch_add(1, Ordering::Relaxed),
+        };
+        self.create(&self.page_key(name), bytes).await?;
+        Ok(name)
     }
 }
 
@@ -246,7 +260,10 @@ pub struct RowDeadlineIndex<'a> {
 impl<'a> RowDeadlineIndex<'a> {
     pub fn new(objects: &'a RegisterObjects, memory: &'a Arc<MemoryBudget>, pool: &Pool, database: Db) -> Self {
         let prefix = format!("due/{pool}/row-deadlines/{database}");
-        Self { pages: DeadlinePages { objects, prefix }, memory }
+        Self {
+            pages: DeadlinePages { objects, prefix, allocation: Uuid::new_v4(), next: AtomicU64::new(0) },
+            memory,
+        }
     }
 
     pub async fn copy_from(&self, source: &Self, roots: RowDeadlineRoots) -> Result<()> {
@@ -254,11 +271,11 @@ impl<'a> RowDeadlineIndex<'a> {
             let root = PageDigest(root);
             let (reference, root_bytes) = source.pages.root_at(root).await?;
             for page in cow_tree::reachable(&source.pages, &reference).await? {
-                let bytes = source.pages.get(&source.pages.key(page, "pages")).await?;
-                if digest(&bytes) != page {
+                let bytes = source.pages.get_page(&page).await?;
+                if digest(&bytes) != page.digest {
                     return Err(invalid("The deadline index page differs from its address"));
                 }
-                self.pages.put(page, bytes).await?;
+                self.pages.put_copied(&page, bytes).await?;
             }
             self.pages.create(&self.pages.key(root, "roots"), root_bytes).await?;
         }
@@ -402,7 +419,7 @@ impl<'a> RowDeadlineIndex<'a> {
             Some(value) => Edit::Put(Row { key, value }),
             None => Edit::Delete(key),
         }).collect();
-        let (root, _) = cow_tree::apply(&self.pages, base, edits, &NoSummary, self.memory).await?;
+        let root = cow_tree::apply(&self.pages, base, edits, &NoSummary, self.memory).await?;
         let Some(root) = root else { return Ok(None) };
         let bytes = Bytes::from(root.encode());
         let digest = digest(&bytes);

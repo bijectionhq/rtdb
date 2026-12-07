@@ -1449,9 +1449,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     let point = "SELECT _id FROM docs WHERE _id = 1 AND MATCH(body, 'newrevision') ORDER BY SEARCH_SCORE(body, 'newrevision') DESC LIMIT 1";
     assert_eq!(ids(rows(session.query_sql(point, vec![]).await.unwrap()).await), [1]);
     assert_eq!(runtime.logical_run_reads(), reads);
-    let slug = placed.head("xtdb").await.snapshot.table_entry(&table).unwrap().slug.clone();
-    let page = rtdb_blob::key::ObjectKey::new(rtdb_format::cow_page::page_key(
-        &rtdb_format::term_directory::page_prefix(&slug), root.digest)).unwrap();
+    let page = rtdb_blob::key::ObjectKey::new(root.object_key()).unwrap();
     placed.cell.buffers.invalidate(&page).await.unwrap();
     placed.cell.buffers.object_store().delete(&page).await.unwrap();
     placed.cell.buffers.object_store().put(&page, bytes::Bytes::from_static(b"corrupt")).await.unwrap();
