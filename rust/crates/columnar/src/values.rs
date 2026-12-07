@@ -578,7 +578,14 @@ fn build_packed_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borr
         [array] => Arc::clone(array),
         arrays => {
             let arrays = arrays.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
-            arrow_select::concat::concat(&arrays).map_err(super::arrow_error)?
+            let picks = arrays.iter().enumerate()
+                .flat_map(|(source, array)| (0..array.len()).map(move |row| (source, row)))
+                .collect::<Vec<_>>();
+            if picks.is_empty() {
+                arrow_array::new_empty_array(item.data_type())
+            } else {
+                crate::copy_selected_cells(&arrays, &picks)?
+            }
         }
     };
     let data_type = match width {

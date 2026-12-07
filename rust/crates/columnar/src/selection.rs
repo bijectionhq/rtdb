@@ -53,19 +53,23 @@ impl PredicateSelection {
         Ok(())
     }
 
-    pub fn from_arrow(mask: BooleanArray, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn from_arrow(mask: BooleanArray, reservation: Arc<MemoryReservation>) -> Result<Self> {
         let count = mask.true_count();
-        let mask = if mask.null_count() == 0 || count == mask.values().count_set_bits() {
+        if mask.null_count() == 0 || count == mask.values().count_set_bits() {
             // Search's builder leaves the value bits clear in null slots.
-            BooleanArray::new(mask.into_parts().0, None)
-        } else {
-            let copy = reservation.budget().reserve(Self::bitmap_bound(mask.len()))?;
-            let values = arrow_select::filter::prep_null_mask_filter(&mask);
-            drop(mask);
-            reservation = copy;
-            values
-        };
-        Self::settled(mask, count, reservation)
+            return Self::settled(BooleanArray::new(mask.into_parts().0, None), count, reservation);
+        }
+        let budget = Arc::clone(reservation.budget());
+        let prepared = crate::kernel::prep_null_mask_filter_from_array(&mask, &budget)?;
+        let values = prepared
+            .array()
+            .as_any()
+            .downcast_ref::<BooleanArray>()
+            .expect("prep_null_mask_filter produces a BooleanArray")
+            .clone();
+        drop(mask);
+        // The custom Buffer inside `values` keeps its FundedAllocation alive until `PredicateSelection` drops.
+        Ok(Self { mask: values, count, _reservation: budget.reserve(0)? })
     }
 
     pub fn mask(&self) -> &BooleanArray { &self.mask }

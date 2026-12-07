@@ -1474,7 +1474,7 @@ fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, usize)], nam
             Layout::Missing | Layout::Scalar(..) => empty.as_ref(),
             Layout::Union(union, map) => map.iter().position(|target| *target == Some(id)).map_or(empty.as_ref(), |source| union.child(source as i8).as_ref()),
         }).collect();
-        arrow_select::interleave::interleave(&arrays, picked).map_err(|error| invalid("column-gather", error))
+        crate::interleave(&arrays, picked).map_err(|error| invalid("column-gather", error))
     }).collect::<Result<Vec<_>>>()?;
     let array = UnionArray::try_new(legs.clone(), arrow_buffer::ScalarBuffer::from(ids), Some(arrow_buffer::ScalarBuffer::from(offsets)), children)
         .map_err(|error| invalid("column-gather", error))?;
@@ -1696,7 +1696,8 @@ impl SelectedColumn {
 
     pub fn relayout(&self, target: &LogicalType, field: &ArrowField, memory: &Arc<MemoryBudget>, compact_sources: bool, allow_encoded: bool)
         -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
-        let base = self.cells.len().checked_mul(64).and_then(|bytes| self.sources.len().checked_mul(128).and_then(|extra| bytes.checked_add(extra)))
+        const SOURCE_ENTRY_BYTES: usize = size_of::<usize>() * 2 + size_of::<ArrayRef>() + 32;
+        let base = self.cells.len().checked_mul(64).and_then(|bytes| self.sources.len().checked_mul(SOURCE_ENTRY_BYTES).and_then(|extra| bytes.checked_add(extra)))
             .and_then(|bytes| field.size().checked_mul(8).and_then(|extra| bytes.checked_add(extra))).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let Ok(mut scratch) = memory.reserve(base) else { return Ok(None); };
         let mut counts = vec![0; self.sources.len()];
@@ -2003,10 +2004,10 @@ impl ColumnBatch {
         let picks = compact.checked_mul(selected).and_then(|cells| cells.checked_mul(size_of::<(usize, usize)>())).ok_or_else(size_error)?;
         let bytes = distinct_charges(self.page_charges(), memory)?;
         let reservation = memory.reserve(bytes.saturating_add(picks))?;
-        let predicate = arrow_select::filter::FilterBuilder::new(selection.mask()).build();
+        let predicate = crate::kernel::FundedFilterPredicate::new(selection.mask(), false, memory)?;
         let columns = self.columns.into_iter().map(|column| Ok(match column {
             Column::Arrow { array, field, logical } => Column::Arrow {
-                array: predicate.filter(array.as_ref()).map_err(|error| invalid("column-filter", error))?, field, logical,
+                array: predicate.filter_pre_reserved(array.as_ref()).map_err(|error| invalid("column-filter", error))?, field, logical,
             },
             Column::Selected(column) => Column::Selected(column.select(selection, span.as_ref())),
             Column::Values(values) => Column::Values(values.into_iter().zip(selection.mask().values().iter())

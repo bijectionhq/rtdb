@@ -128,9 +128,10 @@ fn collapse_union(array: &ArrayRef, source: &Field, target: &Field, reserve: &dy
             }
         };
         reserve(super::multiply(union.len(), super::add(width, 16)?)?)?;
-        let picks = (0..union.len()).map(|row| (union.type_id(row) == leg).then(|| union.value_offset(row) as u32))
-            .collect::<arrow_array::UInt32Array>();
-        arrow_select::take::take(values.as_ref(), &picks, None).map_err(crate::arrow_error)?
+        let cells = (0..union.len())
+            .map(|row| (union.type_id(row) == leg).then(|| (0, union.value_offset(row))))
+            .collect::<Vec<_>>();
+        copy_nullable_cells(&[values.as_ref()], &cells)?
     };
     Ok(Some((child, field.as_ref().clone().with_nullable(true))))
 }
@@ -324,7 +325,8 @@ fn gather_result_union(
 ) -> Result<(Field, ArrayRef)> {
     let rows = array.len();
     let null_padding = targets.is_none().then(|| estimate_null_copy_cell_bytes(target)).transpose()?;
-    let bound = (0..rows).try_fold(super::add(super::multiply(rows, 128)?, 4096)?, |bytes, row| {
+    const RESULT_UNION_ROW_BYTES: usize = std::mem::size_of::<i8>() + std::mem::size_of::<i32>() + std::mem::size_of::<Option<(usize, usize)>>() + 16;
+    let bound = (0..rows).try_fold(super::add(super::multiply(rows, RESULT_UNION_ROW_BYTES)?, 4096)?, |bytes, row| {
         let selected = estimate_copy_cell_bytes(source, array.as_ref(), row)?;
         let cell = crate::ArrowCell { field: source, array: array.as_ref(), row };
         let selected = match null_padding {

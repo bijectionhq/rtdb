@@ -672,6 +672,17 @@ pub fn prep_null_mask_filter(
     })
 }
 
+/// Bounded wrapper around `arrow_select::filter::prep_null_mask_filter` for a borrowed mask.
+pub fn prep_null_mask_filter_from_array(
+    mask: &BooleanArray,
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    let bound = sum_bound(prep_null_mask_filter_bound(mask)?, mask.get_buffer_memory_size())?;
+    run_bounded_array(&[], bound, budget, || {
+        Ok(Arc::new(arrow_select::filter::prep_null_mask_filter(mask)) as ArrayRef)
+    })
+}
+
 /// Computes a pre-call allocation bound for `arrow_select::filter::filter` / `FilterPredicate::filter`.
 /// A filter retains at most a subset of the input rows; all-true filters pass through input buffers
 /// with zero new bytes. Transient working memory: none beyond the bounded predicate table.
@@ -746,6 +757,22 @@ impl FundedFilterPredicate {
                 .filter(column.array().as_ref())
                 .map_err(super::arrow_error)
         })
+    }
+
+    /// Bounded wrapper around `FilterPredicate::filter` for a borrowed Arrow array.
+    pub fn filter_from_array(
+        &self,
+        array: &dyn Array,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<FundedColumn> {
+        let bound = sum_bound(filter_array_bound(array)?, array.get_buffer_memory_size())?;
+        run_bounded_array(&[], bound, budget, || {
+            self.predicate.filter(array).map_err(super::arrow_error)
+        })
+    }
+
+    pub(crate) fn filter_pre_reserved(&self, array: &dyn Array) -> Result<ArrayRef> {
+        self.predicate.filter(array).map_err(super::arrow_error)
     }
 
     /// Bounded wrapper around `FilterPredicate::filter_record_batch`.
@@ -953,6 +980,17 @@ mod tests {
         assert_eq!(filtered_arr.values().as_ref(), &[10, 30]);
         assert_eq!(budget.used_bytes(), filtered.retained_bytes());
         drop(filtered);
+        assert_eq!(budget.used_bytes(), 0);
+
+        let nullable_mask = BooleanArray::from(vec![Some(true), None, Some(false)]);
+        let prepared = prep_null_mask_filter_from_array(&nullable_mask, &budget).unwrap();
+        let prepared_bools = prepared.array().as_any().downcast_ref::<BooleanArray>().unwrap();
+        assert_eq!(prepared_bools.null_count(), 0);
+        assert_eq!(prepared_bools.iter().collect::<Vec<_>>(), vec![Some(true), Some(false), Some(false)]);
+        let pred = FundedFilterPredicate::new(prepared_bools, false, &budget).unwrap();
+        let pred_filtered = pred.filter_from_array(&input, &budget).unwrap();
+        assert_eq!(pred_filtered.array().as_any().downcast_ref::<Int32Array>().unwrap().values().as_ref(), &[10]);
+        drop((pred_filtered, pred, prepared));
         assert_eq!(budget.used_bytes(), 0);
     }
 }
