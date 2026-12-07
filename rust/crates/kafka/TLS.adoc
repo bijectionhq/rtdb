@@ -74,58 +74,14 @@ The native message callback retains the admitted certificate-request allocation 
 Registry HTTPS uses the same native certificate-request callback and TLS owners as the producer.
 The selected entry supplies its key and certificate chain.
 A request with no compatible entry sends no client certificate.
-`ssl.trustmanager.algorithm` and `schema.registry.ssl.trustmanager.algorithm` default to `PKIX`, with the aliases `SunPKIX`, `X509` and `X.509`.
-`SunX509` selects the built-in simple validator: it follows the supplied certificate order, replaces matching reissued trust anchors, and appends a trusted issuer when needed.
-Reissued-anchor matching compares encoded public-key parameters with Java's NULL-parameter normalization, retaining distinctions such as RSA-PSS restrictions on the same modulus and exponent.
-Its validation covers certificate signatures, validity, issuer chaining, CA path lengths, key usage, Netscape certificate types and unsupported critical extensions.
-Simple validation and client authority hints compare distinguished names using Java X500Principal canonicalization, including Unicode case conversion and NFKD normalization.
-Intermediate extended key usage does not constrain the simple validator.
-A directly trusted leaf bypasses certificate validity and usage checks while retaining explicit certificate distrust checks.
-`PKIX` follows Java's ordered-chain validation shortcut and otherwise builds a path from the supplied certificates.
+Kafka and Schema Registry validate outbound certificates with the webpki path validator in `rtdb-tls`.
+The native client resolves trust anchors from the configured OpenSSL trust store, including lazily loaded hashed CA directories, and applies the connection's DNS or IP constraint after path validation.
+The connection retains the validated chain with its memory reservation until destruction.
+The `PKIX`, `SunPKIX`, `X509` and `X.509` configuration names select this validator.
+The old `SunX509` trust manager is retired.
+`SunX509` still names a client key manager.
+Explicit Java trust stores, native `ssl.ca.location` and `ssl.ca.pem` overrides, and the pinned default trust store remain available.
 
-* *Candidate search follows Java preference and branch rules.*
-  Candidate preference follows AKI/SKID, trusted-issuer and common non-geographical ancestor rules through HashSet and TreeMap insertion and traversal.
-** Repeated DER or repeated subject/public-key/parsed-SAN values are excluded.
-   Successive self-issued candidates stop a search branch after anchor completion has been considered.
-** The builder retries candidates rejected by path signatures, algorithms, constraints or certificate policy and limits paths to five non-self-issued intermediate certificates.
-   Ordered validation has no builder depth limit.
-
-* *Search allocations are admitted against the connection's memory budget.*
-  Admission failures stop the search.
-  Failed attempts and backtracked candidate frames release their reservations before later work.
-
-* *Post-selection policy failures do not retry another anchor.*
-  An exactly trusted leaf takes Java's PKIX early return.
-  Other paths require a version-3 anchor to assert CA basic constraints and, when present, certificate-signing key usage.
-** Anchor CA/key-usage checks and TLS end-entity/distrust policy run after path selection.
-
-The native verifier accepts the exact selected chain and call-local Java facts for self-issuance, signed BasicConstraints and KeyUsage, with issuer names compared through Java X500Principal canonicalization.
-Original certificates supply every signature check, callback certificate and returned chain; original anchors supply Java's anchor policy checks.
-Anchor path lengths, name constraints, critical extensions, dates and self-signatures remain outside native path validation.
-Temporary non-anchor metadata copies exclude noncritical AKI and SKID after the shared Java identifier parser accepts their criticality, duplicate and malformed-extension rules.
-The copies also exclude BasicConstraints, KeyUsage and ExtendedKeyUsage after the shared Java extension parsers accept their states.
-Malformed noncritical BC/KU values are absent, parsed copies survive malformed noncritical copies, and duplicate parsed or malformed critical values fail.
-Malformed-only noncritical EKU remains usable on an intermediate but fails the leaf's server-authentication query.
-The reverse path walk requires intermediate keyCertSign before applying the signed Java path-length rule; exactly `-1` rejects CA status, while other negative limits fail only when a later non-self-issued intermediate consumes the limit.
-The SSLAlgorithmConstraints checker rejects a parsed KeyUsage without any primitive in bits zero through six; the standalone DisabledAlgorithmConstraints checker has no such gate.
-These copies supply extension checks and are never used for signature verification or transmitted.
-Ordered validation screens candidate anchors using canonical AKI key identifiers against original SKID extension bytes and signed serial numbers; absent SKID and pre-version-3 anchor serials follow Java's compatibility rules.
-Builder anchor screening uses its distinct legacy-certificate validity-period rule.
-Java self-issued intermediates retain the path-length and name-constraint exceptions, including version-1/version-2 key rollover immediately below an anchor in ordered validation.
-Certificate validity is checked on every non-anchor member, while intermediate extended key usage does not restrict the path.
-Leaf KU/EKU checks use the shared Java parsers after path selection and do not retry another anchor.
-An exactly trusted single certificate skips path facts and leaf usage checks.
-Critical ordinary-policy qualifiers are rejected while Java's policy tree remains live; an absent or exhausted policy tree leaves later qualifiers unchecked, and anyPolicy qualifiers do not trigger rejection.
-Policy processing starts with Java's default anyPolicy set and enforces explicit-policy, mapping and anyPolicy-inhibition counters, including the self-issued and final-certificate rules.
-The four policy extensions use Java's BER parsing and duplicate handling: malformed noncritical extensions are absent, malformed critical extensions fail, and two successfully parsed copies of one extension fail.
-The default Java PKIX critical-extension set is enforced independently of OpenSSL's larger supported-extension list; native signature verification uses the original certificates.
-The selected path is checked against the pinned blocked-certificate list, digest and key-size constraints, JDK-root SHA-1 restriction, and Symantec, Entrust and Camerfirma distrust cutoffs.
-Registry uses the same native PKIX path verifier and handshake signature implementation.
-Native handshake security uses OpenSSL level 1 with Java certificate key limits, the EC-224 minimum, and compression disabled.
-Certificate SHA-1 remains subject to the pinned path policy; SHA-1 handshake signatures remain disabled.
-Trusted certificates follow Java HashSet bucket and tree ordering; ties between distinct certificates with the same hash use native object identity and are specific to the process.
-The native simple validator checks the connection's configured DNS name or IP address and retains its peer-chain reservation until the connection is destroyed.
-`SunX509` uses the pinned roots or Java-style trust material; native `ssl.ca.location` and `ssl.ca.pem` overrides remain available with `PKIX`.
 Parsed store metadata, eager keys, chains, roots and their memory reservations belong to one immutable TLS value retained by the native client.
 Native client destruction joins librdkafka's activity and destroys its OpenSSL objects before releasing that value.
 Configuration duplication retains the same value, and creation failures release both the native configuration and its TLS ownership.
@@ -161,10 +117,7 @@ The SunX509 JKS parser implements Java protection-envelope and PKCS8 framing, wh
 Java can retain a generic PKCS8 key after provider rejection; native import can reject that key while constructing the transport.
 SunX509 selection still applies native `SSL_check_chain` qualification, and native installation checks public-key values earlier than Java's signature proof.
 Exact alias selection and handshake failure timing for mismatched or provider-specific credentials remain open.
-PKIX trust-anchor identity hashes and non-Comparable collision ties use native process identity; they do not reproduce a particular JVM run's `System.identityHashCode` inputs.
 Public-key comparisons normalize encoded `X509Key` framing, including BER parameters, OIDs and unaligned bit strings.
-Both known DH OIDs use SunJCE signed numeric `y`/`p`/`g` equality after validating the DH fields; optional private-value length does not affect equality.
-Other AlgorithmParameters/KeyFactory acceptance and custom provider equality remain open.
 Native name-constraint matching beyond Java self-issued exceptions and native algorithm availability still require qualification against Java's validator.
 Netscape certificate-type checks and other native extension caches, including name constraints and SAN, retain their native parsing boundaries.
 The BC/KU/EKU integration does not establish complete Java extension-parsing or checker-error ordering parity.

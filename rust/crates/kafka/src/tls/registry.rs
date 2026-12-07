@@ -2,13 +2,13 @@ use std::{collections::BTreeMap, ptr, sync::Arc};
 use openssl::{ssl::{SslContext, SslContextBuilder, SslMode, SslVerifyMode}, x509::X509};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_tls::KeyStore;
-use super::{Algorithm, Material, NativeTls, Policy, TlsConfigError, TlsConfigResult, random, trust, validation};
+use super::{Algorithm, Material, NativeTls, Policy, TlsConfigError, TlsConfigResult, random, trust};
 
 impl NativeTls {
     pub fn from_registry(options: &BTreeMap<&str, &str>, trust: Option<&KeyStore>, identities: Option<&Material>, charge: Arc<MemoryReservation>) -> TlsConfigResult<Arc<Self>> {
         super::validate_provider(options.get("provider").copied().filter(|name| !name.is_empty())).map_err(TlsConfigError::from_invalid_anomaly)?;
         let algorithm = Algorithm::parse(options.get("keymanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(TlsConfigError::from_invalid_anomaly)?;
-        let trust_algorithm = validation::Algorithm::parse(options.get("trustmanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(TlsConfigError::from_invalid_anomaly)?;
+        super::validate_trust_manager(options.get("trustmanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(TlsConfigError::from_invalid_anomaly)?;
         let protocol = options.get("protocol").copied().unwrap_or("TLSv1.3");
         if !matches!(protocol.to_ascii_uppercase().as_str(), "TLS" | "SSL" | "TLSV1.3" | "TLSV1.2" | "TLSV1.1" | "TLSV1" | "SSLV3") { return Err(TlsConfigError::invalid("Unknown Registry TLS context protocol")); }
         let policy = Policy::from_java(&BTreeMap::from([("ssl.protocol".into(), protocol.into()), ("ssl.enabled.protocols".into(), String::new())])).map_err(TlsConfigError::from_invalid_anomaly)?;
@@ -25,10 +25,7 @@ impl NativeTls {
             reservations.push(identities.reservation());
             Some(identities)
         } else { None };
-        let simple_trust = if trust_algorithm == validation::Algorithm::SunX509 {
-            Some(validation::SimpleTrust::new(trust.clone(), Arc::clone(&charge)).map_err(TlsConfigError::from_invalid_anomaly)?)
-        } else { None };
-        Ok(Arc::new(Self { identities, trust: Some(trust), simple_trust, policy, reservations, random, signature_random }))
+        Ok(Arc::new(Self { identities, trust: Some(trust), policy, reservations, random, signature_random }))
     }
 
     // This owner must outlive the returned context and every SSL connection and native key created from it.
@@ -53,5 +50,3 @@ unsafe extern "C" {
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod transport;

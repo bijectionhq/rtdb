@@ -66,6 +66,57 @@ fn registry_default_context_negotiates_java_tls12_cbc() {
 }
 
 #[test]
+fn registry_webpki_rejects_an_untrusted_path_or_wrong_peer_name() {
+    use std::{net::{TcpListener, TcpStream}, thread, time::Duration};
+
+    let root = Credential::new("trusted issuer", false, None);
+    let unrelated = Credential::new("unrelated issuer", false, None);
+    let server = Credential::new("localhost", false, Some(&root));
+    let mut server_context = SslContextBuilder::new(SslMethod::tls_server()).unwrap();
+    server_context.set_certificate(&server.certificate).unwrap();
+    server_context.set_private_key(&server.key).unwrap();
+    let server_context = server_context.build();
+
+    for (anchor, host, accepted) in [
+        (&root, "localhost", true),
+        (&root, "wrong.peer", false),
+        (&unrelated, "localhost", false),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let socket = TcpStream::connect(address).unwrap();
+        let (accepted_socket, _) = listener.accept().unwrap();
+        for socket in [&socket, &accepted_socket] {
+            socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            socket.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+        }
+        let peer = Ssl::new(&server_context).unwrap();
+        let task = thread::spawn(move || {
+            let mut stream = SslStream::new(peer, accepted_socket).unwrap();
+            stream.accept().is_ok()
+        });
+
+        let memory = MemoryBudget::new(1 << 25);
+        let charge = memory.reserve(1 << 20).unwrap();
+        let trust = KeyStore::decode(&anchor.certificate.to_pem().unwrap(), StoreFormat::Pem, StoreUse::Trust,
+            None, None, Arc::clone(&charge)).unwrap();
+        let owner = NativeTls::from_registry(&BTreeMap::new(), Some(&trust), None, charge).unwrap();
+        let context = unsafe { owner.registry_context().unwrap() };
+        let mut ssl = Ssl::new(&context).unwrap();
+        ssl.param_mut().set_host(host).unwrap();
+        let mut stream = SslStream::new(ssl, socket).unwrap();
+
+        assert_eq!(stream.connect().is_ok(), accepted, "{host}");
+        drop(stream);
+        assert_eq!(task.join().unwrap(), accepted);
+        drop(context);
+        drop(owner);
+        drop(trust);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn registry_native_default_roots_and_empty_explicit_store_keep_their_owners() {
     let memory = MemoryBudget::new(32 << 20);
     let charge = memory.reserve(crate::tls::trust::allocation_bound().unwrap()).unwrap();

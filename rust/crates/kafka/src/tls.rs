@@ -13,10 +13,8 @@ use keys::{Algorithm, KeyManager, KeyType};
 pub mod identities;
 use identities::{Material, NativeIdentities};
 pub mod trust;
-pub(crate) mod validation;
 pub(crate) mod security;
 pub(crate) mod request;
-mod public_key;
 mod names;
 pub(crate) mod random;
 mod registry;
@@ -26,7 +24,6 @@ pub struct NativeTls {
     random: Arc<random::Context>,
     signature_random: Arc<random::Context>,
     trust: Option<Vec<X509>>,
-    simple_trust: Option<validation::SimpleTrust>,
     policy: Policy,
     reservations: Vec<Arc<MemoryReservation>>,
 }
@@ -39,7 +36,7 @@ impl NativeTls {
         validate_provider(options.get("ssl.provider").map(|name| name.trim_matches(|character| character <= '\u{20}')))?;
         let policy = Policy::from_java(options)?;
         let algorithm = Algorithm::parse(options.get("ssl.keymanager.algorithm").map(|name| name.trim_matches(|character| character <= '\u{20}')))?;
-        let trust_algorithm = validation::Algorithm::parse(options.get("ssl.trustmanager.algorithm").map(|name| name.trim_matches(|character| character <= '\u{20}')))?;
+        validate_trust_manager(options.get("ssl.trustmanager.algorithm").map(|name| name.trim_matches(|character| character <= '\u{20}')))?;
         let random = random::Context::new(options.get("ssl.secure.random.implementation").map(|name| name.trim_matches(|character| character <= '\u{20}')), reservations[0].budget())?;
         let signature_random = random::Context::new(None, reservations[0].budget())?;
         let mut identities = None;
@@ -65,11 +62,7 @@ impl NativeTls {
                 }
             }
         }
-        let simple_trust = if trust_algorithm == validation::Algorithm::SunX509 {
-            let anchors = trust.as_ref().ok_or_else(|| invalid("SunX509 trust management requires Java-style trust material"))?.clone();
-            Some(validation::SimpleTrust::new(anchors, Arc::clone(&reservations[0]))?)
-        } else { None };
-        Ok(Some(Arc::new(Self { identities, random, signature_random, trust, simple_trust, policy, reservations })))
+        Ok(Some(Arc::new(Self { identities, random, signature_random, trust, policy, reservations })))
     }
 
     pub(crate) fn reservations(&self) -> &[Arc<MemoryReservation>] { &self.reservations }
@@ -91,8 +84,7 @@ impl NativeTls {
             unsafe { request::configure(context, &self.reservations[0])?; }
             unsafe { SSL_CTX_set_cert_cb(context.as_ptr(), Some(select_identity), (self as *const Self).cast_mut().cast()); }
         }
-        if let Some(trust) = &self.simple_trust { unsafe { trust.configure_native(context)?; } }
-        else { unsafe { validation::pkix::configure_native(context, &self.reservations[0])?; } }
+        unsafe { rtdb_tls::validation::native::configure_outbound(context, &self.reservations[0])?; }
         Ok(())
     }
 
@@ -240,6 +232,14 @@ pub(crate) fn material_error(error: rtdb_tls::TlsError) -> Anomaly {
 
 fn invalid(cause: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.kafka/invalid-tls-config", cause.to_string()) }
 fn overflow() -> Anomaly { invalid("Kafka TLS material exceeds allocation range") }
+
+fn validate_trust_manager(name: Option<&str>) -> Result<()> {
+    match name {
+        None => Ok(()),
+        Some(name) if ["PKIX", "SunPKIX", "X509", "X.509"].iter().any(|alias| name.eq_ignore_ascii_case(alias)) => Ok(()),
+        Some(_) => Err(invalid("TLS trust management requires PKIX")),
+    }
+}
 
 pub(crate) fn validate_provider(name: Option<&str>) -> Result<()> {
     match name {

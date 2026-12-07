@@ -48,7 +48,6 @@ fn native_client_managers_match_java_authority_names_for_tls12_and_tls13() {
                 let options = BTreeMap::from([
                     ("security.protocol".into(), "SSL".into()),
                     ("ssl.keymanager.algorithm".into(), algorithm.into()),
-                    ("ssl.trustmanager.algorithm".into(), "SunX509".into()),
                     ("ssl.truststore.type".into(), "PEM".into()),
                     ("ssl.truststore.certificates".into(), String::from_utf8(root.certificate.to_pem().unwrap()).unwrap()),
                     ("ssl.keystore.location".into(), path.to_str().unwrap().into()),

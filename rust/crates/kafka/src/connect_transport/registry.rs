@@ -89,13 +89,13 @@ mod tests {
     #[test]
     fn registry_trust_manager_names_preserve_jca_aliases_and_raw_strings() {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
-        for algorithm in ["PKIX", "SunPKIX", "X509", "X.509", "SunX509", "sunx509", ""] {
+        for algorithm in ["PKIX", "SunPKIX", "X509", "X.509", ""] {
             let mut context = ConversionContext::new(Arc::clone(&memory));
             let options = BTreeMap::from([("schema.registry.ssl.trustmanager.algorithm".into(), algorithm.into())]);
             let (client, charge) = client(&options, &mut |bytes| context.reserve(bytes), true).unwrap();
             drop(client); drop(charge); drop(context); assert_eq!(memory.used_bytes(), 0);
         }
-        for algorithm in [" SunX509 ", "NewSunX509", "custom.TrustManager"] {
+        for algorithm in ["SunX509", "sunx509", " SunX509 ", "NewSunX509", "custom.TrustManager"] {
             let mut context = ConversionContext::new(Arc::clone(&memory));
             let options = BTreeMap::from([("schema.registry.ssl.trustmanager.algorithm".into(), algorithm.into())]);
             assert_eq!(client(&options, &mut |bytes| context.reserve(bytes), true).err().unwrap().code, "xtdb.kafka-connect-source/invalid-plugin-config");

@@ -5786,7 +5786,6 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-tls",
  "rtdb-value",
- "rustls 0.23.46",
  "serde_json",
  "tempfile",
  "tokio",
@@ -6795,7 +6794,9 @@ name = "rtdb-tls"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "foreign-types",
  "openssl",
+ "openssl-sys",
  "rtdb-budget",
  "rtdb-value",
  "rustls 0.23.46",

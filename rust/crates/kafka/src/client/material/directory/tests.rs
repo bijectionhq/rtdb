@@ -292,9 +292,15 @@ fn production_client_installs_directory_admission_before_its_first_lookup() {
         unsafe fn configure(&self, context: *mut c_void) -> std::result::Result<(), String> {
             unsafe { self.configuration.configure(context)?; }
             let context = unsafe { openssl::ssl::SslContextRef::from_ptr(context.cast()) };
-            let charge = self.configuration.charge.budget().reserve(64 << 10).unwrap();
-            let selected = crate::tls::validation::pkix::verify_store(context.cert_store(), &[self.root.clone()], &Asn1Time::days_from_now(0).unwrap(), &charge).unwrap();
-            assert_eq!(selected.certificates[0].to_der().unwrap(), self.root.to_der().unwrap());
+            let mut store = openssl::x509::X509StoreContext::new().unwrap();
+            let supplied = openssl::stack::Stack::new().unwrap();
+            store.init(context.cert_store(), &self.root, &supplied, |store| {
+                let roots = unsafe { X509_STORE_CTX_get1_certs(store.as_ptr(), self.root.subject_name().as_ptr()) };
+                assert!(!roots.is_null());
+                let roots = unsafe { openssl::stack::Stack::<openssl::x509::X509>::from_ptr(roots) };
+                assert!(roots.iter().any(|root| root.to_der().unwrap() == self.root.to_der().unwrap()));
+                Ok(())
+            }).unwrap();
             Ok(())
         }
     }
@@ -380,4 +386,11 @@ unsafe extern "C" {
     fn X509_OBJECT_new() -> *mut openssl_sys::X509_OBJECT;
     fn X509_OBJECT_up_ref_count(object: *mut openssl_sys::X509_OBJECT) -> i32;
     fn X509_LOOKUP_by_subject(lookup: *mut openssl_sys::X509_LOOKUP, kind: i32, name: *const openssl_sys::X509_NAME, object: *mut openssl_sys::X509_OBJECT) -> i32;
+}
+
+
+unsafe extern "C" {
+    fn X509_STORE_CTX_get1_certs(
+        store: *mut openssl_sys::X509_STORE_CTX, name: *const openssl_sys::X509_NAME,
+    ) -> *mut openssl_sys::stack_st_X509;
 }

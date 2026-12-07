@@ -7,7 +7,9 @@ use rustls::{
     pki_types::{CertificateDer, ServerName, UnixTime},
     server::danger::{ClientCertVerified, ClientCertVerifier},
 };
-use webpki::{EndEntityCert, KeyUsage};
+use webpki::{EndEntityCert, KeyUsage, VerifiedPath};
+
+pub mod native;
 
 pub type PeerAdmission = Arc<dyn Fn(&CertificateDer<'_>) -> Result<(), Error> + Send + Sync>;
 
@@ -17,10 +19,6 @@ pub type ServerPathValidation = Arc<
 
 pub fn outbound_verifier(provider: &CryptoProvider, validate_path: ServerPathValidation) -> Arc<dyn ServerCertVerifier> {
     Arc::new(ServerVerifier { validate_path, algorithms: provider.signature_verification_algorithms })
-}
-
-pub fn verify_server_name(leaf: &CertificateDer<'_>, name: &ServerName<'_>) -> Result<(), Error> {
-    rustls::client::verify_server_name(&rustls::server::ParsedCertificate::try_from(leaf)?, name)
 }
 
 pub struct PeerChainVerifier {
@@ -72,6 +70,14 @@ impl PeerChainVerifier {
         &self, leaf: &'a CertificateDer<'a>, intermediates: &[CertificateDer<'_>], now: UnixTime, usage: KeyUsage,
     ) -> Result<EndEntityCert<'a>, Error> {
         let certificate = EndEntityCert::try_from(leaf).map_err(invalid_certificate)?;
+        self.verify_path(&certificate, intermediates, now, usage)?;
+        Ok(certificate)
+    }
+
+    fn verify_path<'a>(
+        &'a self, certificate: &'a EndEntityCert<'a>, intermediates: &'a [CertificateDer<'a>],
+        now: UnixTime, usage: KeyUsage,
+    ) -> Result<VerifiedPath<'a>, Error> {
         certificate.verify_for_usage(
             self.provider.signature_verification_algorithms.all,
             &self.roots.roots,
@@ -80,8 +86,7 @@ impl PeerChainVerifier {
             usage,
             None,
             None,
-        ).map_err(invalid_certificate)?;
-        Ok(certificate)
+        ).map_err(invalid_certificate)
     }
 
     pub fn client_verifier(self: &Arc<Self>, admission: PeerAdmission, mandatory: bool) -> Arc<dyn ClientCertVerifier> {

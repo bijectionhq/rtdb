@@ -19,15 +19,6 @@ pub(super) fn decode_typed(name: &X509NameRef, budget: &Arc<MemoryBudget>) -> Tl
         .map_err(TlsConfigError::from_tls)
 }
 
-pub(super) fn same(left: &X509NameRef, right: &X509NameRef, budget: &Arc<MemoryBudget>) -> Result<bool> {
-    same_typed(left, right, budget).map_err(TlsConfigError::into_anomaly)
-}
-
-pub(super) fn same_typed(left: &X509NameRef, right: &X509NameRef, budget: &Arc<MemoryBudget>) -> TlsConfigResult<bool> {
-    if left.as_ptr() == right.as_ptr() { return Ok(true); }
-    Ok(decode_typed(left, budget)? == decode_typed(right, budget)?)
-}
-
 pub(super) struct Authorities { names: Vec<DistinguishedName>, _charge: Arc<MemoryReservation> }
 impl Authorities {
     fn decode(names: Option<&StackRef<X509Name>>, budget: &Arc<MemoryBudget>) -> Result<Self> {
@@ -71,8 +62,8 @@ mod tests {
     fn native_names_follow_java_unicode_equivalence_and_release_temporary_charges() {
         let memory = MemoryBudget::new(1 << 20);
         let upper = name("ÉCOLE"); let decomposed = name("e\u{301}cole"); let other = name("other");
-        assert!(same(&upper, &decomposed, &memory).unwrap());
-        assert!(!same(&upper, &other, &memory).unwrap());
+        assert!(decode(&upper, &memory).unwrap() == decode(&decomposed, &memory).unwrap());
+        assert!(decode(&upper, &memory).unwrap() != decode(&other, &memory).unwrap());
         assert_eq!(memory.used_bytes(), 0);
         let decoded = decode(&upper, &memory).unwrap(); assert!(memory.used_bytes() > 0);
         drop(decoded); assert_eq!(memory.used_bytes(), 0);
@@ -81,7 +72,7 @@ mod tests {
     #[test]
     fn name_comparison_propagates_admission_failure() {
         let memory = MemoryBudget::new(1024);
-        assert_eq!(same(&name("issuer"), &name("issuer"), &memory).err().unwrap().code, "rtdb/memory-budget-exceeded");
+        assert_eq!(decode(&name("issuer"), &memory).err().unwrap().code, "rtdb/memory-budget-exceeded");
         assert_eq!(memory.used_bytes(), 0);
     }
 }

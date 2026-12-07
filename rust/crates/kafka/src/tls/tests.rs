@@ -137,7 +137,6 @@ fn native_builtin_managers_select_java_alias_order_and_verify_trust_for_both_pro
             let (address, broker) = support::broker(&server, &root, version, Some("rsa_pss_rsae_sha256:rsa_pkcs1_sha256"));
             let mut options = options();
             options.insert("ssl.keymanager.algorithm".into(), algorithm.into());
-            options.insert("ssl.trustmanager.algorithm".into(), if algorithm == "PKIX" { "SunX509" } else { "PKIX" }.into());
             options.insert("ssl.truststore.type".into(), "PEM".into());
             options.insert("ssl.truststore.certificates".into(), String::from_utf8(root.certificate.to_pem().unwrap()).unwrap());
             options.insert("ssl.keystore.location".into(), file.to_str().unwrap().into());
