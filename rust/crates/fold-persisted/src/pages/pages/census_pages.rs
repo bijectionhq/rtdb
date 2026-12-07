@@ -1,0 +1,231 @@
+use std::{collections::{BTreeMap, HashSet}, sync::Arc};
+
+use bytes::Bytes;
+use imbl::{OrdMap, ordmap::DiffItem};
+use rtdb_budget::kernel::ObjectName;
+use rtdb_value::error::Result;
+use serde::{Deserialize, Serialize};
+
+use crate::census::{Row, RowId};
+use super::{PageRef, PageStore, WireRef, corrupt, decode, delta_page, encode, root::RootImage};
+
+const LEAF_ROWS: usize = 64;
+const KEY_BYTES: usize = 32;
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct CensusPages {
+    rows: OrdMap<RowId, Row>,
+    tree: Option<Arc<Node>>,
+}
+
+#[derive(Debug)]
+struct Node {
+    page: PageRef,
+    bytes: Bytes,
+    children: BTreeMap<u8, Arc<Node>>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) enum CensusPage {
+    Leaf(Vec<(RowId, Row)>),
+    Branch(Vec<(u8, WireRef)>),
+}
+
+impl CensusPage {
+    pub(super) fn children(self) -> Vec<(u8, PageRef)> {
+        match self {
+            Self::Leaf(_) => Vec::new(),
+            Self::Branch(children) => children.into_iter().map(|(key, page)| (key, page.into_ref())).collect(),
+        }
+    }
+}
+
+impl CensusPages {
+    pub(super) fn rows(&self) -> &OrdMap<RowId, Row> { &self.rows }
+
+    pub(super) fn page(&self) -> Option<PageRef> { self.tree.as_ref().map(|node| node.page) }
+
+    pub(super) fn revised(&self, rows: &OrdMap<RowId, Row>, names: &mut RootImage) -> Result<Self> {
+        if self.tree.is_none() {
+            let tree = if rows.is_empty() { None } else {
+                Some(Node::pack(names, 0, rows.iter().map(|(&id, row)| (id, row.clone())).collect())?)
+            };
+            return Ok(Self { rows: rows.clone(), tree });
+        }
+        let mut tree = self.tree.clone();
+        for change in self.rows.diff(rows) {
+            let (id, after) = match change {
+                DiffItem::Add(id, row) | DiffItem::Update { new: (id, row), .. } => (*id, Some(row)),
+                DiffItem::Remove(id, _) => (*id, None),
+            };
+            tree = Node::update(tree.as_deref(), names, 0, id, after)?;
+        }
+        Ok(Self { rows: rows.clone(), tree })
+    }
+
+    pub(super) async fn read(store: &PageStore, page: Option<PageRef>, weight: &mut usize) -> Result<Self> {
+        let mut rows = OrdMap::new();
+        let tree = match page {
+            Some(page) => Some(Node::read(store, page, &mut Vec::new(), &mut rows, weight).await?),
+            None => None,
+        };
+        Ok(Self { rows, tree })
+    }
+
+    pub(super) fn localize(&self, names: &mut RootImage) -> Self {
+        Self { rows: self.rows.clone(), tree: self.tree.as_ref().map(|node| Node::localize(node, names)) }
+    }
+
+    pub(super) fn write(&self, fresh: &impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) {
+        if let Some(tree) = &self.tree { tree.write(fresh, pages); }
+    }
+
+    pub(super) fn changes(&self, next: &Self, removed: &mut HashSet<PageRef>, added: &mut HashSet<PageRef>) {
+        Node::changes(self.tree.as_deref(), next.tree.as_deref(), removed, added);
+    }
+
+    pub(super) fn life_edges(
+        page: PageRef, pages: &BTreeMap<ObjectName, &Bytes>, edges: &mut BTreeMap<ObjectName, Vec<rtdb_budget::kernel::Edge>>,
+    ) -> Result<()> {
+        let mut pending = vec![page];
+        while let Some(page) = pending.pop() {
+            let Some(node): Option<CensusPage> = delta_page(pages, page)? else { continue; };
+            let children = node.children();
+            if edges.insert(page.name, children.iter().map(|&(_, page)| page.edge()).collect()).is_some() {
+                return Err(corrupt("The census continuation repeats a page"));
+            }
+            pending.extend(children.into_iter().map(|(_, page)| page));
+        }
+        Ok(())
+    }
+}
+
+impl Node {
+    fn record(names: &mut RootImage, value: CensusPage, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
+        let bytes = encode(&value)?;
+        let page = names.name_bytes(&bytes);
+        Ok(Arc::new(Self { page, bytes, children }))
+    }
+
+    fn branch(names: &mut RootImage, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
+        let wire = children.iter().map(|(&key, node)| (key, WireRef::of(node.page))).collect();
+        Self::record(names, CensusPage::Branch(wire), children)
+    }
+
+    fn pack(names: &mut RootImage, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Arc<Self>> {
+        if rows.len() <= LEAF_ROWS {
+            return Self::record(names, CensusPage::Leaf(rows), BTreeMap::new());
+        }
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for (id, row) in rows {
+            groups.entry(key_at(id, depth)).or_default().push((id, row));
+        }
+        let children = groups.into_iter().map(|(key, rows)| Ok((key, Self::pack(names, depth + 1, rows)?)))
+            .collect::<Result<_>>()?;
+        Self::branch(names, children)
+    }
+
+    fn update(node: Option<&Self>, names: &mut RootImage, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
+        let Some(node) = node else {
+            return after.map(|row| Self::pack(names, depth, vec![(id, row.clone())])).transpose();
+        };
+        if !node.children.is_empty() {
+            let key = key_at(id, depth);
+            let mut children = node.children.clone();
+            match Self::update(children.get(&key).map(Arc::as_ref), names, depth + 1, id, after)? {
+                Some(child) => { children.insert(key, child); }
+                None => { children.remove(&key); }
+            }
+            return (!children.is_empty()).then(|| Self::branch(names, children)).transpose();
+        }
+        let CensusPage::Leaf(mut rows) = decode(&node.bytes)? else {
+            return Err(corrupt("A census branch has no children"));
+        };
+        match (rows.binary_search_by_key(&id, |(id, _)| *id), after) {
+            (Ok(index), Some(row)) => rows[index].1 = row.clone(),
+            (Ok(index), None) => { rows.remove(index); }
+            (Err(index), Some(row)) => rows.insert(index, (id, row.clone())),
+            (Err(_), None) => return Err(corrupt("A census continuation lost a row")),
+        }
+        (!rows.is_empty()).then(|| Self::pack(names, depth, rows)).transpose()
+    }
+
+    fn read<'a>(
+        store: &'a PageStore, page: PageRef, path: &'a mut Vec<u8>, rows: &'a mut OrdMap<RowId, Row>, weight: &'a mut usize,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Arc<Self>>> + Send + 'a>> {
+        Box::pin(async move {
+            let bytes = store.fetch(page).await?;
+            *weight = weight.saturating_add(bytes.len());
+            let mut children = BTreeMap::new();
+            match decode(&bytes)? {
+                CensusPage::Leaf(leaf) => {
+                    if leaf.is_empty() || leaf.len() > LEAF_ROWS || !leaf.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                        return Err(corrupt("A census leaf has invalid row bounds or order"));
+                    }
+                    for (id, row) in leaf {
+                        if !path.iter().enumerate().all(|(depth, &key)| key_at(id, depth) == key)
+                            || rows.insert(id, row).is_some()
+                        {
+                            return Err(corrupt("A census row belongs to another page"));
+                        }
+                    }
+                }
+                CensusPage::Branch(branch) => {
+                    if path.len() == KEY_BYTES || branch.is_empty() || !branch.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                        return Err(corrupt("A census branch has invalid depth or order"));
+                    }
+                    for (key, child) in branch {
+                        path.push(key);
+                        let child = Self::read(store, child.into_ref(), path, rows, weight).await?;
+                        path.pop();
+                        children.insert(key, child);
+                    }
+                }
+            }
+            Ok(Arc::new(Self { page, bytes, children }))
+        })
+    }
+
+    fn localize(node: &Arc<Self>, names: &mut RootImage) -> Arc<Self> {
+        let owned = node.page.name.database_id == names.database_id;
+        if node.children.is_empty() {
+            if owned { return Arc::clone(node); }
+            let page = names.name_bytes(&node.bytes);
+            return Arc::new(Self { page, bytes: node.bytes.clone(), children: BTreeMap::new() });
+        }
+        let children = node.children.iter().map(|(&key, child)| (key, Self::localize(child, names))).collect::<BTreeMap<_, _>>();
+        if owned && node.children.values().zip(children.values()).all(|(old, new)| Arc::ptr_eq(old, new)) {
+            return Arc::clone(node);
+        }
+        Self::branch(names, children).expect("catalog pages are plain data and always encode")
+    }
+
+    fn write(&self, fresh: &impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) {
+        if !fresh(&self.page) { return; }
+        for child in self.children.values() { child.write(fresh, pages); }
+        pages.push((self.page.name, self.bytes.clone()));
+    }
+
+    fn changes(before: Option<&Self>, after: Option<&Self>, removed: &mut HashSet<PageRef>, added: &mut HashSet<PageRef>) {
+        if before.map(|node| node.page) == after.map(|node| node.page) { return; }
+        if let Some(before) = before {
+            removed.insert(before.page);
+            for (key, child) in &before.children {
+                let next = after.and_then(|node| node.children.get(key)).map(Arc::as_ref);
+                Self::changes(Some(child), next, removed, added);
+            }
+        }
+        if let Some(after) = after {
+            added.insert(after.page);
+            for (key, child) in &after.children {
+                if before.is_none_or(|node| !node.children.contains_key(key)) {
+                    Self::changes(None, Some(child), removed, added);
+                }
+            }
+        }
+    }
+}
+
+fn key_at((table, iid): RowId, depth: usize) -> u8 {
+    if depth < 16 { iid.0[depth] } else { table.0[depth - 16] }
+}

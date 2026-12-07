@@ -1572,7 +1572,8 @@ rule HeadsReadNeverWakes {
     -- The filtered catalog binds those totals to the filter's source cut and the inherited register.
     -- The writer folds each put, overwrite, delete and erase into the live contribution for its key.
     -- At each transaction cut the writer also consumes the valid-time transitions now due.
-    -- A catalog root binds the census totals and their continuation state at its cut.
+    -- A catalog root binds census totals and a reference to their paged continuation at its cut.
+    -- Changing a row's contribution rewrites only the affected continuation pages and their paths to the root.
     -- Compaction preserves the logical totals of the cut.
     -- The materialized rows begin in fresh level-zero files without derived index files.
     -- Restore carries the database's register into its restored fold.

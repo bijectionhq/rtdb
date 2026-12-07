@@ -1,5 +1,5 @@
 {
- "format_version": 205,
+ "format_version": 206,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -4546,6 +4546,8 @@
    "Cell::TxBasis",
    "Cell::TxTime",
    "Cell::Value",
+   "CensusPage::Branch",
+   "CensusPage::Leaf",
    "ChildChange::Link",
    "ChildChange::Unlink",
    "ClaimRegion::IndexRange",

@@ -2,6 +2,7 @@ mod fold;
 mod timeline;
 
 pub use fold::CensusFold;
+pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
 
 use rtdb_format::{

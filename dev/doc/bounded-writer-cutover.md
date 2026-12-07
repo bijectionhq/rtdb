@@ -675,6 +675,7 @@ The register of formats:
 | 203 | Catalog top pages use format 15 and bind the writer's census totals and contribution state to the root cut. Key-home custody payloads use the `RTDBH\x01` envelope marker. Readers refuse format 202 stores, format 14 top pages and unmarked key-home custody payloads. Reset histories under the new format. |
 | 204 | The census-register edit is a database-wide log record on tag 53. It binds the previous version and the replacement declaration. Catalog top pages use format 16 and record the time of the active census. Readers refuse format 203 stores and format 15 top pages. |
 | 205 | The LogicalCensus exchange takes a batch of expected head versions and returns exact grouped and ungrouped totals. Each census or HeadChanged carries its register version and digest. Readers refuse format 204 stores and servers refuse the retired unary request. Upgrade Adapter clients and servers together. |
+| 206 | Catalog top pages use format 17. Census totals stay with fold metadata and a single reference binds the copy-on-write pages holding row continuations. Readers refuse format 205 stores and format 16 top pages. Reset histories under the new format. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

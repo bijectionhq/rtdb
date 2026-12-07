@@ -7,6 +7,8 @@ pub trait RootMetadata: Serialize + DeserializeOwned {
 
     fn schema_names(&self) -> Option<Self::Names>;
     fn with_schema_names(self, names: Self::Names) -> Self;
+    fn census(&self) -> &crate::census::CensusFold;
+    fn with_census(self, census: crate::census::CensusFold) -> Self;
 }
 
 /// The revocation position supplied by the fold to the catalog.

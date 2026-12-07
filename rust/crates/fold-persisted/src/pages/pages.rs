@@ -61,6 +61,7 @@ use crate::table_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;
 mod root;
+mod census_pages;
 mod shards;
 mod sketch_images;
 mod tables;
@@ -75,7 +76,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 16;
+const PAGE_FORMAT: u32 = 17;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -185,9 +186,13 @@ impl CatalogDelta {
         let schema = top.schema.map(WireRef::into_ref);
         let stats = top.stats.map(WireRef::into_ref);
         let sketches: Vec<_> = top.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect();
-        let root_children = tables.iter().chain(&meta_pages).chain(&schema).chain(&stats).chain(&sketches).chain(&shard_roots)
+        let census = top.census.map(WireRef::into_ref);
+        let root_children = tables.iter().chain(&meta_pages).chain(&census).chain(&schema).chain(&stats).chain(&sketches).chain(&shard_roots)
             .copied().map(PageRef::edge).collect();
         edges.insert(root.name, root_children);
+        if let Some(census) = census {
+            census_pages::CensusPages::life_edges(census, &pages, &mut edges)?;
+        }
         for page in meta_pages {
             if delta_page::<MetaPage>(&pages, page)?.is_some() {
                 edges.insert(page.name, Vec::new());
@@ -442,6 +447,15 @@ impl BoundedCatalog {
         }
         for page in after.difference(&before) {
             changes.added_pages.insert(next.store.key(*page)?);
+        }
+        let mut removed = HashSet::new();
+        let mut added = HashSet::new();
+        self.root.census.changes(&next.root.census, &mut removed, &mut added);
+        for page in removed {
+            changes.retired_pages.insert(self.store.key(page)?);
+        }
+        for page in added {
+            changes.added_pages.insert(next.store.key(page)?);
         }
         let tables: BTreeSet<&TableRef> = self.tables.keys().chain(next.tables.keys()).collect();
         for table in tables {
@@ -843,6 +857,7 @@ struct TopPage {
     next_page: u64,
     fold: FoldImage,
     fold_meta: TopMeta,
+    census: Option<WireRef>,
     schema: Option<WireRef>,
     stats: Option<WireRef>,
     /// Each sketch page by table oid, committed to by its digest alone.
@@ -1886,6 +1901,11 @@ mod tests {
     }
 
     #[test]
+    fn catalog_root_refuses_the_page_format_with_inline_census_rows() {
+        refuses_retired_page_format(16);
+    }
+
+    #[test]
     fn catalog_root_refuses_the_page_format_before_census_register_edits() {
         refuses_retired_page_format(15);
     }
@@ -1972,6 +1992,46 @@ mod tests {
         assert_eq!(reopened.fold().read_floor(), Timestamp::MIN);
         assert_eq!(reopened.top_digest().unwrap(), root.digest);
         assert_eq!(reopened.tries(&table()).await.unwrap().files(), &[rtdb_format::file_meta(&l0(100)).unwrap()]);
+    }
+
+    #[tokio::test]
+    async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
+        use crate::census::RowSize;
+        use rtdb_value::{id::Iid, time::Interval};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let keys = rtdb_testkit::keys::object_name_key();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), keys.clone(), Arc::clone(&cache));
+        let mut meta = FoldMeta::new([1; 16]);
+        let at = Timestamp(1);
+        let valid = Interval::new(at, Timestamp::MAX)?;
+        let size = RowSize { key_bytes: 8, value_bytes: 13, index_bytes: 0 };
+        let row_id = |n: u32| {
+            let mut iid = [0; 16];
+            iid[..4].copy_from_slice(&n.to_le_bytes());
+            (Iid::MIN, Iid(iid))
+        };
+        meta.census_fold_mut().advance(at)?;
+        for n in 0..4096 {
+            meta.census_fold_mut().put(row_id(n), b"x", at, valid, size)?;
+        }
+        let first = empty.with_fold_meta(&meta)?;
+        assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
+        let root = written(&first, &empty, &store).await;
+        let reopened = BoundedCatalog::install(root, Arc::clone(&store), keys, cache).await?;
+        let mut meta = reopened.fold_meta::<FoldMeta>()?.unwrap();
+        assert_eq!(meta.census_aggregate().ungrouped().live_keys, 4096);
+
+        meta.census_fold_mut().erase(row_id(4))?;
+        let next = reopened.with_fold_meta(&meta)?;
+        let delta = next.write_delta(&reopened, Lsn(2))?;
+        assert!(delta.pages.len() < 32);
+        assert_eq!(delta.life_edges()?.len(), delta.pages.len());
+        let changes = reopened.changes_to(&next).await?;
+        assert!(changes.retired_pages.len() < 32);
+        assert_eq!(next.fold_meta::<FoldMeta>()?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
+        Ok(())
     }
 
     #[tokio::test]

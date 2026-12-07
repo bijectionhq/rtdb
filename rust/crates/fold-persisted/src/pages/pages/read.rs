@@ -9,7 +9,7 @@ use rtdb_store::ObjectStore;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, kernel::ObjectRef, lru::Lru}, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, WireRef,
-    corrupt, decode, decode_top, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};
+    census_pages::CensusPage, corrupt, decode, decode_top, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
@@ -80,7 +80,7 @@ fn walk_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
     let store = PageStore { objects: store, names };
-    let walk = ReachWalk { roots: vec![root], ready: Vec::new(), tables: Vec::new().into_iter() };
+    let walk = ReachWalk { roots: vec![root], ready: Vec::new(), census: Vec::new(), tables: Vec::new().into_iter() };
     futures::stream::try_unfold(walk, move |walk| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
         async move { walk.step(&store, &cache, sketches).await }
@@ -91,6 +91,7 @@ struct ReachWalk {
     /// The roots still to walk: the one asked for, then each shard root a root of roots lists.
     roots: Vec<ObjectRef>,
     ready: Vec<PageRef>,
+    census: Vec<PageRef>,
     tables: std::vec::IntoIter<PageRef>,
 }
 
@@ -98,6 +99,11 @@ impl ReachWalk {
     async fn step(mut self, store: &PageStore, cache: &PageCache, sketches: bool) -> Result<Option<(ObjectKey, Self)>> {
         loop {
             if let Some(page) = self.ready.pop() { return Ok(Some((store.key(page)?, self))); }
+            if let Some(page) = self.census.pop() {
+                let body: CensusPage = decode(&store.fetch(page).await?)?;
+                self.census.extend(body.children().into_iter().map(|(_, page)| page));
+                return Ok(Some((store.key(page)?, self)));
+            }
             if let Some(table) = self.tables.next() {
                 self.ready = match cache.table(&store.cache_key(table)) {
                     Some(body) => body.leaves.values().copied().collect(),
@@ -119,6 +125,7 @@ impl ReachWalk {
             if let TopMeta::Paged(pages) = top.fold_meta {
                 self.ready.extend(pages.into_iter().map(WireRef::into_ref));
             }
+            self.census.extend(top.census.map(WireRef::into_ref));
             self.ready.extend(top.schema.map(WireRef::into_ref));
             self.ready.extend(top.stats.map(WireRef::into_ref));
             if sketches {

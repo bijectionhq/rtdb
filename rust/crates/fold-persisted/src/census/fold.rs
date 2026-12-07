@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{Aggregate, RowSize, RowTimeline, register_mismatch};
 
-type RowId = (Iid, Iid);
+pub(crate) type RowId = (Iid, Iid);
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct Row {
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Row {
     bucket: usize,
     timeline: RowTimeline,
 }
@@ -21,6 +21,18 @@ pub struct CensusFold {
     due: OrdSet<(Timestamp, RowId)>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct CensusSummary {
+    time: Timestamp,
+    aggregate: Aggregate,
+}
+
+impl From<CensusSummary> for CensusFold {
+    fn from(summary: CensusSummary) -> Self {
+        Self { time: summary.time, aggregate: summary.aggregate, rows: OrdMap::new(), due: OrdSet::new() }
+    }
+}
+
 impl CensusFold {
     pub fn empty(register: CensusRegister) -> Self {
         Self { time: Timestamp::MIN, aggregate: Aggregate::empty(register), rows: OrdMap::new(), due: OrdSet::new() }
@@ -28,6 +40,29 @@ impl CensusFold {
 
     pub fn aggregate(&self) -> &Aggregate { &self.aggregate }
     pub fn time(&self) -> Timestamp { self.time }
+
+    pub(crate) fn summary(&self) -> CensusSummary {
+        CensusSummary { time: self.time, aggregate: self.aggregate.clone() }
+    }
+
+    pub(crate) fn rows(&self) -> &OrdMap<RowId, Row> { &self.rows }
+
+    pub(crate) fn install_rows(&mut self, rows: OrdMap<RowId, Row>) -> Result<()> {
+        let mut totals = Aggregate::empty(self.aggregate.register().clone());
+        let mut due = OrdSet::new();
+        for (&id, row) in &rows {
+            let current = row.timeline.current();
+            totals.replace_in(row.bucket, None, current)?;
+            if let Some(time) = row.timeline.next_change() {
+                if time <= self.time { return Err(register_mismatch()); }
+                due.insert((time, id));
+            }
+        }
+        if totals != self.aggregate { return Err(register_mismatch()); }
+        self.rows = rows;
+        self.due = due;
+        Ok(())
+    }
 
     pub fn apply_event(&mut self, table: &TableRef, table_id: Iid, at: Timestamp, event: StoredEvent) -> Result<()> {
         let id = (table_id, event.iid);

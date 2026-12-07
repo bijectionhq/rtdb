@@ -17,7 +17,7 @@ use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage,
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
-    corrupt, decode, decode_schema, decode_top, encode, encode_schema, encode_top, root_name, sha256,
+    census_pages::CensusPages, corrupt, decode, decode_schema, decode_top, encode, encode_schema, encode_top, root_name, sha256,
     shards::{ShardRoot, TopTail, WirePlace, WireShardRoot}, tables::{TableBody, TopTables},
 };
 use rtdb_format::log_record::shard::PlaceRange;
@@ -58,6 +58,7 @@ pub(super) struct RootImage {
     pub(super) next_page: u64,
     pub(super) fold: FoldImage,
     pub(super) fold_meta: MetaImage,
+    pub(super) census: CensusPages,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
     /// The places this catalog's shard owns, `None` for all of them (SHARD-v1 §8).
@@ -71,7 +72,7 @@ impl RootImage {
     pub(super) fn empty(database_id: DatabaseId) -> Self {
         Self {
             database_id, at: Pos(0), next_page: 0, fold: FoldImage::default(),
-            fold_meta: MetaImage::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            fold_meta: MetaImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             places: None, shards: Vec::new(),
         }
     }
@@ -91,6 +92,8 @@ impl RootImage {
 
     /// A new name for a page whose bytes are unchanged.
     fn rename(&mut self, digest: Digest) -> PageRef { PageRef { name: self.next_name(), digest } }
+
+    pub(super) fn name_bytes(&mut self, bytes: &[u8]) -> PageRef { self.rename(sha256(bytes)) }
 
     /// The next page name of this database id.
     pub(super) fn next_name(&mut self) -> ObjectName {
@@ -159,6 +162,7 @@ impl RootImage {
         }
         // Self-describing, so the fields `FoldMeta` skips while empty decode as their defaults.
         let bytes = cbor(meta)?;
+        self.census = self.census.clone().revised(meta.census().rows(), self)?;
         if *self.fold_meta.bytes == bytes { return Ok(()); }
         let pages: Vec<PageRef> = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
             bytes.chunks(META_PAGE_BYTES).map(|chunk| self.name_page(&MetaPage { bytes: chunk.to_vec() })).collect()
@@ -170,6 +174,9 @@ impl RootImage {
     fn fold_meta<M: RootMetadata>(&self) -> Result<Option<M>> {
         if self.fold_meta.bytes.is_empty() { return Ok(None); }
         let meta: M = ciborium::from_reader(self.fold_meta.bytes.as_slice()).map_err(|error| corrupt(error.to_string()))?;
+        let mut census = meta.census().clone();
+        census.install_rows(self.census.rows().clone())?;
+        let meta = meta.with_census(census);
         if self.schema_page.names.is_empty() { return Ok(Some(meta)); }
         let named = ciborium::from_reader(self.schema_page.names.as_slice()).map_err(|error| corrupt(error.to_string()))?;
         Ok(Some(meta.with_schema_names(named)))
@@ -275,9 +282,10 @@ impl InstalledImage {
                 MetaImage { bytes: Arc::new(bytes), pages: pages.into() }
             }
         };
+        let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
             database_id: root.name.database_id, at: Pos(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            fold_meta, schema_page, stats_page, places, shards,
+            fold_meta, census, schema_page, stats_page, places, shards,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -360,6 +368,7 @@ impl BoundedCatalog {
         root.fold_meta.pages = pages.iter().copied().map(|page| {
             if page.name.database_id == own { page } else { root.rename(page.digest) }
         }).collect();
+        root.census = root.census.clone().localize(root);
         next.sketches.localize(root);
         Ok(next)
     }
@@ -425,6 +434,7 @@ impl BoundedCatalog {
         let fresh = |page: &PageRef| page.name.database_id == self.root.database_id && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
         let mut pages = Vec::new();
         self.tables.write_pages(&fresh, &mut pages)?;
+        self.root.census.write(&fresh, &mut pages);
         for (chunk, page) in self.root.fold_meta.bytes.chunks(META_PAGE_BYTES).zip(self.root.fold_meta.pages.iter()).filter(|(_, page)| fresh(page)) {
             pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));
         }
@@ -450,6 +460,7 @@ impl BoundedCatalog {
             fold: self.root.fold.clone(),
             fold_meta: if self.root.fold_meta.pages.is_empty() { TopMeta::Inline(self.root.fold_meta.bytes.as_ref().clone()) }
                 else { TopMeta::Paged(self.root.fold_meta.pages.iter().copied().map(WireRef::of).collect()) },
+            census: self.root.census.page().map(WireRef::of),
             schema: self.root.schema_page.page.map(WireRef::of),
             stats: self.root.stats_page.page.map(WireRef::of),
             sketches: self.sketches.top()?,
