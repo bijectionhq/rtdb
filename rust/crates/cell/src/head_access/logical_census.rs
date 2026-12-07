@@ -77,6 +77,15 @@ impl HeadAccess {
         let observed = head_evidence::observe(&pool, db).await?;
         let version = observed.head.version.0;
         if version != expected { return self.changed_census_head(&pool, db, observed).await; }
+        if matches!(observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        let suspensions = self.registers.shared().suspensions();
+        let retired = || async {
+            Ok::<_, Anomaly>(suspensions.suspension(&self.cell, db).await?
+                .is_some_and(|record| version <= record.value.retired_through()))
+        };
+        if retired().await? {
+            return Err(Anomaly::gone(format!("A resume retired head version {version}")));
+        }
         let cut = recorded_cut(&observed);
         let quarantine = self.registers.shared().quarantines();
         let quarantined = || async {
@@ -85,7 +94,6 @@ impl HeadAccess {
         let mut contents = if quarantined().await? {
             CensusContents::Unknown(CensusUnknown::WriterQuarantined)
         } else {
-            if matches!(observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
             match inventory {
                 Some(inventory) => inventory.census(&log, observed).await
                     .unwrap_or(CensusContents::Unknown(CensusUnknown::InventoryUnavailable)),
@@ -97,12 +105,17 @@ impl HeadAccess {
         }
         let current = head_evidence::observe(&pool, db).await?;
         if current.head.version.0 != version { return self.changed_census_head(&pool, db, current).await; }
+        if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        if retired().await? {
+            return Err(Anomaly::gone(format!("A resume retired head version {version}")));
+        }
         Ok(Census::At(CensusAt { version, cut, contents }))
     }
 
     async fn changed_census_head(&self, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation) -> Result<Census> {
         let suspensions = self.registers.shared().suspensions();
         for _ in 0..3 {
+            if matches!(observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
             let version = observed.head.version.0;
             let cut = recorded_cut(&observed);
             let held = match suspensions.suspension(&self.cell, db).await?.map(|record| record.value) {

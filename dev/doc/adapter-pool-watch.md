@@ -75,7 +75,8 @@ It uses the same grants as retained footprint and returns aggregate counts witho
 `Suspend` and `ReadSuspension` return `fence_cut` and `fence_head_version` from the same parked head.
 Use that version to read the fence census.
 If the head changed, the reply carries `HEAD_CHANGED` with the current version and recorded cut.
-It carries the held suspension's retry key and scope when that suspension's verified erase-only prefix covers the replacement cut.
+It carries the held suspension's retry key and scope when that suspension's verified erase-only prefix covers the replacement cut, and omits it when no suspension holds.
+The census refuses `Gone` for an ended head or a version retired by a resume.
 The exchange reads the recorded cut of both a parked head and a head whose writer is sealing, without waking or resuming the database.
 An active writer quarantine returns a typed unknown with the version and recorded cut.
 

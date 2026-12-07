@@ -997,6 +997,7 @@ pub(super) fn logical_census_reply(
         Outcome::HeadChanged(changed) if changed.current_head_version > 0
             && changed.current_head_version != request.expected_head_version => {
             outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
+            if !changed.current_cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
             if let Some(held) = &changed.held {
                 let scope = serving_scope_reply(held.scope.as_ref(), &request.database_id)?;
                 if scope.writer_epoch == 0 || retry_key(&held.retry_key).is_err() { return Err(invalid()); }

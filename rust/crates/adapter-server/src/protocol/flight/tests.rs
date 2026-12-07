@@ -2390,6 +2390,40 @@ async fn logical_census_uses_the_directory_exchange_without_rows() {
         refusal(proto::refusal::Reason::Unavailable(proto::Empty {})),
     )));
     assert!(output.next().await.is_none());
+
+    use proto::logical_census_reply::{HeadChanged, Outcome, SuspensionIdentity};
+    let database_id = head_query(1).database_id;
+    let request = proto::LogicalCensusRequest { database_id: database_id.clone(), expected_head_version: 2 };
+    let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
+    let valid_held = SuspensionIdentity {
+        retry_key: Bytes::from_static(&[5; 16]),
+        scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 2 }, "p", "c")),
+    };
+    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut.clone()), held: Some(valid_held.clone()),
+    })).is_ok());
+    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut.clone()), held: None,
+    })).is_ok());
+    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: None, held: None,
+    })).is_err());
+    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3,
+        current_cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: Some(1) }),
+        held: None,
+    })).is_err());
+    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut.clone()),
+        held: Some(SuspensionIdentity { retry_key: Bytes::from_static(&[5; 4]), ..valid_held.clone() }),
+    })).is_err());
+    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut),
+        held: Some(SuspensionIdentity {
+            scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 0 }, "p", "c")),
+            ..valid_held
+        }),
+    })).is_err());
 }
 
 #[test]
