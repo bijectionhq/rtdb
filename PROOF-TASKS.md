@@ -1118,7 +1118,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Fork discard retirement fence
 
-- status: todo
+- status: claimed RT-A 2026-12-07T17:15:28+0100
 - files: `rust/crates/cell/src/lifecycle/fork_discard.rs`, `rust/crates/store/src/directory/log_ended.rs`, and the Logkeeper head slot CAS.
 - obligation: Logkeeper's unborn retirement and birth for the same reservation cannot both succeed.
   Bind the unsigned retirement receipt in the fork disposition to the matching `RetireUnbornOutcome::RetiredUnborn` reply of `retire_unborn`.
