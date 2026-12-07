@@ -219,15 +219,6 @@ impl Snapshot {
         self.holds.hold_catalog(permit);
         self
     }
-    /// Retains an in-memory serving selection through evaluation and delivery.
-    pub fn with_read_custody(mut self, permit: Arc<dyn std::any::Any + Send + Sync>, deadline: std::time::Instant) -> Self {
-        self.holds.hold_custody(permit, deadline);
-        self
-    }
-
-    pub fn read_custody_deadline(&self) -> Option<std::time::Instant> {
-        self.holds.custody_deadline()
-    }
 
     pub fn with_certified_read(mut self, read: Arc<rtdb_observe::storage_trace::CertifiedRead>) -> Self {
         self.holds.certify(read);
@@ -236,9 +227,9 @@ impl Snapshot {
     pub fn certified_read(&self) -> Option<&Arc<rtdb_observe::storage_trace::CertifiedRead>> {
         self.holds.certified_read()
     }
-    /// Retains catalog, read-custody and certified-read permits without pinning in-memory live batches.
-    pub fn delivery_custody(&self) -> Arc<dyn std::any::Any + Send + Sync> {
-        self.holds.delivery_custody()
+    /// Retains the catalog permit and certified read independently of the live batches.
+    pub fn delivery_holds(&self) -> Arc<dyn std::any::Any + Send + Sync> {
+        self.holds.delivery_holds()
     }
     pub fn tx_basis(&self) -> Option<TransactionKey> { self.visible.basis }
     /// Owns derived state for this immutable snapshot and its clones.

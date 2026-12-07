@@ -18,29 +18,16 @@ impl std::fmt::Debug for SnapshotMemos {
     }
 }
 
-/// What a snapshot keeps alive for its readers: the custody its storage owner granted over the catalog, an in-memory
-/// serving selection's custody with its deadline, and the certified read.
+/// The storage owner’s catalog permit and the certified read held by this snapshot.
 #[derive(Clone, Debug, Default)]
 pub struct ReadHolds {
     catalog: Option<CatalogRead>,
-    custody: Option<(CatalogRead, std::time::Instant)>,
     certified: Option<Arc<rtdb_observe::storage_trace::CertifiedRead>>,
 }
-
-
-
 
 impl ReadHolds {
     pub fn hold_catalog(&mut self, permit: Arc<dyn Any + Send + Sync>) {
         self.catalog = Some(CatalogRead { permit });
-    }
-
-    pub fn hold_custody(&mut self, permit: Arc<dyn Any + Send + Sync>, deadline: std::time::Instant) {
-        self.custody = Some((CatalogRead { permit }, deadline));
-    }
-
-    pub fn custody_deadline(&self) -> Option<std::time::Instant> {
-        self.custody.as_ref().map(|(_, deadline)| *deadline)
     }
 
     pub fn certify(&mut self, read: Arc<rtdb_observe::storage_trace::CertifiedRead>) {
@@ -51,12 +38,8 @@ impl ReadHolds {
         self.certified.as_ref()
     }
 
-    pub fn delivery_custody(&self) -> Arc<dyn Any + Send + Sync> {
-        Arc::new((
-            self.catalog.clone(),
-            self.custody.as_ref().map(|(read, _)| read.clone()),
-            self.certified.clone(),
-        ))
+    pub fn delivery_holds(&self) -> Arc<dyn Any + Send + Sync> {
+        Arc::new(self.clone())
     }
 }
 

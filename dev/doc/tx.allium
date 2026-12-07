@@ -244,6 +244,8 @@
 -- Every reference has its own replay position.
 -- References to an in-memory page share the query budget charge for its Arrow backing and pay for their copied values and metadata.
 -- Every outstanding page keeps the memory it uses charged until it is released.
+-- The statement read lease supplies the read deadline.
+-- A held catalog retains its storage permit and certified read through answer delivery.
 -- Measured operators reserve against sibling scopes of the same query budget.
 -- Each operator can report its own retained-allocation peak and the query reports the peak across all operators.
 -- EXPLAIN renders packed floating-point literals from their Arrow children at the original float width.

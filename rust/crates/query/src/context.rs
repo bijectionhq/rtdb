@@ -282,7 +282,6 @@ pub struct CatalogSnapshot {
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
     read_view: Arc<async_lock::OnceCell<Arc<rtdb_unit_store::HeldView>>>,
-    delivery_owner: Option<(Arc<dyn Send + Sync>, Instant)>,
     statement_residency: Option<Arc<dyn StatementResidency>>,
 }
 
@@ -305,7 +304,7 @@ impl CatalogSnapshot {
         if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.snapshot().resolves_one_read()) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, restricted_table: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), delivery_owner: None, statement_residency: None })
+        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, restricted_table: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), statement_residency: None })
     }
     /// Enable explicit positional control history on a dedicated archive reader.
     pub fn with_archive_history(mut self) -> Self {
@@ -344,14 +343,7 @@ impl CatalogSnapshot {
         self.databases[&self.default_database].snapshot().storage.host_clock()
     }
     pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {
-        let cutoff = self.databases.values().flat_map(|database| &database.snapshot().partitions)
-            .filter_map(|snapshot| snapshot.read_custody_deadline())
-            .chain(self.delivery_owner.as_ref().map(|(_, cutoff)| *cutoff)).min();
-        match (self.read_lease.clone(), cutoff) {
-            (lease, None) => lease,
-            (Some(lease), Some(cutoff)) => Some(lease.earlier(Arc::new(rtdb_unit_store::ReadLease::until(cutoff, self.host_clock())))),
-            (None, Some(cutoff)) => Some(Arc::new(rtdb_unit_store::ReadLease::until(cutoff, self.host_clock()))),
-        }
+        self.read_lease.clone()
     }
     pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {
         self.databases.iter().map(|(name, capture)| (name, capture.snapshot()))
@@ -393,12 +385,11 @@ impl CatalogSnapshot {
     pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_unit_store::HeldView>> {
         self.check_view_lease()?;
         self.read_view.get_or_try_init(|| async {
-            let storage_and_custody: Vec<_> = self.databases.values().map(DatabaseCapture::snapshot).map(|database| {
-                let custody: Vec<_> = database.partitions.iter().map(Snapshot::delivery_custody).collect();
-                (Arc::clone(&database.storage), custody)
+            let owners: Vec<_> = self.databases.values().map(DatabaseCapture::snapshot).map(|database| {
+                let holds: Vec<_> = database.partitions.iter().map(Snapshot::delivery_holds).collect();
+                (Arc::clone(&database.storage), holds)
             }).collect();
-            let owners = Arc::new((storage_and_custody, self.delivery_owner.clone()));
-            Ok(rtdb_unit_store::HeldView::new(owners))
+            Ok(rtdb_unit_store::HeldView::new(Arc::new(owners)))
         }).await.map(Arc::clone)
     }
     pub(crate) fn check_view_lease(&self) -> Result<()> {
@@ -800,13 +791,6 @@ impl QueryContext {
         } else {
             rtdb_expr::StatementInstant::observed_instant(current_time, None)
         };
-    }
-
-    pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: Instant) -> Arc<Self> {
-        let catalog = &mut Arc::make_mut(&mut self).catalog;
-        catalog.delivery_owner = Some((owner, deadline));
-        catalog.read_view = Arc::default();
-        self
     }
 
     pub fn with_delivery_guard(mut self: Arc<Self>, guard: Arc<dyn QueryDeliveryGuard>) -> Arc<Self> {
@@ -1398,7 +1382,7 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custody() -> Result<()> {
+async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_release() -> Result<()> {
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::inventory::TrieCatalog;
     use rtdb_fold_persisted::live::LiveIndex;
@@ -1423,35 +1407,41 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     )?;
     let live = Arc::new(LiveIndex::new(None, Default::default()).apply(&buffer.stage()?)?);
     let catalog_permit = Arc::new(());
-    let read_permit = Arc::new(());
-    let delivery_owner = Arc::new(());
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let certified = Arc::new(rtdb_observe::storage_trace::CertifiedRead {
+        invocation: [1; 16], stream: "catalog".into(), epoch: 2, ensemble: [3; 32],
+        through: 4, decision: [5; 32],
+    });
+    let time = Arc::new(std::sync::atomic::AtomicI64::new(0));
+    let lease = Arc::new(rtdb_unit_store::ReadLease::new(10, {
+        let time = Arc::clone(&time);
+        Arc::new(move || time.load(std::sync::atomic::Ordering::Relaxed))
+    }));
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_testkit::keys::lineage_keys())
         .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
-        .with_read_custody(Arc::clone(&read_permit) as Arc<dyn std::any::Any + Send + Sync>, deadline.into_std());
+        .with_certified_read(Arc::clone(&certified));
     assert!(memory.used_bytes() > 0);
 
     let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
-    let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
         rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
         crate::open_source,
-    ))]), false)?;
-    catalog.delivery_owner = Some((Arc::clone(&delivery_owner) as Arc<dyn Send + Sync>, deadline.into_std()));
+    ))]), false)?.with_read_lease(Arc::clone(&lease));
+    assert!(Arc::ptr_eq(&lease, &catalog.read_lease().unwrap()));
 
     let held = catalog.held_view().await?;
+    time.store(10, std::sync::atomic::Ordering::Relaxed);
+    assert!(catalog.check_view_lease().is_err());
     drop(catalog);
 
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(Arc::strong_count(&catalog_permit), 2);
-    assert_eq!(Arc::strong_count(&read_permit), 2);
-    assert_eq!(Arc::strong_count(&delivery_owner), 2);
+    assert_eq!(Arc::strong_count(&certified), 2);
     assert_eq!(Arc::strong_count(&storage), 2);
 
     drop(held);
     assert_eq!(Arc::strong_count(&catalog_permit), 1);
-    assert_eq!(Arc::strong_count(&read_permit), 1);
-    assert_eq!(Arc::strong_count(&delivery_owner), 1);
+    assert_eq!(Arc::strong_count(&certified), 1);
     assert_eq!(Arc::strong_count(&storage), 1);
     Ok(())
 }
