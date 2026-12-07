@@ -1137,9 +1137,13 @@ mod tests {
     fn oid(table: &TableRef) -> u32 { registry().entry(table).unwrap().oid }
     fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { database_id: database_id(), seq }, digest: [seq as u8; 32] } }
     fn l0(seq: u64) -> publication::File {
+        let metadata = output(seq + 1_000);
         publication::File {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output(seq).name.into()), sha256: Some(output(seq).digest.to_vec()), length: Some(1), version: None,
+            }),
+            metadata: Some(publication::PhysicalObject { sealed: None,
+                name: Some(metadata.name.into()), sha256: Some(metadata.digest.to_vec()), length: Some(32), version: None,
             }),
             trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(seq)).unwrap().to_string()),
             ..Default::default()
@@ -1670,7 +1674,7 @@ mod tests {
         let flushed = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![archive.clone()], at: Version(1) }).unwrap()
             .step(Version(2), &flush_indexed("archive", 0, 1, 103, None)).unwrap();
         let bound = rtdb_format::CUSTODY_INDEX_GROUPS;
-        let groups: Vec<CustodyGroup> = (0..=bound as u8).map(|group| [group; 16]).collect();
+        let groups: Vec<CustodyGroup> = (1..=(bound as u8 + 1)).map(|group| [group; 16]).collect();
         let revoked = revoking(flushed, &groups, 7);
         let base = 7 + bound as u64;
         let (oldest, newest) = (groups[0], &groups[1..]);

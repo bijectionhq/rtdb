@@ -1231,7 +1231,11 @@ mod tests {
         ciborium::into_writer(&meta, &mut bytes).unwrap();
         let ciborium::Value::Map(entries) = ciborium::from_reader::<ciborium::Value, _>(bytes.as_slice()).unwrap() else { panic!("FoldMeta encodes as a map") };
         let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_text().unwrap().to_owned()).collect();
-        assert_eq!(keys, ["head", "lineage", "custody", "changed_catalog"]);
+        assert_eq!(keys, [
+            "head", "lineage", "custody", "placement_floor", "changed_catalog",
+            "census", "census_registers", "filtered_birth_census",
+            "applied_lineage_erases", "applied_lineage_revocations",
+        ]);
         Ok(())
     }
 

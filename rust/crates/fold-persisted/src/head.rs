@@ -665,7 +665,7 @@ mod tests {
 
     /// The `Publish` of `table`'s level-0 file `seq` holding the rows of `(0, hi]`.
     fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
-        let output = ObjectRef { name: ObjectName { database_id: DatabaseId([9; 32]), seq }, digest: [seq as u8; 32] };
+        let output = ObjectRef { name: allocated(seq), digest: [seq as u8; 32] };
         let descriptor = publication::File {
             data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
             metadata: Some(publication::PhysicalObject { sealed: None,
@@ -836,7 +836,7 @@ mod tests {
     }
 
     /// The file `flush(docs(), 3, 10)` publishes.
-    fn flushed_docs() -> ObjectName { ObjectName { database_id: DatabaseId([9; 32]), seq: 10 } }
+    fn flushed_docs() -> ObjectName { allocated(10) }
 
     /// The head with `docs`' rows 1 to 3 flushed, and that head once an erase of row 2 is folded at 5.
     fn erased_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {

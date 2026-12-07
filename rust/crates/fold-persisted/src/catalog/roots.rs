@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn the_unit_envelope_format_is_registered_with_the_writer_format() {
-        assert_eq!((rtdb_unit_store::unit::FORMAT, rtdb_format::FORMAT_VERSION), (3, 120),
+        assert_eq!((rtdb_unit_store::unit::FORMAT, rtdb_format::FORMAT_VERSION), (3, 231),
             "a unit envelope change raises FORMAT_VERSION and registers both here");
     }
 
@@ -403,8 +403,9 @@ mod tests {
         let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, Timestamp(900), &catalogs).await.unwrap();
         assert_eq!(head.meta.format_floor(), rtdb_format::FORMAT_VERSION);
 
+        let above_catalogs = catalogs();
         let above = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION + 1);
-        let refusal = open_fork(CHILD, PARENT, pinned(&catalogs, &above).await, Timestamp(900), &catalogs).await.unwrap_err();
+        let refusal = open_fork(CHILD, PARENT, pinned(&above_catalogs, &above).await, Timestamp(900), &above_catalogs).await.unwrap_err();
         assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::FORMAT_UNSUPPORTED));
     }
 
