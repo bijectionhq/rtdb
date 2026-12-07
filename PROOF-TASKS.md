@@ -2279,3 +2279,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
        - `rust/crates/writer/src/multi/shard/own_db.rs`: `LogShardDatabases::trim`; `flush.rs`: `TrimGate::trim`.
        ```
 - maps-to: `verification/rtdb/shells/{aligned-switch,global-stamp,lost-own,own-wake}.json`, `verification/rtdb/SHELL-LAWS.md`.
+
+## Pass E: suspension admission keyed on the request kind (ox-assembly)
+
+- status: open (proof-text re-point only; no law is weakened).
+- cause: `Transact::erasure_only` and `ResolvedTransact::writes_beyond_erasure` are deleted (pass E §141): `WriteView::admit` admits a `Transact` as `RequestKind::Write` only, and suspension admits exactly `RequestKind::Erasure`.
+  The per-effect classification moved to `rtdb_tx::log_entry::effect_commits_beyond_erasure`, which `commits_beyond_erasure` applies to each record.
+- files:
+  1. `verification/rtdb/RTDB/Writer/PlacedDelete.lean`: find `` `tx/src/transact.rs` `ResolvedTransact::{writes_beyond_erasure, `` and the doc comments naming `` `writes_beyond_erasure` ``; replace with `` `tx/src/log_entry.rs` `effect_commits_beyond_erasure` `` (the law is unchanged: a placed delete commits beyond erasure).
+  2. `PROOF-TASKS.md` suspension entry: the mutation controls on `erasure_only` are retired with it; the control on `writes_beyond_erasure` now targets `effect_commits_beyond_erasure`, and the test `only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken` is now `only_erasure_effects_leave_a_suspension_unbroken`.
+- maps-to: `verification/rtdb/shells/{suspension,placed-row-keys}.json`.

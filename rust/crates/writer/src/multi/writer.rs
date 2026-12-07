@@ -2160,8 +2160,7 @@ impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
     pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
-        let kind = if request.erasure_only() { RequestKind::Erasure } else { RequestKind::Write };
-        self.database.require_admitted(kind)?;
+        self.database.require_admitted(RequestKind::Write)?;
         self.require_available_for_admission()?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?)
     }

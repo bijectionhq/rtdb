@@ -123,9 +123,13 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
         "pre-fence puts do not enter the suspension scan",
     );
     assert_eq!(writer.drop_limit(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
-    let erased = writer.apply_transaction(&request(9, Op::Erase {
+    let refused = writer.apply_transaction(&request(9, Op::Erase {
         table: table(), ids: vec![EntityId::Binary(b"subject".to_vec())], permit_digest: None,
-    })).await.unwrap();
+    })).await.unwrap_err();
+    assert_eq!(refused.code, SUSPENDED, "an erase-only transaction is a write; only the erasure request kind passes");
+    let erased = writer.writes().apply_erasure(&rtdb_tx::request::ErasureRequest::entities(
+        vec![9; 16], table(), vec![EntityId::Binary(b"subject".to_vec())], None, false,
+    )).await.unwrap();
     let Some(SegmentReading::Erasure { from, end }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
         panic!("an erase and its maintenance are erasure")
     };

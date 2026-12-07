@@ -90,9 +90,16 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a placed delete commits beyond erasure": "pub\\s+fn\\s+writes_beyond_erasure\\(&self\\)\\s+->\\s+bool\\s+\\{[\\s\\S]*?Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CensusIndex\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,",
         "a share keeps a placed delete where its iid's prefix lies, a home table's at Home": "Effect::EraseIid\\s+\\{\\s+table,\\s+iid\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+=>\\s+owns\\(if\\s+class\\(table\\)\\.is_home\\(\\)\\s+\\{\\s+Place::Home\\s+\\}\\s+else\\s+\\{\\s+let\\s+mut\\s+place\\s+=\\s+\\[0;\\s+4\\];\\s+place\\.copy_from_slice\\(&iid\\.0\\[\\.\\.4\\]\\);\\s+Place::At\\(place\\)\\s+\\}\\),",
         "a placed delete's row is a row the transaction writes": "Effect::Delete\\s+\\{\\s+table,\\s+id,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+id,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(Ok\\(\\(table\\.clone\\(\\),\\s+id\\.clone\\(\\)\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a placed delete commits beyond erasure": "pub\\(crate\\)\\s+fn\\s+effect_commits_beyond_erasure\\(effect:\\s+&Effect\\)\\s+->\\s+bool\\s+\\{[\\s\\S]*?Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CensusIndex\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,"
       }
     },
     {

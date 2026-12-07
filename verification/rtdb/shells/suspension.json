@@ -118,7 +118,8 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the scan classifies resolved writes history windows and restores": "<rtdb_fold_persisted::sections::HistoryWindow\\s+as\\s+Schema>::NAME[\\s\\S]*?<rtdb_history::lineage::Restored\\s+as\\s+Schema>::NAME\\s+=>\\s+return\\s+Ok\\(true\\),[\\s\\S]*?<rtdb_fold_persisted::sections::TxBatch\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+let\\s+batch:\\s+rtdb_fold_persisted::sections::TxBatch\\s+=\\s+section\\.decode\\(\\)\\?;\\s+let\\s+TransactionRecord::Tx\\(tx\\)\\s+=\\s+TransactionRecord::decode\\(\\&batch\\.payload\\)\\?;\\s+if\\s+tx\\.writes_beyond_erasure\\(\\)\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+\\}"
+        "the scan classifies resolved writes history windows and restores": "<rtdb_fold_persisted::sections::HistoryWindow\\s+as\\s+Schema>::NAME[\\s\\S]*?<rtdb_history::lineage::Restored\\s+as\\s+Schema>::NAME\\s+=>\\s+return\\s+Ok\\(true\\),[\\s\\S]*?<rtdb_fold_persisted::sections::TxBatch\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+let\\s+batch:\\s+rtdb_fold_persisted::sections::TxBatch\\s+=\\s+section\\.decode\\(\\)\\?;\\s+let\\s+TransactionRecord::Tx\\(tx\\)\\s+=\\s+TransactionRecord::decode\\(\\&batch\\.payload\\)\\?;\\s+if\\s+tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_commits_beyond_erasure\\)\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+\\}",
+        "erase tallies may pass but puts are commits": "pub\\(crate\\)\\s+fn\\s+effect_commits_beyond_erasure\\(effect:\\s+&Effect\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+effect\\s+\\{\\s+Effect::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseIid\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseScope\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CountGroup\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,\\s+Effect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Meta\\(_\\)\\s+=>\\s+true,"
       }
     },
     {
@@ -126,17 +127,8 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "transaction admission requires erase only operations": "let\\s+kind\\s+=\\s+if\\s+request\\.erasure_only\\(\\)\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\};\\s+self\\.database\\.require_admitted\\(kind\\)\\?;",
+        "transaction admission is the write kind": "pub\\(super\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&Transact\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(RequestKind::Write\\)\\?;",
         "both commit paths enforce the append backstop": "pub\\(super\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+let\\s+authority[\\s\\S]*?pub\\(super\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+\\}\\s+let\\s+authority"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "a suspended transaction checks both operation branches": "pub\\s+fn\\s+erasure_only\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.ops\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.ops\\.iter\\(\\)\\.chain\\(\\&self\\.otherwise\\)\\.all\\(\\|op\\|\\s+matches!\\(op,\\s+Op::ErasePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::EraseIids\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::EraseScope\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)",
-        "erase tallies may pass but puts are commits": "pub\\s+fn\\s+writes_beyond_erasure\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{[\\s\\S]*?Effect::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseIid\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseScope\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CountGroup\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,\\s+Effect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Meta\\(_\\)\\s+=>\\s+true,"
       }
     },
     {

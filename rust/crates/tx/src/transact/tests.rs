@@ -122,32 +122,26 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
 }
 
 #[test]
-fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
+fn only_erasure_effects_leave_a_suspension_unbroken() {
     let table = || TableRef::new("public", "notes");
-    let request = |ops: Vec<Op>, otherwise: Vec<Op>| Transact {
-        key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise, requires: Vec::new(),
-        request_digest: None, request_memory: None, anchor: Default::default(),
-    };
-    let erase = || Op::Erase { table: table(), ids: vec![EntityId::Binary(vec![1])], permit_digest: None };
-    let scope = || Op::EraseScope { table: table(), permit_digest: None };
-    let delete = || Op::Delete { table: table(), ids: vec![EntityId::Binary(vec![1])], valid: None };
-    assert!(request(vec![erase()], Vec::new()).erasure_only());
-    assert!(request(vec![scope()], vec![erase()]).erasure_only());
-    assert!(!request(vec![erase(), delete()], Vec::new()).erasure_only(), "an erase beside a delete commits the delete");
-    assert!(!request(vec![erase()], vec![delete()]).erasure_only(), "the other branch may commit");
-    assert!(!request(Vec::new(), Vec::new()).erasure_only());
-
-    let canonical = request(vec![erase()], Vec::new()).canonical_request().unwrap();
-    let mut tx = ResolvedTransact {
-        fingerprint: Sha256::digest(canonical.as_bytes()).into(), receipt: receipt(&[5; 16]), effects: Vec::new(), before: None,
-        receipt_namespace: None, admitted_at: Timestamp(20), commit_ts: Timestamp(20),
-        request: Some(canonical), adapter_frame: None, receipt_elsewhere: false,
-    };
-    assert!(!tx.writes_beyond_erasure(), "a record with no effect commits nothing");
-    tx.effects = vec![Effect::Erase { table: table(), id: EntityId::Binary(vec![1]) }, Effect::EraseScope { table: table() }];
-    assert!(!tx.writes_beyond_erasure());
-    tx.effects.push(Effect::Delete { table: table(), id: EntityId::Binary(vec![1]), valid: Interval::ALL });
-    assert!(tx.writes_beyond_erasure());
+    assert!(!crate::log_entry::effect_commits_beyond_erasure(&Effect::Erase {
+        table: table(),
+        id: EntityId::Binary(vec![1]),
+    }));
+    assert!(!crate::log_entry::effect_commits_beyond_erasure(&Effect::EraseScope {
+        table: table(),
+    }));
+    assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::Delete {
+        table: table(),
+        id: EntityId::Binary(vec![1]),
+        valid: Interval::ALL,
+    }));
+    assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::DeletePlaced {
+        table: table(),
+        id: EntityId::Binary(vec![1]),
+        iid: rtdb_value::id::Iid::default(),
+        valid: Interval::ALL,
+    }));
 }
 
 /// SHARD-v1 §13 A4: a claim's basis above the head is refused unless the reads span shards, and then only at or below

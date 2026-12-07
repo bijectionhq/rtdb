@@ -3797,11 +3797,11 @@ class ShellTests(unittest.TestCase):
             (wake.replace("current.value, admission", "current.value, WriterAdmission::Serving { retired_through: 0 }"),
              after),
         )
-        admission = ("let kind = if request.erasure_only() { RequestKind::Erasure } else { RequestKind::Write };\n"
-                     "        self.database.require_admitted(kind)?;")
+        admission = "self.database.require_admitted(RequestKind::Write)?;\n        self.require_available_for_admission()?;\n        self.reserve_unpublished(request.tables()"
         self.check_rejected_replacements(
-            "suspension", "transaction admission requires erase only operations", admission,
-            ("", admission.replace("erasure_only", "uses_erasure")),
+            "suspension", "transaction admission is the write kind", admission,
+            (admission.replace("RequestKind::Write", "RequestKind::Erasure"),
+             admission.replace("self.database.require_admitted(RequestKind::Write)?;\n        ", "")),
         )
         append = ("for write in &writes {\n"
                   "            self.database.write_view().require_append_admitted(&write.entry)?;\n        }")
@@ -3957,9 +3957,6 @@ class ShellTests(unittest.TestCase):
             ("typed erases check the writer scope before dispatch",
              "self.call.bound_scope().await?;\n        self.route.submit(&self.call, writer, request, wire_bytes).await",
              "self.route.submit(&self.call, writer, request, wire_bytes).await"),
-            ("a suspended transaction checks both operation branches",
-             "Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))",
-             "Op::EraseIids { .. } | Op::EraseScope { .. }))"),
             ("erase tallies may pass but puts are commits",
              "| Effect::CountGroup { .. } => false,",
              "=> false,\n            Effect::CountGroup { .. } => true,"),

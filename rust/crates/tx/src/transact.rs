@@ -169,13 +169,6 @@ impl Transact {
         self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::ErasePlaced { .. }))
     }
 
-    /// Whether every operation, either branch, is erasure: what a suspended database still admits.
-    pub fn erasure_only(&self) -> bool {
-        !self.ops.is_empty()
-            && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op,
-                Op::ErasePlaced { .. } | Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))
-    }
-
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
         scope
     }
@@ -574,16 +567,6 @@ impl ResolvedTransact {
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
-
-    /// Whether it commits anything but erasure: what no record a suspended database appends may carry. A size or group
-    /// tally follows the row effects of its record, an erase's included, and commits nothing of its own.
-    pub fn writes_beyond_erasure(&self) -> bool {
-        self.effects.iter().any(|effect| match effect {
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::CountGroup { .. } => false,
-            Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,
-            Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
-        })
-    }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 

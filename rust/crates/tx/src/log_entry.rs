@@ -388,6 +388,16 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     }
 }
 
+/// Whether an effect commits anything beyond erasure: what no record a suspended database appends may carry.
+/// A size or group tally follows the row effects of its record, an erase's included, and commits nothing of its own.
+pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
+    match effect {
+        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::CountGroup { .. } => false,
+        Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,
+        Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
+    }
+}
+
 /// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     for section in entry.sections.sections() {
@@ -398,7 +408,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
             <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
                 let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
                 let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
-                if tx.writes_beyond_erasure() {
+                if tx.effects().iter().any(effect_commits_beyond_erasure) {
                     return Ok(true);
                 }
             }
@@ -412,7 +422,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
         Record::Shard(ShardRecord::Apply { share, .. }) => {
             let TransactionRecord::Tx(tx) = share_transaction(share)?;
-            tx.writes_beyond_erasure()
+            tx.effects().iter().any(effect_commits_beyond_erasure)
         }
     })
 }
