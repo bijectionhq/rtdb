@@ -93,7 +93,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     }
 
     // One Retire arm serves every checked ending variant before any sweep begins.
-    if !evidence.has_final_retirement {
+    if !evidence.tombstone.present && !evidence.has_final_retirement {
         if let EndingKind::Lost { successor } = evidence.ending.kind
             && !evidence.successor_rooted_or_ended
         {
@@ -232,9 +232,44 @@ mod tests {
         ev.ledger_swept = true;
         match disposal_verdict(&ev) {
             DisposalVerdict::Gone(grant) => {
-                assert_eq!(grant.condemned_series(), rtdb_budget::kernel::log_database_id(*DB.as_bytes()));
+                assert_eq!(grant.condemned_series(), rtdb_budget::kernel::catalog_database_id(*DB.as_bytes()));
             }
             other => panic!("expected Gone, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn absent_drop_returns_gone_while_absent_unborn_and_tombstoned_disposal_retire_or_sweep() {
+        let absent_drop = DisposalEvidence {
+            ending: CheckedEnding::dropped(DB, 5, None),
+            witness: None,
+            lineage_destroyed: false,
+            successor_rooted_or_ended: true,
+            predicates_resolved: true,
+            has_root_objects: false,
+            has_root_register: false,
+            has_final_retirement: false,
+            tombstone: TombstoneEvidence::default(),
+            has_fork_staging_writers: false,
+            lineage: LineageEvidence::default(),
+            remaining_objects: false,
+            condemned_until: None,
+            progress_swept: true,
+            ledger_swept: true,
+        };
+        assert!(matches!(disposal_verdict(&absent_drop), DisposalVerdict::Gone(_)));
+
+        let absent_unborn = DisposalEvidence {
+            ending: CheckedEnding::unborn(DB),
+            ..absent_drop.clone()
+        };
+        assert!(matches!(disposal_verdict(&absent_unborn), DisposalVerdict::Retire(_)));
+
+        let disposing = DisposalEvidence {
+            tombstone: TombstoneEvidence { present: true, parent: None },
+            remaining_objects: true,
+            ..absent_drop
+        };
+        assert_eq!(disposal_verdict(&disposing), DisposalVerdict::Sweep);
     }
 }

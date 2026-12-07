@@ -455,10 +455,13 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
-        steps = "effects.record_retirement(database).await?;\n        effects.mark_disposed(database, parent).await?;"
+        steps = (
+            "Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;\n"
+            "                rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).write_tombstone(plan.database, parent).await?;"
+        )
         self.check_rejected_replacements(
             "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
-            steps, ("\n        ".join(reversed(steps.splitlines())),),
+            steps, ("\n                ".join(reversed(steps.splitlines())),),
         )
 
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
@@ -925,7 +928,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "reverse-birth",
-            "two-phase leaf birth release requires certified disposal without holds or registry and checks birth coverage",
+            "two-phase leaf birth release requires certified disposal without holds or registry",
             ready,
             (
                 ready.replace("self.is_disposed\n            && ", ""),
@@ -936,7 +939,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "reverse-birth",
-            "two-phase leaf birth release requires certified disposal without holds or registry and checks birth coverage",
+            "two-phase leaf birth release checks birth coverage",
             "if !edges.shares(birth, &wanted).await? {\n            return Ok(false);\n        }",
             ("",),
         )
@@ -945,7 +948,7 @@ class ShellTests(unittest.TestCase):
             ("is_disposed: collection.is_disposed(db_id).await?,", "is_disposed: true,"),
             ("has_lineage_holds: self.has_lineage_holds(db_id).await?,", "has_lineage_holds: false,"),
             ("has_pending_registry: self.disposal_pending(db_id).await?.is_some(),", "has_pending_registry: false,"),
-            ("rtdb_reclaim::collection::kept_covered_by_birth(&mut family.probes, (owner, at, digest), &kept).await", "Ok(true)"),
+            ("super::reach::kept_covered_by_birth(&mut family.probes, (owner, at, digest), &kept).await", "Ok(true)"),
         ):
             self.check_rejected_replacements(
                 "reverse-birth",
@@ -1022,10 +1025,10 @@ class ShellTests(unittest.TestCase):
              "reservation: order.reservation, decision: order.decision })",
              "reservation: order.decision, decision: order.decision })"),
             ("an unborn end records, resolves, retires and tombstones like other ends",
-             "EndKind::Unborn | EndKind::UnsealedFork => Work::RecordAndCollect,",
-             "EndKind::Unborn => Work::ResumeCollection,\n            EndKind::UnsealedFork => Work::RecordAndCollect,"),
+             "EndKind::Unborn => CheckedEnding::unborn(database),",
+             "EndKind::Unborn => CheckedEnding::dropped(database, ended.end().0, None),"),
             ("an unborn end records, resolves, retires and tombstones like other ends",
-             "        effects.resolve_predicates(authorized.ended).await?;\n", ""),
+             "                ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await?;\n", ""),
             ("disposal resolution walks every ancestor ledger for any ended database",
              "        let database = ended.db();\n        let store = self.storage.store().as_ref();\n        let domain = self.storage.domain_name();\n        let mut issuer = database;",
              "        let database = ended.db();\n        if matches!(ended, Ended::Dropped(drop) if drop.kind() == EndKind::Unborn) { return Ok(()); }\n"

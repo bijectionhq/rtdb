@@ -25,9 +25,7 @@ fn deps_stay_within_the_kernel_dag() {
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
         ("rtdb-blob", &["rtdb-value"][..]),
         ("rtdb-budget", &["rtdb-value"][..]),
-        ("rtdb-log", &["rtdb-budget", "rtdb-crypto", "rtdb-effects", "rtdb-identity", "rtdb-value"][..]),
-        ("rtdb-reclaim", &["rtdb-blob", "rtdb-budget", "rtdb-store", "rtdb-value"][..]),
-        ("rtdb-store", &["rtdb-blob", "rtdb-budget", "rtdb-log", "rtdb-value"][..]),
+        ("rtdb-reclaim", &["rtdb-blob", "rtdb-budget", "rtdb-value"][..]),
         ("rtdb-value", &[][..]),
     ]);
     let mut pending = vec![env!("CARGO_PKG_NAME")];

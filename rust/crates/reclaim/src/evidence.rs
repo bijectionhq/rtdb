@@ -166,7 +166,7 @@ pub struct CondemnedSeries(DatabaseId);
 
 impl CondemnedSeries {
     pub(crate) fn from_gone(database: Uuid) -> Self {
-        Self(rtdb_budget::kernel::log_database_id(*database.as_bytes()))
+        Self(rtdb_budget::kernel::catalog_database_id(*database.as_bytes()))
     }
 
     pub fn database_id(&self) -> DatabaseId {

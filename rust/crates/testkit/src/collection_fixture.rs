@@ -21,13 +21,13 @@ impl WriterCollectionStorage {
     }
 
     pub async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
-        ByReachability.collect(&self.0, log, head).await
+        ByReachability::without_retirement().collect(&self.0, log, head).await
     }
 
     /// The real disposal pass, its step told as [`FixtureDisposal`]: the writer's own unit tests link a second copy of
     /// the writer, whose `DisposalStep` they cannot name.
     pub async fn dispose(&self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<FixtureDisposal> {
-        Ok(match ByReachability.dispose(&self.0, pool, ended).await? {
+        Ok(match ByReachability::without_retirement().dispose(&self.0, pool, ended).await? {
             DisposalStep::Gone => FixtureDisposal::Gone,
             DisposalStep::Deferred => FixtureDisposal::Deferred,
             DisposalStep::Remaining { until } => FixtureDisposal::Remaining { until },
@@ -35,35 +35,35 @@ impl WriterCollectionStorage {
     }
 
     pub async fn collect_parked(&self, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
-        ByReachability.collect_parked(&self.0, pool, db).await
+        ByReachability::without_retirement().collect_parked(&self.0, pool, db).await
     }
 
     pub async fn close_fork_edge(&self, parent: &DatabaseLog, child: Uuid) -> Result<()> {
-        ByReachability.close_fork_edge(&self.0, parent, child).await
+        ByReachability::without_retirement().close_fork_edge(&self.0, parent, child).await
     }
 
     pub async fn audit(&self, time: &KeeperTime, db: Uuid) -> Result<()> {
-        ByReachability.audit(&self.0, time, db).await
+        ByReachability::without_retirement().audit(&self.0, time, db).await
     }
 
     pub async fn page_unfinished_drop(&self, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
-        ByReachability.page_unfinished_drop(&self.0, time, db, deadline).await
+        ByReachability::without_retirement().page_unfinished_drop(&self.0, time, db, deadline).await
     }
 
     pub async fn page_unread_suspension(&self, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
-        ByReachability.page_unread_suspension(&self.0, time, db, end, erase_by).await
+        ByReachability::without_retirement().page_unread_suspension(&self.0, time, db, end, erase_by).await
     }
 
     pub async fn run_erasures(&self, time: &KeeperTime, issuer: Uuid) -> Result<()> {
-        ByReachability.run_erasures(&self.0, time, issuer).await
+        ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
     }
 
     pub fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
-        ByReachability.followed_successors(store, units, db)
+        ByReachability::without_retirement().followed_successors(store, units, db)
     }
 
     pub fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        ByReachability.successors_through(store, units, db, chain)
+        ByReachability::without_retirement().successors_through(store, units, db, chain)
     }
 }
 
@@ -107,6 +107,6 @@ pub fn collection_fixture(
     };
     WriterCollectionStorage(DomainStorage::new(
         DomainId::new("test").unwrap(), store, keys, keyrings, options,
-        Arc::new(rtdb_erasure::ByReachability),
+        Arc::new(rtdb_erasure::ByReachability::without_retirement()),
     ).unwrap().with_masking_marks(marks))
 }

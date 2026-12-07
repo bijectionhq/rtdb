@@ -22,7 +22,7 @@ use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
 
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
-use rtdb_reclaim::collection::{BirthEdges, CatalogRoot, CurrentReaders, Readers, disposal::Disposal};
+use super::reach::{BirthEdges, CatalogRoot, CurrentReaders, Readers};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -103,6 +103,13 @@ pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micr
 /// The code of a release asked before the lost database's successor has registered a root of its own.
 pub const LOSS_SUCCESSOR_UNROOTED: &str = "rtdb.multi/loss-successor-unrooted";
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Disposal {
+    Undisposed,
+    Disposing,
+    Absent,
+}
+
 pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Disposal> {
     let records = CollectionRecords::new(store);
     if records.is_disposed(db_id).await? {
@@ -133,10 +140,26 @@ impl SuccessorRooted {
 pub struct Reclamation<'a> {
     storage: &'a crate::erasure_writer::domain::DomainStorage,
     time: KeeperTime,
+    retirement: Option<&'a rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
 }
 
-/// The erasure band's [`Collection`](crate::erasure_writer::domain::Collection) implementation over the asking domain.
-pub struct ByReachability;
+/// The erasure band's [`Collection`](crate::erasure_writer::domain::Collection) implementation over the asking domain,
+/// holding Pass L's non-`Clone` [`rtdb_keys::KeyRetirement`] capability by value for disposal key-series destruction.
+pub struct ByReachability {
+    retirement: Option<rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
+}
+
+impl ByReachability {
+    /// Production disposer/collector holding the key service's sole retirement capability by value (Pass D X13-p).
+    pub fn new(retirement: rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>) -> Self {
+        Self { retirement: Some(retirement) }
+    }
+
+    /// Test fixture constructor when no database key-series retirement handle is owned by the fixture.
+    pub fn without_retirement() -> Self {
+        Self { retirement: None }
+    }
+}
 
 #[async_trait::async_trait]
 impl crate::erasure_writer::domain::Collection for ByReachability {
@@ -144,7 +167,7 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
         use super::erasure::DISPOSAL_AWAITS_RESOLUTION;
 
         let time = KeeperTime::new(&pool.database(ended.db()));
-        let reclamation = Reclamation::over(storage, time.clone());
+        let reclamation = Reclamation::over(storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
         let collector = Collector::over(storage, time);
         if let Some(until) = collector.retained_disposal_until(ended).await {
             return Ok(DisposalStep::Remaining { until });
@@ -155,7 +178,8 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
             {
                 reclamation.release_lost_to_dropped(lost, ended).await?;
             }
-            collector.dispose(ended).await
+            let stored = disposal(storage.store().as_ref(), ended.db()).await?;
+            collector.drive_disposal(ended, stored, self.retirement.as_ref()).await
         }.await;
         match disposed {
             Ok(()) => {},
@@ -172,7 +196,7 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
 
     async fn collect_parked(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
         let log = pool.database(db);
-        let reclamation = Reclamation::over(storage, KeeperTime::new(&log));
+        let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
         reclamation.collect_db(&log).await?;
         let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(()) };
         let Some(ended) = pool.lost_end(lost).await? else { return Ok(()) };
@@ -184,7 +208,7 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
     }
 
     async fn close_fork_edge(&self, storage: &DomainStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
-        Reclamation::over(storage, KeeperTime::new(parent)).close_fork_edge(parent, child).await
+        Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
     }
 
     async fn audit(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid) -> Result<()> {
@@ -204,7 +228,7 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
     async fn collect(
         &self, storage: &crate::erasure_writer::domain::DomainStorage, log: &DatabaseLog, head: &Versioned<Head>,
     ) -> Result<()> {
-        Reclamation::over(storage, KeeperTime::new(log)).collect_confirmed(log, head).await.map(drop)
+        Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
     }
 
     async fn run_erasures(&self, storage: &crate::erasure_writer::domain::DomainStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
@@ -237,7 +261,23 @@ fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
 
 impl<'a> Reclamation<'a> {
     pub fn over(storage: &'a crate::erasure_writer::domain::DomainStorage, time: KeeperTime) -> Self {
-        Self { storage, time }
+        Self { storage, time, retirement: None }
+    }
+
+    pub fn with_retirement(
+        mut self,
+        retirement: &'a rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>,
+    ) -> Self {
+        self.retirement = Some(retirement);
+        self
+    }
+
+    pub(super) fn with_retirement_opt(
+        mut self,
+        retirement: Option<&'a rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
+    ) -> Self {
+        self.retirement = retirement;
+        self
     }
 }
 
@@ -309,7 +349,7 @@ impl<'a> Reachability<'a> {
         let mut current = RootReads {
             reclamation: self.reclamation, start: db, roots: &self.roots, reached: &mut self.reached,
         };
-        rtdb_reclaim::collection::reach(&mut current, &mut self.probes, db, key, readers).await
+        super::reach::reach(&mut current, &mut self.probes, db, key, readers).await
     }
 }
 
@@ -999,7 +1039,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let incoming = lineage::incoming_birth_catalog(store, db_id).await?;
-        let check = rtdb_reclaim::collection::BirthReleaseCheck {
+        let check = rtdb_reclaim::BirthReleaseCheck {
             is_disposed: collection.is_disposed(db_id).await?,
             has_lineage_holds: self.has_lineage_holds(db_id).await?,
             has_pending_registry: self.disposal_pending(db_id).await?.is_some(),
@@ -1034,7 +1074,7 @@ impl Reclamation<'_> {
                 Err(error) => return Err(error.into()),
             }
         }
-        rtdb_reclaim::collection::kept_covered_by_birth(&mut family.probes, (owner, at, digest), &kept).await
+        super::reach::kept_covered_by_birth(&mut family.probes, (owner, at, digest), &kept).await
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach
@@ -1246,6 +1286,33 @@ impl Reclamation<'_> {
         lineage_secrets::forget_birth(store, db_id).await?;
         if let Some((owner, _)) = reference {
             lineage::release_birth_root(store, owner, db_id).await?;
+        }
+        let gone_evidence = rtdb_reclaim::DisposalEvidence {
+            ending: rtdb_reclaim::CheckedEnding::dropped(db_id, 0, None),
+            witness: None,
+            lineage_destroyed: false,
+            successor_rooted_or_ended: true,
+            predicates_resolved: true,
+            has_root_objects: false,
+            has_root_register: false,
+            has_final_retirement: true,
+            tombstone: rtdb_reclaim::TombstoneEvidence { present: true, parent },
+            has_fork_staging_writers: false,
+            lineage: rtdb_reclaim::LineageEvidence::default(),
+            remaining_objects: false,
+            condemned_until: None,
+            progress_swept: true,
+            ledger_swept: true,
+        };
+        if let (Some(retirement), rtdb_reclaim::DisposalVerdict::Gone(condemned)) =
+            (self.retirement, rtdb_reclaim::disposal_verdict(&gone_evidence))
+        {
+            let db_keys = rtdb_unit_store::crypt::database_keys::DatabaseKeys::new(
+                Arc::clone(self.storage.keys()),
+                db_id,
+                rtdb_fold_persisted::catalog::database_id(db_id),
+            );
+            db_keys.destroy_series(retirement, &condemned).await?;
         }
         let mut deleted = 0;
         if let Some(parent) = parent && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?) {

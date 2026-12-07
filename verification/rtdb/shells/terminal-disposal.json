@@ -141,7 +141,7 @@
       ],
       "require": {
         "only a committed disposal or whole-database destroy releases the hold before the time check": "pub\\(super\\) async fn retained_disposal_until\\(&self, ended: LogEnded\\) -> Option<Timestamp> \\{\\s*if ended\\.retain_until\\(\\)\\.is_some\\(\\)\\s*&& \\(matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await, Ok\\(true\\)\\)\\s*\\|\\| matches!\\(self\\.storage\\.families\\(\\)\\.database_destroyed\\(ended\\.db\\(\\)\\)\\.await, Ok\\(true\\)\\)\\)\\s*\\{\\s*return None;\\s*\\}\\s*let until = ended\\.retain_until\\(\\)\\?;",
-        "the retention gate precedes disposal authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*if let Some\\(authorized\\) = authorize_disposal\\(ended, stored\\) \\{\\s*dispose\\(authorized, self\\)\\.await\\?;"
+        "the retention gate precedes disposal authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*self\\.drive_disposal\\(ended, stored, None\\)\\.await[\\s\\S]*?match disposal_verdict\\(&evidence\\)"
       }
     },
     {

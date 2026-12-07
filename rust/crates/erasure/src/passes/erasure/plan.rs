@@ -1,4 +1,4 @@
-use rtdb_reclaim::collection::{BirthPages, BranchWalk, disposal::Disposal};
+use super::super::{collection::Disposal, reach::{BirthPages, BranchWalk}};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};

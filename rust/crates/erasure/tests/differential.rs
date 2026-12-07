@@ -84,8 +84,9 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
     };
+    let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_erasure::CondemnedSeries>();
     let storage = DomainStorage::new(
-        StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), rtdb_testkit::keyrings::boot_clock_keyrings(), options, Arc::new(ByReachability),
+        StorageDomain::new("test").unwrap(), store.clone(), keys, rtdb_testkit::keyrings::boot_clock_keyrings(), options, Arc::new(ByReachability::new(retirement)),
     ).unwrap();
     let buffers = storage.buffers();
     let logs = LogCell::new(storage.clone(), store.clone());

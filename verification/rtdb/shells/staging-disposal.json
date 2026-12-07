@@ -90,15 +90,8 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "every end kind resolves predicates": "async\\s+fn\\s+resolve_predicates\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\),\\s*&self\\.time\\)\\.await\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/reclaim/src/collection/disposal.rs"
-      ],
-      "require": {
-        "predicate resolution must succeed before recording retirement and writing the tombstone": "let\\s+database\\s+=\\s+authorized\\.ended\\.db\\(\\);\\s+if\\s+let\\s+Work::RecordAndCollect\\s+=\\s+authorized\\.work\\s+\\{\\s+effects\\.resolve_predicates\\(authorized\\.ended\\)\\.await\\?;\\s+let\\s+parent\\s+=\\s+effects\\.parent\\(database\\)\\.await\\?;\\s+effects\\.record_retirement\\(database\\)\\.await\\?;\\s+effects\\.mark_disposed\\(database,\\s+parent\\)\\.await\\?;\\s+\\}\\s+effects\\.collect\\(database\\)\\.await"
+        "every end kind resolves predicates": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\),\\s*&self\\.time\\)\\.await\\?;",
+        "predicate resolution must succeed before recording retirement and writing the tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\),\\s*&self\\.time\\)\\.await\\?;\\s*let\\s+parent\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s*Reclamation::over\\(&self\\.storage,\\s*self\\.time\\.clone\\(\\)\\)\\.record_disposal\\(plan\\.database\\)\\.await\\?;\\s*rtdb_unit_store::collection::CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.write_tombstone\\(plan\\.database,\\s*parent\\)\\.await\\?;\\s*Reclamation::over\\(&self\\.storage,\\s*self\\.time\\.clone\\(\\)\\)\\.with_retirement_opt\\(retirement\\)\\.collect_disposed\\(plan\\.database\\)\\.await\\?;\\s*\\}"
       }
     }
   ]

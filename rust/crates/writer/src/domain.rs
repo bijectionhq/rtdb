@@ -344,6 +344,10 @@ impl DomainStorage {
         &self.store
     }
 
+    pub fn keys(&self) -> &Arc<dyn KeyService> {
+        &self.keys
+    }
+
     pub fn units(&self) -> &UnitStore {
         &self.units
     }

@@ -108,10 +108,7 @@ pub fn root_name(database_id: DatabaseId, through: Lsn) -> ObjectName { ObjectNa
 
 /// The database id a database's catalog pages are named under.
 pub fn database_id(database: uuid::Uuid) -> DatabaseId {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.db.catalog-database-id.v1");
-    hash.update(database.as_bytes());
-    DatabaseId(hash.finalize().into())
+    rtdb_budget::kernel::catalog_database_id(*database.as_bytes())
 }
 
 /// The id `shard`'s catalog pages and roots are named under in `database`: [`database_id`] for home, so a database of

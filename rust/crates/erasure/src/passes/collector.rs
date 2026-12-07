@@ -1,10 +1,14 @@
-use rtdb_reclaim::collection::disposal::{DisposalEffects, authorize_disposal, dispose};
-use rtdb_store::directory::log_ended::LogEnded;
+use rtdb_keys::KeyRetirement;
 use rtdb_log::KeeperTime;
+use rtdb_reclaim::{
+    CheckedEnding, CondemnedSeries, DisposalEvidence, DisposalVerdict, LineageEvidence,
+    TombstoneEvidence, disposal_verdict,
+};
+use rtdb_store::directory::log_ended::{EndKind, LogEnded};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use super::{collection::Reclamation, erasure::plan::ErasePlan};
+use super::{collection::{Disposal, Reclamation}, erasure::plan::ErasePlan};
 
 /// Passive: coordinates the domain's erase and disposal passes over its storage.
 /// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
@@ -52,8 +56,63 @@ impl Collector {
                 "The database's terminal retention hold has not expired"));
         }
         let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
-        if let Some(authorized) = authorize_disposal(ended, stored) {
-            dispose(authorized, self).await?;
+        self.drive_disposal(ended, stored, None).await
+    }
+
+    pub(super) async fn drive_disposal(
+        &self,
+        ended: LogEnded,
+        stored: Disposal,
+        retirement: Option<&KeyRetirement<CondemnedSeries>>,
+    ) -> Result<()> {
+        let database = ended.db();
+        let ending = match ended.kind() {
+            EndKind::Dropped => CheckedEnding::dropped(database, ended.end().0, None),
+            EndKind::Unborn => CheckedEnding::unborn(database),
+            EndKind::UnsealedFork => CheckedEnding::unsealed_fork(database, ended.end().0),
+        };
+        let evidence = DisposalEvidence {
+            ending,
+            witness: None,
+            lineage_destroyed: false,
+            successor_rooted_or_ended: true,
+            predicates_resolved: true,
+            has_root_objects: matches!(stored, Disposal::Undisposed),
+            has_root_register: matches!(stored, Disposal::Undisposed),
+            has_final_retirement: false,
+            tombstone: TombstoneEvidence {
+                present: matches!(stored, Disposal::Disposing),
+                parent: None,
+            },
+            has_fork_staging_writers: false,
+            lineage: LineageEvidence::default(),
+            remaining_objects: !matches!(stored, Disposal::Absent),
+            condemned_until: None,
+            progress_swept: matches!(stored, Disposal::Absent),
+            ledger_swept: matches!(stored, Disposal::Absent),
+        };
+        match disposal_verdict(&evidence) {
+            DisposalVerdict::Gone(condemned) => {
+                if let Some(retirement) = retirement {
+                    let db_keys = rtdb_unit_store::crypt::database_keys::DatabaseKeys::new(
+                        std::sync::Arc::clone(self.storage.keys()),
+                        database,
+                        rtdb_fold_persisted::catalog::database_id(database),
+                    );
+                    db_keys.destroy_series(retirement, &condemned).await?;
+                }
+            }
+            DisposalVerdict::Await(_) => {}
+            DisposalVerdict::Retire(plan) => {
+                ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await?;
+                let parent = rtdb_unit_store::crypt::lineage::lineage(self.storage.store().as_ref(), plan.database).await?.parent();
+                Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;
+                rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).write_tombstone(plan.database, parent).await?;
+                Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement).collect_disposed(plan.database).await?;
+            }
+            DisposalVerdict::Sweep => {
+                Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement).collect_disposed(database).await?;
+            }
         }
         Ok(())
     }
@@ -69,27 +128,5 @@ impl Collector {
         };
         if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(self.storage.incidents()); }
         late
-    }
-}
-
-impl DisposalEffects for Collector {
-    async fn resolve_predicates(&self, ended: LogEnded) -> Result<()> {
-        ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await
-    }
-
-    async fn parent(&self, database: Uuid) -> Result<Option<Uuid>> {
-        Ok(rtdb_unit_store::crypt::lineage::lineage(self.storage.store().as_ref(), database).await?.parent())
-    }
-
-    async fn record_retirement(&self, database: Uuid) -> Result<()> {
-        Reclamation::over(&self.storage, self.time.clone()).record_disposal(database).await
-    }
-
-    async fn mark_disposed(&self, database: Uuid, parent: Option<Uuid>) -> Result<()> {
-        rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).write_tombstone(database, parent).await
-    }
-
-    async fn collect(&self, database: Uuid) -> Result<()> {
-        Reclamation::over(&self.storage, self.time.clone()).collect_disposed(database).await.map(drop)
     }
 }

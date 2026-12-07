@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-pub mod collection;
 pub mod disposal;
 pub mod due;
 pub mod erase;
