@@ -9,10 +9,10 @@ use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
-use crate::artefact_contracts::{DerivedCatalog, DerivedInput, StagedDerived};
+use crate::derived::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use crate::table_catalog::Decision;
-use crate::artefact_contracts::DerivedPublisher;
+use crate::derived::DerivedPublisher;
 use crate::inventory::{TrieCatalog, TrieObjects};
 
 pub struct TriePublication<'a>(pub &'a TrieCatalog);

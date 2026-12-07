@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_unit_store::artefact_io::ArtefactStager;
 use rtdb_fold_persisted::{PartitionValue, artefact::ArtefactDatabase};
-use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, SnapshotSource};
-use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
+use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, SnapshotSource};
+use rtdb_fold_persisted::derived::ArtefactDefinition;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::position::{StorageEpoch, StorageVersion}};
 use tokio_util::sync::CancellationToken;
 

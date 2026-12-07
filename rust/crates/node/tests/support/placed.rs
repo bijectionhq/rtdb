@@ -16,7 +16,7 @@ use rtdb_identity::NodeId;
 use rtdb_fold_persisted::HeadState;
 
 use rtdb_fold_persisted::PartitionValue;
-use rtdb_fold_persisted::artefact_contracts::ArtefactKind;
+use rtdb_fold_persisted::derived::ArtefactKind;
 use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};

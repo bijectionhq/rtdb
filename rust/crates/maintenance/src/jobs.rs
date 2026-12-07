@@ -21,7 +21,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
-use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
+use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
 use rtdb_fold_core::erase_mask::{ErasedSource, LedgerMark};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.

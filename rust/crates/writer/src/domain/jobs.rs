@@ -21,10 +21,10 @@ use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_core::erase_mask::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
-use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, SnapshotSource};
+use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts};
-use rtdb_fold_persisted::artefact_contracts::ArtefactSource;
+use rtdb_fold_persisted::derived::ArtefactSource;
 use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_format::trie::TrieConfig;
@@ -57,7 +57,7 @@ impl SnapshotSource<PartitionValue> for AtRoot {
 struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
 
 #[async_trait::async_trait]
-impl rtdb_fold_persisted::artefact_contracts::DerivedPublisher for Captured {
+impl rtdb_fold_persisted::derived::DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.is_some() {

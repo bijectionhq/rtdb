@@ -24,7 +24,7 @@ use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
-use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactSource};
+use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
 use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_format::source::{SourceBinding, SourceCursor};
@@ -617,7 +617,7 @@ pub struct PlannedPublisher<'a> {
 }
 
 #[async_trait::async_trait]
-impl rtdb_fold_persisted::artefact_contracts::DerivedPublisher for PlannedPublisher<'_> {
+impl rtdb_fold_persisted::derived::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }

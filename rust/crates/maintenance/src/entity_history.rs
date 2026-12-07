@@ -7,8 +7,8 @@ use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
-use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
-use rtdb_fold_persisted::artefact_contracts::StagedDerived;
+use rtdb_fold_persisted::derived::DerivedPublisher;
+use rtdb_fold_persisted::derived::StagedDerived;
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_scratch::ScratchRegion;
@@ -17,9 +17,9 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_fold_persisted::io::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
-use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
+use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactKind};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
-use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 pub struct EntityHistoryArtefacts;
 

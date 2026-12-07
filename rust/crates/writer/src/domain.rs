@@ -57,7 +57,7 @@ pub struct DomainOptions {
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
-    pub artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>,
     pub search_audit: Arc<dyn rtdb_fold_persisted::io::SearchAudit>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
@@ -88,7 +88,7 @@ pub struct PlacedDomainInputs {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub disposal_pace: Duration,
-    pub artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>,
     pub search_audit: Arc<dyn rtdb_fold_persisted::io::SearchAudit>,
     pub read_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
     pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,

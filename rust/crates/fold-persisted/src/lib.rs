@@ -4,7 +4,7 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod artefact;
-pub mod artefact_contracts;
+pub mod derived;
 pub mod catalog;
 pub mod census;
 pub mod cow_tree;

@@ -18,8 +18,8 @@ use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::table_catalog::Decision;
-use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
-use rtdb_fold_persisted::artefact_contracts::StagedDerived;
+use rtdb_fold_persisted::derived::DerivedPublisher;
+use rtdb_fold_persisted::derived::StagedDerived;
 use rtdb_fold_persisted::io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_store::key::ObjectKey;
@@ -229,8 +229,8 @@ impl OrderedIndexMaintenance {
         }
         let live = live_tries(catalog, &definition.table);
         if let Err(refusal) = admit_rebuild(&live, &self.memory) {
-            rtdb_fold_persisted::artefact_contracts::refusals::record_ordered_index_rebuild_refused();
-            tracing::warn!(metric = rtdb_fold_persisted::artefact_contracts::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
+            rtdb_fold_persisted::derived::refusals::record_ordered_index_rebuild_refused();
+            tracing::warn!(metric = rtdb_fold_persisted::derived::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
                 table = %definition.table.schema_and_table(), index = %definition.name, bytes = refusal.bytes, budget = refusal.budget,
                 "Ordered index rebuild refused: its table's live data exceeds the rebuild budget, so the table is read without the index");
             return Ok(());

@@ -36,7 +36,7 @@ impl CatalogUsers for CatalogFixtures {
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 struct SearchServices {
     node: NodeServices,
-    artefacts: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<rtdb_fold_persisted::PartitionValue>>>,
+    artefacts: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<rtdb_fold_persisted::PartitionValue>>>,
 }
 
 fn services() -> SearchServices {

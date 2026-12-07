@@ -10,8 +10,8 @@ use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_columnar::object_keys::{ArtefactId, TrieKey};
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
-use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
-use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
+use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
 use rtdb_store::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef}, rtdb_budget::position::{StorageEpoch, StorageVersion}};
@@ -37,7 +37,7 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_format::
 /// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
 /// Nor is one over data an erase has since tainted: the next look plans it on the erasure rewrite's output.
 async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder<PartitionValue>,
-    snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn rtdb_fold_persisted::artefact_contracts::DerivedPublisher, cancellation: &CancellationToken,
+    snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn rtdb_fold_persisted::derived::DerivedPublisher, cancellation: &CancellationToken,
 ) -> Result<()> {
     let snapshot = snapshots.snapshot();
     let base = snapshot.head()?.catalog.at();

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::object_keys::spatial_posting_id;
-use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
+use rtdb_fold_persisted::derived::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;

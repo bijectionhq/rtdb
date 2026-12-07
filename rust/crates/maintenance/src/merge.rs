@@ -32,7 +32,7 @@ use rtdb_unit_store::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservatio
 use rtdb_value::{error::{AnomalyKind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
-use rtdb_fold_persisted::artefact_contracts::SnapshotSource;
+use rtdb_fold_persisted::derived::SnapshotSource;
 use rtdb_fold_persisted::io::{open_input, read_page};
 use rtdb_unit_store::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};

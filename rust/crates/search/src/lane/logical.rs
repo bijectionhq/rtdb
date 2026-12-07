@@ -10,11 +10,11 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_fold_persisted::table_catalog::Decision;
-use rtdb_fold_persisted::artefact_contracts::StagedDerived;
+use rtdb_fold_persisted::derived::StagedDerived;
 use rtdb_unit_store::artefact_io::{StagingDirectory, stage_blocking};
 use rtdb_fold_persisted::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
-use rtdb_fold_persisted::artefact_contracts::{ArtefactPublisher, SnapshotSource};
-use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
+use rtdb_fold_persisted::derived::{ArtefactPublisher, SnapshotSource};
+use rtdb_fold_persisted::derived::ArtefactDefinition;
 use rtdb_unit_store::artefact_io::download;
 use rtdb_unit_store::{HeldView, IoRegion};
 use rtdb_store::key::ObjectKey;
@@ -1083,7 +1083,7 @@ mod tests {
     use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
-    use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
+    use rtdb_fold_persisted::derived::DerivedPublisher;
     use rtdb_fold_persisted::meta::FoldMeta;
     use rtdb_fold_persisted::table_catalog::{TableCatalog, TableMeta};
     use rtdb_fold_persisted::table_history::{HistoryVisitor, TableHistorySource};
@@ -1428,7 +1428,7 @@ mod tests {
         assert_eq!(builder.unmergeable.lock().len(), 1);
         assert!(published.records.lock().is_empty());
 
-        use rtdb_fold_persisted::artefact_contracts::ArtefactBuilder;
+        use rtdb_fold_persisted::derived::ArtefactBuilder;
         builder.maintain_independent(&published.partition, &published, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
 
         assert!(index.records(&published.partition.value().snapshot()).is_empty());

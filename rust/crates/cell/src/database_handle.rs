@@ -289,7 +289,7 @@ impl DatabaseHandle {
     }
 
     pub async fn build_derived(
-        &self, builders: &[Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactBuilder<rtdb_fold_persisted::PartitionValue>>],
+        &self, builders: &[Arc<dyn rtdb_fold_persisted::derived::ArtefactBuilder<rtdb_fold_persisted::PartitionValue>>],
         cancellation: &CancellationToken,
     ) -> Result<()> {
         if !self.is_writer().await { return Ok(()); }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::artefact_contracts::{ArtefactView, SnapshotSource};
+use crate::derived::{ArtefactView, SnapshotSource};
 
 use crate::{PartitionState, PartitionValue};
 
