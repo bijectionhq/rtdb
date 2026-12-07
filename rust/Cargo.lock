@@ -5053,7 +5053,6 @@ dependencies = [
  "rtdb-value",
  "rtdb-vector",
  "rtdb-writer",
- "rtdb-xtql",
  "serde",
  "serde_json",
  "serde_yaml",

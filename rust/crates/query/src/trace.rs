@@ -22,7 +22,7 @@ pub(crate) struct QueryTrace {
 impl QueryTrace {
     pub fn start(context: &Arc<QueryContext>, text: Option<&str>) -> Option<Self> {
         let tracer = context.tracing.query_tracer()?;
-        let mut span = tracer.start(context.tracing.parent, "xtdb.query", &[])?;
+        let mut span = tracer.start(context.tracing.parent, "rtdb.query", &[])?;
         if let Some(text) = text { span.attribute("query.text", TraceValue::Text(text)); }
         if let Some((name, _)) = &context.tracing.application_name { span.attribute("application.name", TraceValue::Text(name)); }
         Some(Self { span, memory: Arc::clone(&context.memory), spill: Arc::clone(&context.spill) })
@@ -176,7 +176,7 @@ mod tests {
     async fn tracing_cursor_test_accumulates_only_supplied_pull_durations() {
         let context = query_context();
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 4, true, true).unwrap();
-        let parent = tracer.start(None, "xtdb.query", &[]).unwrap();
+        let parent = tracer.start(None, "rtdb.query", &[]).unwrap();
         let context = context.with_tracer(Some(tracer.clone()), Some(parent.context()));
         let mut trace = CursorTrace::new(&context, "output", "query.cursor.output", true).unwrap();
         trace.start();
@@ -320,7 +320,7 @@ mod tests {
         tracer.close();
 
         let span = receiver.next().await.unwrap();
-        assert_eq!(span.name, "xtdb.query");
+        assert_eq!(span.name, "rtdb.query");
         let attributes: BTreeMap<_, _> = span.attributes().collect();
         assert_eq!(attributes["query.text"], "EXPLAIN SELECT 1 AS n");
         assert!(receiver.next().await.is_none());

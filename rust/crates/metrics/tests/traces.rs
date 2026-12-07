@@ -16,7 +16,7 @@ fn bounded_queue_preserves_parentage_attributes_and_payload_lease_after_receiver
             Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
         ).unwrap();
         assert!(recorder.query_enabled()); assert!(!recorder.transaction_enabled());
-        let mut parent = recorder.start(None, "xtdb.query", &[("query.text", TraceValue::Text("SELECT 1"))]).unwrap();
+        let mut parent = recorder.start(None, "rtdb.query", &[("query.text", TraceValue::Text("SELECT 1"))]).unwrap();
         let parent_context = parent.context();
         let child = recorder.start(Some(parent_context), "query.cursor.output", &[("cursor.page_count", TraceValue::Unsigned(1))]).unwrap();
         effects.monotonic().sleep(Duration::from_millis(5)).await;
@@ -47,7 +47,7 @@ fn bounded_queue_preserves_parentage_attributes_and_payload_lease_after_receiver
         assert_eq!(resource_attrs[0].value.as_ref().unwrap().value, Some(OtlpValue::StringValue("native-test".into())));
         assert_eq!(request.resource_spans[0].scope_spans[0].scope.as_ref().unwrap().name, "xtdb");
         let encoded = &request.resource_spans[0].scope_spans[0].spans[0];
-        assert_eq!(encoded.name, "xtdb.query");
+        assert_eq!(encoded.name, "rtdb.query");
         assert_eq!(encoded.trace_id.len(), 16);
         assert_eq!(encoded.span_id.len(), 8);
         assert!(encoded.parent_span_id.is_empty());

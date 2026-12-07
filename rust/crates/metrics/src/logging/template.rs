@@ -1,9 +1,8 @@
-//! log4j's `JsonTemplateLayout` event templates, which upstream selects with `XTDB_LOG_JSON_TEMPLATE`.
+//! JSON log event templates selected with `RTDB_LOG_JSON_TEMPLATE`.
 //!
-//! A template is read and compiled once, at startup, from a `classpath:` URI naming one of the bundled templates
-//! (upstream's `xtdb/logging/AwsCloudWatchLayout.json` and `AzureMonitorLayout.json`, and log4j 2.26.1's own
-//! `GcpLayout.json`, Apache-2.0) or from a `file:` URI. A resolver or option RTDB cannot honour refuses startup rather
-//! than writing a different line. `tracing` events carry no exception or marker, so those resolvers resolve to nothing.
+//! A template is read and compiled once at startup from a bundled `rtdb:` URI or from a `file:`
+//! URI. A resolver or option RTDB cannot honour refuses startup rather than writing a different
+//! line. `tracing` events carry no exception or marker, so those resolvers resolve to nothing.
 
 use chrono::{DateTime, Datelike, FixedOffset, Offset, TimeZone, Timelike, Utc};
 use rtdb_value::error::{Anomaly, Result};
@@ -11,12 +10,12 @@ use serde_json::{Map, Value};
 use tracing::Level;
 
 const BUNDLED: [(&str, &str); 3] = [
-    ("classpath:xtdb/logging/AwsCloudWatchLayout.json", include_str!("templates/AwsCloudWatchLayout.json")),
-    ("classpath:xtdb/logging/AzureMonitorLayout.json", include_str!("templates/AzureMonitorLayout.json")),
-    ("classpath:GcpLayout.json", include_str!("templates/GcpLayout.json")),
+    ("rtdb:logging/AwsCloudWatchLayout.json", include_str!("templates/AwsCloudWatchLayout.json")),
+    ("rtdb:logging/AzureMonitorLayout.json", include_str!("templates/AzureMonitorLayout.json")),
+    ("rtdb:GcpLayout.json", include_str!("templates/GcpLayout.json")),
 ];
 
-/// Upstream's default, `log4j2.xml`'s `${env:XTDB_LOG_JSON_TEMPLATE:-classpath:xtdb/logging/AwsCloudWatchLayout.json}`.
+/// Default bundled JSON event template.
 pub const DEFAULT_TEMPLATE_URI: &str = BUNDLED[0].0;
 
 const MAX_TEMPLATE_BYTES: u64 = 1 << 20;
@@ -102,18 +101,18 @@ enum Part {
 }
 
 impl JsonTemplate {
-    /// Reads the template `uri` names, as log4j reads `eventTemplateUri`.
-    /// - Errors: a URI that is neither a bundled `classpath:` template nor a readable `file:`, malformed JSON, or a resolver RTDB cannot honour.
+    /// Reads the template named by `uri`.
+    /// - Errors: a URI that is neither a bundled `rtdb:` template nor a readable `file:`, malformed JSON, or a resolver RTDB cannot honour.
     pub fn load(uri: &str) -> Result<Self> {
         let text = if let Some((_, text)) = BUNDLED.iter().find(|(bundled, _)| *bundled == uri) {
             (*text).to_owned()
-        } else if uri.starts_with("classpath:") {
+        } else if uri.starts_with("rtdb:") {
             let known = BUNDLED.iter().map(|(uri, _)| *uri).collect::<Vec<_>>().join(", ");
-            return Err(refused(format!("XTDB_LOG_JSON_TEMPLATE names {uri:?}; the bundled templates are {known}, and any other template is read from a file: URI")));
+            return Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}; the bundled templates are {known}, and any other template is read from a file: URI")));
         } else if let Some(path) = uri.strip_prefix("file:") {
-            read_file(&file_path(path).ok_or_else(|| refused(format!("XTDB_LOG_JSON_TEMPLATE names {uri:?}, which is not an absolute file: URI")))?)?
+            read_file(&file_path(path).ok_or_else(|| refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}, which is not an absolute file: URI")))?)?
         } else {
-            return Err(refused(format!("XTDB_LOG_JSON_TEMPLATE names {uri:?}, which is neither a classpath: nor a file: URI")));
+            return Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}, which is neither a bundled rtdb: template nor a file: URI")));
         };
         Self::parse(uri, &text)
     }
@@ -561,7 +560,7 @@ mod tests {
     fn event<'a>(level: Level, context: &'a [(&'static str, String)]) -> Event<'a> {
         Event {
             timestamp: Utc.with_ymd_and_hms(2026, 11, 27, 9, 5, 7).unwrap() + chrono::Duration::nanoseconds(123_456_789),
-            level, logger: "xtdb.node.database", message: "Slow", thread: "main", context,
+            level, logger: "rtdb.node.database", message: "Slow", thread: "main", context,
             file: Some("node/src/database.rs"), line: Some(42), module: Some("rtdb_node::database"), counter: 3,
         }
     }
@@ -572,22 +571,22 @@ mod tests {
     }
 
     #[test]
-    fn the_gcp_template_is_log4js() {
-        let template = JsonTemplate::load("classpath:GcpLayout.json").unwrap();
-        let context = [("trace_id", "abc".to_owned()), ("database", "xtdb".to_owned())];
+    fn the_gcp_template_renders_expected_fields() {
+        let template = JsonTemplate::load("rtdb:GcpLayout.json").unwrap();
+        let context = [("trace_id", "abc".to_owned()), ("database", "rtdb".to_owned())];
         let line = template.render(&event(Level::WARN, &context));
         assert_eq!(line["timestampSeconds"], 1_795_770_307i64);
         assert_eq!(line["timestampNanos"], 123_456_789);
         assert_eq!(line["severity"], "WARNING");
         assert_eq!(line["message"], "Slow");
-        assert_eq!(line["logging.googleapis.com/labels"]["database"], "xtdb");
+        assert_eq!(line["logging.googleapis.com/labels"]["database"], "rtdb");
         assert_eq!(line["logging.googleapis.com/trace"], "abc");
         assert!(line.get("logging.googleapis.com/spanId").is_none());
         assert_eq!(line["logging.googleapis.com/trace_sampled"], true);
         assert_eq!(line["logging.googleapis.com/sourceLocation"]["file"], "node/src/database.rs");
         assert_eq!(line["logging.googleapis.com/sourceLocation"]["line"], 42);
         assert_eq!(line["thread"], "main");
-        assert_eq!(line["logger"], "xtdb.node.database");
+        assert_eq!(line["logger"], "rtdb.node.database");
         assert!(line.get("exception").is_none());
         assert_eq!(template.render(&event(Level::TRACE, &[]))["severity"], "DEBUG");
     }
@@ -613,7 +612,7 @@ mod tests {
         assert_eq!(line["@timestamp"], "2026-11-27 10:05:07,123 +01:00");
         assert_eq!(line["epochMillis"], 1_795_770_307_123i64);
         assert_eq!(line["sev"], 3);
-        assert_eq!(line["line"], "[ERROR] xtdb.node.database - Slow");
+        assert_eq!(line["line"], "[ERROR] rtdb.node.database - Slow");
         assert_eq!(line["service"], "rtdb");
         assert_eq!(line["seq"], 13);
         assert_eq!(line["ctx.database"], "xtdb");
@@ -622,7 +621,7 @@ mod tests {
 
     #[test]
     fn templates_rtdb_cannot_honour_refuse_startup() {
-        for uri in ["classpath:EcsLayout.json", "https://example.com/layout.json", "file:relative.json", "file:///nonexistent/layout.json"] {
+        for uri in ["rtdb:EcsLayout.json", "classpath:GcpLayout.json", "https://example.com/layout.json", "file:relative.json", "file:///nonexistent/layout.json"] {
             assert_eq!(JsonTemplate::load(uri).unwrap_err().code, "rtdb.logging/json-template", "{uri}");
         }
         for template in [

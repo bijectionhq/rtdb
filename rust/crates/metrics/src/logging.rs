@@ -48,21 +48,20 @@ impl LogLevels {
 }
 
 impl LogConfig {
-    /// Reads every `XTDB_LOGGING_LEVEL[_NS]` variable, `XTDB_LOG_FORMAT` and `XTDB_LOG_JSON_TEMPLATE`,
-    /// failing on a level or format upstream would reject and on a template RTDB cannot read or honour.
+    /// Reads every `RTDB_LOGGING_LEVEL[_NS]` variable, `RTDB_LOG_FORMAT` and `RTDB_LOG_JSON_TEMPLATE`,
+    /// failing on an unrecognized level, format, or template.
     pub fn from_environment(variables: impl IntoIterator<Item = (String, String)>) -> Result<Self> {
-        let mut levels = LogLevels { root: LevelFilter::WARN, loggers: vec![("xtdb".into(), LevelFilter::INFO)] };
+        let mut levels = LogLevels { root: LevelFilter::WARN, loggers: vec![("rtdb".into(), LevelFilter::INFO)] };
         let mut format = LogFormat::Text;
         let mut template_uri = None;
         for (name, value) in variables {
-            if name == "XTDB_LOG_JSON_TEMPLATE" {
-                // Upstream's `${env:XTDB_LOG_JSON_TEMPLATE:-…}` falls back to its default for an empty value as for an unset one.
+            if name == "RTDB_LOG_JSON_TEMPLATE" {
                 if !value.is_empty() { template_uri = Some(value); }
-            } else if name == "XTDB_LOG_FORMAT" {
+            } else if name == "RTDB_LOG_FORMAT" {
                 format = match value.as_str() {
                     "text" => LogFormat::Text,
                     "json" => LogFormat::Json,
-                    _ => return Err(Anomaly::incorrect("rtdb.logging/format", format!("XTDB_LOG_FORMAT must be text or json, not {value:?}"))),
+                    _ => return Err(Anomaly::incorrect("rtdb.logging/format", format!("RTDB_LOG_FORMAT must be text or json, not {value:?}"))),
                 };
             } else if let Some(logger) = logger_of_variable(&name) {
                 levels.set(logger, parse_level(&name, &value)?);
@@ -82,14 +81,14 @@ pub fn process_environment() -> impl Iterator<Item = (String, String)> {
     std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
 }
 
-/// Upstream's `xtdb_logging_level(?:_([a-z\-]+(?:_[a-z\-]+)*))?`, matched against the lower-cased variable name.
+/// `rtdb_logging_level(?:_([a-z\-]+(?:_[a-z\-]+)*))?`, matched against the lower-cased variable name.
 fn logger_of_variable(name: &str) -> Option<String> {
     let name = name.to_ascii_lowercase();
-    let rest = name.strip_prefix("xtdb_logging_level")?;
-    if rest.is_empty() { return Some("xtdb".into()); }
+    let rest = name.strip_prefix("rtdb_logging_level")?;
+    if rest.is_empty() { return Some("rtdb".into()); }
     let components = rest.strip_prefix('_')?.split('_').collect::<Vec<_>>();
     if components.iter().any(|component| component.is_empty() || !component.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')) { return None; }
-    Some(std::iter::once("xtdb").chain(components).collect::<Vec<_>>().join("."))
+    Some(std::iter::once("rtdb").chain(components).collect::<Vec<_>>().join("."))
 }
 
 /// log4j2's level names, case-insensitively; FATAL has no `tracing` counterpart and maps to ERROR, as ALL does to TRACE.
@@ -105,15 +104,15 @@ fn parse_level(variable: &str, value: &str) -> Result<LevelFilter> {
     })
 }
 
-/// `rtdb_unit_store::disk_cache` becomes `xtdb.storage.disk-cache`, and the `rtdb` binary's own target `xtdb`.
+/// `rtdb_unit_store::disk_cache` becomes `rtdb.unit-store.disk-cache`, and the `rtdb` binary's own target `rtdb`.
 pub fn logger_name(target: &str) -> String {
     let rest = match target.strip_prefix("rtdb") {
-        Some("") => return "xtdb".into(),
+        Some("") => return "rtdb".into(),
         Some(rest) if rest.starts_with("::") => rest,
         Some(rest) => match rest.strip_prefix('_') { Some(rest) => rest, None => return target.replace("::", ".") },
         None => return target.replace("::", "."),
     };
-    let mut name = String::from("xtdb");
+    let mut name = String::from("rtdb");
     for component in rest.split("::").filter(|component| !component.is_empty()) {
         name.push('.');
         name.extend(component.chars().map(|c| if c == '_' { '-' } else { c }));
@@ -214,17 +213,17 @@ mod tests {
     }
 
     #[test]
-    fn targets_are_named_like_upstream_loggers() {
-        assert_eq!(logger_name("rtdb_unit_store::disk_cache"), "xtdb.storage.disk-cache");
-        assert_eq!(logger_name("rtdb_multi"), "xtdb.multi");
-        assert_eq!(logger_name("rtdb"), "xtdb");
-        assert_eq!(logger_name("rtdb::follower_process"), "xtdb.follower-process");
+    fn targets_are_named_under_the_rtdb_logger_hierarchy() {
+        assert_eq!(logger_name("rtdb_unit_store::disk_cache"), "rtdb.unit-store.disk-cache");
+        assert_eq!(logger_name("rtdb_multi"), "rtdb.multi");
+        assert_eq!(logger_name("rtdb"), "rtdb");
+        assert_eq!(logger_name("rtdb::follower_process"), "rtdb.follower-process");
         assert_eq!(logger_name("aws_config::profile"), "aws_config.profile");
         assert_eq!(logger_name("rtdbx::thing"), "rtdbx.thing");
     }
 
     #[test]
-    fn upstream_environment_variables_set_levels_by_logger() {
+    fn rtdb_environment_variables_set_levels_by_logger() {
         let defaults = config(&[]).unwrap();
         assert_eq!(defaults.format(), LogFormat::Text);
         assert!(defaults.enabled("rtdb_unit_store::disk_cache", Level::INFO));
@@ -232,64 +231,64 @@ mod tests {
         assert!(!defaults.enabled("hyper::client", Level::INFO));
         assert!(defaults.enabled("hyper::client", Level::WARN));
 
-        let configured = config(&[("XTDB_LOGGING_LEVEL", "warn"), ("XTDB_LOGGING_LEVEL_STORAGE", "debug"), ("xtdb_logging_level_storage_disk-cache", "OFF"), ("XTDB_LOG_FORMAT", "json")]).unwrap();
+        let configured = config(&[("RTDB_LOGGING_LEVEL", "warn"), ("RTDB_LOGGING_LEVEL_UNIT-STORE", "debug"), ("rtdb_logging_level_unit-store_disk-cache", "OFF"), ("RTDB_LOG_FORMAT", "json")]).unwrap();
         assert_eq!(configured.format(), LogFormat::Json);
         assert!(!configured.enabled("rtdb_node::database", Level::INFO));
         assert!(configured.enabled("rtdb_node::database", Level::WARN));
         assert!(configured.enabled("rtdb_unit_store::remote", Level::DEBUG));
         assert!(!configured.enabled("rtdb_unit_store::disk_cache", Level::ERROR));
-        assert!(!configured.enabled("rtdb_storagex", Level::DEBUG), "a prefix only matches whole components");
-        assert!(config(&[("XTDB_LOGGING_LEVEL_NODE_9", "debug")]).unwrap().enabled("rtdb_node", Level::INFO), "names outside upstream's pattern are ignored");
+        assert!(!configured.enabled("rtdb_unit_storex", Level::DEBUG), "a prefix only matches whole components");
+        assert!(config(&[("RTDB_LOGGING_LEVEL_NODE_9", "debug")]).unwrap().enabled("rtdb_node", Level::INFO), "names outside the logger pattern are ignored");
     }
 
     #[test]
     fn invalid_levels_and_formats_are_refused() {
-        assert_eq!(config(&[("XTDB_LOGGING_LEVEL", "verbose")]).unwrap_err().code, "rtdb.logging/level");
-        assert_eq!(config(&[("XTDB_LOG_FORMAT", "yaml")]).unwrap_err().code, "rtdb.logging/format");
+        assert_eq!(config(&[("RTDB_LOGGING_LEVEL", "verbose")]).unwrap_err().code, "rtdb.logging/level");
+        assert_eq!(config(&[("RTDB_LOG_FORMAT", "yaml")]).unwrap_err().code, "rtdb.logging/format");
     }
 
     #[test]
     fn json_templates_are_bundled_or_read_from_a_file() {
         assert_eq!(config(&[]).unwrap().json_template().uri(), DEFAULT_TEMPLATE_URI);
-        assert_eq!(config(&[("XTDB_LOG_JSON_TEMPLATE", "")]).unwrap().json_template().uri(), "classpath:xtdb/logging/AwsCloudWatchLayout.json");
-        assert_eq!(config(&[("XTDB_LOG_JSON_TEMPLATE", "classpath:GcpLayout.json")]).unwrap().json_template().uri(), "classpath:GcpLayout.json");
-        let refused = config(&[("XTDB_LOG_JSON_TEMPLATE", "file:///nonexistent/xtdb/layout.json")]).unwrap_err();
+        assert_eq!(config(&[("RTDB_LOG_JSON_TEMPLATE", "")]).unwrap().json_template().uri(), DEFAULT_TEMPLATE_URI);
+        assert_eq!(config(&[("RTDB_LOG_JSON_TEMPLATE", "rtdb:GcpLayout.json")]).unwrap().json_template().uri(), "rtdb:GcpLayout.json");
+        let refused = config(&[("RTDB_LOG_JSON_TEMPLATE", "file:///nonexistent/rtdb/layout.json")]).unwrap_err();
         assert_eq!(refused.code, "rtdb.logging/json-template");
 
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("layout.json");
-        std::fs::write(&path, r#"{"lvl": {"$resolver": "level", "field": "name"}, "msg": {"$resolver": "message"}, "app": "xtdb"}"#).unwrap();
+        std::fs::write(&path, r#"{"lvl": {"$resolver": "level", "field": "name"}, "msg": {"$resolver": "message"}, "app": "rtdb"}"#).unwrap();
         let uri = format!("file://{}", path.display());
-        let output = capture(config(&[("XTDB_LOG_FORMAT", "json"), ("XTDB_LOG_JSON_TEMPLATE", uri.as_str())]).unwrap(), || {
+        let output = capture(config(&[("RTDB_LOG_FORMAT", "json"), ("RTDB_LOG_JSON_TEMPLATE", uri.as_str())]).unwrap(), || {
             tracing::warn!(target: "rtdb_node::database", "Slow");
         });
-        assert_eq!(output, "{\"lvl\":\"WARN\",\"msg\":\"Slow\",\"app\":\"xtdb\"}\n");
+        assert_eq!(output, "{\"lvl\":\"WARN\",\"msg\":\"Slow\",\"app\":\"rtdb\"}\n");
     }
 
     #[test]
     fn azure_and_gcp_lines_follow_their_templates() {
-        let azure = capture(config(&[("XTDB_LOG_FORMAT", "json"), ("XTDB_LOG_JSON_TEMPLATE", "classpath:xtdb/logging/AzureMonitorLayout.json")]).unwrap(), || {
-            tracing::warn!(target: "rtdb_node::database", trace_id = "abc", database = "xtdb", "Slow");
+        let azure = capture(config(&[("RTDB_LOG_FORMAT", "json"), ("RTDB_LOG_JSON_TEMPLATE", "rtdb:logging/AzureMonitorLayout.json")]).unwrap(), || {
+            tracing::warn!(target: "rtdb_node::database", trace_id = "abc", database = "rtdb", "Slow");
         });
         let line: serde_json::Value = serde_json::from_str(azure.trim_end()).unwrap();
         assert_eq!(line["Severity"], "WARN");
         assert_eq!(line["Message"], "Slow");
         assert_eq!(line["OperationId"], "abc");
-        assert_eq!(line["Attributes"]["log.logger.name"], "xtdb.node.database");
-        assert_eq!(line["Attributes"]["custom.context"]["database"], "xtdb");
+        assert_eq!(line["Attributes"]["log.logger.name"], "rtdb.node.database");
+        assert_eq!(line["Attributes"]["custom.context"]["database"], "rtdb");
         assert!(line["Timestamp"].as_str().unwrap().ends_with('Z'));
         assert!(line.get("Exception").is_none());
 
-        let gcp = capture(config(&[("XTDB_LOG_FORMAT", "json"), ("XTDB_LOG_JSON_TEMPLATE", "classpath:GcpLayout.json")]).unwrap(), || {
-            tracing::warn!(target: "rtdb_node::database", database = "xtdb", "Slow");
+        let gcp = capture(config(&[("RTDB_LOG_FORMAT", "json"), ("RTDB_LOG_JSON_TEMPLATE", "rtdb:GcpLayout.json")]).unwrap(), || {
+            tracing::warn!(target: "rtdb_node::database", database = "rtdb", "Slow");
             tracing::error!(target: "rtdb_node::database", "Failed");
         });
         let lines = gcp.lines().map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()).collect::<Vec<_>>();
         assert_eq!(lines[0]["severity"], "WARNING");
         assert_eq!(lines[1]["severity"], "ERROR");
         assert_eq!(lines[0]["message"], "Slow");
-        assert_eq!(lines[0]["logger"], "xtdb.node.database");
-        assert_eq!(lines[0]["logging.googleapis.com/labels"]["database"], "xtdb");
+        assert_eq!(lines[0]["logger"], "rtdb.node.database");
+        assert_eq!(lines[0]["logging.googleapis.com/labels"]["database"], "rtdb");
         assert_eq!(lines[0]["logging.googleapis.com/trace_sampled"], true);
         assert!(lines[0]["timestampSeconds"].is_i64());
         assert!(lines[0]["timestampNanos"].is_i64());
@@ -297,14 +296,14 @@ mod tests {
 
     #[test]
     fn module_path_loggers_match_by_most_specific_prefix() {
-        let configured = config(&[("XTDB_LOGGING_LEVEL_TX", "debug"), ("XTDB_LOGGING_LEVEL_TX_TRANSACT", "error")]).unwrap();
+        let configured = config(&[("RTDB_LOGGING_LEVEL_TX", "debug"), ("RTDB_LOGGING_LEVEL_TX_TRANSACT", "error")]).unwrap();
         assert!(!configured.enabled("rtdb_tx::transact", Level::WARN));
         assert!(configured.enabled("rtdb_tx::transact", Level::ERROR));
         assert!(configured.enabled("rtdb_tx::resolver", Level::DEBUG));
     }
 
     #[test]
-    fn text_lines_follow_upstream_pattern_and_respect_levels() {
+    fn text_lines_follow_rtdb_pattern_and_respect_levels() {
         let output = capture(config(&[]).unwrap(), || {
             tracing::warn!(target: "rtdb_unit_store::disk_cache", path = "/tmp/x", "Disk cache eviction failed");
             tracing::debug!(target: "rtdb_unit_store::disk_cache", "not written");
@@ -314,19 +313,19 @@ mod tests {
         assert_eq!(lines.len(), 1, "{output}");
         let (time, rest) = lines[0].split_once(" | ").unwrap();
         assert_eq!(time.len(), 8);
-        assert_eq!(rest, "WARN  xtdb.storage.disk-cache | Disk cache eviction failed path=/tmp/x");
+        assert_eq!(rest, "WARN  rtdb.unit-store.disk-cache | Disk cache eviction failed path=/tmp/x");
     }
 
     #[test]
-    fn json_lines_carry_upstream_layout_fields() {
-        let output = capture(config(&[("XTDB_LOG_FORMAT", "json")]).unwrap(), || {
-            tracing::error!(target: "rtdb_node::database", database = "xtdb", "Custody reconciliation failed");
+    fn json_lines_carry_layout_fields() {
+        let output = capture(config(&[("RTDB_LOG_FORMAT", "json")]).unwrap(), || {
+            tracing::error!(target: "rtdb_node::database", database = "rtdb", "Custody reconciliation failed");
         });
         let line: serde_json::Value = serde_json::from_str(output.trim_end()).unwrap();
         assert_eq!(line["level"], "ERROR");
-        assert_eq!(line["logger"], "xtdb.node.database");
+        assert_eq!(line["logger"], "rtdb.node.database");
         assert_eq!(line["message"], "Custody reconciliation failed");
-        assert_eq!(line["context"]["database"], "xtdb");
+        assert_eq!(line["context"]["database"], "rtdb");
         assert!(line["timestamp"].as_str().unwrap().ends_with('Z'));
         assert!(line["thread"].is_string());
     }

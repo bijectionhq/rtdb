@@ -1,7 +1,6 @@
 mod authentication;
 mod remotes;
 mod node;
-mod edn;
 mod bounded;
 mod hosted;
 #[cfg(feature = "multi")]
@@ -231,12 +230,12 @@ impl NodeConfiguration {
         let peer_cache = fields.take("peerCache").map(peer_cache).transpose()?.unwrap_or_default();
         let health = fields.take_nullable("healthz").map(health).transpose()?;
         let indexer = indexer(fields.take("indexer"), environment)?;
-        let node_id = fields.string("nodeId")?.or_else(|| environment("XTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::new_v4().to_string().split('-').next().unwrap_or("rtdb").into());
-        // As XTDB's `parse-long`, a value that is not a signed 64-bit integer keeps the default.
-        let join_build_rows = environment("XTDB_JOIN_SPILL_THRESHOLD").and_then(|text| join_threshold(&text)).unwrap_or(100_000);
+        let node_id = fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::new_v4().to_string().split('-').next().unwrap_or("rtdb").into());
+        // A value that is not a signed 64-bit integer keeps the default.
+        let join_build_rows = environment("RTDB_JOIN_SPILL_THRESHOLD").and_then(|text| join_threshold(&text)).unwrap_or(100_000);
         let query_spill_limit_bytes = query_spill_limit(fields.take("query"), environment)?;
         let key_vaults = KeyVaultSettings::decode(environment);
-        let generate_series_end_exclusive = environment("XTDB_GENERATE_SERIES_END_EXCLUSIVE").is_some_and(|value|value.eq_ignore_ascii_case("true"));
+        let generate_series_end_exclusive = environment("RTDB_GENERATE_SERIES_END_EXCLUSIVE").is_some_and(|value|value.eq_ignore_ascii_case("true"));
         let default_erasure = DefaultErasureSettings {
             local: erasure_flag(&mut fields, "defaultLocalErasure", "RTDB_DEFAULT_LOCAL_ERASURE", environment)?,
             kafka: erasure_flag(&mut fields, "defaultKafkaErasure", "RTDB_DEFAULT_KAFKA_ERASURE", environment)?,
@@ -287,7 +286,7 @@ impl NodeConfiguration {
             let default_v1_serving = fields.boolean("defaultV1Serving")?.unwrap_or(false);
             let skipped_databases = match fields.sequence("skipDbs")? {
                 Some(values) => values.iter().map(|value| scalar_string(value, "skipDbs")).collect::<Result<_>>()?,
-                None => environment("XTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
+                None => environment("RTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
             };
             Self { playground: false, server, flight_sql,
                 #[cfg(feature = "multi")]
@@ -424,7 +423,7 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
     let flush_duration = duration(&mut fields, "flushDuration", DEFAULT_FLUSH_SECONDS)?;
     let skip_transactions = match fields.sequence("skipTxs")? {
         Some(values) => values.iter().map(|value| scalar_string(value, "skipTxs")?.parse::<i64>().map(SourcePosition).map_err(|_| invalid("skipTxs must contain message IDs"))).collect::<Result<_>>()?,
-        None => environment("XTDB_SKIP_TXS").into_iter().flat_map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>()).map(|value| value.parse::<i64>().map(SourcePosition).map_err(|_| invalid("XTDB_SKIP_TXS must contain message IDs"))).collect::<Result<_>>()?,
+        None => environment("RTDB_SKIP_TXS").into_iter().flat_map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>()).map(|value| value.parse::<i64>().map(SourcePosition).map_err(|_| invalid("RTDB_SKIP_TXS must contain message IDs"))).collect::<Result<_>>()?,
     };
     let enabled = fields.boolean("enabled")?.unwrap_or(true);
     let optimistic_conflict_limit = fields.integer("optimisticConflictLimit")?
@@ -437,9 +436,9 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
 /// The reference's `indexer.flushDuration` default.
 const DEFAULT_FLUSH_SECONDS: u64 = 15 * 60;
 
-/// The reference's `CompactorConfig` default: a parseable `XTDB_COMPACTOR_THREADS`, else half the available processors and at least one.
+/// Compaction threads default: a parseable `RTDB_COMPACTOR_THREADS`, else half the available processors and at least one.
 pub fn default_compaction_threads(environment: impl Fn(&str) -> Option<String>) -> usize {
-    match environment("XTDB_COMPACTOR_THREADS").and_then(|value| value.parse::<i32>().ok()) {
+    match environment("RTDB_COMPACTOR_THREADS").and_then(|value| value.parse::<i32>().ok()) {
         Some(threads) => threads.max(0) as usize,
         None => (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
     }

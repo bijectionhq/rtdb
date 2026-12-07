@@ -100,12 +100,12 @@ fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
 }
 
 #[test]
-fn default_image_config_starts_without_a_password_and_takes_xtdb_password_like_upstream() {
+fn default_image_config_starts_without_a_password_and_takes_rtdb_password() {
     let image = include_str!("../../../release/default.yaml");
     let config = NodeConfiguration::from_yaml_with_environment(image, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     assert!(matches!(config.auth, AuthConfig::SingleRootUser { password: None }));
-    let config = NodeConfiguration::from_yaml_with_environment(image, &|name| (name == "XTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
-    let AuthConfig::SingleRootUser { password: Some(password) } = config.auth else { panic!("XTDB_PASSWORD sets the root password") };
+    let config = NodeConfiguration::from_yaml_with_environment(image, &|name| (name == "RTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
+    let AuthConfig::SingleRootUser { password: Some(password) } = config.auth else { panic!("RTDB_PASSWORD sets the root password") };
     assert_eq!(password.expose(), "from-env");
     assert_eq!(config.health.unwrap().port, 8080);
 }
@@ -167,16 +167,14 @@ fn retired_ordered_index_reference_setting_is_refused() {
 }
 
 #[test]
-fn yaml_and_edn_preserve_the_difference_between_omitted_and_configured_timezones() {
+fn yaml_preserves_the_difference_between_omitted_and_configured_timezones() {
     let omitted = decode("{}").unwrap();
     assert_eq!(omitted.default_timezone, None);
     assert_eq!(omitted.node_options(1 << 20).unwrap().default_timezone, "Z");
     let utc = decode("defaultTz: UTC").unwrap();
     assert_eq!(utc.default_timezone.as_deref(), Some("UTC"));
     assert_eq!(utc.node_options(1 << 20).unwrap().default_timezone, "UTC");
-    let (paris, _) = NodeConfiguration::from_edn_with_environment(
-        r#"{:default-tz "Europe/Paris"}"#, &|_| None, std::time::UNIX_EPOCH,
-    ).unwrap();
+    let paris = decode("defaultTz: Europe/Paris").unwrap();
     assert_eq!(paris.node_options(1 << 20).unwrap().default_timezone, "Europe/Paris");
 }
 
@@ -203,7 +201,7 @@ fn nonpositive_compactor_threads_disable_the_compactor() {
 
 #[test]
 fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() {
-    let environment = |name: &str| match name { "BROKERS" => Some("kafka:9092".into()), "PORT" => Some("8081".into()), "XTDB_PASSWORD" => Some("secret".into()), "XTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
+    let environment = |name: &str| match name { "BROKERS" => Some("kafka:9092".into()), "PORT" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
     let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  kafka: !Kafka\n    bootstrapServers: !Env BROKERS\n    propertiesMap:\n      sasl.jaas.config: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
     assert!(config.server.is_none());
     assert!(config.flight_sql.is_none());
@@ -443,13 +441,6 @@ fn startup_rejects_postgres_remote_configuration() {
     let yaml = "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}";
     let error = decode(yaml).unwrap_err();
     assert_eq!(error.message.as_deref(), Some("Unknown remote configuration tag '!Postgres'"));
-
-    for tag in ["postgres", "xtdb.postgres/remote"] {
-        let edn = format!("{{:remotes {{:source [:{tag} {{:host \"source\" :database \"source\" :username \"user\" :password \"fixture\"}}]}}}}");
-        let error = NodeConfiguration::from_edn_with_environment(&edn, &|_| None, std::time::UNIX_EPOCH).unwrap_err();
-        let message = format!("Unknown native EDN backend type :{tag}");
-        assert_eq!(error.message.as_deref(), Some(message.as_str()));
-    }
 }
 
 #[test]

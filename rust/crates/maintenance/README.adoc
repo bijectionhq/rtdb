@@ -80,7 +80,7 @@ L0 recovery files are excluded.
 Block collection removes expired catalog and table-block files without replica publication.
 Installed serving stores can queue expired oversized-message files for log-checked reclamation.
 Per-table failures are reported through `CollectionObserver` and isolated from other tables.
-Each deleted trie's deletion duration is reported through `CollectionObserver::trie_deleted` (`xtdb.gc.tries.delete.timer`).
+Each deleted trie's deletion duration is reported through `CollectionObserver::trie_deleted` (`rtdb.gc.tries.delete.timer`).
 An administrative awaiter receives a cycle started after its request; automatic signals alone are subject to the enabled flag.
 
 == Reference and qualification

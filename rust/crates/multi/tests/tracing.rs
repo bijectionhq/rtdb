@@ -39,13 +39,13 @@ async fn configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns
         &settings, Arc::clone(&memory),
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
     ).unwrap();
-    drop(handle.recorder().start(None, "xtdb.query", &[("query.text", TraceValue::Text("SELECT 42"))]).unwrap());
+    drop(handle.recorder().start(None, "rtdb.query", &[("query.text", TraceValue::Text("SELECT 42"))]).unwrap());
     handle.close(); exporter.run().await;
     let request = server.await.unwrap();
     assert_eq!(request.resource_spans[0].resource.as_ref().unwrap().attributes[0].value.as_ref().unwrap().value, Some(OtlpValue::StringValue("configured-native".into())));
     assert_eq!(request.resource_spans[0].scope_spans[0].scope.as_ref().unwrap().name, "xtdb");
     let span = &request.resource_spans[0].scope_spans[0].spans[0];
-    assert_eq!(span.name, "xtdb.query");
+    assert_eq!(span.name, "rtdb.query");
     assert_eq!(span.trace_id.len(), 16);
     assert_eq!(span.span_id.len(), 8);
     assert_eq!(span.attributes[0].value.as_ref().unwrap().value, Some(OtlpValue::StringValue("SELECT 42".into())));

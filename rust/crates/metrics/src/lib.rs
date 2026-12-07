@@ -245,8 +245,8 @@ impl Registry {
             });
         }
         drop(reclaim);
-        rows.push(self.gauge("xtdb.allocator.root.memory.allocated", allocated as f64));
-        rows.push(self.gauge("xtdb.allocator.root.memory.limit", self.memory.limit_bytes() as f64));
+        rows.push(self.gauge("rtdb.allocator.root.memory.allocated", allocated as f64));
+        rows.push(self.gauge("rtdb.allocator.root.memory.limit", self.memory.limit_bytes() as f64));
         let processors = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         rows.push(CatalogMetric::Gauge { name: "system.cpu.count".into(), tags: self.tags(), unit: None, value: processors as f64 });
         let reading = self.processor.lock().read(processors);
@@ -382,7 +382,7 @@ mod tests {
     fn the_collector_timers_are_listed_before_their_first_observation() {
         let det = test_effects();
         let registry = Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
-        for expected in ["xtdb.gc.tries.delete.timer", "xtdb.gc.block_files.delete.timer", "xtdb.gc.table_block_files.delete.timer", "xtdb.gc.offloaded_payloads.delete.timer"] {
+        for expected in ["rtdb.gc.tries.delete.timer", "rtdb.gc.block_files.delete.timer", "rtdb.gc.table_block_files.delete.timer", "rtdb.gc.offloaded_payloads.delete.timer"] {
             assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 0, .. } if name == expected)), "{expected}");
         }
     }

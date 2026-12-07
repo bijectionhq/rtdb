@@ -94,7 +94,7 @@ async fn tracing_cursor_parentage_counts_actual_operator_and_output_pages() {
     assert_eq!(cursor.next_batch().await.unwrap().unwrap().batch().num_rows(), 1);
     assert!(cursor.next_batch().await.unwrap().is_none()); drop(cursor); tracer.close();
     let mut spans = Vec::new(); while let Some(span) = receiver.next().await { spans.push(span); }
-    let root = spans.iter().find(|span| span.name == "xtdb.query").unwrap();
+    let root = spans.iter().find(|span| span.name == "rtdb.query").unwrap();
     let output = spans.iter().find(|span| span.name == "query.cursor.output").unwrap();
     let table = spans.iter().find(|span| span.name == "query.cursor.table").unwrap();
     assert_eq!(output.parent, Some(root.context)); assert_eq!(table.parent, Some(root.context));
@@ -294,7 +294,7 @@ async fn cancelled_query_closes_started_operator_spans_and_unpulled_query_has_no
     let batch = cursor.next_batch().await.unwrap().unwrap();
     cursor.cancel(); drop(cursor); tracer.close();
     let mut spans = Vec::new(); while let Some(span) = receiver.next().await { spans.push(span); }
-    assert_eq!(spans.iter().filter(|span| span.name == "xtdb.query").count(), 2);
+    assert_eq!(spans.iter().filter(|span| span.name == "rtdb.query").count(), 2);
     assert_eq!(spans.iter().filter(|span| span.name == "query.cursor.table").count(), 1);
     assert_eq!(spans.iter().filter(|span| span.name == "query.cursor.output").count(), 1);
     assert_eq!(batch.batch().num_rows(), 1);

@@ -65,14 +65,6 @@ impl ParsedConfiguration {
         ParsedYamlDocument::from_yaml(text, environment, memory)?.into_node_configuration(environment, ingest, wall)
     }
 
-    pub fn from_edn(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, wall: std::time::SystemTime) -> Result<Self> {
-        let charges = Charges::new(text, memory)?;
-        let parsed = NodeConfiguration::from_edn_with_environment(text, &|name| charges.environment(name, environment), wall);
-        charges.check()?;
-        let (configuration, warnings) = parsed?;
-        Ok(Self { configuration, warnings, charges })
-    }
-
     pub fn configuration(&self) -> &NodeConfiguration { &self.configuration }
     /// Applies a caller-captured object-sort selection to this unopened runtime configuration.
     /// Returns the retained parser/configuration allocation bound in bytes, including environment expansions.

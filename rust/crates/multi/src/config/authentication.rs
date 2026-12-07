@@ -6,12 +6,12 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_trust::rights::{Right, RightSet};
 use super::invalid;
 
-pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig { AuthConfig::SingleRootUser { password: environment("XTDB_PASSWORD").map(Secret::new) } }
+pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig { AuthConfig::SingleRootUser { password: environment("RTDB_PASSWORD").map(Secret::new) } }
 pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>) -> Result<AuthConfig> {
     let (tag, mut fields) = YamlFields::tagged(value, "authn")?;
     let config = match tag.as_str() {
         "!SingleRootUser" => {
-            let password = match fields.take("password") { None => environment("XTDB_PASSWORD").map(Secret::new), Some(Yaml::Null) => None, Some(value) => Some(Secret::new(scalar_string(&value, "password")?)) };
+            let password = match fields.take("password") { None => environment("RTDB_PASSWORD").map(Secret::new), Some(Yaml::Null) => None, Some(value) => Some(Secret::new(scalar_string(&value, "password")?)) };
             AuthConfig::SingleRootUser { password }
         }
         "!UserList" => {

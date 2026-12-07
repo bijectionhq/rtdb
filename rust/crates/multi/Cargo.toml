@@ -87,7 +87,6 @@ rtdb-pgwire.workspace = true
 rtdb-tls.workspace = true
 rtdb-format.workspace = true
 rtdb-lang.workspace = true
-rtdb-xtql.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
 rtdb-store-fs = { workspace = true, optional = true }

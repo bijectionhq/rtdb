@@ -16,7 +16,7 @@ fn empty() -> Environment { Environment(BTreeMap::new()) }
 fn bounded_yaml_preserves_provider_tags_aliases_and_environment_defaults() {
     let memory = MemoryBudget::new(8 * 1024 * 1024);
     let yaml = "nodeId: &name shared-host\nserver: {host: *name, port: 0}\nflightSql: null\nlog: !Local {path: !Env RTDB_LOG_PATH}\n";
-    let environment = Environment(BTreeMap::from([("RTDB_LOG_PATH".into(), "/tmp/native-log".into()), ("XTDB_PASSWORD".into(), "password".into())]));
+    let environment = Environment(BTreeMap::from([("RTDB_LOG_PATH".into(), "/tmp/native-log".into()), ("RTDB_PASSWORD".into(), "password".into())]));
     let parsed = ParsedConfiguration::from_yaml(yaml, &environment, &memory, false, std::time::UNIX_EPOCH).unwrap();
     let expected = NodeConfiguration::from_yaml_with_environment(yaml, &|name| environment.0.get(name).cloned(), false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(parsed.configuration().primary, expected.primary);
@@ -51,7 +51,7 @@ fn yaml_alias_expansion_reserves_each_copied_node_before_construction() {
 fn environment_expansion_fails_before_copying_an_oversized_explicit_or_default_value() {
     for yaml in ["nodeId: !Env BIG", ""] {
         let memory = MemoryBudget::new(200_000);
-        let environment = Environment(BTreeMap::from([("BIG".into(), "x".repeat(4096)), ("XTDB_NODE_ID".into(), "x".repeat(4096))]));
+        let environment = Environment(BTreeMap::from([("BIG".into(), "x".repeat(4096)), ("RTDB_NODE_ID".into(), "x".repeat(4096))]));
         assert!(matches!(ParsedConfiguration::from_yaml(yaml, &environment, &memory, false, std::time::UNIX_EPOCH), Err(error) if error.code == "rtdb/memory-budget-exceeded"));
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -68,16 +68,6 @@ fn configuration_charge_transfers_before_execution_region_initialization() {
     assert_eq!(execution.used_bytes(), bound);
     drop(configuration); drop(lease);
     assert_eq!(execution.used_bytes(), 0);
-}
-
-#[test]
-fn data_only_edn_environment_expansion_uses_the_same_retained_budget() {
-    let memory = MemoryBudget::new(1_000_000);
-    let environment = Environment(BTreeMap::from([("RTDB_HOST".into(), "127.0.0.2".into())]));
-    let parsed = ParsedConfiguration::from_edn("{:server {:host #env RTDB_HOST :port 0} :unknown true}", &environment, &memory, std::time::UNIX_EPOCH).unwrap();
-    assert_eq!(parsed.configuration().server.as_ref().unwrap().host, "127.0.0.2");
-    assert_eq!(parsed.warnings(), ["Unknown configuration key: :unknown"]);
-    drop(parsed); assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]

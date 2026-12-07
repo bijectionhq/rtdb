@@ -191,7 +191,6 @@ rtdb-host	rust/crates/multi/src/command.rs	struct StartedNode	Parses launcher ar
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl EnvironmentValue > fn copy	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn allocation_bound	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn configuration	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn from_edn	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn into_execution	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn warnings	Parses or carries typed host startup configuration.
@@ -212,7 +211,6 @@ rtdb-host	rust/crates/multi/src/config/domain_storage.rs	impl KmsKeyArn > fn reg
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct DomainStorageSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct KmsKeyArn	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/edn.rs	impl NodeConfiguration > fn from_edn_with_environment	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/hosted.rs	const HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	const APPLE_SYNC_SETTING	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	const QUERY_SPILL_LIMIT_SETTING	Parses or carries typed host startup configuration.

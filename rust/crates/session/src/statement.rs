@@ -543,7 +543,7 @@ impl PreparedSql {
         context.check_cancelled()?;
         if self.is_dml() { return Err(kind_error()); }
         if argument_types.len() != self.parameter_count() { return Err(parameter_error("Parameter field count differs from the prepared statement")); }
-        let mut span = context.start_preparation_span("xtdb.query.prepare.rebind");
+        let mut span = context.start_preparation_span("rtdb.query.prepare.rebind");
         if let Some(span) = span.as_mut() { span.attribute("rebind.execution", TraceValue::Boolean(execution)); }
         let cached = self.data.plan.lock().as_ref()
             .filter(|plan| self.binds_to(&plan.options, &context.timezone, argument_types, execution))
@@ -686,17 +686,17 @@ fn with_read_syntax<'input, T>(
 }
 
 fn parse_read<T>(context: &QueryContext, parse: impl FnOnce() -> Result<T>) -> Result<T> {
-    let _span = context.start_preparation_span("xtdb.query.prepare.parse");
+    let _span = context.start_preparation_span("rtdb.query.prepare.parse");
     parse()
 }
 
 fn bind_read(context: &QueryContext, bind: impl FnOnce() -> Result<PreparedStatement>) -> Result<PreparedStatement> {
-    let _span = context.start_preparation_span("xtdb.query.prepare.bind");
+    let _span = context.start_preparation_span("rtdb.query.prepare.bind");
     bind()
 }
 
 fn optimize_read(prepared: PreparedStatement, context: &QueryContext, memory: &Arc<MemoryBudget>) -> Result<PreparedQuery> {
-    let _span = context.start_preparation_span("xtdb.query.prepare.plan");
+    let _span = context.start_preparation_span("rtdb.query.prepare.plan");
     PreparedQuery::from_prepared_in(prepared, &context.catalog, memory)
 }
 
@@ -1019,7 +1019,7 @@ mod shared_plan_tests {
         fn query_enabled(&self) -> bool { true }
         fn transaction_enabled(&self) -> bool { false }
         fn start(&self, _: Option<rtdb_observe::SpanContext>, name: &str, _: &[(&str, TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
-            if !name.starts_with("xtdb.query.prepare.") && name != "xtdb.query" { return None; }
+            if !name.starts_with("rtdb.query.prepare.") && name != "rtdb.query" { return None; }
             Some(Box::new(PreparationSpan { stages: Arc::clone(&self.0), name: name.into(), path: None }))
         }
     }
@@ -1049,14 +1049,14 @@ mod shared_plan_tests {
         let utc = at("UTC");
         let prepare = || PreparedSql::prepare_postgres_with_syntax_error("SELECT v FROM docs", &utc, vec!["public".into()], &[], Some(&plans), |error| error).unwrap();
         let take = || std::mem::take(&mut *stages.lock());
-        let stage = |name: &str, path: Option<&str>| (format!("xtdb.query.prepare.{name}"), path.map(str::to_owned));
+        let stage = |name: &str, path: Option<&str>| (format!("rtdb.query.prepare.{name}"), path.map(str::to_owned));
 
         let first = prepare();
         assert_eq!(take(), [stage("parse", None), stage("bind", None), stage("plan", None)]);
         let second = prepare();
         assert!(take().is_empty());
         assert_eq!(first_value(&first, &utc).await, Value::I64(11));
-        assert_eq!(take(), [stage("rebind", Some("statement")), ("xtdb.query".into(), None)]);
+        assert_eq!(take(), [stage("rebind", Some("statement")), ("rtdb.query".into(), None)]);
 
         let paris = at("Europe/Paris");
         assert_eq!(first_value(&first, &paris).await, Value::I64(11));

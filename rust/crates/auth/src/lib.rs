@@ -166,7 +166,7 @@ impl AuthConfig {
     }
 }
 
-/// Trusts every connection: the server configuration, not the library, reads `XTDB_PASSWORD`.
+/// Trusts every connection: the server configuration, not the library, reads `RTDB_PASSWORD`.
 impl Default for AuthConfig {
     fn default() -> Self { Self::SingleRootUser { password: None } }
 }

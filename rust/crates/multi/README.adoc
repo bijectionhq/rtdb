@@ -40,8 +40,8 @@ Meter observations can cross a wall-clock boundary during live gauge I/O, as in 
 The command-line source handles YAML or EDN node startup, YAML ingest startup, playground startup, password hashing, help and version output.
 `--build-info` prints JSON with compiled version, full source revision and time-zone data version/digest without opening a node.
 Playground listeners bind all IPv4 interfaces.
-Playground uses the default single-root authenticator and trusts connections when `XTDB_PASSWORD` is unset.
-When `XTDB_PASSWORD` is set, connect as `xtdb` with that password or unset the variable for the playground process to restore passwordless access.
+Playground uses the default single-root authenticator and trusts connections when `RTDB_PASSWORD` is unset.
+When `RTDB_PASSWORD` is set, connect with that password or unset the variable for the playground process to restore passwordless access.
 Ordinary Pgwire and Flight SQL listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
 The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, authentication-rule defaults and ignored top-level keys.
 JVM object-valued configuration hooks require native replacements; the EDN reader accepts data and never evaluates code.
@@ -90,7 +90,7 @@ A small container therefore gets a budget below one GiB rather than one the kern
 CLI and embedded startup reserve parser events before parsing, each expanded YAML alias value before construction, and environment values before copying.
 The data-only EDN adapter uses the same charged environment lookup and a bound on its input-derived syntax tree.
 The startup owner retains the resulting lease through server shutdown.
-`XTDB_JOIN_SPILL_THRESHOLD` sets the shared query option that disables join Bloom/IID pushdowns above the configured build-row count.
+`RTDB_JOIN_SPILL_THRESHOLD` sets the shared query option that disables join Bloom/IID pushdowns above the configured build-row count.
 The default is 100,000, and zero or negative values disable filters for nonempty builds.
 A value that is not a signed 64-bit integer keeps the default, as XTDB's `parse-long` does.
 YAML, EDN, ingest, and packaged server startup use the same captured environment value.
@@ -163,7 +163,7 @@ Exact Micrometer output and the configuration bounds' runtime allocation qualifi
 No binary, listener, test or release artifact has been executed during Phase 1.
 HTTP, TLS, configuration, CLI, metrics payload lifetime and server lifecycle test sources are written for Phase 2.
 
-`XTDB_GENERATE_SERIES_END_EXCLUSIVE` is captured when node configuration is read.
+`RTDB_GENERATE_SERIES_END_EXCLUSIVE` is captured when node configuration is read.
 A case-insensitive `true` enables exclusive SQL GENERATE_SERIES endpoints; all other values, including whitespace-padded values, leave the inclusive default.
 RANGE remains exclusive.
 The captured policy reaches prepared SQL, direct queries, static transaction expansion and transaction-time SQL resolution.

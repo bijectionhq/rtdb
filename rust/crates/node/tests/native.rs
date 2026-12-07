@@ -102,7 +102,7 @@ async fn database_metric_provider_uses_current_catalog_without_retaining_node_li
     let provider = placed.node.metrics_provider().unwrap();
     let has_pool = |snapshot: &CatalogRows<CatalogMetric>, database: &str| {
         snapshot.rows().iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, tags, .. }
-            if name == "xtdb.allocator.memory.allocated"
+            if name == "rtdb.allocator.memory.allocated"
                 && tags.get("allocator").is_some_and(|name| name == "buffer-pool")
                 && tags.get("database").is_some_and(|name| name == database)))
     };

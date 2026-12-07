@@ -33,9 +33,9 @@ impl CatalogMetrics for NodeMetrics {
         let mut rows = Vec::with_capacity(8 + databases.rows().len() * 2);
         let push_allocator = |rows: &mut Vec<CatalogMetric>, allocator: &str, database: &str, allocated: usize, limit: usize| {
             let tags = BTreeMap::from([("allocator".into(), allocator.into()), ("database".into(), database.into())]);
-            rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.allocated".into(), tags: tags.clone(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: allocated as f64 });
+            rows.push(CatalogMetric::Gauge { name: "rtdb.allocator.memory.allocated".into(), tags: tags.clone(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: allocated as f64 });
             if limit < usize::MAX {
-                rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.limit".into(), tags, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: limit as f64 });
+                rows.push(CatalogMetric::Gauge { name: "rtdb.allocator.memory.limit".into(), tags, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: limit as f64 });
             }
         };
         rows.push(CatalogMetric::Counter {
