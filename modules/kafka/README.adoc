@@ -1,3 +1,0 @@
-= XTDB Kafka
-
-See https://docs.xtdb.com/ops/config/log/kafka.html

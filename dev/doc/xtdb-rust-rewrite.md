@@ -163,7 +163,7 @@ Keep throughput, p50/p95/p99 latency, peak resident memory, bytes and requests t
 Repeat on the JVM first to estimate run-to-run variance.
 As a provisional pilot trigger, investigate a repeatable p95 regression above 10% or throughput loss above 10%.
 Set release limits against the pilot workload and its observed variance.
-Any unexplained semantic or durability divergence blocks promotion regardless of throughput. [Benchmark workloads](../../modules/bench/src/main/clojure/xtdb/bench/)
+Any unexplained semantic or durability divergence blocks promotion regardless of throughput. Benchmark workloads (upstream XTDB)
 
 ## 8. Delivery sequence and staffing
 

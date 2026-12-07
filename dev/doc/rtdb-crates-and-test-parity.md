@@ -19,7 +19,7 @@ Release qualification additionally uses the JVM version and configuration runnin
 | Logs, leader election and block cutting | Source/replica records, ordered enqueue, read-side fencing, block adoption, replay and progress waiters | Log API (upstream XTDB) · Processor (upstream XTDB) · [Protocol](../../allium/log-processor-lifecycle.allium) |
 | Compaction and garbage collection | Choose merge jobs, calculate recency, publish deterministic files and reclaim two families of superseded files | [Compaction](compaction.allium) · [Trie GC](gc.allium) |
 | Session, pgwire, Flight SQL and ADBC | Connection-local state, transaction access modes, basis tokens, prepared statements, typed results and errors | [Session rules](tx.allium) · Pgwire (upstream XTDB) · Flight SQL (upstream XTDB) |
-| Node, adapters and operations | Wire a node together, authenticate users, serve diagnostics, consume Kafka/Postgres and host cloud storage | Node assembly (upstream XTDB) · [Adapters](../../modules/) · [CDC contract](pgsrc.allium) |
+| Node, adapters and operations | Wire a node together, authenticate users, serve diagnostics, consume Kafka/Postgres and host cloud storage | Node assembly (upstream XTDB) · Adapters (upstream XTDB) · [CDC contract](pgsrc.allium) |
 
 ## Workspace design
 

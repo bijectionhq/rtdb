@@ -1,6 +1,0 @@
-apiVersion: v2
-name: xtdb-bench
-description: Helm chart for deploying XTDB benchmarks onto Kubernetes.
-type: application
-version: 0.1.0
-appVersion: "nightly"
