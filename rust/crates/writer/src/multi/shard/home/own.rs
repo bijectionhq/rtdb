@@ -227,6 +227,18 @@ impl Home {
         Ok(())
     }
 
+    /// Records, at the wake of a database whose `shard` writes its own log, that the stream holds its frames through
+    /// `last`, as the shard's replay of its own log found them (SHARD-v1 §8, V5): home's resume reads only its own log,
+    /// so it learns the stream's head here. Its next frame lies above it (V1), and the stream is complete through it.
+    pub(crate) fn resumed_own(&self, shard: ShardId, last: Version) {
+        if last == Version(0) {
+            return;
+        }
+        let mut state = self.lock();
+        let head = state.streams.entry(shard).or_insert(last);
+        *head = (*head).max(last);
+    }
+
     /// Whether home owes `shard` a frame its own writer appends: its lane folds what home owes it while idle.
     pub fn owes(&self, shard: ShardId) -> bool { self.lock().own.owes(shard) }
 

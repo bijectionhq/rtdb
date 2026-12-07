@@ -217,6 +217,11 @@ impl MemoryHomeLog {
     pub fn frames(&self) -> Vec<(Lsn, LoggedFrame)> {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).frames.clone()
     }
+
+    /// Drops every frame at or below `through`, as a trim of the log below a root does.
+    pub fn trim_through(&self, through: Lsn) {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).frames.retain(|(at, _)| *at > through);
+    }
 }
 
 #[async_trait::async_trait]

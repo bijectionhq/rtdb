@@ -17,6 +17,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use logkeeper_contract::Lsn;
+use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::segment_log::{Epoch, SegmentLogError, segment_log_error};
 use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
@@ -50,6 +51,15 @@ pub trait ShardDatabases: Send + Sync {
     /// A read-only seat on `database`'s log, as a follower opens one (SHARD-v1 §4): it reads the stream back, and
     /// appends nothing.
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>>;
+
+    /// Trims `database`'s log below `root`, its shard's newest root, which home's published root of roots lists
+    /// (SHARD-v1 §8 "Trim, stage 2"): every record at or below the root's `through`, a position of this log, may go,
+    /// since the shard's replay resumes after it. The caller's trim gate of this log checked that the shard's replay
+    /// starts above it. A log that keeps every record answers without trimming.
+    async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
+        let _ = (database, root);
+        Ok(())
+    }
 }
 
 /// The code of a copied adopted tail past `U` (SHARD-v1 §8 merge step 2 in stage 2): the giver flushes first, so its tail
@@ -571,6 +581,12 @@ impl ShardDatabases for MemoryShardDatabases {
     }
 
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> { MemoryShardDatabases::reader(self, database) }
+
+    /// Drops every frame of `database`'s log at or below the root's `through`.
+    async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
+        self.database(database)?.log.trim_through(Lsn(root.through.0));
+        Ok(())
+    }
 }
 
 #[async_trait::async_trait]

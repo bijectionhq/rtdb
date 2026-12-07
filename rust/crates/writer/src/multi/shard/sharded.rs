@@ -39,7 +39,8 @@ use super::runtime::ShardFactory;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SHARD_UNSUPPORTED, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, TrimGate, TrimLedger, adopt, adopt_own, child_catalog,
-    fail_over, fail_over_own, merge_for_park, merge_into_home, merge_own_into_home, move_to_own, restore, roots_for_fork, split,
+    dispose_prepared, fail_over, fail_over_own, merge_for_park, merge_into_home, merge_own_into_home, move_to_own, restore, roots_for_fork, split,
+    tail_across,
 };
 
 /// Chooses the splits a database of shards makes (SHARD-v1 §9 step 1). Stage 1 runs it only when asked
@@ -372,7 +373,29 @@ impl Sharded {
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let root = self.flush.publish_roots(home_writer, roots).await?;
         self.trim.rooted_at(ShardId::HOME, root.through);
+        self.trim_own().await;
         Ok(root)
+    }
+
+    /// Trims each own log below its shard's root that the root of roots just published lists (SHARD-v1 §8 "Trim, stage
+    /// 2"), under stage 1's rules applied to the shard's own trim gate: the log goes below the minimum `replay_start`,
+    /// which must lie above the root's `through`, so the shard's replay resumes after what is dropped. A root that
+    /// covers no frame of the shard's own log, one at or below its `Stream`, names a position of home's log, and trims
+    /// nothing. A trim that fails drops nothing and fails nothing: the next root of roots tries again, as today's flush
+    /// retries a drop.
+    async fn trim_own(&self) {
+        let Some(databases) = self.own.as_ref() else { return };
+        let placement = self.home.placement();
+        for (shard, (port, gate)) in &self.own_ports {
+            let (Some(root), Some(stream)) = (self.roots.get(shard), placement.stream_of(*shard)) else { continue };
+            if root.frontier <= Version(stream.since) || root.through.0 == 0 || gate.trim().0 <= root.through.0 {
+                continue;
+            }
+            if let Err(error) = databases.trim(port.database(), root).await {
+                tracing::warn!(code = %error.code, database = %port.database(), shard = shard.0,
+                    "A shard's own log was not trimmed below its root; the next root of roots tries again");
+            }
+        }
     }
 
     /// Flushes every shard into its own catalog and publishes the root of roots listing them (SHARD-v1 §8 "Flush").
@@ -564,7 +587,9 @@ impl MultiDatabase {
     /// Builds the stage-1 shard runtime of this seated writer (SHARD-v1 §0): [`MultiDatabase::shard_runtime`] hands the
     /// log to home, and every shard other than home that home's root of roots lists, or whose stream the log holds,
     /// opens from its listed root plus its stream's suffix ([`Committed::open_shard`]), under its epoch in the placement
-    /// map. A shard that owns no place runs no writer. Refused at N = 1 as `shard_runtime` refuses it.
+    /// map. A shard that owns no place runs no writer. A shard whose stream lives in its own database opens from that
+    /// database instead ([`MultiDatabase::wake_own_shards`]); a database in stage 1 has none. Refused at N = 1 as
+    /// `shard_runtime` refuses it.
     pub async fn start_shards(&mut self) -> Result<()> {
         if self.sharded.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, TOPOLOGY_INVALID, "The shard runtime is running already"));
@@ -601,6 +626,10 @@ impl MultiDatabase {
         let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         for shard in opened {
             let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
+            // Stage 2: a shard whose stream lives in its own database opens from its own log below.
+            if placement.stream_of(shard).is_some() {
+                continue;
+            }
             let committed = Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home_head, shard).await
                 .map_err(replay_failure)?;
             let mut writer = ShardWriter::open(sharded.parts(shard, epoch, committed.transactions, globals_through)?).await?;
@@ -616,8 +645,91 @@ impl MultiDatabase {
             }
             sharded.writers.insert(shard, writer);
         }
+        if placement.own_streams().next().is_some() {
+            self.wake_own_shards(&mut sharded, &home_head, end).await?;
+        }
         self.sharded = Some(Box::new(sharded));
         Ok(())
+    }
+
+    /// The wake of a database in stage 2 (SHARD-v1 §8, §9 stage 2, V5, V7): every placed shard whose stream home's log
+    /// names in a `Stream` opens from its own Logkeeper database ([`MultiDatabase::shard_databases`]), and the runtime
+    /// runs in stage 2 from then on, as the database opted in before it slept.
+    ///
+    /// - The database is taken over, which fences the seat of the writer that ran before: nothing it appended lands
+    ///   after this, so what the log holds is final.
+    /// - The shard replays from the root home's root of roots lists for it, or from an empty catalog under its own id,
+    ///   plus its stream's frames above that root's frontier, read by version across the logs it lived in: home's
+    ///   through its `Stream` and its own above ([`tail_across`]), interleaved with home's global records over the
+    ///   same versions ([`ShardWriter::replay_stream`]). A root names a position of the log its last frame lies in, so
+    ///   the replay goes by versions alone.
+    /// - Home learns the stream's head ([`Home::resumed_own`]) and the shard's last time. Home resumed above both bounds
+    ///   of the newest version lease its log holds and takes no such shard as complete through the old lease
+    ///   ([`Home::resuming`]); it writes a lease of its own and owes each such shard a beacon ([`Home::beacon`]), which
+    ///   its port appends to its own log before anything else, so every version of the old lease its stream does not
+    ///   hold is a hole (V7). A shard that never appends it is failed over (V9).
+    /// - A root that covers frames of the shard's own log is recorded in the shard's own trim gate, which trims that log
+    ///   below it once home's next root of roots lists it, and home's trim gate keeps none of its frames; a root at or
+    ///   below its `Stream` is home's log's, which keeps the frames above it. A database home prepared and never named
+    ///   in a `Stream` is disposed of.
+    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &rtdb_fold_persisted::head::HeadState, end: logkeeper_contract::Lsn) -> Result<()> {
+        let databases: Arc<dyn ShardDatabases> = self.shard_databases()?;
+        sharded.opt_into_stage_2(Arc::clone(&databases));
+        let home = Arc::clone(&sharded.home);
+        let placement = home.placement();
+        let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
+        let own: Vec<(ShardId, uuid::Uuid, Version)> = placement.own_streams()
+            .map(|(shard, stream)| (shard, stream.database(), Version(stream.since))).collect();
+        for (shard, database, since) in own {
+            let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
+            let listed = home_head.catalog.shard_roots().iter().find(|root| root.shard == shard).cloned();
+            let head = match &listed {
+                Some(root) => home_head.shard_root_head(root).await?,
+                None => {
+                    let empty = rtdb_fold_persisted::catalog::roots::empty(self.options.database, &self.catalogs);
+                    let catalog = empty.catalog.with_catalog_id(rtdb_fold_persisted::pages::shard_catalog_id(home_head.catalog.database_id(), shard));
+                    rtdb_fold_persisted::head::HeadState { catalog: Arc::new(catalog), ..empty }
+                }
+            };
+            let image = Arc::clone(&head.catalog);
+            let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
+            let log = databases.take_over(database).await?;
+            let frames = tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, frontier, Version(u64::MAX)).await?;
+            let globals = super::topology::global_records(sharded.log.as_ref(), frontier, globals_through).await?;
+            let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&databases), database, log));
+            let durable = TransactState::new(head, Arc::clone(&self.options.memory));
+            let (parts, gate) = sharded.own_parts(shard, epoch, durable, frontier, &port)?;
+            let mut writer = ShardWriter::new(parts)?;
+            if let Some(root) = &listed {
+                // Its next root resumes no earlier than this one.
+                writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
+            }
+            writer.replay_stream(&frames, globals, globals_through)?;
+            home.raise_time(writer.head().cut().system_time);
+            home.resumed_own(shard, writer.stream_through());
+            match &listed {
+                // A root above the shard's `Stream` covers frames of its own log, through a position of that log.
+                Some(root) if root.frontier > since => {
+                    gate.rooted(root);
+                    sharded.trim.rooted_at(shard, Lsn(end.0));
+                }
+                // A root at or below it names a position of home's log, which keeps the frames above it.
+                Some(root) => sharded.trim.rooted(root),
+                None => {}
+            }
+            if let Some(root) = listed {
+                // The root's own image, exactly: the base its next root's page delta is written against.
+                sharded.flush.rooted(shard, image);
+                sharded.roots.insert(shard, root);
+            }
+            sharded.writers.insert(shard, writer);
+            sharded.own_ports.insert(shard, (port, gate));
+        }
+        if let Err(error) = dispose_prepared(&home, databases.as_ref()).await {
+            tracing::warn!(code = %error.code, database = %self.options.database,
+                "A shard database home prepared and never placed was not disposed of; the next wake tries again");
+        }
+        home.beacon().await
     }
 
     /// The stage-1 shard runtime, while the database runs more than one shard.

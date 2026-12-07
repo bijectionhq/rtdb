@@ -84,6 +84,65 @@ impl ShardWriter {
         Ok(())
     }
 
+    /// Replays `frames`, this shard's own committed frames above the root its state opened from, in version order, read
+    /// from the logs its stream lives in, interleaved by version with `globals`, home's global records over the same
+    /// versions, as a replay of its stream folds them: the wake of a shard whose stream lives in its own database
+    /// (SHARD-v1 §8, §9 stage 2), whose frames home's log does not hold. Every global record at or below
+    /// `globals_through` counts as applied afterwards, as home's log holds them all. An `Adopted` folds the frames its
+    /// copied tail carries, as a replay of it does; a referenced tail lies in home's log, below the receiver's first root.
+    pub(crate) fn replay_stream(&mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, globals_through: Version) -> Result<()> {
+        self.pipeline.withdraw();
+        let mut globals = globals.into_iter().peekable();
+        for frame in frames {
+            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+                self.apply_global(&global)?;
+            }
+            self.note_frame(frame.version, frame.lsn);
+            if let Record::Shard(ShardRecord::Adopted { place, tail, .. }) = &frame.record {
+                self.adopted.insert(*place);
+                if let AdoptedTail::Copied(copied) = tail {
+                    for bytes in copied {
+                        let (held, record) = rtdb_tx::log_entry::decode_copied(bytes)?;
+                        if held.0 <= *place {
+                            self.fold_copied(held, &record)?;
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some((at, record)) = super::stream_record(frame.version, &frame.record, self.head(), self.shard)? else { continue };
+            self.pipeline.durable_mut().apply(at.0, record)?;
+        }
+        for global in globals {
+            self.apply_global(&global)?;
+        }
+        self.globals_through = self.globals_through.max(globals_through);
+        self.pipeline.withdraw();
+        self.settle_live();
+        Ok(())
+    }
+
+    /// Folds one frame of a copied adopted tail, the giver's `record` at `held`, restricted to the places this shard owns
+    /// by the placement map it applied, as a replay of the `Adopted` folds it: a transaction at its own version, a
+    /// cross-shard share at its slot's, and nothing for any other record or for one this state already holds.
+    fn fold_copied(&mut self, held: Version, record: &Record) -> Result<()> {
+        let (at, transaction) = match record {
+            Record::Tx { payload, .. } => (held, TransactionRecord::decode(payload)?),
+            Record::Shard(ShardRecord::Apply { slot, share }) => (Version(*slot), rtdb_tx::log_entry::share_transaction(share)?),
+            _ => return Ok(()),
+        };
+        if at.0 <= self.pipeline.durable().cut().basis.position() {
+            return Ok(());
+        }
+        let TransactionRecord::Tx(tx) = transaction else { return Ok(()) };
+        let head = self.pipeline.durable().head().clone();
+        let placement = head.meta.shard_placement().clone();
+        let own = self.shard;
+        let retained = tx.retaining_places(&head, |place: Place| placement.owner(place).shard == own)?;
+        self.pipeline.durable_mut().apply(at.0, TransactionRecord::Tx(retained))?;
+        Ok(())
+    }
+
     /// Appends `Adopted{place, from, root, tail}` at a version home grants this shard (SHARD-v1 §8 step 2, §9 step 5),
     /// unless this shard has adopted the `Place` at `place` already: the record is idempotent, keyed by `place`, and a
     /// second call appends nothing and answers `None`.
