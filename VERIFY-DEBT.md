@@ -2589,3 +2589,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `refactor(pg-source): fund WAL run order and nested page concatenation` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-pg-source --lib pg_source_arrow_wal_`.
 - `refactor(read): use the statement lease for the read deadline` (jx-read, X13). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query held_view_retains_catalog_permit_and_certified_read_after_snapshot_release`.
+- Per commit: `refactor(tx,writer): route all installed writer families through Request and decide_kernel` (ex-writer-3, Pass E item 2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer --lib --tests`.

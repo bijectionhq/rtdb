@@ -34,7 +34,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "the root publication records the aggregate and compaction rechecks the local horizon": "(?s)let reader_lease_floor = self\\.database\\.flush_read\\(\\)\\.reader_lease_floor\\(&meta\\);.*?\\.root_publish\\([^\\n]*reader_lease_floor, writer_history_floor, &publication\\).*?compaction_horizon: self\\.database\\.flush_read\\(\\)\\.compaction_horizon\\(\\),\\s*last_restore: head\\.meta\\.restores\\(\\)\\.last\\(\\)\\.map\\(\\|restore\\| Version\\(restore\\.at\\)\\),\\s*\\}\\.decide\\(at, &record\\)\\?;"
+        "the root publication records the aggregate and compaction rechecks the local horizon": "(?s)let reader_lease_floor = self\\.database\\.flush_read\\(\\)\\.reader_lease_floor\\(&meta\\);.*?\\.root_publish\\([^\\n]*reader_lease_floor, writer_history_floor, &publication\\).*?let compaction_horizon = self\\.database\\.flush_read\\(\\)\\.compaction_horizon\\(\\);.*?DecisionContext::for_kernel\\(\\s*rtdb_tx::transact::Frame::at\\(at\\),\\s*Timestamp::MIN,\\s*compaction_horizon,\\s*&claims,\\s*\\);\\s*match writer\\.pipeline\\.decide_kernel\\(&kernel,"
       }
     },
     {

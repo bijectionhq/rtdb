@@ -437,8 +437,14 @@ impl ShardWriter {
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
         // The slot's `v + 1` is the `Settle`'s, not a terminal record's: an untimed decision reserves none (§6.3).
         let frame = rtdb_tx::transact::Frame { terminal: None, ..grant.frame() };
+        let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
+        let context = rtdb_tx::decide::DecisionContext::for_write(
+            frame,
+            floor,
+            rtdb_tx::decide::WriteContext::new(FEATURES, claims, None),
+        );
         let decided = resolve_across(&mut self.pipeline, &buffers, peers, request, admission,
-            |pipeline, reads: &ReadSet| pipeline.decide(frame, request, reads, floor, FEATURES, claims)).await;
+            |pipeline, reads: &ReadSet| super::super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)).await;
         let record = match decided {
             Ok(Decision::Append { position, record }) => {
                 if position != grant.version.0 {

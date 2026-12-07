@@ -16,7 +16,7 @@ use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache, root_k
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::Limits;
 use rtdb_fold_persisted::live::FrozenLive;
-use rtdb_fold_persisted::table_catalog::{Decision, PublicationRequest, PublicationView};
+use rtdb_fold_persisted::table_catalog::{Decision, PublicationRequest};
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
@@ -568,17 +568,31 @@ impl FlushWriter<'_> {
         }
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
-        self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
-        let state = self.database.state();
-        let at = state.stream.version(next(state.head)?)?;
-        let head = state.transactions.head();
-        let decision = PublicationView {
-            catalog: &head.catalog,
-            compaction_horizon: self.database.flush_read().compaction_horizon(),
-            last_restore: head.meta.restores().last().map(|restore| Version(restore.at)),
-        }.decide(at, &record)?;
+        self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident.clone())?;
+        let at = {
+            let state = self.database.state();
+            state.stream.version(next(state.head)?)?
+        };
+        let compaction_horizon = self.database.flush_read().compaction_horizon();
+        let kernel = rtdb_tx::request::Request::Publication(PublicationRequest::new(record.clone(), planned.clone()));
+        let cut = resident.cut();
+        let decision = {
+            let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+            writer.pipeline.durable_mut().rebase(resident)?;
+            let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+            let context = rtdb_tx::decide::DecisionContext::for_kernel(
+                rtdb_tx::transact::Frame::at(at),
+                Timestamp::MIN,
+                compaction_horizon,
+                &claims,
+            );
+            match writer.pipeline.decide_kernel(&kernel, &rtdb_fold_persisted::persisted::ReadSet::empty(cut), context)? {
+                rtdb_tx::transact::PipelineDecision::Publication(decision) => decision,
+                _ => return Err(super::writer::order_error("Publication dispatch produced a non-publication decision")),
+            }
+        };
         if decision == Decision::Applied {
-            let record = carry_ordered_packs(state.transactions.head(), record).await?;
+            let record = carry_ordered_packs(self.database.state().transactions.head(), record).await?;
             rtdb_unit_store::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();

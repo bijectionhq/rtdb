@@ -84,6 +84,7 @@ pub fn erasure_admission_bytes(request: &ErasureRequest) -> Result<u64> {
 }
 
 /// A source transition submitted at the database's ordering point.
+#[derive(Clone)]
 pub enum SourceStep {
     Bind { retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor> },
     Unbind { retry_key: Vec<u8> },
@@ -93,6 +94,7 @@ pub enum SourceStep {
 
 /// An ingest batch after the writer has read the erasure ledger.
 /// Its retry identity describes the upstream batch before any filtering.
+#[derive(Clone)]
 pub struct IngestStep {
     pub(crate) bound_at: u64,
     pub(crate) end: SourceCursor,
@@ -101,6 +103,7 @@ pub struct IngestStep {
     retry: SourceRetry,
 }
 
+#[derive(Clone)]
 pub struct SourceRetry {
     pub(crate) key: TxKey,
     pub(crate) fingerprint: [u8; 32],

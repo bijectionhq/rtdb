@@ -101,6 +101,8 @@ impl ReadSet {
             batch_times: BTreeMap::new(), bytes: 0 }
     }
 
+    pub fn empty(cut: Cut) -> Self { Self::new(cut) }
+
     pub fn cut(&self) -> Cut { self.cut }
 
     /// The bytes this read set charged to its admission.

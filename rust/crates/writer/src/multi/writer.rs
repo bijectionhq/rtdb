@@ -1851,11 +1851,19 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed)?;
-        let (head, reads) = writer.pipeline.source_reads(step, retry)?;
+        let kernel = Request::Source(step.clone());
+        let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
         let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
-        let decision = resolve_prefetched(&mut writer.pipeline, head, &self.database.buffers,
-            reads, &mut admission,
-            |pipeline, reads| pipeline.decide_source(frame, step, reads, witnessed.lower())).await?;
+        let claims = VerifiedClaims::default();
+        let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
+        let decision = resolve_prefetched(
+            &mut writer.pipeline,
+            head,
+            &self.database.buffers,
+            reads,
+            &mut admission,
+            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+        ).await?;
         writer.took(stream, grant, &decision)?;
         let planned = plan(decision, authority, stream)?.holding(admission);
         match planned {
@@ -1888,10 +1896,9 @@ impl Writes<'_> {
             None => (self.database.clock)(),
         };
         let features = self.database.write_view().write_features();
-        let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| match scope {
-            Some(scope) => pipeline.decide_scoped(frame, request, reads, now, SCOPED_FEATURES, claims, scope),
-            None => pipeline.decide(frame, request, reads, now, features, claims),
-        };
+        let kernel = Request::Write(Box::new(request.clone()));
+        let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
+        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope);
         if request.validates_only() {
             let mut validating = match self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
                 Some(_) => None,
@@ -1902,8 +1909,16 @@ impl Writes<'_> {
                 None => &mut self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline,
             };
             // A validation answers at the durable head and takes no position.
-            let validate = |pipeline: &mut TransactPipeline, reads: &ReadSet| decide(pipeline, Frame::at(Version(0)), reads);
-            return match resolve_rounds(pipeline, &buffers, request, scope, &mut admission, validate).await? {
+            let (head, reads) = pipeline.read_keys_for(&kernel, scope)?;
+            let context = rtdb_tx::decide::DecisionContext::for_write(Frame::at(Version(0)), now, write_ctx);
+            return match resolve_prefetched(
+                pipeline,
+                head,
+                &buffers,
+                reads,
+                &mut admission,
+                |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+            ).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
                 Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a log record")),
             };
@@ -1920,8 +1935,17 @@ impl Writes<'_> {
             Some(time) => writer.grant_witnessed(stream, &time)?,
             None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
         };
-        let decision = resolve_at_next(writer, stream, grant, &buffers, request, scope, &mut admission,
-            |pipeline, frame, reads| decide(pipeline, frame.with_commit_ts(commit_ts), reads)).await?;
+        let (head, reads) = writer.pipeline.read_keys_for(&kernel, scope)?;
+        let context = rtdb_tx::decide::DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx);
+        let decision = resolve_prefetched(
+            &mut writer.pipeline,
+            head,
+            &buffers,
+            reads,
+            &mut admission,
+            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+        ).await?;
+        writer.took(stream, grant, &decision)?;
         plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
     }
 
@@ -1963,13 +1987,26 @@ impl Writes<'_> {
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
                 let commit_ts = witnessed.map_or(commit_ts, |time| commit_ts.max(time.upper()));
-                let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
-                    pipeline.decide(frame.with_commit_ts(commit_ts), request, reads, now, features, claims);
                 let grant = match witnessed {
                     Some(time) => writer.grant_witnessed(stream, &time)?,
                     None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
                 };
-                let decision = resolve_at_next(writer, stream, grant, &buffers, request, None, &mut admission, decide).await?;
+                let kernel = Request::Write(Box::new(request.clone()));
+                let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
+                let context = rtdb_tx::decide::DecisionContext::for_write(
+                    grant.frame().with_commit_ts(commit_ts),
+                    now,
+                    rtdb_tx::decide::WriteContext::new(features, claims, None),
+                );
+                let decision = resolve_prefetched(
+                    &mut writer.pipeline,
+                    head,
+                    &buffers,
+                    reads,
+                    &mut admission,
+                    |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+                ).await?;
+                writer.took(stream, grant, &decision)?;
                 plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
@@ -2862,7 +2899,7 @@ impl WriteView<'_> {
     }
 }
 
-fn into_tx_decision(decision: PipelineDecision) -> Result<Decision> {
+pub(super) fn into_tx_decision(decision: PipelineDecision) -> Result<Decision> {
     match decision {
         PipelineDecision::Answer(receipt) => Ok(Decision::Answer(receipt)),
         PipelineDecision::Append { position, record } => Ok(Decision::Append { position, record }),

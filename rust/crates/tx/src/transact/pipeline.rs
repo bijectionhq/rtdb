@@ -350,31 +350,6 @@ impl TransactPipeline {
         self.durable.tx_status(reads, key, namespace)
     }
 
-    /// Decide one request against the speculative head, at the positions the caller reserved.
-    pub fn decide(
-        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-    ) -> Result<Decision> {
-        self.decide_after(frame, request, reads, now, features, claims, None)
-    }
-
-    /// Decide one request in an admitted scope (see [`TransactState::resolve_scoped`]).
-    pub fn decide_scoped(
-        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        authority: ScopedTransact<'_>,
-    ) -> Result<Decision> {
-        self.decide_after(frame, request, reads, now, features, claims, Some(authority))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn decide_after(
-        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        authority: Option<ScopedTransact<'_>>,
-    ) -> Result<Decision> {
-        self.decide_with(frame, Input {
-            request, position: 0, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None,
-        }, reads, None)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn decide_workload(&mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
                            claims: &dyn ClaimVerifier, workload: &workload::Admission) -> Result<Decision> {
@@ -393,30 +368,6 @@ impl TransactPipeline {
         self.decide_with(frame, Input {
             request, position: 0, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: Some(funding),
         }, reads, Some(record_limit))
-    }
-
-    /// A source step occupies one frame and is staged with its own receipt.
-    pub fn decide_source(
-        &mut self, frame: Frame, step: &crate::request::SourceStep, reads: &ReadSet, now: Timestamp,
-    ) -> Result<Decision> {
-        let retry = step.retry()?;
-        if self.deciding.contains_key(&retry.key) {
-            return Err(pending_error());
-        }
-        self.require_append_room()?;
-        self.require_after_decided(frame.position.0)?;
-        let head = self.speculative()?;
-        let resolved = state::prepare(&head, Settlement::Ready, self.durable.memory(), reads,
-            |view| super::decide::source::decide_source(view, step, &retry, frame, now))?;
-        self.stage_resolved(frame, retry.key, resolved, None, false, false)
-    }
-
-    pub fn source_reads(
-        &self, step: &crate::request::SourceStep, retry: &crate::request::SourceRetry,
-    ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
-        let head = self.speculative()?;
-        let keys = state::source_read_keys(&head, step, retry);
-        Ok((head, keys))
     }
 
     /// Any pending erase position in the durable state or the speculative in-flight suffix.
@@ -439,7 +390,11 @@ impl TransactPipeline {
         use crate::request::Request;
         match request {
             Request::Write(write) => Ok((self.read_head(write)?, self.read_keys(write, authority))),
-            Request::Source(step) => self.source_reads(step, &step.retry()?),
+            Request::Source(step) => {
+                let head = self.speculative()?;
+                let keys = state::source_read_keys(&head, step, &step.retry()?);
+                Ok((head, keys))
+            }
             Request::Erasure(erasure) => {
                 let head = self.speculative()?;
                 let keys = state::erasure_read_keys(&head, erasure);
@@ -805,14 +760,21 @@ mod reclaim_tests {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(store), 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
-        let head = pipeline.read_head(request)?;
-        let keys = pipeline.read_keys(request, None);
+        let kernel = crate::request::Request::Write(Box::new(request.clone()));
+        let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
+        let context = crate::decide::DecisionContext::for_write(
+            frame,
+            Timestamp(1_000),
+            crate::decide::WriteContext::new(&[], &NoClaims, None),
+        );
         loop {
-            match pipeline.decide(frame, request, &reads, Timestamp(1_000), &[], &NoClaims)? {
-                Decision::NeedReads(more) =>
+            match pipeline.decide_kernel(&kernel, &reads, context)? {
+                PipelineDecision::NeedReads(more) =>
                     reads.merge(rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
-                decided => return Ok(decided),
+                PipelineDecision::Answer(receipt) => return Ok(Decision::Answer(receipt)),
+                PipelineDecision::Append { position, record } => return Ok(Decision::Append { position, record }),
+                PipelineDecision::Publication(_) => unreachable!("write never produces publication"),
             }
         }
     }
@@ -1353,16 +1315,21 @@ mod reclaim_tests {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
-        let head = pipeline.read_head(&timed).unwrap();
-        let keys = pipeline.read_keys(&timed, None);
+        let kernel = crate::request::Request::Write(Box::new(timed));
+        let (head, keys) = pipeline.read_keys_for(&kernel, None).unwrap();
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let frame = Frame::timed(Version(1)).unwrap().granted(Ok(Timestamp(1_000))).with_commit_ts(Timestamp(5_000));
+        let context = crate::decide::DecisionContext::for_write(
+            frame,
+            Timestamp(1_000),
+            crate::decide::WriteContext::new(&[TIMED_TRANSACT], &NoClaims, None),
+        );
         loop {
-            match pipeline.decide(frame, &timed, &reads, Timestamp(1_000), &[TIMED_TRANSACT], &NoClaims).unwrap() {
-                Decision::NeedReads(more) =>
+            match pipeline.decide_kernel(&kernel, &reads, context).unwrap() {
+                PipelineDecision::NeedReads(more) =>
                     reads.merge(rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await.unwrap()).unwrap(),
-                Decision::Append { position: 1, .. } => break,
-                other => panic!("expected timed append at position 1, got {}", matches!(other, Decision::Answer(_))),
+                PipelineDecision::Append { position: 1, .. } => break,
+                other => panic!("expected timed append at position 1, got {other:?}"),
             }
         }
         pipeline.acknowledge(1).unwrap();
@@ -1430,5 +1397,121 @@ mod reclaim_tests {
         assert!(format!("{decision:?}").contains("NeedReads"));
         let err: Result<Decision> = Err(Anomaly::incorrect("rtdb.test/debug", "refused"));
         assert_eq!(err.unwrap_err().code, "rtdb.test/debug");
+    }
+
+    #[tokio::test]
+    async fn decide_kernel_stages_source_erasure_and_evaluates_publication() {
+        use logkeeper_contract::Lsn;
+        use rtdb_budget::kernel::{DatabaseId, ObjectName, Publication};
+        use rtdb_fold_core::erase_mask::LedgerMark;
+        use rtdb_fold_persisted::persisted::ReadSet;
+        use rtdb_fold_persisted::table_catalog::{Decision as CatalogDecision, PublicationRequest};
+        use rtdb_format::{PublishRecord, source::{CredentialRef, SourceBinding}};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
+            Arc::clone(&store),
+            1 << 20,
+            &rtdb_testkit::TestHostClock,
+        ));
+        let budget = MemoryBudget::new(1 << 20);
+
+        // Source step through decide_kernel.
+        let binding = SourceBinding {
+            owner: [1; 16],
+            kind: "kafka".into(),
+            settings: vec![1, 2],
+            credential: CredentialRef::Secret("s".into()),
+            rewound: false,
+            bound_at: 1,
+            snapshot_until: None,
+        };
+        let source_req = crate::request::Request::Source(crate::request::SourceStep::Bind {
+            retry_key: vec![1; 16],
+            binding,
+            cursor: None,
+        });
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let (head, keys) = pipeline.read_keys_for(&source_req, None).unwrap();
+        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission)
+            .await
+            .unwrap();
+        let source_ctx = crate::decide::DecisionContext::for_kernel(
+            Frame::at(Version(1)),
+            Timestamp(1_000),
+            Timestamp::MIN,
+            &NoClaims,
+        );
+        let source_decision = pipeline.decide_kernel(&source_req, &reads, source_ctx).unwrap();
+        assert!(matches!(source_decision, PipelineDecision::Append { position: 1, .. }));
+        pipeline.acknowledge(1).unwrap();
+
+        // Erasure request through decide_kernel.
+        let declare = Transact {
+            key: vec![2; 16],
+            guards: Vec::new(),
+            ops: vec![Op::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable }],
+            otherwise: Vec::new(),
+            window: Window::default(),
+            system_time: None,
+            claims: Vec::new(),
+            anchor: Default::default(),
+        };
+        let declared = decide_at(&mut pipeline, &store, Frame::at(Version(2)), &declare).await.unwrap();
+        assert!(matches!(declared, Decision::Append { position: 2, .. }));
+        pipeline.acknowledge(2).unwrap();
+
+        let erase_req = crate::request::Request::Erasure(crate::request::ErasureRequest::scope(
+            vec![3; 16],
+            TableRef::new("public", "docs"),
+            None,
+            true,
+        ));
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let (head, keys) = pipeline.read_keys_for(&erase_req, None).unwrap();
+        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission)
+            .await
+            .unwrap();
+        let erase_ctx = crate::decide::DecisionContext::for_kernel(
+            Frame::at(Version(3)),
+            Timestamp(2_000),
+            Timestamp::MIN,
+            &NoClaims,
+        );
+        let erase_decision = pipeline.decide_kernel(&erase_req, &reads, erase_ctx).unwrap();
+        assert!(matches!(erase_decision, PipelineDecision::Append { position: 3, .. }));
+        pipeline.acknowledge(3).unwrap();
+
+        // Publication request through decide_kernel.
+        let input = ObjectName { database_id: DatabaseId([3; 32]), seq: 0 };
+        let record = PublishRecord::new(
+            &Publication {
+                table_oid: 1,
+                base: Lsn(3),
+                inputs: vec![input],
+                horizon: None,
+                tail: None,
+                outputs: Vec::new(),
+                drop_markers_below: None,
+                absorbs_erase: None,
+            },
+            Vec::new(),
+        )
+        .unwrap();
+        let pub_req = crate::request::Request::Publication(PublicationRequest::new(record, LedgerMark::default()));
+        let pub_ctx = crate::decide::DecisionContext::for_kernel(
+            Frame::at(Version(4)),
+            Timestamp::MIN,
+            Timestamp::MIN,
+            &NoClaims,
+        );
+        let pub_decision = pipeline
+            .decide_kernel(&pub_req, &ReadSet::empty(pipeline.durable().cut()), pub_ctx)
+            .unwrap();
+        assert!(matches!(
+            pub_decision,
+            PipelineDecision::Publication(decision) if decision != CatalogDecision::Applied
+        ));
     }
 }

@@ -740,7 +740,15 @@ impl ShardWriter {
             let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
             let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,
                 |pipeline, reads: &ReadSet| match &ready.kind {
-                    Kind::Plain | Kind::Granted { .. } => pipeline.decide(grant.frame(), request, reads, floor, FEATURES, claims),
+                    Kind::Plain | Kind::Granted { .. } => {
+                        let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
+                        let context = rtdb_tx::decide::DecisionContext::for_write(
+                            grant.frame(),
+                            floor,
+                            rtdb_tx::decide::WriteContext::new(FEATURES, claims, None),
+                        );
+                        super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
+                    }
                     Kind::Funded(entry) => pipeline.decide_funded(FundedDecisionInput {
                         frame: grant.frame(), request, now: floor, features: entry.features, authority: None,
                         funding: funding.ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A funded request's funding is verified"))?,
