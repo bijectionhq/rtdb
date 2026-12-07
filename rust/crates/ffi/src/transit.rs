@@ -204,7 +204,7 @@ fn list(value: Value) -> Result<ListValue> { match value { Value::List(value) =>
 fn string(value: Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value), _ => Err(crate::invalid("Expected a Transit string")) } }
 fn optional_string(value: Option<Value>) -> Result<Option<String>> { value.filter(|value| !matches!(value, Value::Null)).map(string).transpose() }
 fn optional_time(value: Option<Value>, timezone: &str) -> Result<Option<Timestamp>> {
-    value.filter(|value| !matches!(value, Value::Null)).map(|value| rtdb_expr::timestamp_micros(&value, timezone).map(|value| Timestamp(value.0))).transpose()
+    value.filter(|value| !matches!(value, Value::Null)).map(|value| rtdb_lang::timestamp_micros(&value, timezone).map(|value| Timestamp(value.0))).transpose()
 }
 
 #[test]

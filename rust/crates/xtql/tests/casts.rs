@@ -2,7 +2,7 @@ mod common;
 
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
-use rtdb_expr::evaluate;
+use common::evaluate;
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S}, error::Result, value::Value as V};
 use rtdb_xtql::{CompileOptions};
@@ -147,10 +147,10 @@ fn untyped_parameters_defer_option_checks_until_runtime_source_selection() {
     let env = common::TestEnv::utc();
     for value in [V::Null,V::Duration { value: 123,unit: U::Nanosecond }] {
         let params = [value.clone()];
-        assert_eq!(evaluate(expression,input.schema(),&[],&env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).unwrap(),value);
+        assert_eq!(evaluate(expression,input.schema(),&[],&env.eval().with_parameters(rtdb_eval::Parameters::Values(&params))).unwrap(),value);
     }
     let params = [V::Utf8("PT1S".into())];
-    assert!(evaluate(expression,input.schema(),&[],&env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).is_err());
+    assert!(evaluate(expression,input.schema(),&[],&env.eval().with_parameters(rtdb_eval::Parameters::Values(&params))).is_err());
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn source_family_and_precision_errors_follow_codegen_consumption_order() {
         let RelationNode::Project { input, expressions } = relation.node() else { panic!() };
         let env = common::TestEnv::utc();
         let params = [value];
-        let evaluated = evaluate(&expressions[0].expr, input.schema(), &[], &env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).unwrap_err();
+        let evaluated = evaluate(&expressions[0].expr, input.schema(), &[], &env.eval().with_parameters(rtdb_eval::Parameters::Values(&params))).unwrap_err();
         assert_eq!((evaluated.category, evaluated.code.as_str()), (category, code), "{expression}");
     }
 }
@@ -257,7 +257,7 @@ fn unchecked_parameter_types_validate_encoded_identity_targets_at_evaluation() {
     let env = common::TestEnv::utc();
     for (value, expected) in [(V::I64(1), Some(V::Bool(true))), (V::Null, Some(V::Null)), (V::Bool(true), None)] {
         let params = [value];
-        let result = evaluate(expression, input.schema(), &[], &env.eval().with_parameters(rtdb_expr::Parameters::Values(&params)));
+        let result = evaluate(expression, input.schema(), &[], &env.eval().with_parameters(rtdb_eval::Parameters::Values(&params)));
         match expected { Some(expected) => assert_eq!(result.unwrap(), expected), None => assert_eq!(result.unwrap_err().code, "xtdb.expression/cast-error") }
     }
 }

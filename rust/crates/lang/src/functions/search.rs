@@ -19,44 +19,125 @@ fn search_err(msg: &str) -> Anomaly {
     Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
 }
 
-fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a, b] = args else { return Err(search_err("COSINE_DISTANCE expects 2 arguments")); };
-    if is_null(a) || is_null(b) { return Ok(Value::Null); }
-    let (Some(va), Some(vb)) = (a.list_view(), b.list_view()) else {
-        return Err(search_err("COSINE_DISTANCE requires numeric list operands"));
+fn vector_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {
+    let val = match view {
+        rtdb_value::list_value::ListView::Values(values) => {
+            rtdb_value::numeric::number(&values[index])
+        }
+        _ => view.float_component(index),
     };
-    if va.len() != vb.len() {
+    val.filter(|v| v.is_finite()).ok_or_else(|| {
+        Anomaly::incorrect("rtdb.vector/component", "Vector components must be finite numbers")
+    })
+}
+
+fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(search_err("COSINE_DISTANCE expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    let (Some(va), Some(vb)) = (a.list_view(), b.list_view()) else {
+        return Err(Anomaly::incorrect("rtdb.vector/type", "Cosine distance requires numeric lists"));
+    };
+    if va.len() != vb.len() || va.is_empty() {
         return Err(Anomaly::incorrect(
-            "xtdb.expression/vector-dimension-mismatch",
-            format!("Vector dimensions differ: {} vs {}", va.len(), vb.len()),
+            "rtdb.vector/dimensions",
+            format!("Cosine distance requires equal non-empty dimensions: {} vs {}", va.len(), vb.len()),
         ));
     }
-    if va.is_empty() {
-        return Ok(Value::Null);
+    let mut left_scale = 0.0f64;
+    for i in 0..va.len() {
+        left_scale = left_scale.max(vector_component(va, i)?.abs());
+    }
+    if left_scale == 0.0 {
+        return Err(Anomaly::incorrect(
+            "rtdb.vector/zero-norm",
+            "Cosine distance requires a nonzero vector",
+        ));
+    }
+    let mut right_scale = 0.0f64;
+    for i in 0..vb.len() {
+        right_scale = right_scale.max(vector_component(vb, i)?.abs());
+    }
+    if right_scale == 0.0 {
+        return Err(Anomaly::incorrect(
+            "rtdb.vector/zero-norm",
+            "Cosine distance requires a nonzero vector",
+        ));
     }
     let mut dot = 0.0f64;
     let mut norm_a = 0.0f64;
     let mut norm_b = 0.0f64;
     for i in 0..va.len() {
-        let (Some(x), Some(y)) = (va.float_component(i), vb.float_component(i)) else {
-            return Err(search_err("COSINE_DISTANCE requires finite numeric vector elements"));
-        };
+        let x = vector_component(va, i)? / left_scale;
+        let y = vector_component(vb, i)? / right_scale;
         dot += x * y;
         norm_a += x * x;
         norm_b += y * y;
     }
-    let denom = (norm_a * norm_b).sqrt();
-    if denom == 0.0 || !denom.is_finite() {
-        return Ok(Value::Null);
-    }
-    Ok(Value::F64(1.0 - (dot / denom).clamp(-1.0, 1.0)))
+    let similarity = dot / (norm_a * norm_b).sqrt();
+    Ok(Value::F64(1.0 - similarity.clamp(-1.0, 1.0)))
 }
 
-fn eval_cosine_distance_f32(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    match eval_cosine_distance(args, ctx)? {
-        Value::F64(v) => Ok(Value::F32(v as f32)),
-        other => Ok(other),
+fn eval_cosine_distance_f32(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [vector, probe] = args else {
+        return Err(search_err("COSINE_DISTANCE_F32 expects 2 arguments"));
+    };
+    if is_null(probe) {
+        return Ok(Value::Null);
     }
+    let Some(probe) = probe.list_view() else {
+        return Err(Anomaly::incorrect("rtdb.vector/type", "Cosine distance requires numeric lists"));
+    };
+    if !(1..=4096).contains(&probe.len()) {
+        return Err(Anomaly::incorrect(
+            "rtdb.vector/dimensions",
+            "The f32 cosine probe requires between 1 and 4096 components",
+        ));
+    }
+    let f32_component = |view: rtdb_value::list_value::ListView<'_>, i: usize| match view.typed_float(i) {
+        Some(rtdb_value::list_value::FloatComponent::F32(v)) if v.is_finite() => Ok(f64::from(v)),
+        _ => Err(Anomaly::incorrect(
+            "rtdb.vector/component",
+            "F32 cosine requires finite float32 components",
+        )),
+    };
+    let mut probe_sq = 0.0f64;
+    for i in 0..probe.len() {
+        let v = f32_component(probe, i)?;
+        probe_sq += v * v;
+    }
+    if probe_sq == 0.0 {
+        return Err(Anomaly::incorrect(
+            "rtdb.vector/zero-norm",
+            "The f32 cosine probe must be nonzero",
+        ));
+    }
+    if is_null(vector) {
+        return Ok(Value::Null);
+    }
+    let Some(vector) = vector.list_view() else {
+        return Err(Anomaly::incorrect("rtdb.vector/type", "Cosine distance requires numeric lists"));
+    };
+    if vector.len() != probe.len() {
+        return Err(Anomaly::incorrect(
+            "rtdb.vector/dimensions",
+            "F32 cosine requires vectors of equal dimension",
+        ));
+    }
+    let (mut dot, mut vec_sq) = (0.0f64, 0.0f64);
+    for i in 0..probe.len() {
+        let v = f32_component(vector, i)?;
+        dot += f32_component(probe, i)? * v;
+        vec_sq += v * v;
+    }
+    Ok(if vec_sq == 0.0 {
+        Value::Null
+    } else {
+        Value::F64(1.0 - dot / (probe_sq.sqrt() * vec_sq.sqrt()))
+    })
 }
 
 fn eval_search_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

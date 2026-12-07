@@ -58,7 +58,7 @@ pub struct Residual {
 }
 
 struct PreparedResidual<'a> {
-    comparison: rtdb_expr::ExpressionInvocation<'a>,
+    comparison: rtdb_eval::Program,
     sides: &'a [(bool, usize)],
     period_point: Option<(usize, usize)>,
     _metadata: rtdb_budget::allocation::AllocationScope,
@@ -142,7 +142,7 @@ impl JoinRow<'_> {
     }
 }
 
-impl rtdb_expr::RowInput for JoinRow<'_> {
+impl rtdb_eval::RowInput for JoinRow<'_> {
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
         let (column, row, _) = self.column(index)?;
         column.expression_cell(row)
@@ -867,8 +867,8 @@ impl Spec {
         {
             return Ok(keys && matched);
         }
-        let value = self.execution.evaluate_invocation_row(scratch, &residual.comparison, rtdb_expr::ExpressionRow::Borrowed(&input)).await?;
-        let matched = !matches!(value, Value::Null | Value::Undefined) && rtdb_expr::is_true(&value)?;
+        let value = self.execution.evaluate_invocation_row(scratch, &residual.comparison, rtdb_eval::ExpressionRow::Borrowed(&input)).await?;
+        let matched = !matches!(value, Value::Null | Value::Undefined) && rtdb_lang::is_true(&value)?;
         drop(value);
         scratch.reset()?;
         Ok(keys && matched)
@@ -905,7 +905,7 @@ impl Spec {
                 if self.preserves_probe() && (left_null || right_null) {
                     Some(left_null && right_null)
                 } else {
-                    let equal = rtdb_expr::sql_eq_in_timezone(left, right, self.work.timezone(), equality)?;
+                    let equal = rtdb_lang::sql_eq_in_timezone(left, right, self.work.timezone(), equality)?;
                     equality.reset()?;
                     equal
                 }

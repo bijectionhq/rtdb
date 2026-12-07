@@ -103,12 +103,9 @@ impl ScanCursor {
         let database_partitions = database.partitions();
         let storage = &database.storage;
         let candidates = context.catalog.ranked_candidates(&scan.table.name);
-        let ScanAdmission { scan, kind, iids } = {
-            let params = execution.expr_parameters();
-            ScanAdmission::normalize(
-                scan, &context.catalog, database_partitions, params.as_parameters(), candidates,
-            )?
-        };
+        let ScanAdmission { scan, kind, iids } = ScanAdmission::normalize(
+            scan, &context.catalog, database_partitions, execution.parameters.as_parameters(), candidates,
+        )?;
         let pushdowns = match kind {
             ScanKind::Table => pushdowns,
             ScanKind::RetainedMetadata => None,

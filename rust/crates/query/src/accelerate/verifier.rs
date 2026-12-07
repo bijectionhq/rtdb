@@ -195,11 +195,8 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
 
 impl ScanVerifier<'_> {
     async fn open_primary(&self, scan: Scan, candidates: Option<&CandidateIids>) -> Result<PrimaryPartition> {
-        let admission = {
-            let params = self.execution.expr_parameters();
-            ScanAdmission::normalize(scan, &self.execution.context.catalog, std::slice::from_ref(self.partition),
-                params.as_parameters(), candidates)?
-        };
+        let admission = ScanAdmission::normalize(scan, &self.execution.context.catalog, std::slice::from_ref(self.partition),
+            self.execution.parameters.as_parameters(), candidates)?;
         Box::pin(open_primary_partition(admission, self.execution, self.partition, self.storage,
             self.constants, self.pushdowns.clone())).await
     }

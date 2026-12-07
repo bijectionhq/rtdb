@@ -7,16 +7,16 @@ use tokio_util::sync::CancellationToken;
 
 use crate::expression_execution::ExpressionContext;
 
-pub(crate) fn test_session_env(timezone: &str) -> Arc<rtdb_expr::SessionEnv> {
+pub(crate) fn test_session_env(timezone: &str) -> Arc<rtdb_lang::SessionEnv> {
     let budget = MemoryBudget::new(32 << 20);
     let zone = ZoneId::parse(timezone).unwrap_or_else(|_| ZoneId::utc());
-    rtdb_expr::SessionEnv::new(
+    rtdb_lang::SessionEnv::new(
         zone,
-        rtdb_expr::DeclaredLocale::root(),
+        rtdb_lang::DeclaredLocale::root(),
         "test-user",
         "test-db",
         vec!["public".into()],
-        rtdb_expr::ServerIdentity {
+        rtdb_lang::ServerIdentity {
             version: "RTDB".into(),
             version_num: "160000".into(),
             engine_version: "RTDB".into(),
@@ -31,7 +31,7 @@ pub(crate) fn fixture_context(memory: Arc<MemoryBudget>, timezone: &str, now: im
     Arc::new(FixtureContext {
         memory,
         session: test_session_env(timezone),
-        instant: rtdb_expr::StatementInstant::pinned(now.into()),
+        instant: rtdb_lang::StatementInstant::pinned(now.into()),
         entropy: None,
         monotonic: None,
         cancellation: CancellationToken::new(),
@@ -48,7 +48,7 @@ pub(crate) fn fixture_context_with_effects(
     Arc::new(FixtureContext {
         memory,
         session: test_session_env(timezone),
-        instant: rtdb_expr::StatementInstant::pinned(now.into()),
+        instant: rtdb_lang::StatementInstant::pinned(now.into()),
         entropy: Some(Arc::clone(effects.entropy())),
         monotonic: Some(Arc::clone(effects.monotonic())),
         cancellation: CancellationToken::new(),
@@ -58,8 +58,8 @@ pub(crate) fn fixture_context_with_effects(
 
 struct FixtureContext {
     memory: Arc<MemoryBudget>,
-    session: Arc<rtdb_expr::SessionEnv>,
-    instant: rtdb_expr::StatementInstant,
+    session: Arc<rtdb_lang::SessionEnv>,
+    instant: rtdb_lang::StatementInstant,
     entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     cancellation: CancellationToken,
@@ -73,11 +73,11 @@ impl BatchWork for FixtureContext {
     }
 }
 impl ExpressionContext for FixtureContext {
-    fn session_env(&self) -> &rtdb_expr::SessionEnv { &self.session }
-    fn statement_instant(&self) -> rtdb_expr::StatementInstant { self.instant }
+    fn session_env(&self) -> &rtdb_lang::SessionEnv { &self.session }
+    fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.instant }
     fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.entropy.as_deref() }
     fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.monotonic.as_deref() }
-    fn catalog(&self) -> Option<&dyn rtdb_expr::PgCatalogLookup> { None }
+    fn catalog(&self) -> Option<&dyn rtdb_lang::PgCatalogLookup> { None }
     fn snapshot_token(&self) -> Option<&str> { None }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn owner_cancellation(&self) -> &CancellationToken { &self.owner }

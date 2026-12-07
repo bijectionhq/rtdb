@@ -2,7 +2,7 @@ use rtdb_value::{logical::LogicalType, value::Value};
 
 use crate::ScalarKey;
 #[cfg(test)]
-use {crate::keys::hash_values, rtdb_expr::null_eq_in_timezone, rtdb_value::error::Result, std::sync::Arc};
+use {crate::keys::hash_values, rtdb_lang::null_eq_in_timezone, rtdb_value::error::Result, std::sync::Arc};
 
 pub(super) fn has_uri(value: &Value) -> bool {
     match value {
@@ -119,7 +119,7 @@ mod uri_equality_tests {
         let left = [Value::Uri("HTTP://EXAMPLE.com/%ab".into())];
         let right = [Value::Uri("http://example.com/%AB".into())];
         let memory = rtdb_budget::memory::MemoryBudget::new(4096);
-        assert!(rtdb_expr::null_eq(&left[0],&right[0], &equality_scope()).unwrap());
+        assert!(rtdb_lang::null_eq(&left[0],&right[0], &equality_scope()).unwrap());
         assert!(!rows_equal(&left,&right,"UTC",&memory).unwrap());
         assert!(rows_equal(&left,&left,"UTC",&memory).unwrap());
         assert_eq!(memory.used_bytes(),0);
@@ -139,7 +139,7 @@ mod equality_allocation_tests {
             LogicalType::Scalar(rtdb_value::logical::ScalarType::DateDay),
         )));
         let source = Value::list(vec![Value::Utf8("1970-01-02".into())]);
-        let packed = [rtdb_expr::cast_target(&source, &target, "UTC").unwrap()];
+        let packed = [rtdb_eval::cast_target(&source, &target, "UTC").unwrap()];
         let scalar = [Value::list(vec![Value::DateDay(1)])];
         assert!(matches!(packed[0].list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
         assert_eq!(equality_hash(&packed, "UTC"), equality_hash(&scalar, "UTC"));

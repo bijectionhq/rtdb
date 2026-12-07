@@ -119,7 +119,7 @@ impl StaticSubmission<'_> {
 }
 
 fn resolve_only(expr: &rtdb_plan::Expr) -> bool {
-    expr.requires_current_time() || expr.is_volatile() || rtdb_expr::requires_pg_catalog(expr)
+    expr.requires_current_time() || expr.is_volatile() || rtdb_eval::requires_pg_catalog(expr)
 }
 
 fn needs_resolver(input: &Relation) -> bool {

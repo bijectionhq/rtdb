@@ -59,7 +59,7 @@ pub async fn numeric_constructor(
     let mut builder = ListBuilder::with_capacity(count);
     for row in 0..batch.len {
         let input = BatchRow { batch, row, admit_dates: false };
-        execution.append_numeric_list_items(&scope, &invocation, rtdb_expr::ExpressionRow::Borrowed(&input), &mut builder).await?;
+        execution.append_numeric_list_items(&scope, &invocation, rtdb_eval::ExpressionRow::Borrowed(&input), &mut builder).await?;
         scope.reset()?;
     }
     let (child, values) = builder.finish().packed_column()

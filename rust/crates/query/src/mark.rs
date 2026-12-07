@@ -312,7 +312,7 @@ struct MarkRow<'a> {
     candidate: rtdb_query_operators::expressions::BatchRow<'a>,
 }
 
-impl rtdb_expr::RowInput for MarkRow<'_> {
+impl rtdb_eval::RowInput for MarkRow<'_> {
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
         if index < self.probe.batch.columns.len() { self.probe.arrow_cell(index) }
         else { self.candidate.arrow_cell(index - self.probe.batch.columns.len()) }
@@ -350,7 +350,7 @@ fn mark_keys(schema: &Schema, comparison: &Expr, probe_width: usize) -> Option<(
 }
 
 async fn compare_page(
-    probe: &rtdb_query_operators::expressions::BatchRow<'_>, page: &ColumnBatch, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+    probe: &rtdb_query_operators::expressions::BatchRow<'_>, page: &ColumnBatch, invocation: &rtdb_eval::Program,
     mark: &mut Option<bool>, short_circuit: bool, keys: Option<(usize, usize)>, execution: &Execution,
 ) -> Result<()> {
     for row in 0..page.len {
@@ -366,7 +366,7 @@ async fn compare_page(
             equal
         } else {
             let scope = execution.scope()?;
-            match execution.evaluate_invocation_row(&scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input)).await? {
+            match execution.evaluate_invocation_row(&scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await? {
                 Value::Bool(equal) => Some(equal),
                 Value::Null => None,
                 _ => return Err(invalid("mark-type", "Mark comparison must return Boolean or null")),

@@ -333,7 +333,7 @@ impl ScalarAccumulator {
     pub fn scalar_extremum(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
         let _value = memory.reserve(value.retained_bytes()?)?;
-        let value = rtdb_expr::cast(value, output, timezone)?;
+        let value = rtdb_lang::cast(value, output, timezone)?;
         let numeric = match value {
             Value::I8(value) => Some(NumericCell::Integer(i64::from(value))),
             Value::I16(value) => Some(NumericCell::Integer(i64::from(value))),
@@ -552,7 +552,7 @@ impl<'a> SumFactory<'a> {
                     }
                     _ => state.accumulator.retained().map(decimal_value).transpose()?,
                 };
-                Value::Decimal(rtdb_expr::decimal_sum(previous, input, *precision, *scale, *bit_width)?)
+                Value::Decimal(rtdb_lang::decimal_sum(previous, input, *precision, *scale, *bit_width)?)
             }
             LogicalType::Scalar(S::Duration(output)) => match value {
                 Value::Duration { value, unit } => return state.add_duration(*value, *unit, *output),

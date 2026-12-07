@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_expr::{ExpressionInvocation, ExpressionRow}};
+use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::{ExpressionRow, Program}};
 use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_eval::parameters::BoundParameters;
@@ -48,7 +48,7 @@ impl BatchWork for TestContext {
 impl ExpressionContext for TestContext {
     fn current_time(&self) -> Instant { Timestamp(0).into() }
     fn timezone(&self) -> &str { &self.timezone }
-    fn catalog(&self) -> Option<&dyn rtdb_expr::PgCatalogLookup> { None }
+    fn catalog(&self) -> Option<&dyn rtdb_lang::PgCatalogLookup> { None }
     fn snapshot_token(&self) -> Option<&str> { None }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn owner_cancellation(&self) -> &CancellationToken { &self.owner }
@@ -81,7 +81,7 @@ impl KeyWork for TestExecution {
     fn timezone(&self) -> &str { &self.context.timezone }
     fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
-        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
+        rtdb_lang::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }
 }
 #[async_trait]
@@ -96,7 +96,7 @@ impl AggregateWork for TestExecution {
     fn expression_type(&self, scope: &EvaluationScope, expression: &Expr, schema: &Schema) -> Result<LogicalType> {
         self.expressions.expression_type(scope, expression, schema)
     }
-    fn prepare_expression<'a>(&self, expression: &'a Expr, schema: &'a Schema, scope: &EvaluationScope) -> Result<ExpressionInvocation<'a>> {
+    fn prepare_expression(&self, expression: &Expr, schema: &Schema, scope: &EvaluationScope) -> Result<Program> {
         self.expressions.prepare_expression(expression, schema, scope)
     }
     fn select_predicate(&self, batch: &ColumnBatch, predicate: &Expr, schema: &Schema, scope: &EvaluationScope) -> Result<Option<PredicateSelection>> {
@@ -105,7 +105,7 @@ impl AggregateWork for TestExecution {
     async fn evaluate_constant(&self, scope: &EvaluationScope, expression: &Expr) -> Result<Value> {
         self.expressions.evaluate(scope, expression, &Schema::default(), &[]).await
     }
-    async fn evaluate_filter_row(&self, scope: &EvaluationScope, invocation: &ExpressionInvocation<'_>, batch: &ColumnBatch, row: usize) -> Result<Value> {
+    async fn evaluate_filter_row(&self, scope: &EvaluationScope, invocation: &Program, batch: &ColumnBatch, row: usize) -> Result<Value> {
         let input = BatchRow { batch, row, admit_dates: false };
         self.expressions.evaluate_invocation_row(scope, invocation, ExpressionRow::Borrowed(&input)).await
     }

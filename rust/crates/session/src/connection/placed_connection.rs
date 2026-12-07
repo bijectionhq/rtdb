@@ -193,7 +193,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = identity.user().map(str::to_owned);
-        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
+        options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let result = crate::connection::submit_placed_write(&database, operations, options, open, || self.now(), cancellation).await?;
         Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
     }
@@ -204,7 +204,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = identity.user().map(str::to_owned);
-        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
+        options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         crate::connection::open_placed_write(&database, options, self.now(), cancellation).await
     }
 

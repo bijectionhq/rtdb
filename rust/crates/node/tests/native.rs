@@ -962,7 +962,7 @@ async fn set_clock_time_selects_read_validity_and_refuses_writes_until_cleared()
     let result = rows(session.query_sql("SELECT value, CURRENT_TIMESTAMP FROM docs", vec![]).await.unwrap()).await;
     assert_eq!(result[0][0], Value::I64(10));
     let fixed = rtdb_value::sql_time::parse_sql_timestamp_instant("2027-01-15T00:00:00Z", "UTC").unwrap().as_micros().unwrap();
-    assert_eq!(rtdb_expr::timestamp_micros(&result[0][1], "UTC").unwrap(), fixed);
+    assert_eq!(rtdb_lang::timestamp_micros(&result[0][1], "UTC").unwrap(), fixed);
     assert!(session.execute_control(&parse("BEGIN READ WRITE"), &[], &token).await.is_err());
     let refused = session.state_mut().execute_tx(vec![put(node, 2, 20).into()], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(refused.code, "xtdb/read-only-tx");

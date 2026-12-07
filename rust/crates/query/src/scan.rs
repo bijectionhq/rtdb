@@ -151,7 +151,7 @@ impl ScanFilter {
 use rtdb_query_scan::{OrderedScanCounts, OrderedScanMode, ScanObservation};
 
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
-pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_expr::Parameters<'a>);
+pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_eval::Parameters<'a>);
 
 impl IdentityParameters for ScanParameters<'_> {
     fn known(&self, index: usize) -> Option<&Value> { self.0.known(index) }
@@ -568,7 +568,7 @@ impl ScanBasis for Execution {
             if matches!(value, Value::Null | Value::Undefined) {
                 fallback.as_micros()
             } else {
-                rtdb_expr::timestamp_micros(&value, &execution.context.timezone)
+                rtdb_lang::timestamp_micros(&value, &execution.context.timezone)
             }
         }
         Ok(match filter {
@@ -615,9 +615,8 @@ impl ScanEvaluator for Execution {
             table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
             access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(),
         };
-        let params = self.expr_parameters();
         let admission = ScanAdmission::normalize(scan, &self.context.catalog, std::slice::from_ref(snapshot),
-            params.as_parameters(), None)?;
+            self.parameters.as_parameters(), None)?;
         let search_queries = SearchQueries::default();
         let constants = ExecutionConstants { execution: self, search_queries: &search_queries };
         Box::pin(open_primary_partition(admission, self, snapshot, storage, &constants, None))

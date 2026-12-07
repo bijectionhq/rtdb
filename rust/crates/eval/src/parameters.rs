@@ -29,6 +29,66 @@ pub trait ParameterValues {
     }
 }
 
+/// Borrowed parameter input for query admission, control handling, and synchronous evaluation.
+#[derive(Clone, Copy)]
+pub enum Parameters<'a> {
+    Values(&'a [Value]),
+    Bound(&'a BoundParameters),
+}
+
+impl<'a> Parameters<'a> {
+    pub fn width(self) -> usize {
+        match self {
+            Self::Values(values) => values.len(),
+            Self::Bound(bound) => bound.width(),
+        }
+    }
+
+    pub fn get(self, index: usize) -> Result<Option<&'a Value>> {
+        match self {
+            Self::Values(values) => Ok(values.get(index)),
+            Self::Bound(bound) => bound.get(index),
+        }
+    }
+
+    pub fn known(self, index: usize) -> Option<&'a Value> {
+        match self {
+            Self::Values(values) => values.get(index),
+            Self::Bound(bound) => bound.known_value(index),
+        }
+    }
+
+    pub fn arrow_cell(self, index: usize) -> Option<ArrowCell<'a>> {
+        match self {
+            Self::Values(_) => None,
+            Self::Bound(bound) => bound.arrow_cell(index),
+        }
+    }
+
+    pub fn arrow_backing(self, index: usize) -> Option<&'a Arc<MemoryReservation>> {
+        match self {
+            Self::Values(_) => None,
+            Self::Bound(bound) => bound.arrow_backing(index),
+        }
+    }
+
+    pub fn types(self) -> Option<&'a [LogicalType]> {
+        match self {
+            Self::Values(_) => None,
+            Self::Bound(bound) => Some(bound.types()),
+        }
+    }
+}
+
+impl ParameterValues for Parameters<'_> {
+    fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
+        match self {
+            Self::Values(values) => <[Value] as ParameterValues>::parameter_value(values, index),
+            Self::Bound(bound) => bound.parameter_value(index),
+        }
+    }
+}
+
 impl ParameterValues for PlanBoundParameters {
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
         self.get(index).cloned()
@@ -562,6 +622,13 @@ impl BoundParameters {
 
     pub fn types(&self) -> &[LogicalType] {
         &self.types.types
+    }
+
+    pub fn as_parameters(&self) -> Parameters<'_> {
+        match self.row_values() {
+            Some(values) => Parameters::Values(values),
+            None => Parameters::Bound(self),
+        }
     }
 }
 

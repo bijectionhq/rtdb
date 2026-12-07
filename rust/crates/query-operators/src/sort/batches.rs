@@ -1244,7 +1244,7 @@ impl crate::keys::KeyWork for TestWork {
         right: &rtdb_value::value::Value,
         scope: &rtdb_budget::allocation::AllocationScope,
     ) -> Result<Option<bool>> {
-        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
+        rtdb_lang::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }
 }
 

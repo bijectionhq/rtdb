@@ -68,7 +68,7 @@ async fn only_the_four_selected_columns_are_written_on_copied_rows() {
 fn intervals(page: ColumnBatch) -> Vec<(i64,i64,bool)> {
     let mut rows = Vec::new();
     for row in 0..page.len {
-        rows.push((rtdb_expr::timestamp_micros(&page.columns[1].value(row).unwrap(),"UTC").unwrap().0,match &page.columns[2].value(row).unwrap() { Value::Null => i64::MAX,value => rtdb_expr::timestamp_micros(value,"UTC").unwrap().0 },matches!(page.columns[3].value(row).unwrap(),Value::Null)));
+        rows.push((rtdb_lang::timestamp_micros(&page.columns[1].value(row).unwrap(),"UTC").unwrap().0,match &page.columns[2].value(row).unwrap() { Value::Null => i64::MAX,value => rtdb_lang::timestamp_micros(value,"UTC").unwrap().0 },matches!(page.columns[3].value(row).unwrap(),Value::Null)));
     }
     rows
 }

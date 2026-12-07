@@ -1,5 +1,4 @@
-mod sql;
-pub(crate) use sql::SpatialFunction;
+//! Spatial predicate, location decoding, and cover-key helpers over pure `rtdb-geometry`.
 
 use rtdb_geometry::predicates::{
     self, CoverPredicate, TopologyPredicate,
@@ -9,7 +8,10 @@ use rtdb_geometry::spatial_index::{candidate_ranges, empty_key, point_key, shape
 use rtdb_geometry::{
     Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, KeyRange, Size,
 };
-use rtdb_value::{error::{Anomaly, Result}, spatial_geometry::SpatialValue};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    spatial_geometry::SpatialValue,
+};
 
 pub const WORK_STEPS: usize = 10_000_000;
 pub const WORK_BYTES: usize = 8 << 20;
@@ -35,7 +37,9 @@ impl PostingKeys {
 
 impl Location {
     pub fn is_point_geometry(&self) -> bool {
-        self.position_accuracy.is_none() && self.geometry.heights.is_none() && matches!(&self.geometry.coords, Coords::Point(_))
+        self.position_accuracy.is_none()
+            && self.geometry.heights.is_none()
+            && matches!(&self.geometry.coords, Coords::Point(_))
     }
 
     pub fn decode(bytes: &[u8], work: &mut GeometryWork) -> Result<Self> {
@@ -47,9 +51,13 @@ impl Location {
             space: GeometrySpace::wgs84_xy(),
             size: Size::Large,
         };
-        let geometry =
-            rtdb_geometry::wkb::decode_with_work(wkb, &declaration.space, &declaration.limits(), work)
-                .map_err(geometry_error)?;
+        let geometry = rtdb_geometry::wkb::decode_with_work(
+            wkb,
+            &declaration.space,
+            &declaration.limits(),
+            work,
+        )
+        .map_err(geometry_error)?;
         if position_accuracy.is_some() && !matches!(&geometry.coords, Coords::Point(_)) {
             return Err(invalid("An observed position requires a nonempty Point"));
         }
@@ -65,7 +73,9 @@ impl Location {
                 .map(PostingKeys::One)
                 .map_err(|error| invalid(error.to_string())),
             _ if self.geometry.is_empty() => Ok(PostingKeys::One(empty_key())),
-            _ => shape_keys(&self.geometry, work).map(PostingKeys::Cover).map_err(geometry_error),
+            _ => shape_keys(&self.geometry, work)
+                .map(PostingKeys::Cover)
+                .map_err(geometry_error),
         }
     }
 }
@@ -140,22 +150,38 @@ impl Predicate {
             | Self::Nearest { radius_m: None, .. } => return None,
             Self::Topology(_) => CoverPredicate::Touches,
             Self::WithinDistance(distance_m)
-            | Self::Nearest { radius_m: Some(distance_m), .. } => CoverPredicate::Within { distance_m },
+            | Self::Nearest {
+                radius_m: Some(distance_m),
+                ..
+            } => CoverPredicate::Within { distance_m },
             Self::Classification(Classification::Inside) => CoverPredicate::ClassifyInside,
             Self::Classification(Classification::Uncertain) => CoverPredicate::Classify,
         })
     }
 
     pub fn prepare_geometry(
-        self, region: Geometry, work: &mut GeometryWork, mut account_references: impl FnMut(usize, usize) -> Result<()>,
+        self,
+        region: Geometry,
+        work: &mut GeometryWork,
+        mut account_references: impl FnMut(usize, usize) -> Result<()>,
     ) -> std::result::Result<PreparedGeometry, (Geometry, Anomaly)> {
         let mut prepared = PreparedGeometry::try_new(region, Preparation::Topology, work)
             .map_err(|(region, error)| (region, geometry_error(error)))?;
-        let points = matches!(self, Self::Topology(_) | Self::WithinDistance(_) | Self::Nearest { .. });
-        let segments = matches!(self, Self::WithinDistance(_) | Self::Nearest { .. } | Self::Classification(_));
+        let points = matches!(
+            self,
+            Self::Topology(_) | Self::WithinDistance(_) | Self::Nearest { .. }
+        );
+        let segments = matches!(
+            self,
+            Self::WithinDistance(_) | Self::Nearest { .. } | Self::Classification(_)
+        );
         let mut reference = 0usize;
-        if points { reference = prepared.reference_points_bound(); }
-        if segments { reference = reference.saturating_add(prepared.reference_segments_bound()); }
+        if points {
+            reference = prepared.reference_points_bound();
+        }
+        if segments {
+            reference = reference.saturating_add(prepared.reference_segments_bound());
+        }
         if let Err(error) = account_references(0, reference) {
             return Err((prepared.into_geometry(), error));
         }
@@ -172,11 +198,16 @@ impl Predicate {
         Ok(prepared)
     }
 
-    pub fn cover(self, region: &PreparedGeometry, work: &mut GeometryWork) -> Result<Option<Vec<KeyRange>>> {
-        self.cover_predicate().map(|predicate| candidate_ranges(region, predicate, work).map_err(geometry_error)).transpose()
+    pub fn cover(
+        self,
+        region: &PreparedGeometry,
+        work: &mut GeometryWork,
+    ) -> Result<Option<Vec<KeyRange>>> {
+        self.cover_predicate()
+            .map(|predicate| candidate_ranges(region, predicate, work).map_err(geometry_error))
+            .transpose()
     }
 
-    // Outer option denotes eligibility; the inner value is the exact nearest distance.
     pub fn evaluate(
         self,
         value: &Location,
@@ -195,27 +226,23 @@ impl Predicate {
                 None => predicates::topology(&value.geometry, region, predicate, work),
             },
             Self::WithinDistance(radius_m) => {
-                distance(work)
-                    .map(|distance| distance.is_finite() && distance <= radius_m)
+                distance(work).map(|distance| distance.is_finite() && distance <= radius_m)
             }
             Self::Classification(expected) => {
                 match (&value.geometry.coords, value.position_accuracy) {
-                    (Coords::Point(point), Some(accuracy)) => {
-                        match prepared {
-                            Some(prepared) => prepared.classify_exact(*point, accuracy, work),
-                            None => predicates::classify(*point, accuracy, region, work),
-                        }.map(
-                            |actual| {
-                                actual
-                                    == match expected {
-                                        Classification::Inside => "inside",
-                                        Classification::Outside => "outside",
-                                        Classification::Uncertain => "uncertain",
-                                        Classification::Unknown => "unknown",
-                                    }
-                            },
-                        )
+                    (Coords::Point(point), Some(accuracy)) => match prepared {
+                        Some(prepared) => prepared.classify_exact(*point, accuracy, work),
+                        None => predicates::classify(*point, accuracy, region, work),
                     }
+                    .map(|actual| {
+                        actual
+                            == match expected {
+                                Classification::Inside => "inside",
+                                Classification::Outside => "outside",
+                                Classification::Uncertain => "uncertain",
+                                Classification::Unknown => "unknown",
+                            }
+                    }),
                     _ => return Ok(None),
                 }
             }
@@ -226,8 +253,7 @@ impl Predicate {
                 if value.position_accuracy.is_some() && !reported_center {
                     return Ok(None);
                 }
-                let distance = distance(work)
-                    .map_err(geometry_error)?;
+                let distance = distance(work).map_err(geometry_error)?;
                 return Ok((distance.is_finite()
                     && radius_m.is_none_or(|radius| distance <= radius))
                 .then_some(Some(distance)));

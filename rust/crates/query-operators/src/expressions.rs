@@ -10,19 +10,19 @@ mod periods_tests;
 
 use std::{marker::PhantomData, sync::Arc};
 
-use arrow_array::{BooleanArray, builder::Float64Builder};
-use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{
     memory::{MemoryBudget, MemoryReservation},
     runtime::HostClock,
 };
-use rtdb_eval::Program;
+use rtdb_eval::{Program, RowInput};
 use rtdb_plan::{Expr, NamedExpr, Schema};
-use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows, expression_value, finish_expression_page, observed_scalar_column, poll_nested_batch, projection_page_bytes, scalar_result, size_error};
+use rtdb_columnar::{
+    BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows,
+    expression_value, finish_expression_page, poll_nested_batch, projection_page_bytes, size_error,
+};
 use rtdb_value::{error::Result, value::Value};
 
 use crate::expression_execution::ExpressionExecution;
-use crate::invalid;
 use crate::trace::{OperatorCounter, OperatorObservation, discarding_operator_observation};
 #[cfg(test)]
 use fixtures::fixture_context;
@@ -248,33 +248,14 @@ async fn admitted_predicate_selection_counted(
     execution: &ExpressionExecution,
     compiled: Option<&Program>,
     _admission: Option<&crate::Admission>,
-    scalar_fallbacks: Option<&mut u64>,
+    _scalar_fallbacks: Option<&mut u64>,
 ) -> Result<PredicateSelection> {
     execution.context.check_cancelled()?;
     if let Some(program) = compiled {
         return execution.eval_program_selection(program, batch);
     }
-    let memory = execution.context.memory();
-    let metadata = execution.scope()?;
-    let invocation = execution.prepare_expression(predicate, schema, &metadata)?;
-    let scope = execution.scope()?;
-    let reservation = memory.reserve(PredicateSelection::bitmap_bound(batch.len))?;
-    let mut mask = BooleanBufferBuilder::new(batch.len);
-    let mut count = 0;
-    if let Some(fallbacks) = scalar_fallbacks && batch.len != 0 {
-        *fallbacks = fallbacks.saturating_add(1);
-    }
-    for row in 0..batch.len {
-        let input = BatchRow { batch, row, admit_dates: false };
-        let value = execution
-            .evaluate_invocation_row(&scope, &invocation, rtdb_expr::ExpressionRow::Borrowed(&input))
-            .await?;
-        let keep = rtdb_expr::is_true(&value)?;
-        mask.append(keep);
-        count += usize::from(keep);
-        scope.reset()?;
-    }
-    PredicateSelection::settled(BooleanArray::new(mask.finish(), None), count, reservation)
+    let program = Program::bind_builtin(predicate, schema)?;
+    execution.eval_program_selection(&program, batch)
 }
 
 pub struct ArrowPredicate<'a> {
@@ -329,7 +310,7 @@ pub struct BatchRow<'a> {
     pub admit_dates: bool,
 }
 
-impl rtdb_expr::RowInput for BatchRow<'_> {
+impl RowInput for BatchRow<'_> {
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
         self.batch.columns.get(index)?.expression_cell(self.row)
     }
@@ -431,8 +412,7 @@ impl BatchCursor for BatchExpressions {
             return Ok(None);
         };
         self.execution.context.check_cancelled()?;
-        let mut validated = self.validate_input;
-        if validated {
+        if self.validate_input {
             batch.validate_readable(self.execution.context.as_ref())?;
         }
         if self.cosine.is_none() && batch.len != 0 {
@@ -486,144 +466,18 @@ impl BatchCursor for BatchExpressions {
                     continue;
                 }
             }
-            if let Some(program) = self.programs[index].as_ref() {
-                let (column, owner) = self.execution.eval_program_column(program, &batch)?;
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if !validated {
-                batch.validate_readable(self.execution.context.as_ref())?;
-                validated = true;
-            }
-            let metadata = self.execution.scope()?;
-            let invocation = self.execution.prepare_expression(expression, &self.schema, &metadata)?;
-            let scope = self.execution.scope()?;
-            let lease = Arc::get_mut(&mut reservation)
-                .ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
-            let retained = lease.bytes();
-            let value_slots = batch
-                .len
-                .checked_mul(std::mem::size_of::<Value>())
-                .ok_or_else(size_error)?;
-            let primitive_bound = batch
-                .len
-                .checked_mul(9)
-                .and_then(|bytes| bytes.checked_add(512))
-                .ok_or_else(size_error)?;
-            if batch.len != 0 {
-                self.observation
-                    .add_counter(OperatorCounter::ProjectionScalarFallbacks, 1);
-                if let Some(fallbacks) = &mut self.scalar_fallbacks {
-                    *fallbacks = fallbacks.saturating_add(1);
-                }
-            }
-            if crate::cosine::has_score_output(expression, primitive_bound <= value_slots)
-                && let Some(column) =
-                    evaluate_score_column(&batch, &self.execution, &invocation, &scope, lease, primitive_bound).await?
-            {
-                columns.push(column);
-                continue;
-            }
-            lease.grow_to(retained.checked_add(value_slots).ok_or_else(size_error)?)?;
-            let mut values = Vec::with_capacity(batch.len);
-            for row in 0..batch.len {
-                let input = BatchRow { batch: &batch, row, admit_dates: false };
-                let input = rtdb_expr::ExpressionRow::Borrowed(&input);
-                let value = self
-                    .execution
-                    .evaluate_invocation_row(&scope, &invocation, input)
-                    .await?;
-                grow_projection_row(lease, value.retained_bytes()?)?;
-                values.push(value);
-                scope.reset()?;
-            }
-            if let Some((column, scratch)) = scalar_result(&values, self.execution.context.memory())? {
-                let bytes = retained
-                    .checked_add(column.retained_bytes()?)
-                    .ok_or_else(size_error)?;
-                let admission = if bytes <= lease.bytes() {
-                    Ok(())
-                } else {
-                    lease.grow_to(bytes)
-                };
-                match admission {
-                    Ok(()) => {
-                        drop(values);
-                        lease.shrink_to(bytes)?;
-                        drop(scratch);
-                        columns.push(column);
-                    }
-                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {
-                        columns.push(Column::Values(values));
-                    }
-                    Err(error) => return Err(error),
-                }
+            let (column, owner) = if let Some(program) = self.programs[index].as_ref() {
+                self.execution.eval_program_column(program, &batch)?
             } else {
-                columns.push(Column::Values(values));
-            }
+                let program = Program::bind_builtin(expression, &self.schema)?;
+                self.execution.eval_program_column(&program, &batch)?
+            };
+            columns.push(column);
+            owners[index] = Some(owner);
         }
         let len = batch.len;
         drop(batch);
         finish_expression_page(columns, owners, len, base, reservation, memory).map(Some)
-    }
-}
-
-fn grow_projection_row(lease: &mut MemoryReservation, bytes: usize) -> Result<()> {
-    lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)
-}
-
-async fn evaluate_score_column(
-    batch: &ColumnBatch,
-    execution: &ExpressionExecution,
-    invocation: &rtdb_expr::ExpressionInvocation<'_>,
-    scope: &rtdb_budget::allocation::AllocationScope,
-    lease: &mut MemoryReservation,
-    bound: usize,
-) -> Result<Option<Column>> {
-    let retained = lease.bytes();
-    match lease.grow_to(retained.checked_add(bound).ok_or_else(size_error)?) {
-        Ok(()) => (),
-        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
-        Err(error) => return Err(error),
-    }
-
-    let mut scores = Float64Builder::with_capacity(batch.len);
-    for row in 0..batch.len {
-        let input = BatchRow { batch, row, admit_dates: false };
-        match execution
-            .evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input))
-            .await?
-        {
-            Value::F64(score) => scores.append_value(score),
-            Value::Null => scores.append_null(),
-            _ => {
-                return Err(rtdb_value::error::Anomaly::fault(
-                    "rtdb.query/cosine-result",
-                    "Cosine projection produced a value other than a score or null",
-                ));
-            }
-        }
-        scope.reset()?;
-    }
-
-    let column = observed_scalar_column(scores.finish())?;
-    settle_primitive_column(&column, lease, retained)?;
-    Ok(Some(column))
-}
-
-fn settle_primitive_column(
-    column: &Column,
-    lease: &mut MemoryReservation,
-    retained: usize,
-) -> Result<()> {
-    let bytes = retained
-        .checked_add(column.retained_bytes()?)
-        .ok_or_else(size_error)?;
-    if bytes <= lease.bytes() {
-        lease.shrink_to(bytes)
-    } else {
-        lease.grow_to(bytes)
     }
 }
 

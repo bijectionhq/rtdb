@@ -26,7 +26,7 @@ class Architecture(unittest.TestCase):
             'rtdb-resolve': package([('sql', None), ('tx', None)]),
             'rtdb-session': package([('cell', None), ('fold', None), ('store', None)]),
             'rtdb-sql': package([('plan', None), ('query', None)]),
-            'rtdb-tx': package([('expr', None), ('plan', None)]),
+            'rtdb-tx': package([('eval', None), ('plan', None)]),
         })
         self.assertEqual(ideal.inversions(packages), {
             ('build', 'rtdb-adapter-server', 'rtdb-writer'),
@@ -35,7 +35,7 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-fold-core', 'rtdb-store'),
             ('normal', 'rtdb-session', 'rtdb-store'),
             ('normal', 'rtdb-sql', 'rtdb-query'),
-            ('normal', 'rtdb-tx', 'rtdb-expr'),
+            ('normal', 'rtdb-tx', 'rtdb-eval'),
             ('normal', 'rtdb-tx', 'rtdb-plan'),
         })
 
@@ -54,7 +54,7 @@ class Architecture(unittest.TestCase):
     def test_postgresql_value_codec_is_foundation(self):
         self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Foundation')
         self.assertTrue(ideal.permits('rtdb-pg-codec', 'rtdb-format', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-pg-codec', 'rtdb-expr', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-pg-codec', 'rtdb-eval', 'normal'))
         self.assertTrue(ideal.permits('rtdb-pg-source', 'rtdb-pg-codec', 'normal'))
         self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
 
@@ -64,7 +64,7 @@ class Architecture(unittest.TestCase):
             self.assertTrue(ideal.permits(src, 'rtdb-keys', 'normal'))
             self.assertTrue(ideal.permits(src, 'rtdb-tls', 'normal'))
             self.assertFalse(ideal.permits(src, 'rtdb-writer', 'normal'))
-            self.assertFalse(ideal.permits(src, 'rtdb-expr', 'normal'))
+            self.assertFalse(ideal.permits(src, 'rtdb-eval', 'normal'))
         self.assertFalse(ideal.permits('rtdb-kafka', 'rtdb-log', 'normal'))
         self.assertFalse(ideal.permits('rtdb-session', 'rtdb-pg-source', 'dev'))
 
@@ -74,16 +74,16 @@ class Architecture(unittest.TestCase):
 
     def test_upward_edges_require_an_exception_even_when_named_in_uses(self):
         packages = {name: package() for name in ideal.MAP}
-        packages['rtdb-tx'] = package([('expr', None), ('expr', 'build'), ('expr', 'dev')])
-        allowed = {('normal', 'rtdb-tx', 'rtdb-expr'): ('cut-query', 'Move evaluation.')}
-        with patch.dict(ideal.USES, tx={'expr'}):
+        packages['rtdb-tx'] = package([('eval', None), ('eval', 'build'), ('eval', 'dev')])
+        allowed = {('normal', 'rtdb-tx', 'rtdb-eval'): ('cut-query', 'Move evaluation.')}
+        with patch.dict(ideal.USES, tx={'eval'}):
             found = ideal.inversions(packages)
         self.assertEqual(ideal.check(packages, found, allowed), [
-            'forbidden build rtdb-tx -> rtdb-expr',
-            'forbidden dev rtdb-tx -> rtdb-expr',
+            'forbidden build rtdb-tx -> rtdb-eval',
+            'forbidden dev rtdb-tx -> rtdb-eval',
         ])
-        self.assertTrue(ideal.permits('rtdb-expr', 'rtdb-session', 'dev'))
-        self.assertFalse(ideal.permits('rtdb-expr', 'rtdb-session', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-eval', 'rtdb-session', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-eval', 'rtdb-session', 'normal'))
 
     def test_ratchet_rejects_unknown_crates_new_edges_and_stale_entries(self):
         packages = {name: package() for name in ideal.MAP}

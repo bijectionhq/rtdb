@@ -362,14 +362,14 @@ impl OwnedReadTime {
         match self {
             Self::Text(value) => rtdb_value::sql_time::parse_timestamp(value, timezone),
             Self::Instant(instant) => instant.as_micros(),
-            Self::TemporalText { text, oid } => rtdb_expr::timestamp_micros(&Self::temporal_value(*oid, text)?, timezone),
+            Self::TemporalText { text, oid } => rtdb_lang::timestamp_micros(&Self::temporal_value(*oid, text)?, timezone),
         }
     }
     fn clock(&self, timezone: &str) -> Result<rtdb_value::instant_text::Instant> {
         match self {
             Self::Text(value) => rtdb_value::sql_time::parse_query_clock(value, timezone),
             Self::Instant(instant) => Ok(*instant),
-            Self::TemporalText { text, oid } => rtdb_expr::query_clock_instant(&Self::temporal_value(*oid, text)?, timezone),
+            Self::TemporalText { text, oid } => rtdb_lang::query_clock_instant(&Self::temporal_value(*oid, text)?, timezone),
         }
     }
     fn temporal_value(oid: u32, text: &str) -> Result<rtdb_value::value::Value> {
@@ -432,7 +432,7 @@ unsafe fn change_read_settings(handle: u64, operation: u64, timezone: *const u8,
             let mut state = session_handle.state.lock().await;
             let _control = state.admit_frontend_prepare(&[], &cancellation).await?;
             let effective_timezone = match timezone.as_deref() {
-                Some(zone) => rtdb_expr::normalize_timezone(zone)?,
+                Some(zone) => rtdb_lang::normalize_timezone(zone)?,
                 None => state.state().effective_timezone().to_owned(),
             };
             let settings = ReadOnlySettings {
@@ -502,7 +502,7 @@ unsafe fn change_write_settings(
                 if begin { state.state().revalidate().await?; }
                 else { state.admit_frontend_prepare(&[], &token).await?; }
                 let effective_timezone = match &timezone {
-                    Some(zone) => rtdb_expr::normalize_timezone(zone)?,
+                    Some(zone) => rtdb_lang::normalize_timezone(zone)?,
                     None => state.state().effective_timezone().to_owned(),
                 };
                 let system_time = system_time.map(|time| time.snapshot(&effective_timezone)).transpose()?;

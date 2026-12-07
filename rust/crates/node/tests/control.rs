@@ -14,13 +14,13 @@ async fn retained_control_cast_uses_each_execution_timezone() {
     for zone in ["UTC","Europe/Paris"] {
         let memory = MemoryBudget::new(32 << 20);
         let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-        let session = rtdb_expr::SessionEnv::new(
+        let session = rtdb_lang::SessionEnv::new(
             rtdb_value::zone::ZoneId::parse(zone).unwrap(),
-            rtdb_expr::DeclaredLocale::root(),
+            rtdb_lang::DeclaredLocale::root(),
             "xtdb",
             "xtdb",
             vec!["public".into()],
-            rtdb_expr::ServerIdentity {
+            rtdb_lang::ServerIdentity {
                 version: String::new(),
                 version_num: String::new(),
                 engine_version: String::new(),
@@ -28,13 +28,15 @@ async fn retained_control_cast_uses_each_execution_timezone() {
             },
             &memory,
         ).unwrap();
-        let statement = rtdb_expr::StatementEnv::pure(
-            &session,
-            rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()),
+        let eval = session.eval_context(
+            rtdb_lang::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()),
+            &memory,
             &scope,
+            &rtdb_lang::NeverCancelled,
+            &rtdb_lang::EmptyCatalogNames,
+            None,
         );
-        let eval = rtdb_expr::EvalContext::new(&statement);
-        let value = rtdb_expr::evaluate_async(expression, &Schema::default(), &[], &eval).await.unwrap();
+        let value = rtdb_eval::evaluate(expression, &Schema::default(), &[], &[] as &[Value], &eval).unwrap();
         assert_eq!(value,Value::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some(zone.into()) });
     }
 }
@@ -59,7 +61,7 @@ async fn write_metadata_resolves_timezone_even_when_listed_last() {
     let OptionUpdate::Set(metadata) = settings.user_metadata else { panic!() };
     let Value::Struct(fields) = metadata.value() else { panic!() };
     assert_eq!(
-        rtdb_expr::timestamp_micros(&fields["sample"], "America/New_York").unwrap(),
+        rtdb_lang::timestamp_micros(&fields["sample"], "America/New_York").unwrap(),
         Timestamp(1_704_085_200_000_000),
     );
 }

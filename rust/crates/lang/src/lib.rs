@@ -17,10 +17,15 @@ pub mod aggregate;
 pub mod cast;
 pub mod catalog;
 pub mod context;
+pub mod env;
 pub mod functions;
 pub mod kernel;
 pub mod lift;
+pub mod pg_catalog;
+pub mod regex;
+pub mod spatial;
 pub mod types;
+pub mod value_ops;
 pub mod volatility;
 
 pub use aggregate::{AggregateDef, Reducer};
@@ -36,11 +41,19 @@ pub use context::{
     Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled,
     StatementInstant, UnsupportedEntropy,
 };
+pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
 pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
+pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
     CastTarget, TemporalField, boolean_type, is_float_scalar, is_integer_scalar, is_null_only,
     is_numeric_scalar, is_temporal_scalar, least_upper_bound, numeric_promotion, promote_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types,
+};
+pub use value_ops::{
+    CosineVector, arrow_text, cast, cast_bound_float_list, cast_bound_timestamp,
+    cast_date_timestamp_ticks, decimal_sum, decimal_to_f64, infer_decimal, is_true,
+    normalize_timezone, null_eq, null_eq_in_timezone, query_clock_instant, scalar_call,
+    search_corpus_scorer, sql_eq, sql_eq_in_timezone, timestamp_micros,
 };
 pub use volatility::Volatility;
 

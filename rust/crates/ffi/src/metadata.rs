@@ -10,7 +10,8 @@ use rtdb_columnar::{
     FundedMapBuilder, FundedNullBufferBuilder, FundedStringBuilder, FundedUInt32Builder,
     OwnedBatch, to_field,
 };
-use rtdb_expr::{EvalContext, evaluate};
+use rtdb_eval::evaluate;
+use rtdb_lang::{CatalogNamesAdapter, NeverCancelled};
 use rtdb_plan::Expr;
 use rtdb_value::{error::Result, value::Value};
 use serde::Deserialize;
@@ -126,9 +127,16 @@ fn matches_pattern(value: &str, pattern: Option<&str>, context: &rtdb_query::Que
     let _scratch = context.memory.reserve(crate::add(65_536, crate::mul(crate::add(value.len(), pattern.len())?, 256)?)?)?;
     let scope = rtdb_budget::allocation::AllocationScope::new(&context.memory)?;
     let expr = Expr::Like { expr: Box::new(Expr::Literal(Value::Utf8(value.into()))), pattern: Box::new(Expr::Literal(Value::Utf8(pattern.into()))), escape: Some('\\'), case_insensitive: false, negated: false };
-    let statement = rtdb_expr::StatementEnv::pure(&context.session_env, context.statement_instant, &scope);
-    let eval = EvalContext::new(&statement).with_catalog(Some(&context.catalog));
-    Ok(evaluate(&expr, &Default::default(), &[], &eval)? == Value::Bool(true))
+    let names = CatalogNamesAdapter { catalog: Some(&context.catalog), scope: &scope };
+    let eval = context.session_env.eval_context(
+        context.statement_instant,
+        &context.memory,
+        &scope,
+        &NeverCancelled,
+        &names,
+        context.entropy(),
+    );
+    Ok(evaluate(&expr, &Default::default(), &[], &[] as &[Value], &eval)? == Value::Bool(true))
 }
 
 fn list(name: &str, children: Vec<Field>) -> Field { Field::new(name, DataType::List(Arc::new(Field::new("item", DataType::Struct(children.into()), true))), true) }

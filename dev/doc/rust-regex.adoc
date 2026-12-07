@@ -1,6 +1,6 @@
 = RTDB Regular Expression Dialect
 
-RTDB regular expressions are owned by `rtdb_expr::regex` and run in guaranteed linear time over the Rust `regex` crate and its Unicode tables.
+RTDB regular expressions are owned by `rtdb_lang::regex` and run in guaranteed linear time over the Rust `regex` crate and its Unicode tables.
 
 == Pattern grammar
 

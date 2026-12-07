@@ -2,7 +2,7 @@ use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_expr::{is_true, sql_eq_in_timezone};
+use rtdb_lang::{is_true, sql_eq_in_timezone};
 use rtdb_value::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
@@ -34,11 +34,11 @@ pub trait AggregateWork: KeyWork + Send + Clone + 'static {
     fn sort_options(&self) -> SortOptions;
     fn sort_work(&self) -> Arc<dyn SortWork>;
     fn expression_type(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &Schema) -> Result<LogicalType>;
-    fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_expr::ExpressionInvocation<'a>>;
+    fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_eval::Program>;
     fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema,
         scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<PredicateSelection>>;
     async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<Value>;
-    async fn evaluate_filter_row(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+    async fn evaluate_filter_row(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program,
         batch: &ColumnBatch, row: usize) -> Result<Value>;
 
     fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(self.memory()) }

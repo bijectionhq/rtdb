@@ -119,18 +119,17 @@ The transaction-side plan use validated search analyzers, which belongs to `rtdb
 The expression use bounded allocation for missing-document-ID diagnostics, which belongs to `rtdb-budget`.
 `rtdb-resolve` evaluates against the captured read view and returns the resolved effects through `rtdb-tx`'s port.
 The host supplies the resolver at database assembly, and the session calls it through the transaction batch port.
-The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` and the rest of Query engine.
+The lint therefore rejects Write path dependencies on `rtdb-eval`, `rtdb-plan` and the rest of Query engine.
 
 ## 5. Query engine
 
-**Crates.** `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL syntax and binds it into `rtdb-plan` contracts.
 `rtdb-xtql` binds XTQL into the same representation.
-`rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, `Kernel`, `Operand`, lifts, and `EvalContext`.
-`rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, and unconditional `Immutable` bind-time folding.
+`rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, `Kernel`, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
+`rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, funded `BoundParameters`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
-`rtdb-expr` owns scalar built-in semantics, name normalization and the shared value and plain Arrow kernels.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, `rtdb-format` owns batch IPC framing, `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-plan` binds table sources and scalar function identities and carries the scan access into the physical node.
@@ -144,15 +143,15 @@ Keep writer orchestration, lifecycle and provider implementations out of query e
 
 **Allowed dependencies.** Every crate in this layer may use Foundation.
 The executor, query operators, scans, resolver and side-index plug-ins may also use Index and the named `rtdb-unit-store`, `rtdb-scratch` and `rtdb-store` ports for admitted page access and always-sealed spill.
-Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-query` and the `rtdb-query-*` crates listed above.
+Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-plan -> rtdb-keys` derives the places and row keys a bound plan can read.
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
 - `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
-- `rtdb-sql -> rtdb-plan`, `rtdb-sql -> rtdb-expr` and `rtdb-sql -> rtdb-xtql` supply plan binding, scalar semantics and embedded XTQL binding respectively.
-- `rtdb-xtql` and `rtdb-expr` may use `rtdb-plan` for shared expression, schema and plan contracts.
-- `rtdb-query-scan` may use `rtdb-eval`, `rtdb-expr` and `rtdb-plan` to evaluate batch expressions over `rtdb-columnar`.
-- `rtdb-query-operators` may use `rtdb-eval`, `rtdb-expr`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
+- `rtdb-sql -> rtdb-eval`, `rtdb-sql -> rtdb-lang`, `rtdb-sql -> rtdb-plan` and `rtdb-sql -> rtdb-xtql` supply expression folding, language definitions, plan binding and embedded XTQL binding respectively.
+- `rtdb-xtql` may use `rtdb-plan` for shared expression, schema and plan contracts.
+- `rtdb-query-scan` may use `rtdb-eval` and `rtdb-plan` to evaluate batch expressions over `rtdb-columnar`.
+- `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query`, `rtdb-resolve` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 - `rtdb-resolve -> rtdb-sql` binds submitted SQL, and `rtdb-resolve -> rtdb-tx` implements the resolution port declared by the consumer of resolved writes.
 

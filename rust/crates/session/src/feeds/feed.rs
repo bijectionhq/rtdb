@@ -18,7 +18,7 @@ pub fn history_event_time(
     field: &arrow_schema::Field, column: &dyn arrow_array::Array, row: usize, timezone: &str,
 ) -> Result<Timestamp> {
     let value = rtdb_columnar::read_value(field, column, row)?;
-    rtdb_expr::timestamp_micros(&value, timezone)
+    rtdb_lang::timestamp_micros(&value, timezone)
 }
 
 #[cfg(test)]

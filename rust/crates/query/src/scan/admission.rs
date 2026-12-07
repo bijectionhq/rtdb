@@ -45,7 +45,7 @@ impl<'a> ScanAdmission<'a> {
     }
 
     pub(crate) fn inferred_iids(
-        scan: &Scan, partitions: &[Snapshot], parameters: rtdb_expr::Parameters<'_>,
+        scan: &Scan, partitions: &[Snapshot], parameters: rtdb_eval::Parameters<'_>,
     ) -> Option<BTreeSet<Iid>> {
         let rows = partitions.first()?.row_iids(&scan.table.name.table).ok()?;
         TableKeys::for_scan(scan, &ScanParameters(parameters), &rows).into_iids()
@@ -55,7 +55,7 @@ impl<'a> ScanAdmission<'a> {
         mut scan: Scan,
         catalog: &CatalogSnapshot,
         partitions: &[Snapshot],
-        parameters: rtdb_expr::Parameters<'_>,
+        parameters: rtdb_eval::Parameters<'_>,
         candidates: Option<&'a CandidateIids>,
     ) -> Result<Self> {
         let iids = match (scan.access.points(), candidates) {
@@ -97,12 +97,9 @@ mod tests {
         let snapshot = state.value().snapshot();
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
         scan.access.restrict([events[0].iid].into());
-        let admit = |scan, restricted| {
-            let params = execution.expr_parameters();
-            ScanAdmission::normalize(
-                scan, &execution.context.catalog, std::slice::from_ref(&snapshot), params.as_parameters(), restricted,
-            )
-        };
+        let admit = |scan, restricted| ScanAdmission::normalize(
+            scan, &execution.context.catalog, std::slice::from_ref(&snapshot), execution.parameters.as_parameters(), restricted,
+        );
 
         let candidates = CandidateIids::from_sorted(&[events[0].iid], &execution.context.memory).unwrap();
         assert!(matches!(admit(scan.clone(), None).unwrap().iids, IidAdmission::Fixed));

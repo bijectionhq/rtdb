@@ -446,7 +446,7 @@ async fn single_row_values_keeps_bound_text_backing_alongside_a_computed_cell() 
     let relation = Arc::new(Relation::new(fields, RelationNode::Values { rows }).unwrap());
     let runtime = EmittedRelation::derive(relation, execution.parameters.types(), &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution.clone()).await.unwrap().unwrap();
-    assert!(rtdb_expr::ParameterLookup::known_value(execution.parameters.as_ref(), 0).is_none());
+    assert!(execution.parameters.known_value(0).is_none());
     drop(execution);
     let batch = batches.next_batch().await.unwrap().unwrap();
     drop(batches);
@@ -468,7 +468,6 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
     use rtdb_columnar::Column;
-    use rtdb_expr::ParameterLookup;
     use rtdb_plan::{BinaryOp, CastTarget};
 
     let mut execution = execution(3);

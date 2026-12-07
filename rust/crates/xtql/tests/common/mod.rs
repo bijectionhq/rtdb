@@ -2,13 +2,43 @@
 
 use std::sync::Arc;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use rtdb_expr::{DeclaredLocale, EvalContext, ServerIdentity, SessionEnv, StatementEnv, StatementInstant};
-use rtdb_value::{instant_text::Instant, zone::ZoneId};
+use rtdb_eval::Parameters;
+use rtdb_lang::{
+    DeclaredLocale, EmptyCatalogNames, EvalContext, NeverCancelled, ServerIdentity, SessionEnv,
+    StatementInstant,
+};
+use rtdb_plan::{Expr, Schema};
+use rtdb_value::{error::Result, instant_text::Instant, value::Value, zone::ZoneId};
+
+pub struct TestEval<'a> {
+    pub ctx: EvalContext<'a>,
+    pub params: Parameters<'a>,
+}
+
+impl<'a> TestEval<'a> {
+    pub fn with_parameters(mut self, params: Parameters<'a>) -> Self {
+        self.params = params;
+        self
+    }
+}
+
+pub fn evaluate(expr: &Expr, schema: &Schema, row: &[Value], eval: &TestEval<'_>) -> Result<Value> {
+    rtdb_eval::evaluate(expr, schema, row, &eval.params, &eval.ctx)
+}
+
+pub async fn evaluate_async(
+    expr: &Expr,
+    schema: &Schema,
+    row: &[Value],
+    eval: &TestEval<'_>,
+) -> Result<Value> {
+    evaluate(expr, schema, row, eval)
+}
 
 pub struct TestEnv {
     _session_budget: Arc<MemoryBudget>,
     pub session: Arc<SessionEnv>,
-    _stmt_budget: Arc<MemoryBudget>,
+    stmt_budget: Arc<MemoryBudget>,
     pub scope: AllocationScope,
     pub instant: StatementInstant,
     pub effects: Option<rtdb_effects::Effects>,
@@ -47,7 +77,7 @@ impl TestEnv {
         Self {
             _session_budget: session_budget,
             session,
-            _stmt_budget: stmt_budget,
+            stmt_budget,
             scope,
             instant: StatementInstant::pinned(Instant::default()),
             effects: None,
@@ -64,15 +94,23 @@ impl TestEnv {
         self
     }
 
-    pub fn eval(&self) -> EvalContext<'_> {
+    pub fn eval(&self) -> TestEval<'_> {
         self.eval_with_scope(&self.scope)
     }
 
-    pub fn eval_with_scope<'a>(&'a self, scope: &'a AllocationScope) -> EvalContext<'a> {
-        let mut stmt = StatementEnv::pure(&self.session, self.instant, scope);
-        if let Some(effects) = &self.effects {
-            stmt = stmt.with_effects(Some(effects.entropy().as_ref()), Some(effects.monotonic().as_ref()));
+    pub fn eval_with_scope<'a>(&'a self, scope: &'a AllocationScope) -> TestEval<'a> {
+        let entropy = self.effects.as_ref().map(|e| e.entropy().as_ref());
+        let ctx = self.session.eval_context(
+            self.instant,
+            &self.stmt_budget,
+            scope,
+            &NeverCancelled,
+            &EmptyCatalogNames,
+            entropy,
+        );
+        TestEval {
+            ctx,
+            params: Parameters::Values(&[]),
         }
-        EvalContext::new(&stmt)
     }
 }

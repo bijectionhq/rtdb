@@ -124,15 +124,15 @@ impl PreparedQuery {
         self.join_statistics.as_ref().is_none_or(|stats| stats.matches(catalog))
     }
 
-    pub fn claim_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>) -> ClaimFootprint {
+    pub fn claim_footprint(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>) -> ClaimFootprint {
         self.scan_claim_footprint(context, arguments, false)
     }
 
-    fn scan_claim_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
+    fn scan_claim_footprint(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
         let mut pending = vec![self.relation()];
         while let Some(relation) = pending.pop() {
             if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
-                || (track_catalog && relation.expressions().into_iter().any(rtdb_expr::requires_pg_catalog))
+                || (track_catalog && relation.expressions().into_iter().any(rtdb_eval::requires_pg_catalog))
             {
                 return ClaimFootprint::default();
             }
@@ -144,7 +144,7 @@ impl PreparedQuery {
         keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(&context.catalog.default_database))
     }
 
-    fn record_claim_reads(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>) {
+    fn record_claim_reads(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>) {
         if let Some(reads) = &context.claim_reads {
             reads.record(self.scan_claim_footprint(context, arguments, true));
         }
@@ -256,7 +256,7 @@ impl PreparedQuery {
             || !self.is_parameter_projection() || !types.iter().all(direct_parameter_type) {
             return Ok(None);
         }
-        let context = context.apply_settings(&self.settings, rtdb_expr::Parameters::Values(&[]))?;
+        let context = context.apply_settings(&self.settings, rtdb_eval::Parameters::Values(&[]))?;
         let operator = if context.tracing.query_tracer().is_some() {
             context.operator_scope()
         } else { Arc::clone(&context) };
@@ -328,7 +328,7 @@ impl PreparedQuery {
 
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, batching: Batching) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
-        let context = context.reopen_sql_snapshot(&self.settings, rtdb_expr::Parameters::Values(&parameters)).await?;
+        let context = context.reopen_sql_snapshot(&self.settings, rtdb_eval::Parameters::Values(&parameters)).await?;
         let context = context.resident_for(&dependencies(self.relation())).await?;
         self.check_dependencies(&context)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
@@ -337,7 +337,7 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let schema = self.emit_result_schema(&context, &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
-        let arguments = rtdb_expr::Parameters::Values(&parameters);
+        let arguments = rtdb_eval::Parameters::Values(&parameters);
         let context = self.expose_snapshot_token(context.apply_settings(&self.settings, arguments)?)?;
         self.record_claim_reads(&context, arguments);
         self.open_bound(context, schema, text, batching, move |memory| {
@@ -358,24 +358,14 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
-        let context = {
-            let params = rtdb_query_operators::expression_execution::ExprParameters(&parameters);
-            context.reopen_sql_snapshot(&self.settings, params.as_parameters()).await?
-        };
+        let context = context.reopen_sql_snapshot(&self.settings, parameters.as_parameters()).await?;
         let context = context.resident_for(&dependencies(self.relation())).await?;
-        {
-            let params = rtdb_query_operators::expression_execution::ExprParameters(&parameters);
-            if let Some(claim) = claim { *claim = self.claim_footprint(&context, params.as_parameters()); }
-        }
+        if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
         self.check_dependencies(&context)?;
         let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
-        let context = {
-            let params = rtdb_query_operators::expression_execution::ExprParameters(&parameters);
-            let context = self.expose_snapshot_token(context.apply_settings(&self.settings, params.as_parameters())?)?;
-            self.record_claim_reads(&context, params.as_parameters());
-            context
-        };
+        let context = self.expose_snapshot_token(context.apply_settings(&self.settings, parameters.as_parameters())?)?;
+        self.record_claim_reads(&context, parameters.as_parameters());
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, text, batching, |_| Ok(parameters)).await
     }
@@ -630,29 +620,18 @@ fn project_bound_columns(
         query: &context.cancellation,
         owner: &context.owner_cancellation,
     };
-    let names = rtdb_query_operators::expression_execution::CatalogNamesAdapter {
+    let names = rtdb_lang::CatalogNamesAdapter {
         catalog: Some(&context.catalog),
         scope: &scope,
     };
-    static NO_ENTROPY: rtdb_lang::UnsupportedEntropy = rtdb_lang::UnsupportedEntropy;
-    let instant = if context.statement_instant.is_pinned() {
-        rtdb_lang::StatementInstant::pinned(context.statement_instant.as_instant())
-    } else {
-        rtdb_lang::StatementInstant::observed_instant(context.statement_instant.as_instant(), None)
-    };
-    let eval_ctx = rtdb_lang::EvalContext {
-        timezone: context.session_env.timezone().clone(),
-        statement_instant: instant,
-        entropy: context.entropy().unwrap_or(&NO_ENTROPY),
-        budget: &context.memory,
-        allocation: &scope,
-        cancellation: &cancellation,
-        names: &names,
-        principal: context.session_env.principal(),
-        database: context.session_env.database(),
-        search_path: context.session_env.search_path(),
-        server_version: &context.session_env.server_identity().version,
-    };
+    let eval_ctx = context.session_env.eval_context(
+        context.statement_instant,
+        &context.memory,
+        &scope,
+        &cancellation,
+        &names,
+        context.entropy(),
+    );
     let bound_column = |expr: &Expr, schema: &Schema, input: &[Column]| -> Result<Option<Column>> {
         if let Expr::Parameter { index, .. } = expr {
             return Ok(parameters.columns.get(*index).map(Column::duplicate));

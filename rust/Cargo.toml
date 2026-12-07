@@ -58,7 +58,6 @@ rtdb-outbound = { path = "crates/outbound" }
 rtdb-lang = { path = "crates/lang" }
 rtdb-eval = { path = "crates/eval" }
 rtdb-plan = { path = "crates/plan" }
-rtdb-expr = { path = "crates/expr" }
 rtdb-query = { path = "crates/query" }
 rtdb-query-operators = { path = "crates/query-operators" }
 rtdb-query-scan = { path = "crates/query-scan" }

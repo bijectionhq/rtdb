@@ -241,7 +241,7 @@ pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
 
 impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub fn new(service: Arc<dyn SessionService<C, W>>, database: impl Into<String>, timezone: impl Into<String>, parent: &CancellationToken) -> Result<Self> {
-        let timezone = rtdb_expr::normalize_timezone(&timezone.into())?;
+        let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
         service.check_open()?;
         let database = RetainedText::new(database.into(), service.memory())?;
         let timezone = RetainedText::new(timezone, service.memory())?;
@@ -381,7 +381,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let _scratch = memory.reserve(encoded.len().checked_mul(4).and_then(|bytes| bytes.checked_add(2048)).ok_or_else(allocation_overflow)?)?;
         let settings: GatewaySettings = serde_json::from_slice(encoded)
             .map_err(|error| Anomaly::incorrect("rtdb.node/gateway-settings", error.to_string()))?;
-        let timezone = RetainedText::new(rtdb_expr::normalize_timezone(&settings.timezone)?, memory)?;
+        let timezone = RetainedText::new(rtdb_lang::normalize_timezone(&settings.timezone)?, memory)?;
         let mut restored = BTreeMap::new();
         for (name, value) in settings.parameters {
             if !portable_parameter(&name) {
@@ -437,7 +437,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let memory = Arc::clone(self.service.memory());
         let mut created = Transaction::new(Phase::Pending(None), &self.timezone);
         let tx = self.transaction_mut().unwrap_or(&mut created);
-        let timezone = rtdb_expr::normalize_timezone(&settings.timezone.apply(&Some(tx.timezone.to_string())).unwrap_or_else(|| tx.session_timezone.to_string()))?;
+        let timezone = rtdb_lang::normalize_timezone(&settings.timezone.apply(&Some(tx.timezone.to_string())).unwrap_or_else(|| tx.session_timezone.to_string()))?;
         let timezone = RetainedText::new(timezone, &memory)?;
         let next = match &settings.access {
             None => None,
@@ -463,7 +463,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub fn set_timezone(&mut self, timezone: impl Into<String>) -> Result<()> {
         self.ensure_open()?;
-        let timezone = rtdb_expr::normalize_timezone(&timezone.into())?;
+        let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
         let timezone = RetainedText::new(timezone, self.service.memory())?;
         if let Some(tx) = self.transaction_mut() {
             if matches!(&tx.phase, Phase::Writing { buffer, open, .. } if !buffer.is_empty() || open.is_some()) {
@@ -531,13 +531,13 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             }
         };
         let current_time = match explicit_clock {
-            Some(pinned) => rtdb_expr::StatementInstant::pinned(pinned).as_instant(),
+            Some(pinned) => rtdb_lang::StatementInstant::pinned(pinned).as_instant(),
             None => {
                 let cut_floor = capture
                     .as_ref()
                     .and_then(SessionCapture::clock_floor)
                     .and_then(|floor| floor.as_micros().ok());
-                rtdb_expr::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
+                rtdb_lang::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
             }
         };
         Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
@@ -762,7 +762,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
         if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
-        let timezone = rtdb_expr::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
+        let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
         let database = options.database.unwrap_or_else(|| self.database.to_string());
         let operations = operations.into_iter().map(W::Operation::from).collect();
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,

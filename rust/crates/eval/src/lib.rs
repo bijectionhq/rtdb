@@ -17,13 +17,98 @@ pub mod run;
 pub mod selection;
 
 pub use fold::fold_unconditional_immutable;
-pub use parameters::ParameterValues;
+pub use parameters::{ParameterValues, Parameters};
 pub use program::{
     LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
 };
 pub use regex_cache::{REGEX_SIZE_LIMIT, compile_like_pattern, compile_regex};
-pub use run::ProgramRun;
+pub use run::{ExpressionRow, ProgramRun, RowInput};
 pub use selection::{RowMask, SelectionNode};
+
+/// Evaluates one expression against a single row using the shared built-in catalog.
+pub fn evaluate(
+    expr: &rtdb_plan::Expr,
+    schema: &rtdb_plan::Schema,
+    row: &[rtdb_value::value::Value],
+    parameters: &dyn ParameterValues,
+    ctx: &rtdb_lang::EvalContext<'_>,
+) -> rtdb_value::error::Result<rtdb_value::value::Value> {
+    let program = Program::bind_builtin(expr, schema)?;
+    let mut run = ProgramRun::with_builtins(&program, parameters);
+    run.eval_row(ExpressionRow::Values(row), ctx)
+}
+
+/// Evaluates a plan [`rtdb_plan::CastTarget`] against a single value in `timezone`.
+pub fn cast_target(
+    value: &rtdb_value::value::Value,
+    target: &rtdb_plan::CastTarget,
+    timezone: &str,
+) -> rtdb_value::error::Result<rtdb_value::value::Value> {
+    if matches!(
+        value,
+        rtdb_value::value::Value::Null | rtdb_value::value::Value::Undefined
+    ) {
+        return Ok(rtdb_value::value::Value::Null);
+    }
+    let plan = program::lower_plan_cast(&value.logical_type(), target)?;
+    let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
+    let budget = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+    let scope = rtdb_budget::allocation::AllocationScope::new(&budget)?;
+    let path: [String; 0] = [];
+    let ctx = rtdb_lang::EvalContext {
+        timezone: zone,
+        statement_instant: rtdb_lang::StatementInstant::pinned(
+            rtdb_value::instant_text::Instant::default(),
+        ),
+        entropy: &rtdb_lang::UnsupportedEntropy,
+        budget: &budget,
+        allocation: &scope,
+        cancellation: &rtdb_lang::NeverCancelled,
+        names: &rtdb_lang::EmptyCatalogNames,
+        principal: "",
+        database: "",
+        search_path: &path,
+        server_version: "",
+    };
+    plan.apply_value(value, &ctx)
+}
+
+/// Reports whether evaluation needs relation names from its captured catalog (`regclass`).
+pub fn requires_pg_catalog(expression: &rtdb_plan::Expr) -> bool {
+    use rtdb_plan::{CastTarget, Expr};
+    use rtdb_value::logical::{LogicalType, ScalarType};
+
+    fn contains(ty: &LogicalType) -> bool {
+        match ty {
+            LogicalType::Scalar(ScalarType::RegClass) => true,
+            LogicalType::Maybe(inner)
+            | LogicalType::RunEndEncoded { value: inner, .. }
+            | LogicalType::List { element: inner, .. } => contains(inner),
+            LogicalType::Union(legs) => legs.iter().any(contains),
+            _ => false,
+        }
+    }
+    fn requires_target(target: &CastTarget) -> bool {
+        match target {
+            CastTarget::Fixed(ty) => contains(ty),
+            CastTarget::List(inner) | CastTarget::Checked { target: inner, .. } => {
+                requires_target(inner)
+            }
+            _ => false,
+        }
+    }
+    let mut required = false;
+    expression.visit(&mut |expr| match expr {
+        Expr::Cast { expr, target } => {
+            required |= requires_target(target) || contains(&expr.data_type());
+        }
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Str) => {
+            required |= args.iter().any(|arg| contains(&arg.data_type()));
+        }
+        _ => (),
+    });
+    required
+}
 
 #[cfg(test)]
 mod tests {

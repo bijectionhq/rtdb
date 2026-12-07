@@ -49,18 +49,33 @@ fn cursor(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, ex
     cursor
 }
 
-async fn assert_parity(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, calls: Vec<Expr>, types: Vec<ScalarType>) {
+fn eval_in(execution: &ExpressionExecution, expr: &Expr, schema: &Schema, row: &[Value]) -> rtdb_value::error::Result<Value> {
     let scope = execution.scope().unwrap();
-    let statement = rtdb_expr::StatementEnv::pure(execution.context.session_env(), execution.context.statement_instant(), &scope);
-    let params = crate::expression_execution::ExprParameters(&execution.parameters);
-    let context = rtdb_expr::EvalContext::new(&statement)
-        .with_parameters(params.as_parameters())
-        .with_parameter_types(Some(execution.parameters.types()));
+    let cancellation = crate::expression_execution::TokenCancellation {
+        query: execution.context.cancellation(),
+        owner: execution.context.owner_cancellation(),
+    };
+    let names = rtdb_lang::CatalogNamesAdapter {
+        catalog: execution.context.catalog(),
+        scope: &scope,
+    };
+    let ctx = execution.lang_eval_context(&scope, &cancellation, &names);
+    let inputs = crate::expression_execution::ExpressionInputs {
+        parameters: &execution.parameters,
+        outer: &execution.outer,
+    };
+    rtdb_eval::evaluate(expr, schema, row, &inputs, &ctx)
+}
+
+fn eval_utc(expr: &Expr, schema: &Schema, row: &[Value]) -> rtdb_value::error::Result<Value> {
+    eval_in(&execution("UTC"), expr, schema, row)
+}
+
+async fn assert_parity(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, calls: Vec<Expr>, types: Vec<ScalarType>) {
     let expected: Vec<Vec<Value>> = (0..batch.len).map(|row| {
         let values = batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>();
-        calls.iter().map(|expr| rtdb_expr::evaluate_projection(expr, &schema, &values, &context).unwrap()).collect()
+        calls.iter().map(|expr| eval_in(&execution, expr, &schema, &values).unwrap()).collect()
     }).collect();
-    drop((context, scope));
     let mut cursor = cursor(execution.clone(), schema, batch, calls);
     let baseline = execution.context.memory().used_bytes();
     let page = cursor.next_batch().await.unwrap().unwrap();
@@ -130,7 +145,7 @@ async fn extract_keeps_observed_nulls_and_reports_reached_calendar_errors() {
 
     for ticks in [[i64::MAX, i64::MIN], [i64::MIN, i64::MAX]] {
         let first = timestamp(ticks[0], TimeUnit::Second, Some(zone));
-        let expected = rtdb_expr::evaluate_projection(&expression, &schema, &[first], &Default::default()).unwrap_err();
+        let expected = eval_utc(&expression, &schema, &[first]).unwrap_err();
         let batch = dataset(vec![arrow(TimestampSecondArray::from(vec![None, Some(ticks[0]), Some(ticks[1])])
             .with_timezone(zone), &ts)], 3);
         let mut reached = cursor(execution("UTC"), schema.clone(), batch, vec![expression.clone()]);
@@ -269,7 +284,7 @@ async fn date_trunc_date64_rejects_a_midnight_outside_arrow() {
     let schema = Schema::new(vec![date.clone()]).unwrap();
     let batch = dataset(vec![arrow(Date64Array::from(vec![None, Some(i64::MIN)]), &date)], 2);
     let trunc = call("date_trunc", vec![Expr::Literal(Value::Utf8("DAY".into())), date.expression()]);
-    let scalar = rtdb_expr::evaluate_projection(&trunc, &schema, &[Value::DateMilli(i64::MIN)], &Default::default()).unwrap_err();
+    let scalar = eval_utc(&trunc, &schema, &[Value::DateMilli(i64::MIN)]).unwrap_err();
     let mut cursor = cursor(execution("UTC"), schema, batch, vec![trunc]);
     let error = cursor.next_batch().await.err().expect("Midnight underflows Date64");
     assert_eq!(error.code, scalar.code);
@@ -458,8 +473,7 @@ async fn date_bin_validates_a_reached_calendar_stride_after_subtraction() {
     ] {
         let values = [None, Some(first), Some(second)];
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(values.to_vec()), &ts)], values.len());
-        let oracle = rtdb_expr::evaluate_projection(&bin, &schema, &[timestamp(first, TimeUnit::Microsecond, None)],
-            &Default::default()).unwrap_err();
+        let oracle = eval_utc(&bin, &schema, &[timestamp(first, TimeUnit::Microsecond, None)]).unwrap_err();
         let mut cursor = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]);
         let actual = cursor.next_batch().await.err().unwrap();
         assert_eq!(actual.code, oracle.code);
@@ -510,13 +524,7 @@ async fn age_reads_an_arrow_parameter_and_casts_in_the_session_zone() {
     let mut cursor = cursor(execution.clone(), schema.clone(), batch, vec![age.clone(), trunc]);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(cursor.scalar_fallbacks, Some(0));
-    let scope = execution.scope().unwrap();
-    let statement = rtdb_expr::StatementEnv::pure(execution.context.session_env(), execution.context.statement_instant(), &scope);
-    let params = crate::expression_execution::ExprParameters(&execution.parameters);
-    let context = rtdb_expr::EvalContext::new(&statement)
-        .with_parameters(params.as_parameters())
-        .with_parameter_types(Some(execution.parameters.types()));
-    let expected = rtdb_expr::evaluate_projection(&age, &schema, &[timestamp(1_636_253_400_000_017, TimeUnit::Microsecond, None)], &context).unwrap();
+    let expected = eval_in(&execution, &age, &schema, &[timestamp(1_636_253_400_000_017, TimeUnit::Microsecond, None)]).unwrap();
     assert_eq!(page.columns[0].value(0).unwrap(), expected);
     assert_eq!(page.columns[1].value(0).unwrap(), timestamp(1_636_263_000_000_000, TimeUnit::Microsecond, Some("Asia/Tokyo")));
 }
@@ -537,8 +545,8 @@ async fn age_prepares_nullable_casts_and_skips_deferred_casts_after_a_null() {
         arrow(TimestampSecondArray::from(vec![start_ticks]), &start),
     ], 1);
     let direct = age(&end);
-    let oracle = |start| rtdb_expr::evaluate_projection(&direct, &schema,
-        &[timestamp(i64::MAX, TimeUnit::Second, None), start], &Default::default());
+    let oracle = |start| eval_utc(&direct, &schema,
+        &[timestamp(i64::MAX, TimeUnit::Second, None), start]);
     let mut skipped = cursor(execution("UTC"), schema.clone(), batch(&end, None), vec![direct.clone()]);
     assert_eq!(skipped.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
     assert_eq!(oracle(Value::Null).unwrap(), Value::Null);
@@ -552,7 +560,7 @@ async fn age_prepares_nullable_casts_and_skips_deferred_casts_after_a_null() {
     let schema = Schema::new(vec![nullable.clone(), start.clone()]).unwrap();
     let age = age(&nullable);
     let values = [timestamp(i64::MAX, TimeUnit::Second, None), Value::Null];
-    let expected = rtdb_expr::evaluate_projection(&age, &schema, &values, &Default::default()).unwrap_err();
+    let expected = eval_utc(&age, &schema, &values).unwrap_err();
     let mut eager = cursor(execution("UTC"), schema, batch(&nullable, None), vec![age]);
     assert_eq!(eager.next_batch().await.err().unwrap().code, expected.code);
     assert_eq!(eager.scalar_fallbacks, Some(0));
@@ -600,7 +608,7 @@ async fn date_bin_demands_its_origin_cast_with_a_null_stride_and_skips_its_sourc
     let demanded = call("date_bin", vec![stride.expression(), other.clone(), cast.clone()]);
     let skipped = call("date_bin", vec![stride.expression(), cast, other]);
     let values = [timestamp(i64::MAX, TimeUnit::Second, None), Value::Null];
-    let oracle = rtdb_expr::evaluate_projection(&demanded, &schema, &values, &Default::default()).unwrap_err();
+    let oracle = eval_utc(&demanded, &schema, &values).unwrap_err();
     let mut reached = cursor(execution("UTC"), schema.clone(), batch(), vec![demanded]);
     assert_eq!(reached.next_batch().await.err().unwrap().code, oracle.code);
     assert_eq!(reached.scalar_fallbacks, Some(0));
@@ -670,13 +678,9 @@ async fn date_bin_leaves_a_failing_qualified_interval_to_the_row_evaluator() {
         let bin = call("date_bin", vec![stride, ts.expression()]);
         let cells = [None, Some(0)];
         let eval_mem = MemoryBudget::new(1 << 20);
-        let eval_scope = rtdb_budget::allocation::AllocationScope::new(&eval_mem).unwrap();
-        let eval_session = super::fixtures::test_session_env("UTC");
-        let eval_stmt = rtdb_expr::StatementEnv::pure(&eval_session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &eval_scope);
-        let eval_ctx = rtdb_expr::EvalContext::new(&eval_stmt);
         let expected = cells.iter().map(|cell| {
             let value = cell.map_or(Value::Null, |ticks| timestamp(ticks, TimeUnit::Microsecond, Some("UTC")));
-            rtdb_expr::evaluate_projection(&bin, &schema, &[value], &eval_ctx)
+            eval_utc(&bin, &schema, &[value])
         }).collect::<rtdb_value::error::Result<Vec<_>>>();
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(cells.to_vec()).with_timezone("UTC"), &ts)], 2);
         let page = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]).next_batch().await;
@@ -710,13 +714,9 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
         let input = batch();
         let rows = (0..input.len).map(|row| input.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
         let eval_mem = MemoryBudget::new(1 << 20);
-        let eval_scope = rtdb_budget::allocation::AllocationScope::new(&eval_mem).unwrap();
-        let eval_session = super::fixtures::test_session_env(timezone);
-        let eval_stmt = rtdb_expr::StatementEnv::pure(&eval_session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &eval_scope);
-        let context = rtdb_expr::EvalContext::new(&eval_stmt);
-        let expected = rows.iter().map(|values| rtdb_expr::evaluate_projection(cast, schema, values, &context))
-            .collect::<rtdb_value::error::Result<Vec<_>>>();
         let execution = execution(timezone);
+        let expected = rows.iter().map(|values| eval_in(&execution, cast, schema, values))
+            .collect::<rtdb_value::error::Result<Vec<_>>>();
         let memory = Arc::clone(execution.context.memory());
         let mut cursor = cursor(execution, schema.clone(), input, vec![cast.clone()]);
         let page = cursor.next_batch().await;

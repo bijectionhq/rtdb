@@ -2,7 +2,7 @@ mod common;
 
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
-use rtdb_expr::evaluate_async;
+use common::evaluate_async;
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
 use rtdb_xtql::CompileOptions;
@@ -22,7 +22,7 @@ async fn project(expression: &str, argument: V, scope: &rtdb_budget::allocation:
     let RelationNode::Project { input, expressions } = relation.node() else { panic!("projection") };
     let env = common::TestEnv::utc();
     let params = [argument];
-    evaluate_async(&expressions[0].expr, input.schema(), &[], &env.eval_with_scope(scope).with_parameters(rtdb_expr::Parameters::Values(&params))).await
+    evaluate_async(&expressions[0].expr, input.schema(), &[], &env.eval_with_scope(scope).with_parameters(rtdb_eval::Parameters::Values(&params))).await
 }
 
 #[tokio::test]

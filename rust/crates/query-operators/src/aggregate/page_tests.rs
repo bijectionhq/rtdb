@@ -1615,7 +1615,7 @@ fn decimal_average_reads_the_annotated_scale_before_rounding_to_double() {
     let execution = execution(8);
     let memory = &execution.context.memory;
     let decimal = decimal128_value(-123, 20, 400).unwrap();
-    let expected = rtdb_expr::decimal_to_f64(&decimal);
+    let expected = rtdb_lang::decimal_to_f64(&decimal);
     let values = [Value::Decimal(decimal), Value::Null];
     let input = values[0].logical_type().maybe();
     let arrow_field = Arc::new(rtdb_columnar::to_field("c0", &input).unwrap());

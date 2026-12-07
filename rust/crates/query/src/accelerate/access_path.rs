@@ -46,7 +46,7 @@ impl AccessPathSelection<'_> {
         }
         let Ok(database) = catalog.database(&scan.table.name.database) else { return declared; };
         if catalog.ranked_candidates(&scan.table.name).is_some()
-            || ScanAdmission::inferred_iids(scan, database.partitions(), rtdb_expr::Parameters::Values(&[])).is_some()
+            || ScanAdmission::inferred_iids(scan, database.partitions(), rtdb_eval::Parameters::Values(&[])).is_some()
         {
             ScanPath::Points
         } else {
@@ -275,7 +275,7 @@ pub(crate) fn spatial_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<Ind
             if !matches!(operation.as_str(), "intersects" | "equals" | "covers" | "covered_by" | "contains" | "within" | "touches" | "crosses" | "overlaps") {
                 return None;
             }
-            let predicate = rtdb_expr::spatial::Predicate::parse(operation, None, false).ok()?;
+            let predicate = rtdb_lang::spatial::Predicate::parse(operation, None, false).ok()?;
             let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
             Some(IndexAsk::Spatial { column, predicate, region })
         }

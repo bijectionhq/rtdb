@@ -57,7 +57,7 @@ check journal '[A-Za-z0-9_.-]*journal[A-Za-z0-9_-]*' \
 check JournalId 'JournalId' '' --glob '!rust/crates/log/src/keeper/mod.rs'
 check incarnation '[A-Za-z0-9_]*incarnation[A-Za-z0-9_]*' '' -i
 check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.allium' \
-  --glob '!rust/crates/expr/**' --glob '!rust/crates/xtql/**'
+  --glob '!rust/crates/xtql/**'
 check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
   --glob '!rust/crates/fold-core/src/kafka.rs' --glob '!dev/doc/control-plane-cutover.md'
 check q_W 'q_W|qW|q_w' '' --glob '!dev/doc/control-plane-cutover.md'
@@ -169,7 +169,7 @@ fi
 # a field skipped while serializing shifts every field after it, and the value no longer decodes. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
-positional_crates=(tx budget value columnar format plan sql query spatial expr keys unit-store metrics fold-core fold-persisted maintenance)
+positional_crates=(tx budget value columnar format plan sql query spatial lang eval keys unit-store metrics fold-core fold-persisted maintenance)
 self_describing_skips=(
   'rust/crates/fold-persisted/src/ledger/erase_ledger.rs:source_cursor'
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'

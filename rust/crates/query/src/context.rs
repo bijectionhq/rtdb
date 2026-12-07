@@ -549,7 +549,7 @@ impl CatalogSnapshot {
     }
 }
 
-impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
+impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
     fn relations(&self, allocation: &rtdb_budget::allocation::AllocationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
             let mut bytes = rtdb_query_operators::system::allocation_bound(name)?;
@@ -570,7 +570,7 @@ impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
                 if Self::relation_oid_in(snapshot, &table)? == oid { found = Some(table); }
             }
         }
-        found.map(|table| rtdb_expr::format_relation_name(&table, allocation)).transpose()
+        found.map(|table| rtdb_lang::format_relation_name(&table, allocation)).transpose()
     }
 
     fn relation_oid(&self, schema: Option<&str>, table: &str, allocation: &rtdb_budget::allocation::AllocationScope) -> Result<Option<i32>> {
@@ -644,8 +644,8 @@ pub struct QueryContext {
     pub memory: Arc<MemoryBudget>,
     pub current_time: rtdb_value::instant_text::Instant,
     pub timezone: String,
-    pub session_env: Arc<rtdb_expr::SessionEnv>,
-    pub statement_instant: rtdb_expr::StatementInstant,
+    pub session_env: Arc<rtdb_lang::SessionEnv>,
+    pub statement_instant: rtdb_lang::StatementInstant,
     pub(crate) entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub(crate) monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     pub options: QueryOptions,
@@ -666,13 +666,13 @@ pub struct QueryContext {
     label_filter: Option<Arc<crate::LabelFilter>>,
 }
 
-fn default_server_identity() -> rtdb_expr::ServerIdentity {
+fn default_server_identity() -> rtdb_lang::ServerIdentity {
     let raw = rtdb_budget::version::runtime_version();
     let engine_version = match rtdb_budget::version::runtime_revision() {
         Some(revision) => format!("XTDB @ {raw} [{revision}]"),
         None => format!("XTDB @ {raw}"),
     };
-    rtdb_expr::ServerIdentity {
+    rtdb_lang::ServerIdentity {
         version: format!("PostgreSQL 16 (XTDB {raw})"),
         version_num: "160000".into(),
         engine_version,
@@ -680,13 +680,13 @@ fn default_server_identity() -> rtdb_expr::ServerIdentity {
     }
 }
 
-fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_expr::SessionEnv>> {
+fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_lang::SessionEnv>> {
     let zone = rtdb_value::zone::ZoneId::parse(timezone)
         .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
     let session_memory = MemoryBudget::new(32 << 20);
-    rtdb_expr::SessionEnv::new(
+    rtdb_lang::SessionEnv::new(
         zone,
-        rtdb_expr::DeclaredLocale::root(),
+        rtdb_lang::DeclaredLocale::root(),
         "xtdb",
         database,
         vec!["public".into()],
@@ -719,11 +719,11 @@ impl QueryContext {
         let current_time = current_time.into();
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
-        let statement_instant = rtdb_expr::StatementInstant::observed_instant(current_time, None);
+        let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
         Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None }))
     }
 
-    pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_expr::SessionEnv>) -> Arc<Self> {
+    pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_lang::SessionEnv>) -> Arc<Self> {
         let context = Arc::make_mut(&mut self);
         context.timezone = session_env.timezone_str().to_owned();
         context.session_env = session_env;
@@ -735,7 +735,7 @@ impl QueryContext {
         Ok(self)
     }
 
-    pub fn with_statement_instant(mut self: Arc<Self>, instant: rtdb_expr::StatementInstant) -> Arc<Self> {
+    pub fn with_statement_instant(mut self: Arc<Self>, instant: rtdb_lang::StatementInstant) -> Arc<Self> {
         let context = Arc::make_mut(&mut self);
         context.current_time = instant.as_instant();
         context.statement_instant = instant;
@@ -774,9 +774,9 @@ impl QueryContext {
     pub(crate) fn set_current_time(&mut self, current_time: rtdb_value::instant_text::Instant, pinned: bool) {
         self.current_time = current_time;
         self.statement_instant = if pinned {
-            rtdb_expr::StatementInstant::pinned(current_time)
+            rtdb_lang::StatementInstant::pinned(current_time)
         } else {
-            rtdb_expr::StatementInstant::observed_instant(current_time, None)
+            rtdb_lang::StatementInstant::observed_instant(current_time, None)
         };
     }
 
@@ -1040,7 +1040,7 @@ impl rtdb_query_operators::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
     fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
-        rtdb_expr::sql_eq_in_timezone(left, right, &self.timezone, scope)
+        rtdb_lang::sql_eq_in_timezone(left, right, &self.timezone, scope)
     }
 }
 
@@ -1152,10 +1152,6 @@ impl ApplyArguments {
 }
 
 impl Execution {
-    pub fn expr_parameters(&self) -> rtdb_query_operators::expression_execution::ExprParameters<'_> {
-        rtdb_query_operators::expression_execution::ExprParameters(&self.parameters)
-    }
-
     pub fn in_operator(mut self) -> Self {
         if self.context.operator_root.is_none() && (self.analysis.is_some() || self.context.tracing.parent.is_some()) {
             self.context = self.context.operator_scope();
@@ -1179,56 +1175,28 @@ impl Execution {
     pub async fn evaluate(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, row: &[Value]) -> Result<Value> {
         self.expressions().evaluate(scope, expression, schema, row).await
     }
-    pub fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_expr::ExpressionInvocation<'a>> {
+    pub fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_eval::Program> {
         self.expressions().prepare_expression(expression, schema, scope)
     }
-    pub async fn evaluate_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: &[Value]) -> Result<Value> {
+    pub async fn evaluate_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program, row: &[Value]) -> Result<Value> {
         self.expressions().evaluate_invocation(scope, invocation, row).await
     }
     pub async fn evaluate_invocation_row(
-        &self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
-        row: rtdb_expr::ExpressionRow<'_>,
+        &self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program,
+        row: rtdb_eval::ExpressionRow<'_>,
     ) -> Result<Value> {
         self.expressions().evaluate_invocation_row(scope, invocation, row).await
     }
-    pub async fn evaluate_list_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: rtdb_expr::ExpressionRow<'_>) -> Result<rtdb_expr::EvaluatedList> {
+    pub async fn evaluate_list_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program, row: rtdb_eval::ExpressionRow<'_>) -> Result<Vec<Value>> {
         self.expressions().evaluate_list_invocation(scope, invocation, row).await
     }
     pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<crate::list::ListCursor> {
-        let execution = self.clone();
-        let context = Arc::clone(&self.context);
-        let stream = async_stream::try_stream! {
-            let scope = execution.scope()?;
-            let schema = rtdb_plan::Schema::default();
-            scope.reserve(execution.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(|| crate::invalid("outer-size", "Outer row bindings exceed addressable memory"))?)?;
-            let outer_rows = execution.outer.expression_rows();
-            let inputs = ExpressionInputs { parameters: &execution.parameters, outer: &execution.outer };
-            let statement = rtdb_expr::StatementEnv::pure(
-                &execution.context.session_env,
-                execution.context.statement_instant,
-                &scope,
-            )
-            .with_effects(execution.context.entropy(), execution.context.monotonic());
-            let eval = rtdb_expr::EvalContext::new(&statement)
-                .with_parameters(rtdb_expr::Parameters::Lookup(&inputs))
-                .with_parameter_types(Some(execution.parameters.types()))
-                .with_outer_rows(&outer_rows)
-                .with_snapshot_token(execution.context.snapshot_token())
-                .with_catalog(Some(&execution.context.catalog));
-            let invocation = rtdb_expr::ExpressionInvocation::prepare(&expression, &schema, &eval)?;
-            let page_rows = page_rows.map_or(execution.context.options.list_batch_rows,std::num::NonZeroUsize::get);
-            let list = invocation.open_list(&[], &eval, page_rows).await?;
-            match list.into_indexed() {
-                Ok(batches) => yield crate::list::ListEvent::Opened(Some(batches)),
-                Err(mut list) => {
-                    yield crate::list::ListEvent::Opened(None);
-                    while let Some(batch) = list.next_batch().await? {
-                        yield crate::list::ListEvent::Batch(batch);
-                    }
-                }
-            };
-        };
-        crate::list::ListCursor::open(Box::pin(stream), context).await
+        let scope = self.scope()?;
+        let schema = rtdb_plan::Schema::default();
+        let program = self.prepare_expression(&expression, &schema, &scope)?;
+        let values = self.evaluate_list_invocation(&scope, &program, rtdb_eval::ExpressionRow::Values(&[])).await?;
+        let page_rows = page_rows.map_or(self.context.options.list_batch_rows, std::num::NonZeroUsize::get);
+        Ok(crate::list::ListCursor::from_values(values, page_rows, Arc::clone(&self.context)))
     }
 }
 
@@ -1237,7 +1205,6 @@ mod apply_argument_tests {
     use super::*;
     use arrow_array::{Int64Array, RecordBatch};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
-    use rtdb_expr::ParameterLookup;
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
     use rtdb_value::logical::ScalarType;
 
@@ -1325,7 +1292,7 @@ mod apply_argument_tests {
         assert_eq!(error.code, "xtdb.expression/division-by-zero");
         assert!(arguments.types.get().is_none());
         let error = arguments.bind(&execution, page, 1).await.err().unwrap();
-        assert_eq!(error.code, "rtdb.expr/missing-column");
+        assert_eq!(error.code, "rtdb.eval/missing-column");
         assert!(arguments.types.get().is_none());
     }
 
@@ -1545,13 +1512,13 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 }
 
 impl ExpressionContext for QueryContext {
-    fn session_env(&self) -> &rtdb_expr::SessionEnv { &self.session_env }
-    fn statement_instant(&self) -> rtdb_expr::StatementInstant { self.statement_instant }
+    fn session_env(&self) -> &rtdb_lang::SessionEnv { &self.session_env }
+    fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.statement_instant }
     fn current_time(&self) -> rtdb_value::instant_text::Instant { self.current_time }
     fn timezone(&self) -> &str { &self.timezone }
     fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.entropy.as_deref() }
     fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.monotonic.as_deref() }
-    fn catalog(&self) -> Option<&dyn rtdb_expr::PgCatalogLookup> { Some(&self.catalog) }
+    fn catalog(&self) -> Option<&dyn rtdb_lang::PgCatalogLookup> { Some(&self.catalog) }
     fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn owner_cancellation(&self) -> &CancellationToken { &self.owner_cancellation }

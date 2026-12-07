@@ -136,7 +136,7 @@ Strict expression equality (`===`) compares native set-reader identities without
 Separate set constructions remain distinct, while an alias of one reader retains its identity.
 Ordinary SQL equality continues to reject set/set comparisons at type admission.
 Stored Transit values use their registered object semantics, including distinct identity-bearing objects and the emitted representations of supported native scalars.
-The link:../../rust/crates/expr/README.adoc[expression reference] records the implemented comparison paths and their regression sources.
+`rtdb-lang` and `rtdb-eval` own the implemented comparison paths and scalar expression evaluation.
 
 == Full-text search
 

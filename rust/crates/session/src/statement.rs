@@ -376,9 +376,9 @@ impl PreparedSql {
             let _charge = context.memory.reserve(scratch.checked_add(cell).ok_or_else(size_error)?)?;
             let mut values = vec![Value::Null; width];
             values[*index] = rtdb_columnar::read_execution_value(batch.schema_ref().field(*index), batch.column(*index).as_ref(), 0)?;
-            context.reopen_sql_snapshot(selector, rtdb_expr::Parameters::Values(&values)).await?
+            context.reopen_sql_snapshot(selector, rtdb_eval::Parameters::Values(&values)).await?
         } else {
-            context.reopen_sql_snapshot(selector, rtdb_expr::Parameters::Values(&[])).await?
+            context.reopen_sql_snapshot(selector, rtdb_eval::Parameters::Values(&[])).await?
         };
         let arguments = self.cast_arrow_arguments(arguments, types, &context)?;
         let query = deep(self.source(), || self.bind(&context, types, true))?;
@@ -423,7 +423,7 @@ impl PreparedSql {
                 }
             };
             let allocation = setup.scratch();
-            let (field, array, shared): (_, ArrayRef, _) = match rtdb_expr::cast_bound_float_list(cell, &target, &allocation, backing)? {
+            let (field, array, shared): (_, ArrayRef, _) = match rtdb_lang::cast_bound_float_list(cell, &target, &allocation, backing)? {
                 Some((element, child, shared)) => {
                     let length = i32::try_from(child.len()).map_err(|_| {
                         Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
@@ -443,7 +443,7 @@ impl PreparedSql {
                     } else {
                         allocation.reserve(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), 0)?)?;
                         let value = rtdb_columnar::read_execution_value_as(source, field, array.as_ref(), 0)?;
-                        let value = rtdb_expr::cast(&value, &target, &context.timezone)?;
+                        let value = rtdb_lang::cast(&value, &target, &context.timezone)?;
                         allocation.reserve(value.retained_bytes()?)?;
                         let logical = value.logical_type();
                         let values = std::slice::from_ref(&value);
@@ -501,11 +501,11 @@ impl PreparedSql {
         -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
-        for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_expr::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
-        let context = context.reopen_sql_snapshot(&self.data.snapshot_selector, rtdb_expr::Parameters::Values(&arguments)).await?;
+        for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_lang::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
+        let context = context.reopen_sql_snapshot(&self.data.snapshot_selector, rtdb_eval::Parameters::Values(&arguments)).await?;
         let query = deep(self.source(), || self.bind(&context, types, true))?;
         if !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
-        let footprint = if track { query.claim_footprint(&context, rtdb_expr::Parameters::Values(&arguments)) } else { Default::default() };
+        let footprint = if track { query.claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)) } else { Default::default() };
         if self.data.policy == ResultSignaturePolicy::Exact { self.check_signature(query.schema())?; }
         let cursor = if columnar {
             query.execute_columns_with_text(context, arguments, Some(self.source())).await?
@@ -751,7 +751,7 @@ pub async fn prepare_query_at_snapshot(
 ) -> Result<(PreparedQuery, Arc<QueryContext>)> {
     let memory = Arc::clone(&context.memory);
     let parsed = one_statement(source, &memory)?;
-    let context = context.reopen_sql_snapshot(&parsed.snapshot_selector()?, rtdb_expr::Parameters::Values(arguments)).await?;
+    let context = context.reopen_sql_snapshot(&parsed.snapshot_selector()?, rtdb_eval::Parameters::Values(arguments)).await?;
     let prepared = parsed.bind(&context.catalog, options)?;
     Ok((PreparedQuery::from_prepared_in(prepared, &context.catalog, &memory)?, context))
 }
@@ -839,9 +839,9 @@ fn cast_arrow_timestamp(
         _ => None,
     };
     let raw = if let Some(days) = raw {
-        rtdb_expr::kernels::cast_date_timestamp_ticks(days, *unit, zone.is_some(), timezone)?
+        rtdb_lang::cast_date_timestamp_ticks(days, *unit, zone.is_some(), timezone)?
     } else {
-        let Some(raw) = rtdb_expr::cast_bound_timestamp(cell, *unit, zone.is_some(), timezone)? else { return Ok(None); };
+        let Some(raw) = rtdb_lang::cast_bound_timestamp(cell, *unit, zone.is_some(), timezone)? else { return Ok(None); };
         raw
     };
     let zone = zone.as_deref();
@@ -1476,7 +1476,7 @@ mod argument_cast_tests {
         for (field, array) in cases {
             let source = rtdb_columnar::from_field(&field).unwrap();
             let value = rtdb_columnar::read_execution_value_as(&source, &field, array.as_ref(), 0).unwrap();
-            let expected = rtdb_expr::cast(&value, &target, session_zone).unwrap();
+            let expected = rtdb_lang::cast(&value, &target, session_zone).unwrap();
             let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
             let (out_field, output) = cast_arrow_timestamp(cell, &source, &target, session_zone, &allocation).unwrap().unwrap();
             assert_eq!(out_field, rtdb_columnar::to_field(field.name(), &target).unwrap());
@@ -1491,7 +1491,7 @@ mod argument_cast_tests {
         let array = StringArray::from(vec![text]);
         let cell = ArrowCell { field: &field, array: &array, row: 0 };
         let error = cast_arrow_timestamp(cell, &source, &target, session_zone, &allocation).unwrap_err();
-        let expected = rtdb_expr::cast(&Value::Utf8(text.into()), &target, session_zone).unwrap_err();
+        let expected = rtdb_lang::cast(&Value::Utf8(text.into()), &target, session_zone).unwrap_err();
         assert_eq!((error.code, error.kind, error.message), (expected.code, expected.kind, expected.message));
     }
 
@@ -1516,7 +1516,7 @@ mod argument_cast_tests {
                 let value = rtdb_columnar::read_execution_value_as(&source, &field, array.as_ref(), row).unwrap();
                 for zone in [None, Some("UTC".into())] {
                     let target = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Nanosecond, timezone: zone });
-                    let expected = rtdb_expr::cast(&value, &target, "America/New_York");
+                    let expected = rtdb_lang::cast(&value, &target, "America/New_York");
                     let actual = cast_arrow_timestamp(cell, &source, &target, "America/New_York", &allocation.scratch());
                     match expected {
                         Ok(expected) => {
@@ -1585,7 +1585,7 @@ mod argument_cast_tests {
         let overflowing = RecordBatch::try_new(input.batch().schema(), overflowing).unwrap();
         let overflowing = OwnedBatch::new(overflowing, &source_memory).unwrap();
         let error = prepared.cast_arrow_arguments(overflowing, &types, &context).unwrap_err();
-        let scalar_error = rtdb_expr::cast(&Value::I64(i64::from(i16::MAX) + 1), &LogicalType::Scalar(ScalarType::I16), "UTC").unwrap_err();
+        let scalar_error = rtdb_lang::cast(&Value::I64(i64::from(i16::MAX) + 1), &LogicalType::Scalar(ScalarType::I16), "UTC").unwrap_err();
         assert_eq!(error.code, scalar_error.code);
         assert_eq!(error.message, scalar_error.message);
         assert_eq!(error.kind, scalar_error.kind);

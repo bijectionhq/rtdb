@@ -200,7 +200,7 @@ impl QueryContext {
         Ok(self)
     }
 
-    pub async fn reopen_sql_snapshot(self: Arc<Self>, settings: &QuerySettings, parameters: rtdb_expr::Parameters<'_>) -> Result<Arc<Self>> {
+    pub async fn reopen_sql_snapshot(self: Arc<Self>, settings: &QuerySettings, parameters: rtdb_eval::Parameters<'_>) -> Result<Arc<Self>> {
         let Some(setting) = &settings.snapshot_token else { return Ok(self); };
         match setting_value(setting, parameters)? {
             Value::Null | Value::Undefined => Ok(self),
@@ -323,7 +323,7 @@ impl QueryContext {
 
 
 
-    pub(crate) fn apply_settings(self: Arc<Self>, settings: &QuerySettings, parameters: rtdb_expr::Parameters<'_>) -> Result<Arc<Self>> {
+    pub(crate) fn apply_settings(self: Arc<Self>, settings: &QuerySettings, parameters: rtdb_eval::Parameters<'_>) -> Result<Arc<Self>> {
         self.check_cancelled()?;
         let mut bytes = catalog_bound(&self.catalog)?;
         if let Some(times) = self.read_basis.as_ref().and_then(|basis| basis.times.as_ref()) { bytes = bytes.checked_add(basis_bound(times)?).ok_or_else(size_error)?; }
@@ -342,7 +342,7 @@ impl QueryContext {
             Some(expression) => match setting_value(expression, parameters)? {
                 Value::Null | Value::Undefined => (fallback, false),
                 Value::Utf8(text) => (rtdb_value::sql_time::parse_query_clock(text, &self.timezone)?, true),
-                value => (rtdb_expr::query_clock_instant(value, &self.timezone)?, true),
+                value => (rtdb_lang::query_clock_instant(value, &self.timezone)?, true),
             },
         };
         let reset_portable = admitted_basis.is_some() && matches!(setting_token, Some(Value::Null | Value::Undefined));
@@ -365,8 +365,8 @@ impl QueryContext {
                 Value::Utf8(text) if admitted_basis.is_some() && !matches!(text.as_str(), "infinity" | "-infinity") =>
                     Some(rtdb_value::sql_time::parse_sql_timestamp_instant(text, &self.timezone)?),
                 value @ (Value::Timestamp { .. } | Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_)) if admitted_basis.is_some() =>
-                    Some(rtdb_expr::query_clock_instant(value, &self.timezone)?),
-                value => Some(rtdb_expr::timestamp_micros(value, &self.timezone)?.into()),
+                    Some(rtdb_lang::query_clock_instant(value, &self.timezone)?),
+                value => Some(rtdb_lang::timestamp_micros(value, &self.timezone)?.into()),
             },
             None => None,
         };
@@ -413,7 +413,7 @@ impl QueryContext {
     }
 }
 
-fn setting_value<'a>(expression: &'a SettingValue, parameters: rtdb_expr::Parameters<'a>) -> Result<&'a Value> {
+fn setting_value<'a>(expression: &'a SettingValue, parameters: rtdb_eval::Parameters<'a>) -> Result<&'a Value> {
     match expression {
         SettingValue::Literal(value) => Ok(value),
         SettingValue::Parameter { index } => parameters.get(*index)?.ok_or_else(|| invalid("missing-parameter", "Query setting parameter is absent")),
@@ -507,19 +507,19 @@ mod tests {
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
         let cap = |context: &QueryContext| context.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap();
-        let kept = Arc::clone(&context).apply_settings(&QuerySettings::default(), rtdb_expr::Parameters::Values(&[])).unwrap();
+        let kept = Arc::clone(&context).apply_settings(&QuerySettings::default(), rtdb_eval::Parameters::Values(&[])).unwrap();
         assert!(kept.catalog.shares_database_snapshots(&context.catalog));
         assert_eq!((cap(&kept), cap(&context)), (Some(Timestamp(2)), Some(Timestamp(2))));
         let times = TimeBasis { databases: BTreeMap::from([("xtdb".to_owned(), vec![Some(Timestamp(1).into())])]) };
         let earlier = Arc::clone(&context).with_read_options(&times, None, Timestamp(100)).unwrap();
-        let capped = Arc::clone(&earlier).apply_settings(&QuerySettings::default(), rtdb_expr::Parameters::Values(&[])).unwrap();
+        let capped = Arc::clone(&earlier).apply_settings(&QuerySettings::default(), rtdb_eval::Parameters::Values(&[])).unwrap();
         assert!(!capped.catalog.shares_database_snapshots(&earlier.catalog));
         assert_eq!((cap(&capped), cap(&earlier)), (Some(Timestamp(1)), Some(Timestamp(2))));
     }
 
     #[test]
     fn relation_lookups_after_a_partition_swap_answer_from_the_new_snapshot() {
-        use rtdb_expr::PgCatalogLookup;
+        use rtdb_lang::PgCatalogLookup;
         let memory = MemoryBudget::new(1 << 26);
         let partition = |table: &str| {
             let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -578,8 +578,8 @@ mod tests {
             clock_time: Some(SettingValue::TimestampLiteral("2025-01-01T00:00:00Z".into())),
             snapshot_time: None,
         };
-        let reopened = Arc::clone(&base).reopen_sql_snapshot(&settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
-        let applied = reopened.apply_settings(&settings, rtdb_expr::Parameters::Values(&[])).unwrap();
+        let reopened = Arc::clone(&base).reopen_sql_snapshot(&settings, rtdb_eval::Parameters::Values(&[])).await.unwrap();
+        let applied = reopened.apply_settings(&settings, rtdb_eval::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), Some("tok2"));
         assert_eq!(applied.current_time, rtdb_value::sql_time::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
         assert_eq!(applied.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(2)));
@@ -590,19 +590,19 @@ mod tests {
             clock_time: Some(SettingValue::TimestampLiteral("2025-01-01T00:00:00Z".into())),
             snapshot_time: Some(SettingValue::Literal(Value::Timestamp { value: 1, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) })),
         };
-        let reopened = Arc::clone(&base).reopen_sql_snapshot(&capped_settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
-        let applied = reopened.apply_settings(&capped_settings, rtdb_expr::Parameters::Values(&[])).unwrap();
+        let reopened = Arc::clone(&base).reopen_sql_snapshot(&capped_settings, rtdb_eval::Parameters::Values(&[])).await.unwrap();
+        let applied = reopened.apply_settings(&capped_settings, rtdb_eval::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), None);
         assert_eq!(applied.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(1)));
         assert_eq!(applied.current_time, rtdb_value::sql_time::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
 
         // Read-option SNAPSHOT_TIME applied alongside a reopened token lowers the cap on admission and stays idempotent on reopen.
         let with_cap = Arc::clone(&base).with_read_options(&TimeBasis::default(), Some(Timestamp(1)), Timestamp(100)).unwrap();
-        let reopened = with_cap.reopen_sql_snapshot(&settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
+        let reopened = with_cap.reopen_sql_snapshot(&settings, rtdb_eval::Parameters::Values(&[])).await.unwrap();
         assert_eq!(reopened.snapshot_token(), None);
         assert_eq!(reopened.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(1)));
-        let reopened_again = reopened.reopen_sql_snapshot(&settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
-        let applied = reopened_again.apply_settings(&settings, rtdb_expr::Parameters::Values(&[])).unwrap();
+        let reopened_again = reopened.reopen_sql_snapshot(&settings, rtdb_eval::Parameters::Values(&[])).await.unwrap();
+        let applied = reopened_again.apply_settings(&settings, rtdb_eval::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), None);
         assert_eq!(applied.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(1)));
     }

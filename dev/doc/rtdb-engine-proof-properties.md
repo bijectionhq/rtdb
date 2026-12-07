@@ -41,7 +41,7 @@ Sources include the time semantics (upstream XTDB docs), temporal operator refer
 
 ## 2. Values, types, and columnar representation
 
-Sources include [type design](types.md), the [foundation crate map](rtdb-crates-and-test-parity.md#foundation-and-persistence), and the [expression reference](../../rust/crates/expr/README.adoc).
+Sources include [type design](types.md), the [foundation crate map](rtdb-crates-and-test-parity.md#foundation-and-persistence), and the query-language crates (`rtdb-lang` and `rtdb-eval`).
 
 - **VAL01 · Identity encoding.** Every supported logical ID has the specified stable IID encoding across storage formats, frontends, and JVM and Rust implementations.
 - **VAL02 · Name representation.** Logical database, schema, table, and column identifiers preserve the reference case, qualification, and escaping rules at their storage and binding boundaries.

@@ -5,7 +5,7 @@
 //! `ReplacementTemplate` parses PostgreSQL replacement syntax (`\1`..`\9`, `\&`, `\\`; `$` is literal)
 //! against the compiled pattern's capture-group count so undefined group references are unrepresentable.
 
-use regex::{Captures, Regex, RegexBuilder};
+use ::regex::{Captures, Regex, RegexBuilder};
 use rtdb_budget::allocation::AllocationScope;
 use rtdb_value::error::{Anomaly, AnomalyKind, Result};
 
@@ -82,7 +82,9 @@ impl RegexProgram {
             .ignore_whitespace(parsed_flags.ignore_whitespace)
             .size_limit(REGEX_SIZE_LIMIT);
         let regex = builder.build().map_err(|err| match err {
-            regex::Error::CompiledTooBig(_) => pattern_limit("Compiled regular expression exceeds size limit"),
+            ::regex::Error::CompiledTooBig(_) => {
+                pattern_limit("Compiled regular expression exceeds size limit")
+            }
             other => Anomaly::incorrect("rtdb.regex/invalid-pattern", other.to_string()),
         })?;
         let captures_len = regex.captures_len();
@@ -324,7 +326,18 @@ mod tests {
 
     #[test]
     fn non_linear_constructs_refuse_at_bind() {
-        for pattern in [r"(a)\1", r"(?=a)", r"(?!a)", r"(?<=a)", r"(?<!a)", r"(?>a+)", r"a++", r"a*+", r"a?+", r"a{1,2}+"] {
+        for pattern in [
+            r"(a)\1",
+            r"(?=a)",
+            r"(?!a)",
+            r"(?<=a)",
+            r"(?<!a)",
+            r"(?>a+)",
+            r"a++",
+            r"a*+",
+            r"a?+",
+            r"a{1,2}+",
+        ] {
             let err = RegexProgram::compile(pattern, "", None).unwrap_err();
             assert_eq!(err.code, "rtdb.regex/unsupported-construct", "{pattern}");
         }
@@ -332,18 +345,26 @@ mod tests {
 
     #[test]
     fn replacement_template_uses_postgres_references_and_treats_dollar_literally() {
-        let compiled = CompiledReplacement::compile(r"([a-z]+)-([0-9]+)", r"$\1/$1/\&/\\\2", "", None).unwrap();
-        assert_eq!(compiled.replace("foo-42 bar-7", None).unwrap(), r"$foo/$1/foo-42/\42 $bar/$1/bar-7/\7");
+        let compiled =
+            CompiledReplacement::compile(r"([a-z]+)-([0-9]+)", r"$\1/$1/\&/\\\2", "", None)
+                .unwrap();
+        assert_eq!(
+            compiled.replace("foo-42 bar-7", None).unwrap(),
+            r"$foo/$1/foo-42/\42 $bar/$1/bar-7/\7"
+        );
 
-        // Undefined capture group refuses at bind.
         let err = CompiledReplacement::compile(r"(a)", r"\2", "", None).unwrap_err();
         assert_eq!(err.code, "rtdb.regex/undefined-group");
 
-        // Trailing or unknown backslash escapes refuse at bind.
-        assert_eq!(CompiledReplacement::compile(r"a", r"\", "", None).unwrap_err().code, "rtdb.regex/invalid-replacement");
-        assert_eq!(CompiledReplacement::compile(r"a", r"\x", "", None).unwrap_err().code, "rtdb.regex/invalid-replacement");
+        assert_eq!(
+            CompiledReplacement::compile(r"a", r"\", "", None).unwrap_err().code,
+            "rtdb.regex/invalid-replacement"
+        );
+        assert_eq!(
+            CompiledReplacement::compile(r"a", r"\x", "", None).unwrap_err().code,
+            "rtdb.regex/invalid-replacement"
+        );
 
-        // Named groups match but cannot be referenced by name; positional \1 works.
         let named = CompiledReplacement::compile(r"(?P<word>[a-z]+)", r"[\1]", "", None).unwrap();
         assert_eq!(named.replace("hi", None).unwrap(), "[hi]");
     }

@@ -40,7 +40,7 @@ impl PatchLayout {
                 PatchEndpoint::Parameter(index) => {
                     let value = execution.parameters.get(index.0)?.ok_or_else(|| invalid("patch-parameter", "Patch endpoint parameter is absent"))?;
                     scope.reserve(value.retained_bytes()?.checked_add(execution.context.timezone.len()).and_then(|bytes|bytes.checked_mul(8)).and_then(|bytes|bytes.checked_add(16_384)).ok_or_else(||invalid("patch-endpoint-size", "Patch endpoint conversion exceeds addressable memory"))?)?;
-                    rtdb_expr::query_clock_instant(value, &execution.context.timezone)?.as_micros()
+                    rtdb_lang::query_clock_instant(value, &execution.context.timezone)?.as_micros()
                 }
             }
         }
@@ -104,7 +104,7 @@ impl PatchLayout {
 
     fn read_time(&self, value: &Value, upper: bool) -> Result<Timestamp> {
         if upper && matches!(value, Value::Null | Value::Undefined) { return Ok(Timestamp::MAX); }
-        rtdb_expr::timestamp_micros(value, &self.execution.context.timezone)
+        rtdb_lang::timestamp_micros(value, &self.execution.context.timezone)
     }
 }
 

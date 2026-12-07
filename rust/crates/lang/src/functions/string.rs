@@ -412,26 +412,7 @@ fn eval_ilike(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     eval_like_impl(args, true)
 }
 
-fn compile_user_regex(pattern: &str, flags: &str) -> Result<regex::Regex> {
-    let mut builder = RegexBuilder::new(pattern);
-    builder.size_limit(REGEX_SIZE_LIMIT);
-    for flag in flags.chars() {
-        match flag {
-            'i' => { builder.case_insensitive(true); }
-            'm' => { builder.multi_line(true); }
-            's' => { builder.dot_matches_new_line(true); }
-            'x' => { builder.ignore_whitespace(true); }
-            'g' => {}
-            other => return Err(Anomaly::incorrect("xtdb.expression/invalid-regex-flag", format!("Unsupported regex flag '{other}'"))),
-        }
-    }
-    builder.build().map_err(|e| {
-        Anomaly::incorrect("rtdb.expr/regex-limit", e.to_string())
-            .with_kind(AnomalyKind::ProgramLimitExceeded)
-    })
-}
-
-fn eval_like_regex(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_like_regex(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
     }
@@ -443,11 +424,11 @@ fn eval_like_regex(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         None => "",
         _ => return Err(str_err("LIKE_REGEX flags must be text")),
     };
-    let re = compile_user_regex(pat, flags)?;
-    Ok(Value::Bool(re.is_match(text)))
+    let program = crate::regex::RegexProgram::compile(pat, flags, Some(ctx.allocation))?;
+    program.search(text, Some(ctx.allocation)).map(Value::Bool)
 }
 
-fn eval_regexp_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_regexp_replace(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
     }
@@ -461,13 +442,9 @@ fn eval_regexp_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
         None => "",
         _ => return Err(str_err("REGEXP_REPLACE flags must be text")),
     };
-    let re = compile_user_regex(pat, flags)?;
-    let out = if flags.contains('g') {
-        re.replace_all(text, rep.as_str()).into_owned()
-    } else {
-        re.replace(text, rep.as_str()).into_owned()
-    };
-    Ok(Value::Utf8(out))
+    let compiled =
+        crate::regex::CompiledReplacement::compile(pat, rep, flags, Some(ctx.allocation))?;
+    compiled.replace(text, Some(ctx.allocation)).map(Value::Utf8)
 }
 
 fn utf8_nullable() -> ResultRule {

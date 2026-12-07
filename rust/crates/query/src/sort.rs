@@ -103,8 +103,8 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
     fn expression_type(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &Schema)
         -> Result<LogicalType> { self.expression_type(scope, expression, schema) }
 
-    fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a Schema, scope: &rtdb_budget::allocation::AllocationScope)
-        -> Result<rtdb_expr::ExpressionInvocation<'a>> { self.prepare_expression(expression, schema, scope) }
+    fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope)
+        -> Result<rtdb_eval::Program> { self.prepare_expression(expression, schema, scope) }
 
     fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<rtdb_columnar::PredicateSelection>> {
@@ -115,10 +115,10 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
         self.evaluate(scope, expression, &Schema::default(), &[]).await
     }
 
-    async fn evaluate_filter_row(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+    async fn evaluate_filter_row(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program,
         batch: &ColumnBatch, row: usize) -> Result<rtdb_value::value::Value> {
         let input = rtdb_query_operators::expressions::BatchRow { batch, row, admit_dates: false };
-        self.evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input)).await
+        self.evaluate_invocation_row(scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await
     }
 }
 

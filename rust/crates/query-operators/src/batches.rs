@@ -252,7 +252,7 @@ impl BatchUnnest {
             let evaluation = self.execution.scope()?;
             let input = BatchRow { batch, row, admit_dates: self.projected };
             let elements = self.execution.evaluate_list_invocation(
-                &evaluation, &invocation, rtdb_expr::ExpressionRow::Borrowed(&input),
+                &evaluation, &invocation, rtdb_eval::ExpressionRow::Borrowed(&input),
             ).await?;
             let count = elements.len();
             if count == 0 {
@@ -268,18 +268,9 @@ impl BatchUnnest {
                 children.reserve_exact(capacity - children.len());
                 inventory = charge;
             }
-            let child = if let Some((field, array)) = elements.arrow_column(&evaluation)? {
-                let backing = elements.backing().cloned();
-                drop(elements);
-                let reservation = evaluation.into_reservation()?.expect("An evaluated list owns its allocation scope");
-                crate::list::batch_from_packed_list(array, field, reservation, backing)?
-            } else {
-                let values = elements.scalar_values().expect("non-Arrow list has evaluated cells");
-                let (column, custody) = pack_evaluated_column(values, memory)?;
-                let mut child = ColumnBatch::settled(Vec::new(), count, memory.reserve(256)?)?;
-                child.append_column(column, custody, memory)?;
-                child
-            };
+            let (column, custody) = pack_evaluated_column(&elements, memory)?;
+            let mut child = ColumnBatch::settled(Vec::new(), count, memory.reserve(256)?)?;
+            child.append_column(column, custody, memory)?;
             children.push(child);
         }
         let output = crate::unnest::expand_evaluated_lists(&batch, runs, &children, self.ordinality.as_deref(), self.outer, context);

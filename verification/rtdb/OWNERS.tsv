@@ -55,7 +55,6 @@ rust/crates/conformance/src/controls.rs	r-w4-query
 rust/crates/db/**	eg-multi-holder
 rust/crates/e2e/**	eg-w2-sim
 rust/crates/erasure/**	r-w7-erase
-rust/crates/expr/**	r-w4-query
 rust/crates/ffi/**	r-w2-replication
 rust/crates/filesystem-observer/**	r-w2-replication
 rust/crates/flight-sql/**	eg-multi-serve

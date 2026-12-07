@@ -343,7 +343,7 @@ async fn patch_operator_preserves_a_values_page_across_output_batches() {
     assert!(cursor.runtime_schema().get(ColumnId(3)).unwrap().data_type.nullable());
     drop(cursor);
     let rows = collect(relation, query_context(QueryOptions { batch_rows: 1, ..Default::default() })).await.unwrap();
-    let intervals = rows.iter().map(|row| (rtdb_expr::timestamp_micros(&row[1], "UTC").unwrap().0, rtdb_expr::timestamp_micros(&row[2], "UTC").unwrap().0)).collect::<Vec<_>>();
+    let intervals = rows.iter().map(|row| (rtdb_lang::timestamp_micros(&row[1], "UTC").unwrap().0, rtdb_lang::timestamp_micros(&row[2], "UTC").unwrap().0)).collect::<Vec<_>>();
     assert_eq!(intervals, [(0, 10), (10, 20), (20, 30), (30, 40), (40, 50), (0, 50)]);
     assert_eq!(rows.iter().map(|row| row[3].clone()).collect::<Vec<_>>(), [Value::Null, document.clone(), Value::Null, document.clone(), Value::Null, document]);
 }

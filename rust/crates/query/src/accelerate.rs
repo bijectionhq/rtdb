@@ -72,7 +72,7 @@ impl<'a> ScanRequest<'a> {
             self.constants.constant(tokens).await?,
             self.constants.constant(frequencies).await?,
         ) else { return Ok(None); };
-        let scorer = rtdb_expr::search_corpus_scorer(query.query().clone(), &documents, &tokens, &frequencies);
+        let scorer = rtdb_lang::search_corpus_scorer(query.query().clone(), &documents, &tokens, &frequencies);
         Ok(scorer.ok().map(Arc::new))
     }
 
@@ -198,7 +198,7 @@ pub enum IndexAsk<'a> {
     Nearest { column: &'a str, probe: &'a Expr, limit: &'a Expr },
     Spatial {
         column: &'a str,
-        predicate: rtdb_expr::spatial::Predicate,
+        predicate: rtdb_lang::spatial::Predicate,
         region: &'a Expr,
     },
     Points(&'a BTreeSet<Iid>),

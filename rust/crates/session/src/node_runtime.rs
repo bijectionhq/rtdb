@@ -128,7 +128,7 @@ impl Node {
         if options.command_capacity == 0 || options.execution_memory_bytes == 0 {
             return Err(Anomaly::incorrect("rtdb.node/invalid-options", "Node capacities must be positive"));
         }
-        options.default_timezone = rtdb_expr::normalize_timezone(&options.default_timezone)?;
+        options.default_timezone = rtdb_lang::normalize_timezone(&options.default_timezone)?;
         (assembly.initialize)(services.runtime_clock);
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()

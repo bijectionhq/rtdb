@@ -11,8 +11,8 @@ use std::{cmp::Ordering, sync::Arc};
 
 use arrow_array::BooleanArray;
 use arrow_buffer::BooleanBufferBuilder;
-use rtdb_budget::memory::MemoryReservation;
-use rtdb_columnar::ChargedColumn;
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
+use rtdb_columnar::{ArrowCell, ChargedColumn};
 use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand, Selected};
 use rtdb_plan::{BinaryOp, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
@@ -30,6 +30,55 @@ use crate::parameters::ParameterValues;
 use crate::program::{LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
 use crate::regex_cache::compile_like_pattern;
 use crate::selection::{RowMask, SelectionNode};
+
+/// Borrowed row input for single-row evaluation (joins, mark probes, control statements).
+pub trait RowInput: Sync {
+    fn value(&self, index: usize, scope: Option<&AllocationScope>) -> Result<Option<Value>>;
+
+    fn arrow_cell(&self, _index: usize) -> Option<ArrowCell<'_>> {
+        None
+    }
+
+    fn arrow_backing(&self, _index: usize) -> Option<&Arc<MemoryReservation>> {
+        None
+    }
+}
+
+/// One row presented to [`ProgramRun::eval_row`].
+#[derive(Clone, Copy)]
+pub enum ExpressionRow<'a> {
+    Values(&'a [Value]),
+    Borrowed(&'a dyn RowInput),
+}
+
+#[derive(Clone, Copy)]
+enum EvalInput<'b> {
+    Batch(&'b ColumnBatch),
+    Row(ExpressionRow<'b>),
+}
+
+impl EvalInput<'_> {
+    fn read_cell(self, col_idx: usize, row: usize, ctx: &EvalContext<'_>) -> Result<Value> {
+        match self {
+            Self::Batch(batch) => {
+                let col = batch.columns.get(col_idx).ok_or_else(|| {
+                    Anomaly::fault("rtdb.eval/column-index", "Column index out of batch bounds")
+                })?;
+                read_column_row(col, row)
+            }
+            Self::Row(ExpressionRow::Values(values)) => {
+                values.get(col_idx).cloned().ok_or_else(|| {
+                    Anomaly::fault("rtdb.eval/column-index", "Column index out of row bounds")
+                })
+            }
+            Self::Row(ExpressionRow::Borrowed(input)) => input
+                .value(col_idx, Some(ctx.allocation))?
+                .ok_or_else(|| {
+                    Anomaly::fault("rtdb.eval/column-index", "Column index out of row bounds")
+                }),
+        }
+    }
+}
 
 /// Lazy run-constant slot state (Pass I M12b: no `Failed` variant; errors are uncached).
 #[derive(Clone, Debug)]
@@ -150,7 +199,7 @@ impl<'a> ProgramRun<'a> {
             return Ok((ChargedColumn::built(array, ctx.budget)?, ty));
         }
         let mask = RowMask::All(len);
-        let values = self.eval_node_masked(&self.program.root, batch, &mask, ctx)?;
+        let values = self.eval_node_masked(&self.program.root, EvalInput::Batch(batch), &mask, ctx)?;
         let ty = normalize_output_type(&self.program.result_type, &values);
         let array = rtdb_columnar::build_array(&ty, &values)?;
         Ok((ChargedColumn::built(array, ctx.budget)?, ty))
@@ -167,24 +216,28 @@ impl<'a> ProgramRun<'a> {
             return Ok(Vec::new());
         }
         let mask = RowMask::All(batch.len);
-        self.eval_node_masked(&self.program.root, batch, &mask, ctx)
+        self.eval_node_masked(&self.program.root, EvalInput::Batch(batch), &mask, ctx)
+    }
+
+    /// Evaluates the bound program on a single [`ExpressionRow`] without allocating a batch.
+    pub fn eval_row(&mut self, row: ExpressionRow<'_>, ctx: &EvalContext<'_>) -> Result<Value> {
+        ctx.check_cancelled()?;
+        let mask = RowMask::All(1);
+        let mut values = self.eval_node_masked(&self.program.root, EvalInput::Row(row), &mask, ctx)?;
+        Ok(values.pop().unwrap_or(Value::Null))
     }
 
     /// Evaluates a column-free program on a single virtual row (used for constant folding and
     /// pruning keys with the same lazy run-constant slots).
     pub fn eval_scalar(&mut self, ctx: &EvalContext<'_>) -> Result<Value> {
-        ctx.check_cancelled()?;
-        let batch = ColumnBatch::with_column_capacity(1, 0, ctx.budget)?;
-        let mask = RowMask::All(1);
-        let mut values = self.eval_node_masked(&self.program.root, &batch, &mask, ctx)?;
-        Ok(values.pop().unwrap_or(Value::Null))
+        self.eval_row(ExpressionRow::Values(&[]), ctx)
     }
 
     fn eval_run_const(
         &mut self,
         slot: RunConstSlot,
         inner: &ProgramNode,
-        batch: &ColumnBatch,
+        input: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
@@ -195,7 +248,7 @@ impl<'a> ProgramRun<'a> {
             return Ok(vec![value.clone(); mask.len()]);
         }
         let single_mask = RowMask::Indices(vec![mask.iter().next().unwrap_or(0)]);
-        let mut evaluated = self.eval_node_masked(inner, batch, &single_mask, ctx)?;
+        let mut evaluated = self.eval_node_masked(inner, input, &single_mask, ctx)?;
         let value = evaluated.pop().unwrap_or(Value::Null);
         self.slots[slot.0] = Slot::Ready(value.clone());
         Ok(vec![value; mask.len()])
@@ -204,7 +257,7 @@ impl<'a> ProgramRun<'a> {
     fn eval_node_masked(
         &mut self,
         node: &ProgramNode,
-        batch: &ColumnBatch,
+        input: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
@@ -213,24 +266,24 @@ impl<'a> ProgramRun<'a> {
         }
         ctx.check_cancelled()?;
         match node {
-            ProgramNode::Lowered(lowered) => self.eval_lowered(lowered, batch, mask, ctx),
-            ProgramNode::RowOnly(row_only) => self.eval_row_only(row_only, batch, mask, ctx),
+            ProgramNode::Lowered(lowered) => self.eval_lowered(lowered, input, mask, ctx),
+            ProgramNode::RowOnly(row_only) => self.eval_row_only(row_only, input, mask, ctx),
         }
     }
 
     fn eval_row_only(
         &mut self,
         node: &RowOnlyNode,
-        batch: &ColumnBatch,
+        input: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
         match node {
             RowOnlyNode::RunConst { slot, inner, .. } => {
-                self.eval_run_const(*slot, inner, batch, mask, ctx)
+                self.eval_run_const(*slot, inner, input, mask, ctx)
             }
             RowOnlyNode::Call { dispatch, args, result_type } => {
-                self.eval_call(dispatch, args, result_type, batch, mask, ctx)
+                self.eval_call(dispatch, args, result_type, input, mask, ctx)
             }
         }
     }
@@ -238,7 +291,7 @@ impl<'a> ProgramRun<'a> {
     fn eval_lowered(
         &mut self,
         node: &LoweredNode,
-        batch: &ColumnBatch,
+        batch: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
@@ -246,15 +299,12 @@ impl<'a> ProgramRun<'a> {
             LoweredNode::Literal { value, .. } => Ok(vec![value.clone(); mask.len()]),
 
             LoweredNode::Column { index, .. } => {
-                let col = batch.columns.get(*index).ok_or_else(|| {
-                    Anomaly::fault("rtdb.eval/column-index", "Column index out of batch bounds")
-                })?;
                 let mut out = Vec::with_capacity(mask.len());
                 for (i, row) in mask.iter().enumerate() {
                     if i & 0x3ff == 0 {
                         ctx.check_cancelled()?;
                     }
-                    out.push(read_column_row(col, row)?);
+                    out.push(batch.read_cell(*index, row, ctx)?);
                 }
                 Ok(out)
             }
@@ -417,10 +467,7 @@ impl<'a> ProgramRun<'a> {
                     }
                     let mut map = StructFields::with_capacity(columns.len());
                     for (col_idx, name, _) in columns {
-                        let col = batch.columns.get(*col_idx).ok_or_else(|| {
-                            Anomaly::fault("rtdb.eval/column-index", "RowCopy column out of bounds")
-                        })?;
-                        map.insert(name.clone(), read_column_row(col, row)?);
+                        map.insert(name.clone(), batch.read_cell(*col_idx, row, ctx)?);
                     }
                     out.push(Value::Struct(map));
                 }
@@ -477,7 +524,7 @@ impl<'a> ProgramRun<'a> {
         dispatch: &ComputeDispatch,
         args: &[ProgramNode],
         result_type: &LogicalType,
-        batch: &ColumnBatch,
+        batch: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
@@ -557,7 +604,7 @@ impl<'a> ProgramRun<'a> {
     fn eval_selection(
         &mut self,
         sel: &SelectionNode,
-        batch: &ColumnBatch,
+        batch: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {

@@ -1282,7 +1282,7 @@ mod tests {
         fn timezone(&self) -> &str { self.timezone }
         fn compare_key_values(&self, left: &Value, right: &Value, scope: &AllocationScope) -> Result<Option<bool>> {
             self.comparisons.fetch_add(1, Ordering::Relaxed);
-            rtdb_expr::sql_eq_in_timezone(left, right, self.timezone, scope)
+            rtdb_lang::sql_eq_in_timezone(left, right, self.timezone, scope)
         }
     }
 
@@ -1391,7 +1391,7 @@ mod tests {
                     for (r, &right_hash) in right_hashes.iter().enumerate() {
                         let lvalue = left.columns[0].value(l).unwrap();
                         let rvalue = right.columns[0].value(r).unwrap();
-                        let expected = rtdb_expr::sql_eq(&lvalue, &rvalue, &scope).unwrap();
+                        let expected = rtdb_lang::sql_eq(&lvalue, &rvalue, &scope).unwrap();
                         let left = typed_left.key(l, false);
                         let right = typed_right.key(r, false);
                         assert_eq!(left.equal_at(&right, 1, NullEquality::Unknown, &context, None).unwrap(), expected);
