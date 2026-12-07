@@ -1,0 +1,161 @@
+-- allium: 3
+-- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
+-- family, how the purge leaves them in place, and the status and receipt an erase answers.
+-- Reads apply the masks this spec defines; the read surface itself is read.allium's.
+
+use "./history.allium" as history
+use "./transaction.allium" as transaction
+
+value ErasedVersion {
+    -- One stored version an erase by unit reached, named by its system time and event ordinal in its row's history.
+    table: String
+    row_key: Bytes
+    system_from: Integer
+    ordinal: Integer
+    valid_from: Integer
+    valid_to: Integer
+}
+
+enum Slot {
+    -- What stands in place of an erased version once masked or purged.
+    -- An erase of the whole entity leaves a payload-free erase over all valid time.
+    -- An erase by unit leaves a payload-free delete over the version's own valid-time slice.
+    erased
+    tombstone
+}
+
+entity UnitErase {
+    -- One erase by unit, recorded at the batch that issued it.
+    erased_at: history/Version
+    issued_at_root: Boolean
+    reached: Set<ErasedVersion>
+    carrying_versions: Set<ErasedVersion>
+    whole_rows_erased: Integer
+    survivors_put_back: Integer
+    ledger_written: Boolean
+
+    invariant IssuedAtFamilyRoot {
+        -- An erase by unit is issued only at the root of its fork family.
+        issued_at_root
+    }
+
+    invariant ExactlyTheCarryingVersions {
+        -- It reaches exactly the stored versions that carry an erased unit, in every typed table and all history.
+        reached == carrying_versions
+    }
+
+    invariant NeverWholeRowAndPutBack {
+        -- It never erases a row whole, and never puts a surviving version back.
+        whole_rows_erased == 0 and survivors_put_back == 0
+    }
+}
+
+entity MaskedVersion {
+    -- A version as every database of the fork family reads it once the erase's ledger entry is read.
+    version: ErasedVersion
+    slot: Slot
+    value_readable: Boolean
+    overlaid_resurfaces: Boolean
+    other_versions_changed: Boolean
+    slotted: Boolean
+
+    invariant TombstoneInPlace {
+        -- An exactly erased version reads as a tombstone over its own valid-time slice, at its own system time and ordinal.
+        slot == tombstone
+    }
+
+    invariant ValueNeverRead {
+        -- No read, guard image, feed page or held copy made after the erase shows its value.
+        not value_readable
+    }
+
+    invariant OverlaidStaysOverlaid {
+        -- A version it overlaid in valid time does not resurface.
+        not overlaid_resurfaces
+    }
+
+    invariant OtherVersionsUntouched {
+        -- Every other version of its row, history included, reads as before the erase.
+        not other_versions_changed
+    }
+}
+
+entity EraseStatusAnswer {
+    -- The state of the erase a typed submit recorded at a batch.
+    -- A pending answer carries the operational purge target, 24 hours after the erase, and the legal deadline, 30 days after it.
+    -- A purged answer carries a receipt built only from what the erase job recorded.
+    -- The receipt names one line per store surface: pages, log, objects, backups and derived files.
+    -- Each line states whether its copies are pending, deleted or punctured, with its counts and a 32-byte digest of the evidence it counts.
+    -- A line's counts sum the work of every pass of the erase job, so an erase split across passes counts every part of it.
+    -- A settled line carries when it settled: the keeper-witnessed time the job's passing audit recorded, or for the log the read that found every puncture logged.
+    -- The backups line counts the pins live at the read that hold history from before the erase.
+    -- The log line is punctured only once every database the erase reached carries the puncture in its log.
+    -- The objects and backups lines are punctured only once every landing the job recorded has been judged.
+    -- The receipt lists the databases the erase reached, the issuing root first.
+    -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
+    -- The held count is zero once the erase's batch is no longer retained.
+    -- The pool signer seals the receipt over the digest of every other field, as it attests row-due tickets.
+    -- A call not admitted under a capability is answered unsealed, and a capability call whose pool signer is not open is refused Unavailable.
+    erased_at: history/Version
+    covered: Boolean
+    purged: Boolean
+    surface_count: Integer
+    root_first: Boolean
+    target_before_deadline: Boolean
+
+    invariant PurgedOnlyOnceCovered {
+        -- Purged once the database's erase job covered the erase's position; pending, with its target and legal deadline, before.
+        purged == covered
+    }
+
+    invariant EverySurfaceOnce {
+        -- A purged receipt names each of the five store surfaces exactly once.
+        not purged or surface_count == 5
+    }
+
+    invariant FamilyRootFirst {
+        -- The first database a receipt lists is the root that issued the erase.
+        not purged or root_first
+    }
+
+    invariant TargetBeforeDeadline {
+        -- The purge target never falls after the legal deadline.
+        target_before_deadline
+    }
+}
+
+---- Rules
+
+rule EraseByUnit {
+    -- An erase by unit is issued only at the root of its fork family; a database with an ancestor refuses it
+    -- InvalidMutation.
+    -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
+    -- It ends the unit index entries of the erased units and records a change at each reached row's place, so guards
+    -- conflict only there.
+    -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
+    -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
+    -- deadlines clear.
+    when: TypedUnitsErased(submit)
+    ensures:
+        submit.applied = true
+}
+
+rule LedgerCarriesExactVersions {
+    -- The batch stages no event for an erase by unit.
+    -- The erase ledger entry it owes names each erased version by table, iid, system time and ordinal, beside the whole
+    -- subjects of other erases, and is written before the erase is acknowledged.
+    -- Every database of the fork family masks exactly those versions once it reads the entry.
+    when: UnitEraseCommitted(erase)
+    ensures:
+        erase.ledger_written = true
+}
+
+rule PurgeLeavesTombstones {
+    -- Flushing, compaction and the erase job's page patches replace an exactly erased version by a payload-free delete
+    -- over its own valid-time slice, at the same row, keeping the page's addresses; a version its entity's erase covers
+    -- becomes a payload-free erase over all valid time.
+    -- A page holds an erased version until that version is such a slot.
+    when: ErasePassReached(masked)
+    ensures:
+        masked.slotted = true
+}

@@ -244,16 +244,3 @@ rule RefuseIncompatibleDefinition {
     ensures:
         submit.applied = false
 }
-
-rule EraseByUnit {
-    -- An erase by unit is issued only at the root of its fork family; a database with an ancestor refuses it
-    -- InvalidMutation.
-    -- It finds the rows it reaches through each table's unit index, and ends the index entries of the erased units.
-    -- It erases every row whose versions all carry an erased unit, and every other row reached is erased and put back
-    -- at the batch with its visible versions that carry none.
-    -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
-    -- The erase ledger carries each erased row to every database forked from this one.
-    when: TypedUnitsErased(submit)
-    ensures:
-        submit.applied = true
-}
