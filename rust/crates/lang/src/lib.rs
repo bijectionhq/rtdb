@@ -1,0 +1,194 @@
+//! Single definition of the RTDB query language (Pass I §3.2–§3.4).
+//!
+//! `rtdb-lang` sits below `rtdb-plan` and owns:
+//! - One [`FunctionCatalog`] shared read-only by SQL and XTQL.
+//! - Closed callable identities (`ScalarId`, `AggregateId`, `WindowId`, `TableFnId`) and host
+//!   extension handles (`ExtensionFnId`).
+//! - One module per callable family in [`functions`], with `Body::{Compute, Effect}` separating
+//!   synchronous kernels from suspending effect overloads (`sleep`, `pg_sleep`, `pg_sleep_for`).
+//! - Single type-promotion, temporal-unification, and comparison/equality rules in [`types`].
+//! - Single [`CastPlan`] service in [`cast`].
+//! - Single [`AggregateDef`] + layout-generic [`Reducer`] in [`aggregate`].
+//! - Single [`Kernel`], [`Operand`], and generic lifts returning `ChargedColumn` in [`kernel`] and
+//!   [`lift`].
+//! - Non-optional [`EvalContext`] and [`StatementInstant`] in [`context`].
+
+pub mod aggregate;
+pub mod cast;
+pub mod catalog;
+pub mod context;
+pub mod functions;
+pub mod kernel;
+pub mod lift;
+pub mod types;
+pub mod volatility;
+
+pub use aggregate::{AggregateDef, Reducer};
+pub use cast::CastPlan;
+pub use catalog::{
+    AggregateId, Body, BuiltinEffect, ComputeDispatch, ComputeHandle, ComputeOverload,
+    EffectDispatch, EffectHandle, EffectId, EffectOverload, EffectSignature, Evaluation,
+    ExtensionFnId, FunctionCatalog, FunctionCatalogBuilder, FunctionDef, Nameable, OverloadIndex,
+    Params, Resolved, ResultRule, ScalarId, Selected, TableFnDef, TableFnId, TypePattern,
+    WindowDef, WindowId,
+};
+pub use context::{
+    Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
+};
+pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
+pub use types::{
+    CastTarget, TemporalField, boolean_type, is_float_scalar, is_integer_scalar, is_null_only,
+    is_numeric_scalar, is_temporal_scalar, least_upper_bound, numeric_promotion, promote_scalar,
+    unify_temporal, validate_comparison_types, validate_equality_types,
+};
+pub use volatility::Volatility;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
+    use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
+    use rtdb_value::{
+        instant_text::Instant,
+        logical::{LogicalType, ScalarType},
+        ordered::OrderedSet,
+        value::Value,
+        zone::ZoneId,
+    };
+
+    fn test_ctx<'a>(
+        effects: &'a Effects,
+        budget: &'a std::sync::Arc<MemoryBudget>,
+        allocation: &'a AllocationScope,
+        search_path: &'a [String],
+    ) -> EvalContext<'a> {
+        EvalContext {
+            timezone: ZoneId::utc(),
+            statement_instant: StatementInstant::pinned(Instant::new(1_700_000_000, 0).unwrap()),
+            entropy: effects.entropy().as_ref(),
+            monotonic: effects.monotonic().as_ref(),
+            budget,
+            allocation,
+            cancellation: &NeverCancelled,
+            names: &EmptyCatalogNames,
+            principal: "test",
+            database: "rtdb",
+            search_path,
+            server_version: "rtdb-test",
+        }
+    }
+
+    #[test]
+    fn builtins_catalog_builds_without_name_clashes_and_resolves_all_kinds() {
+        let catalog = FunctionCatalog::builtins();
+        assert_eq!(catalog.resolve("abs"), Some(Resolved::Scalar(ScalarId::Abs)));
+        assert_eq!(catalog.resolve("ceiling"), Some(Resolved::Scalar(ScalarId::Ceil)));
+        assert_eq!(catalog.resolve("every"), Some(Resolved::Aggregate(AggregateId::BoolAnd)));
+        assert_eq!(catalog.resolve("stddev"), Some(Resolved::Aggregate(AggregateId::StddevSamp)));
+        assert_eq!(catalog.resolve("row_number"), Some(Resolved::Window(WindowId::RowNumber)));
+        assert_eq!(catalog.resolve("range"), Some(Resolved::Table(TableFnId::Range)));
+        assert_eq!(catalog.resolve("generate_series"), Some(Resolved::Table(TableFnId::GenerateSeries)));
+        assert_eq!(catalog.resolve("sleep"), Some(Resolved::Scalar(ScalarId::Sleep)));
+        assert_eq!(catalog.resolve("pg_sleep"), Some(Resolved::Scalar(ScalarId::Sleep)));
+        assert_eq!(catalog.resolve("pg_sleep_for"), Some(Resolved::Scalar(ScalarId::Sleep)));
+    }
+
+    #[test]
+    fn duplicate_extension_name_is_rejected_at_assembly() {
+        let err = FunctionCatalogBuilder::with_builtins()
+            .add_scalar(FunctionDef {
+                id: ScalarId::Extension(ExtensionFnId(1)),
+                names: Nameable::named("abs"),
+                body: Body::Compute(vec![]),
+            })
+            .build()
+            .err()
+            .expect("duplicate name must fail assembly");
+        assert_eq!(err.code, "rtdb.lang/catalog-name-clash");
+    }
+
+    #[test]
+    fn sleep_selects_effect_dispatch_and_never_compute() {
+        let catalog = FunctionCatalog::builtins();
+        let selected = catalog
+            .select_scalar(ScalarId::Sleep, &[LogicalType::Scalar(ScalarType::F64)])
+            .unwrap();
+        match selected {
+            Selected::Effect { dispatch: EffectDispatch::Single(handle), result_type } => {
+                assert_eq!(handle.effect, EffectId::Builtin(BuiltinEffect::Sleep));
+                assert_eq!(result_type, LogicalType::Null);
+            }
+            other => panic!("expected Effect dispatch, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn union_argument_selects_per_leg_compute_dispatch() {
+        let catalog = FunctionCatalog::builtins();
+        let union_ty = LogicalType::Union(OrderedSet::from([
+            LogicalType::Scalar(ScalarType::I64),
+            LogicalType::Scalar(ScalarType::F64),
+        ]));
+        let selected = catalog
+            .select_scalar(ScalarId::Add, &[union_ty, LogicalType::Scalar(ScalarType::I64)])
+            .unwrap();
+        match selected {
+            Selected::Compute { dispatch: ComputeDispatch::PerLeg(legs), .. } => {
+                assert_eq!(legs.len(), 2);
+            }
+            other => panic!("expected PerLeg compute dispatch, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn random_and_gen_random_uuid_are_volatile_and_read_entropy() {
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(42), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let path = vec!["public".to_owned()];
+        let ctx = test_ctx(&effects, &budget, &scope, &path);
+
+        let Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } =
+            catalog.select_scalar(ScalarId::Random, &[]).unwrap()
+        else {
+            panic!("random must be compute");
+        };
+        assert_eq!(handle.volatility, Volatility::Volatile);
+        let ov = catalog.compute_overload(handle).unwrap();
+        let v1 = ov.kernel.eval_row(&[], &result_type, &ctx).unwrap();
+        let v2 = ov.kernel.eval_row(&[], &result_type, &ctx).unwrap();
+        assert_ne!(v1, v2);
+    }
+
+    #[test]
+    fn elementwise_kernel_lifts_to_charged_column() {
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let path = vec!["public".to_owned()];
+        let ctx = test_ctx(&effects, &budget, &scope, &path);
+
+        let Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } =
+            catalog
+                .select_scalar(
+                    ScalarId::Add,
+                    &[LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::I64)],
+                )
+                .unwrap()
+        else {
+            panic!("add must be compute");
+        };
+        let ov = catalog.compute_overload(handle).unwrap();
+        let a = Value::I64(10);
+        let b = Value::I64(32);
+        let col = ov
+            .kernel
+            .eval_column(&[Operand::Constant(&a), Operand::Constant(&b)], 3, &result_type, &ctx)
+            .unwrap();
+        assert_eq!(col.len(), 3);
+    }
+}

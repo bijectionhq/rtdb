@@ -116,10 +116,11 @@ The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` a
 
 ## 5. Query engine
 
-**Crates.** `rtdb-expr`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-aggregate`, `rtdb-query-columnar`, `rtdb-query-functions`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
+**Crates.** `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-aggregate`, `rtdb-query-columnar`, `rtdb-query-functions`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL syntax and binds it into `rtdb-plan` contracts.
 `rtdb-xtql` binds XTQL into the same representation.
+`rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, `Kernel`, `Operand`, lifts, and `EvalContext`.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-expr` owns scalar built-in semantics, name normalization and the shared value and plain Arrow kernels.
 `rtdb-query-functions` owns batch function selection, typed expression plans, funded parameter bindings and Arrow projection.

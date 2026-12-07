@@ -1,0 +1,837 @@
+//! String, identifier-quoting, and regex scalar callables (Pass I §3.2, §3.1).
+//!
+//! `quote_ident` delegates directly to `rtdb_sql_syntax::quote_ident`, sharing the single lexicon.
+//! `lower` and `upper` carry both text overloads and period-bound overloads in one `FunctionDef`
+//! so the catalog has one canonical name per callable.
+
+use regex::RegexBuilder;
+use rtdb_value::{
+    error::{Anomaly, AnomalyKind, Result},
+    logical::{LogicalType, ScalarType, TimeUnit},
+    numeric::integer,
+    value::Value,
+};
+
+use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
+use crate::context::EvalContext;
+use crate::kernel::Kernel;
+use crate::volatility::Volatility;
+
+const REGEX_SIZE_LIMIT: usize = 10 << 20;
+
+fn is_null(v: &Value) -> bool {
+    matches!(v, Value::Null | Value::Undefined)
+}
+
+fn str_err(msg: &str) -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+}
+
+fn eval_concat(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let mut out = String::new();
+    for arg in args {
+        if is_null(arg) {
+            return Ok(Value::Null);
+        }
+        match arg {
+            Value::Utf8(s) => {
+                ctx.reserve(s.len())?;
+                out.push_str(s);
+            }
+            _ => return Err(str_err("CONCAT requires text arguments")),
+        }
+    }
+    Ok(Value::Utf8(out))
+}
+
+fn eval_str(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let mut out = String::new();
+    for arg in args {
+        match arg {
+            Value::Null | Value::Undefined => {}
+            Value::Utf8(s) => out.push_str(s),
+            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Value::I8(v) => out.push_str(&v.to_string()),
+            Value::I16(v) => out.push_str(&v.to_string()),
+            Value::I32(v) => out.push_str(&v.to_string()),
+            Value::I64(v) => out.push_str(&v.to_string()),
+            Value::F32(v) => out.push_str(&v.to_string()),
+            Value::F64(v) => out.push_str(&v.to_string()),
+            Value::Keyword(k) => {
+                out.push(':');
+                out.push_str(k.as_str());
+            }
+            Value::Uuid(u) => out.push_str(&uuid::Uuid::from_bytes(*u).to_string()),
+            Value::Uri(u) => out.push_str(u),
+            other => out.push_str(&format!("{other:?}")),
+        }
+    }
+    Ok(Value::Utf8(out))
+}
+
+fn eval_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else {
+        return Err(str_err("LENGTH expects 1 argument"));
+    };
+    if is_null(a) {
+        return Ok(Value::Null);
+    }
+    match a {
+        Value::Utf8(s) => Ok(Value::I32(s.chars().count() as i32)),
+        Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::I32(b.len() as i32)),
+        _ => Err(str_err("LENGTH requires text or binary input")),
+    }
+}
+
+fn eval_octet_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else {
+        return Err(str_err("OCTET_LENGTH expects 1 argument"));
+    };
+    if is_null(a) {
+        return Ok(Value::Null);
+    }
+    match a {
+        Value::Utf8(s) => Ok(Value::I32(s.len() as i32)),
+        Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::I32(b.len() as i32)),
+        _ => Err(str_err("OCTET_LENGTH requires text or binary input")),
+    }
+}
+
+fn eval_lower_text(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(str_err("LOWER expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    match a {
+        Value::Utf8(s) => Ok(Value::Utf8(s.to_lowercase())),
+        _ => Err(str_err("LOWER requires text input")),
+    }
+}
+
+fn eval_upper_text(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(str_err("UPPER expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    match a {
+        Value::Utf8(s) => Ok(Value::Utf8(s.to_uppercase())),
+        _ => Err(str_err("UPPER requires text input")),
+    }
+}
+
+fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(str_err("LOWER(period) expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    match a {
+        Value::TimestampTzRange { lower, .. } => {
+            if *lower == i64::MIN {
+                Ok(Value::Null)
+            } else {
+                Ok(Value::Timestamp { value: *lower, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+            }
+        }
+        _ => Err(str_err("LOWER requires period input")),
+    }
+}
+
+fn eval_period_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(str_err("UPPER(period) expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    match a {
+        Value::TimestampTzRange { upper, .. } => {
+            if *upper == i64::MAX {
+                Ok(Value::Null)
+            } else {
+                Ok(Value::Timestamp { value: *upper, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+            }
+        }
+        _ => Err(str_err("UPPER requires period input")),
+    }
+}
+
+fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [Value::Null | Value::Undefined, ..] => Ok(Value::Null),
+        [Value::Utf8(s)] => Ok(Value::Utf8(s.trim().to_owned())),
+        [Value::Utf8(_), Value::Null | Value::Undefined] => Ok(Value::Null),
+        [Value::Utf8(s), Value::Utf8(chars)] => {
+            let set: Vec<char> = chars.chars().collect();
+            Ok(Value::Utf8(s.trim_matches(set.as_slice()).to_owned()))
+        }
+        _ => Err(str_err("TRIM requires text arguments")),
+    }
+}
+
+fn eval_ltrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [Value::Null | Value::Undefined, ..] => Ok(Value::Null),
+        [Value::Utf8(s)] => Ok(Value::Utf8(s.trim_start().to_owned())),
+        [Value::Utf8(_), Value::Null | Value::Undefined] => Ok(Value::Null),
+        [Value::Utf8(s), Value::Utf8(chars)] => {
+            let set: Vec<char> = chars.chars().collect();
+            Ok(Value::Utf8(s.trim_start_matches(set.as_slice()).to_owned()))
+        }
+        _ => Err(str_err("LTRIM requires text arguments")),
+    }
+}
+
+fn eval_rtrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [Value::Null | Value::Undefined, ..] => Ok(Value::Null),
+        [Value::Utf8(s)] => Ok(Value::Utf8(s.trim_end().to_owned())),
+        [Value::Utf8(_), Value::Null | Value::Undefined] => Ok(Value::Null),
+        [Value::Utf8(s), Value::Utf8(chars)] => {
+            let set: Vec<char> = chars.chars().collect();
+            Ok(Value::Utf8(s.trim_end_matches(set.as_slice()).to_owned()))
+        }
+        _ => Err(str_err("RTRIM requires text arguments")),
+    }
+}
+
+fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let Some(Value::Utf8(text)) = args.first() else {
+        return Err(str_err("SUBSTRING requires text as first argument"));
+    };
+    let start_pos = args.get(1).and_then(integer).ok_or_else(|| str_err("SUBSTRING start must be integer"))?;
+    let chars: Vec<char> = text.chars().collect();
+    let start_idx = if start_pos <= 1 { 0 } else { (start_pos - 1) as usize };
+    if start_idx >= chars.len() {
+        return Ok(Value::Utf8(String::new()));
+    }
+    let out: String = match args.get(2) {
+        None => chars[start_idx..].iter().collect(),
+        Some(len_v) => {
+            let len = integer(len_v).ok_or_else(|| str_err("SUBSTRING length must be integer"))?;
+            if len < 0 {
+                return Err(Anomaly::incorrect("xtdb.expression/negative-substring-length", "Negative substring length"));
+            }
+            let effective_len = if start_pos < 1 {
+                (len + start_pos - 1).max(0) as usize
+            } else {
+                len as usize
+            };
+            chars[start_idx..].iter().take(effective_len).collect()
+        }
+    };
+    Ok(Value::Utf8(out))
+}
+
+fn eval_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let (Some(Value::Utf8(target)), Some(Value::Utf8(placing)), Some(start_v)) =
+        (args.first(), args.get(1), args.get(2))
+    else {
+        return Err(str_err("OVERLAY requires (text, text, integer[, integer])"));
+    };
+    let start = integer(start_v).ok_or_else(|| str_err("OVERLAY start must be integer"))?;
+    let start_idx = (start.max(1) - 1) as usize;
+    let chars: Vec<char> = target.chars().collect();
+    let remove_len = match args.get(3) {
+        Some(v) => integer(v).ok_or_else(|| str_err("OVERLAY length must be integer"))?.max(0) as usize,
+        None => placing.chars().count(),
+    };
+    let prefix: String = chars.iter().take(start_idx).collect();
+    let suffix: String = chars.iter().skip(start_idx.saturating_add(remove_len)).collect();
+    Ok(Value::Utf8(format!("{prefix}{placing}{suffix}")))
+}
+
+fn eval_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [needle, haystack] = args else { return Err(str_err("POSITION expects 2 arguments")); };
+    if is_null(needle) || is_null(haystack) { return Ok(Value::Null); }
+    let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
+        return Err(str_err("POSITION requires text operands"));
+    };
+    let pos = h.find(n.as_str()).map_or(0, |byte_idx| h[..byte_idx].chars().count() as i32 + 1);
+    Ok(Value::I32(pos))
+}
+
+fn eval_octet_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [needle, haystack] = args else { return Err(str_err("OCTET_POSITION expects 2 arguments")); };
+    if is_null(needle) || is_null(haystack) { return Ok(Value::Null); }
+    let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
+        return Err(str_err("OCTET_POSITION requires text operands"));
+    };
+    let pos = h.find(n.as_str()).map_or(0, |byte_idx| byte_idx as i32 + 1);
+    Ok(Value::I32(pos))
+}
+
+fn eval_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [s, from, to] = args else { return Err(str_err("REPLACE expects 3 arguments")); };
+    if is_null(s) || is_null(from) || is_null(to) { return Ok(Value::Null); }
+    let (Value::Utf8(s), Value::Utf8(from), Value::Utf8(to)) = (s, from, to) else {
+        return Err(str_err("REPLACE requires text arguments"));
+    };
+    Ok(Value::Utf8(s.replace(from.as_str(), to.as_str())))
+}
+
+fn eval_reverse(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(str_err("REVERSE expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::Utf8(s) = a else { return Err(str_err("REVERSE requires text input")); };
+    Ok(Value::Utf8(s.chars().rev().collect()))
+}
+
+fn eval_split_part(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [s, delim, idx] = args else { return Err(str_err("SPLIT_PART expects 3 arguments")); };
+    if is_null(s) || is_null(delim) || is_null(idx) { return Ok(Value::Null); }
+    let (Value::Utf8(s), Value::Utf8(delim), Some(n)) = (s, delim, integer(idx)) else {
+        return Err(str_err("SPLIT_PART requires (text, text, integer)"));
+    };
+    if n == 0 {
+        return Err(Anomaly::incorrect("xtdb.expression/invalid-argument", "SPLIT_PART field position must not be zero"));
+    }
+    let parts: Vec<&str> = s.split(delim.as_str()).collect();
+    let chosen = if n > 0 {
+        parts.get((n - 1) as usize).copied().unwrap_or("")
+    } else {
+        let rev = (-n) as usize;
+        if rev > parts.len() { "" } else { parts[parts.len() - rev] }
+    };
+    Ok(Value::Utf8(chosen.to_owned()))
+}
+
+fn eval_quote_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(str_err("QUOTE_IDENT expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::Utf8(s) = a else { return Err(str_err("QUOTE_IDENT requires text input")); };
+    Ok(Value::Utf8(rtdb_sql_syntax::quote_ident(s)))
+}
+
+fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let Some(first) = args.first() else { return Err(str_err("PARSE_IDENT expects 1 or 2 arguments")); };
+    if is_null(first) { return Ok(Value::Null); }
+    let Value::Utf8(s) = first else { return Err(str_err("PARSE_IDENT requires text input")); };
+    let parts: Vec<Value> = s
+        .split('.')
+        .map(|part| {
+            let trimmed = part.trim();
+            if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
+                Value::Utf8(trimmed[1..trimmed.len() - 1].replace("\"\"", "\""))
+            } else {
+                Value::Utf8(trimmed.to_ascii_lowercase())
+            }
+        })
+        .collect();
+    Ok(Value::list(parts))
+}
+
+fn eval_format(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let Some(first) = args.first() else { return Err(str_err("FORMAT expects at least 1 argument")); };
+    if is_null(first) { return Ok(Value::Null); }
+    let Value::Utf8(fmt_str) = first else { return Err(str_err("FORMAT requires text template")); };
+    let mut out = String::new();
+    let mut chars = fmt_str.chars().peekable();
+    let mut arg_idx = 1usize;
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('%') => out.push('%'),
+            Some('s') => {
+                if let Some(v) = args.get(arg_idx) {
+                    if let Value::Utf8(s) = v { out.push_str(s); }
+                }
+                arg_idx += 1;
+            }
+            Some('I') => {
+                if let Some(Value::Utf8(s)) = args.get(arg_idx) {
+                    out.push_str(&rtdb_sql_syntax::quote_ident(s));
+                }
+                arg_idx += 1;
+            }
+            Some('L') => {
+                match args.get(arg_idx) {
+                    None | Some(Value::Null | Value::Undefined) => out.push_str("NULL"),
+                    Some(Value::Utf8(s)) => {
+                        out.push('\'');
+                        out.push_str(&s.replace('\'', "''"));
+                        out.push('\'');
+                    }
+                    Some(other) => out.push_str(&format!("{other:?}")),
+                }
+                arg_idx += 1;
+            }
+            _ => return Err(Anomaly::incorrect("xtdb.expression/invalid-format", "Invalid FORMAT specifier")),
+        }
+    }
+    Ok(Value::Utf8(out))
+}
+
+fn compile_like_regex(pattern: &str, escape: Option<char>, case_insensitive: bool) -> Result<regex::Regex> {
+    let mut re = String::from("^");
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        if Some(c) == escape {
+            if let Some(escaped) = chars.next() {
+                re.push_str(&regex::escape(&escaped.to_string()));
+            }
+        } else if c == '%' {
+            re.push_str(".*");
+        } else if c == '_' {
+            re.push('.');
+        } else {
+            re.push_str(&regex::escape(&c.to_string()));
+        }
+    }
+    re.push('$');
+    RegexBuilder::new(&re)
+        .dot_matches_new_line(true)
+        .case_insensitive(case_insensitive)
+        .size_limit(REGEX_SIZE_LIMIT)
+        .build()
+        .map_err(|e| {
+            Anomaly::incorrect("rtdb.expr/regex-limit", e.to_string())
+                .with_kind(AnomalyKind::ProgramLimitExceeded)
+        })
+}
+
+fn eval_like_impl(args: &[Value], case_insensitive: bool) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let (Some(Value::Utf8(text)), Some(Value::Utf8(pat))) = (args.first(), args.get(1)) else {
+        return Err(str_err("LIKE requires text operands"));
+    };
+    let escape = match args.get(2) {
+        None => None,
+        Some(Value::Utf8(e)) => e.chars().next(),
+        _ => return Err(str_err("LIKE escape must be text")),
+    };
+    let re = compile_like_regex(pat, escape, case_insensitive)?;
+    Ok(Value::Bool(re.is_match(text)))
+}
+
+fn eval_like(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_like_impl(args, false)
+}
+
+fn eval_ilike(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_like_impl(args, true)
+}
+
+fn compile_user_regex(pattern: &str, flags: &str) -> Result<regex::Regex> {
+    let mut builder = RegexBuilder::new(pattern);
+    builder.size_limit(REGEX_SIZE_LIMIT);
+    for flag in flags.chars() {
+        match flag {
+            'i' => { builder.case_insensitive(true); }
+            'm' => { builder.multi_line(true); }
+            's' => { builder.dot_matches_new_line(true); }
+            'x' => { builder.ignore_whitespace(true); }
+            'g' => {}
+            other => return Err(Anomaly::incorrect("xtdb.expression/invalid-regex-flag", format!("Unsupported regex flag '{other}'"))),
+        }
+    }
+    builder.build().map_err(|e| {
+        Anomaly::incorrect("rtdb.expr/regex-limit", e.to_string())
+            .with_kind(AnomalyKind::ProgramLimitExceeded)
+    })
+}
+
+fn eval_like_regex(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let (Some(Value::Utf8(text)), Some(Value::Utf8(pat))) = (args.first(), args.get(1)) else {
+        return Err(str_err("LIKE_REGEX requires text operands"));
+    };
+    let flags = match args.get(2) {
+        Some(Value::Utf8(f)) => f.as_str(),
+        None => "",
+        _ => return Err(str_err("LIKE_REGEX flags must be text")),
+    };
+    let re = compile_user_regex(pat, flags)?;
+    Ok(Value::Bool(re.is_match(text)))
+}
+
+fn eval_regexp_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let (Some(Value::Utf8(text)), Some(Value::Utf8(pat)), Some(Value::Utf8(rep))) =
+        (args.first(), args.get(1), args.get(2))
+    else {
+        return Err(str_err("REGEXP_REPLACE requires text arguments"));
+    };
+    let flags = match args.get(3) {
+        Some(Value::Utf8(f)) => f.as_str(),
+        None => "",
+        _ => return Err(str_err("REGEXP_REPLACE flags must be text")),
+    };
+    let re = compile_user_regex(pat, flags)?;
+    let out = if flags.contains('g') {
+        re.replace_all(text, rep.as_str()).into_owned()
+    } else {
+        re.replace(text, rep.as_str()).into_owned()
+    };
+    Ok(Value::Utf8(out))
+}
+
+fn utf8_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Utf8))
+}
+
+fn i32_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32))
+}
+
+fn bool_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
+}
+
+fn tstz_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Timestamp {
+        unit: TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    }))
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    vec![
+        FunctionDef {
+            id: ScalarId::Concat,
+            names: Nameable::named("concat"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Text },
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_concat),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Str,
+            names: Nameable::named("str"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 0, pattern: TypePattern::Any },
+                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                kernel: Kernel::Elementwise(eval_str),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Length,
+            names: Nameable::with_aliases("length", &["char_length", "character_length"]),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: i32_nullable(),
+                    kernel: Kernel::Elementwise(eval_length),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary]),
+                    result: i32_nullable(),
+                    kernel: Kernel::Elementwise(eval_length),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::OctetLength,
+            names: Nameable::named("octet_length"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: i32_nullable(),
+                    kernel: Kernel::Elementwise(eval_octet_length),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary]),
+                    result: i32_nullable(),
+                    kernel: Kernel::Elementwise(eval_octet_length),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Lower,
+            names: Nameable::named("lower"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_lower_text),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Period]),
+                    result: tstz_nullable(),
+                    kernel: Kernel::Elementwise(eval_period_lower),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Upper,
+            names: Nameable::named("upper"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_upper_text),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Period]),
+                    result: tstz_nullable(),
+                    kernel: Kernel::Elementwise(eval_period_upper),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Trim,
+            names: Nameable::with_aliases("trim", &["btrim"]),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_trim),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_trim),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Ltrim,
+            names: Nameable::named("ltrim"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_ltrim),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_ltrim),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Rtrim,
+            names: Nameable::named("rtrim"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_rtrim),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_rtrim),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Substring,
+            names: Nameable::with_aliases("substring", &["substr"]),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Int]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_substring),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Int, TypePattern::Int]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_substring),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Overlay,
+            names: Nameable::named("overlay"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_overlay),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_overlay),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Position,
+            names: Nameable::named("position"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(eval_position),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::OctetPosition,
+            names: Nameable::named("octet_position"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(eval_octet_position),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Replace,
+            names: Nameable::named("replace"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_replace),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Reverse,
+            names: Nameable::named("reverse"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_reverse),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::SplitPart,
+            names: Nameable::named("split_part"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_split_part),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Format,
+            names: Nameable::named("format"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_format),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::QuoteIdent,
+            names: Nameable::named("quote_ident"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_quote_ident),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::ParseIdent,
+            names: Nameable::named("parse_ident"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+                    kernel: Kernel::Elementwise(eval_parse_ident),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Bool]),
+                    result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+                    kernel: Kernel::Elementwise(eval_parse_ident),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Like,
+            names: Nameable::named("like"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_like),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_like),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Ilike,
+            names: Nameable::named("ilike"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_ilike),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_ilike),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::LikeRegex,
+            names: Nameable::named("like_regex"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_like_regex),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_like_regex),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::RegexpReplace,
+            names: Nameable::named("regexp_replace"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_regexp_replace),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_regexp_replace),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+    ]
+}

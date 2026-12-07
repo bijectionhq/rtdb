@@ -1,0 +1,612 @@
+//! Single RTDB cast service (`CastPlan`, Pass I §3.4, M12, M18, M19).
+//!
+//! Decides cast legality, conversion, result type, and [`Volatility`] per `(from, to)` at bind
+//! time, and applies over single values and columns under the single non-optional [`EvalContext`].
+//! - Zone-free targets are `Volatility::Immutable` and eligible for bind-time folding.
+//! - Session-zone temporal targets and `regclass`/`regproc` casts are `Volatility::Stable`, never
+//!   folded at bind, and resolve `regclass`/`regproc` at run time through `ctx.names`.
+
+use num_bigint::BigInt;
+use rtdb_columnar::ChargedColumn;
+use rtdb_value::{
+    calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
+    decimal_float::decimal_bytes_to_f64,
+    decimal_text::{DecimalValue, decimal_text, parse_decimal},
+    error::{Anomaly, AnomalyKind, Result},
+    id::Keyword,
+    instant_text::Instant,
+    logical::{LogicalType, ScalarType, TimeUnit},
+    numeric::{integer, number},
+    temporal_text,
+    value::Value,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::context::EvalContext;
+use crate::kernel::Operand;
+use crate::lift::lift_unary;
+use crate::types::CastTarget;
+use crate::volatility::Volatility;
+
+/// Planned cast decision produced at bind time and executed at run time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CastPlan {
+    pub source: LogicalType,
+    pub target: CastTarget,
+    pub result_type: LogicalType,
+    pub volatility: Volatility,
+}
+
+impl CastPlan {
+    /// Validates legality of casting `source` to `target` and computes its [`Volatility`] and
+    /// exact result [`LogicalType`].
+    pub fn plan(source: &LogicalType, target: &CastTarget) -> Result<Self> {
+        let mut nullable = false;
+        let mut volatile = Volatility::Immutable;
+        let target_logical = target.logical_type();
+
+        for leg in source.legs() {
+            if leg == LogicalType::Null {
+                nullable = true;
+                continue;
+            }
+            let leg_vol = leg_cast_volatility(&leg, target)?;
+            volatile = volatile.combine(leg_vol);
+        }
+
+        let result_type = if matches!(source, LogicalType::Null | LogicalType::Nothing) {
+            LogicalType::Null
+        } else if nullable {
+            target_logical.maybe()
+        } else {
+            target_logical
+        };
+
+        Ok(Self {
+            source: source.clone(),
+            target: target.clone(),
+            result_type,
+            volatility: volatile,
+        })
+    }
+
+    pub fn volatility(&self) -> Volatility {
+        self.volatility
+    }
+
+    pub fn result_type(&self) -> &LogicalType {
+        &self.result_type
+    }
+
+    /// Applies this cast plan to one [`Value`] under `ctx`.
+    pub fn apply_value(&self, value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
+        apply_cast_value(value, &self.target, ctx)
+    }
+
+    /// Applies this cast plan over a batch [`Operand`] of `len` rows, returning a [`ChargedColumn`].
+    pub fn apply_column(
+        &self,
+        operand: Operand<'_>,
+        len: usize,
+        ctx: &EvalContext<'_>,
+    ) -> Result<ChargedColumn> {
+        let target = &self.target;
+        lift_unary(operand, len, &self.result_type, ctx, |value, ctx| {
+            apply_cast_value(value, target, ctx)
+        })
+    }
+}
+
+fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {
+    if matches!(target, CastTarget::RegClass | CastTarget::RegProc) {
+        return Ok(Volatility::Stable);
+    }
+    let target_ty = target.logical_type();
+    if leg == &target_ty {
+        return Ok(Volatility::Immutable);
+    }
+
+    // Check session-zone dependence for temporal conversions:
+    // - text/date/local-timestamp -> timestamptz (uses session zone when offset absent or local)
+    // - timestamptz -> date / local-timestamp / time / text (formats or converts in session zone)
+    // - regclass / regproc -> text (formats via CatalogNamePort)
+    match (leg, &target_ty) {
+        (LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc), LogicalType::Scalar(ScalarType::Utf8)) => {
+            return Ok(Volatility::Stable);
+        }
+        (
+            LogicalType::Scalar(
+                ScalarType::Utf8
+                | ScalarType::DateDay
+                | ScalarType::DateMilli
+                | ScalarType::Timestamp { timezone: None, .. },
+            ),
+            LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }),
+        )
+        | (
+            LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }),
+            LogicalType::Scalar(
+                ScalarType::DateDay
+                | ScalarType::DateMilli
+                | ScalarType::Timestamp { timezone: None, .. }
+                | ScalarType::Time { .. }
+                | ScalarType::Utf8,
+            ),
+        ) => return Ok(Volatility::Stable),
+        _ => {}
+    }
+
+    // Reject casting incompatible composite shapes unless target is Utf8 or matching container.
+    match (leg, &target_ty) {
+        (_, LogicalType::Scalar(ScalarType::Utf8)) => Ok(Volatility::Immutable),
+        (LogicalType::Scalar(_), LogicalType::Scalar(_)) => Ok(Volatility::Immutable),
+        (LogicalType::List { .. }, LogicalType::List { .. }) => Ok(Volatility::Immutable),
+        _ => Err(Anomaly::incorrect(
+            "xtdb.expression/cast-error",
+            format!("Cannot cast {leg:?} to {target_ty:?}"),
+        )),
+    }
+}
+
+fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
+    if matches!(value, Value::Null | Value::Undefined) {
+        return Ok(Value::Null);
+    }
+    match target {
+        CastTarget::RegClass => cast_to_regclass(value, ctx),
+        CastTarget::RegProc => cast_to_regproc(value, ctx),
+        CastTarget::Oid => cast_to_oid(value),
+        CastTarget::Varchar { max_len } => {
+            let mut text = cast_to_text(value, ctx)?;
+            if let Some(limit) = max_len {
+                let limit = *limit as usize;
+                if text.chars().count() > limit {
+                    text = text.chars().take(limit).collect();
+                }
+            }
+            Ok(Value::Utf8(text))
+        }
+        CastTarget::Char { len } => {
+            let mut text = cast_to_text(value, ctx)?;
+            if let Some(width) = len {
+                let width = *width as usize;
+                let count = text.chars().count();
+                if count > width {
+                    text = text.chars().take(width).collect();
+                } else if count < width {
+                    for _ in 0..(width - count) {
+                        text.push(' ');
+                    }
+                }
+            }
+            Ok(Value::Utf8(text))
+        }
+        CastTarget::Decimal { precision, scale, bit_width } => {
+            cast_to_decimal(value, *precision, *scale, *bit_width)
+        }
+        CastTarget::Timestamp { unit, timezone, .. } => {
+            cast_to_timestamp(value, *unit, timezone.as_deref(), ctx)
+        }
+        CastTarget::Time { unit, .. } => cast_to_time(value, *unit, ctx),
+        CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
+    }
+}
+
+fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
+    match ty {
+        LogicalType::Null | LogicalType::Nothing => Ok(Value::Null),
+        LogicalType::Maybe(inner) => cast_to_logical(value, inner, ctx),
+        LogicalType::Scalar(scalar) => cast_to_scalar(value, scalar, ctx),
+        LogicalType::List { element, .. } => {
+            let Some(view) = value.list_view() else {
+                return Err(cast_err("Expected list value for list cast"));
+            };
+            let mut items = Vec::with_capacity(view.len());
+            for item in view.iter() {
+                items.push(cast_to_logical(item.as_ref(), element, ctx)?);
+            }
+            Ok(Value::list(items))
+        }
+        other => Err(cast_err(format!("Unsupported cast target {other:?}"))),
+    }
+}
+
+fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> Result<Value> {
+    use ScalarType as S;
+    match scalar {
+        S::Bool => cast_to_bool(value),
+        S::I8 => cast_to_i128(value).and_then(|v| i8::try_from(v).map(Value::I8).map_err(|_| overflow())),
+        S::I16 => cast_to_i128(value).and_then(|v| i16::try_from(v).map(Value::I16).map_err(|_| overflow())),
+        S::I32 => cast_to_i128(value).and_then(|v| i32::try_from(v).map(Value::I32).map_err(|_| overflow())),
+        S::I64 => cast_to_i128(value).and_then(|v| i64::try_from(v).map(Value::I64).map_err(|_| overflow())),
+        S::U8 => cast_to_i128(value).and_then(|v| u8::try_from(v).map(Value::U8).map_err(|_| overflow())),
+        S::U16 => cast_to_i128(value).and_then(|v| u16::try_from(v).map(Value::U16).map_err(|_| overflow())),
+        S::U32 => cast_to_i128(value).and_then(|v| u32::try_from(v).map(Value::U32).map_err(|_| overflow())),
+        S::U64 => cast_to_i128(value).and_then(|v| u64::try_from(v).map(Value::U64).map_err(|_| overflow())),
+        S::F32 => cast_to_f64(value).map(|v| Value::F32(v as f32)),
+        S::F64 => cast_to_f64(value).map(Value::F64),
+        S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, *precision, *scale, *bit_width),
+        S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
+        S::Binary => match value {
+            Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::Binary(b.clone())),
+            Value::Utf8(s) => Ok(Value::Binary(s.as_bytes().to_vec())),
+            Value::Uuid(u) => Ok(Value::Binary(u.to_vec())),
+            _ => Err(cast_err("Cannot cast value to binary")),
+        },
+        S::DateDay | S::DateMilli => cast_to_date(value, matches!(scalar, S::DateMilli), ctx),
+        S::Timestamp { unit, timezone } => cast_to_timestamp(value, *unit, timezone.as_deref(), ctx),
+        S::Time { unit, .. } => cast_to_time(value, *unit, ctx),
+        S::Uuid => match value {
+            Value::Uuid(u) => Ok(Value::Uuid(*u)),
+            Value::Utf8(s) => uuid::Uuid::parse_str(s.trim())
+                .map(|u| Value::Uuid(*u.as_bytes()))
+                .map_err(|_| cast_err(format!("Invalid UUID text: {s}"))),
+            Value::Binary(b) | Value::FixedSizeBinary(b) if b.len() == 16 => {
+                let arr: [u8; 16] = b.as_slice().try_into().expect("length checked");
+                Ok(Value::Uuid(arr))
+            }
+            _ => Err(cast_err("Cannot cast value to UUID")),
+        },
+        S::Uri => match value {
+            Value::Uri(u) => Ok(Value::Uri(u.clone())),
+            Value::Utf8(s) => {
+                rtdb_value::uri::UriParts::parse(s)?;
+                Ok(Value::Uri(s.clone()))
+            }
+            _ => Err(cast_err("Cannot cast value to URI")),
+        },
+        S::Keyword => match value {
+            Value::Keyword(k) => Ok(Value::Keyword(k.clone())),
+            Value::Utf8(s) => Keyword::parse(s).map(Value::Keyword),
+            _ => Err(cast_err("Cannot cast value to keyword")),
+        },
+        S::Oid => cast_to_oid(value),
+        S::RegClass => cast_to_regclass(value, ctx),
+        S::RegProc => cast_to_regproc(value, ctx),
+        other => Err(cast_err(format!("Unsupported scalar cast target {other:?}"))),
+    }
+}
+
+fn cast_to_bool(value: &Value) -> Result<Value> {
+    match value {
+        Value::Bool(b) => Ok(Value::Bool(*b)),
+        Value::Utf8(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "t" | "1" | "yes" | "y" | "on" => Ok(Value::Bool(true)),
+            "false" | "f" | "0" | "no" | "n" | "off" => Ok(Value::Bool(false)),
+            _ => Err(cast_err(format!("Invalid boolean text: {s}"))),
+        },
+        _ if integer(value).is_some() => Ok(Value::Bool(integer(value).unwrap() != 0)),
+        _ => Err(cast_err("Cannot cast value to boolean")),
+    }
+}
+
+fn cast_to_i128(value: &Value) -> Result<i128> {
+    if let Some(i) = integer(value) {
+        return Ok(i);
+    }
+    match value {
+        Value::Bool(b) => Ok(i128::from(*b)),
+        Value::Oid(o) | Value::RegClass(o) | Value::RegProc(o) => Ok(i128::from(*o)),
+        Value::F32(f) => {
+            if !f.is_finite() {
+                return Err(overflow());
+            }
+            Ok(f.trunc() as i128)
+        }
+        Value::F64(f) => {
+            if !f.is_finite() {
+                return Err(overflow());
+            }
+            Ok(f.trunc() as i128)
+        }
+        Value::Decimal(d) => {
+            let f = decimal_bytes_to_f64(&d.unscaled, d.scale);
+            if !f.is_finite() {
+                return Err(overflow());
+            }
+            Ok(f.trunc() as i128)
+        }
+        Value::Utf8(s) => s
+            .trim()
+            .parse::<i128>()
+            .map_err(|_| cast_err(format!("Invalid integer text: {s}"))),
+        _ => Err(cast_err("Cannot cast value to integer")),
+    }
+}
+
+fn cast_to_f64(value: &Value) -> Result<f64> {
+    if let Some(n) = number(value) {
+        return Ok(n);
+    }
+    match value {
+        Value::Decimal(d) => Ok(decimal_bytes_to_f64(&d.unscaled, d.scale)),
+        Value::Utf8(s) => s
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| cast_err(format!("Invalid float text: {s}"))),
+        _ => Err(cast_err("Cannot cast value to float")),
+    }
+}
+
+fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16) -> Result<Value> {
+    let bd = match value {
+        Value::Decimal(d) => {
+            let unscaled = BigInt::from_signed_bytes_be(&d.unscaled);
+            bigdecimal::BigDecimal::new(unscaled, i64::from(d.scale))
+        }
+        Value::Utf8(s) => parse_decimal(s.trim())?,
+        _ if integer(value).is_some() => bigdecimal::BigDecimal::from(integer(value).unwrap()),
+        Value::F32(f) if f.is_finite() => parse_decimal(&f.to_string())?,
+        Value::F64(f) if f.is_finite() => parse_decimal(&f.to_string())?,
+        _ => return Err(cast_err("Cannot cast value to decimal")),
+    };
+    let scaled = bd.with_scale_round(i64::from(scale), bigdecimal::RoundingMode::HalfUp);
+    let (coeff, _) = scaled.into_bigint_and_exponent();
+    let width_bytes = usize::from(bit_width / 8);
+    let raw = coeff.to_signed_bytes_be();
+    if raw.len() > width_bytes {
+        return Err(overflow());
+    }
+    let sign_byte = if coeff.sign() == num_bigint::Sign::Minus { 0xff } else { 0x00 };
+    let mut padded = vec![sign_byte; width_bytes];
+    padded[width_bytes - raw.len()..].copy_from_slice(&raw);
+    Ok(Value::Decimal(DecimalValue::new(padded, precision, scale, bit_width)?))
+}
+
+fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {
+    Ok(match value {
+        Value::Utf8(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::I8(v) => v.to_string(),
+        Value::I16(v) => v.to_string(),
+        Value::I32(v) => v.to_string(),
+        Value::I64(v) => v.to_string(),
+        Value::U8(v) => v.to_string(),
+        Value::U16(v) => v.to_string(),
+        Value::U32(v) => v.to_string(),
+        Value::U64(v) => v.to_string(),
+        Value::F32(v) => v.to_string(),
+        Value::F64(v) => v.to_string(),
+        Value::Decimal(d) => decimal_text(d),
+        Value::Uuid(u) => uuid::Uuid::from_bytes(*u).to_string(),
+        Value::Uri(u) => u.clone(),
+        Value::Keyword(k) => k.as_str().to_owned(),
+        Value::Oid(o) => o.to_string(),
+        Value::RegClass(oid) => ctx
+            .names
+            .format_regclass(*oid)?
+            .unwrap_or_else(|| oid.to_string()),
+        Value::RegProc(oid) => ctx
+            .names
+            .format_regproc(*oid)?
+            .unwrap_or_else(|| oid.to_string()),
+        Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
+            let days = value.date_days().ok_or_else(|| cast_err("Date has no epoch day"))?;
+            temporal_text::date(days)?
+        }
+        Value::Timestamp { value, unit, timezone } => {
+            let zone_str = timezone.as_ref().map(|_| ctx.timezone.to_string());
+            temporal_text::timestamp(temporal_text::nanos(*value, *unit), zone_str.as_deref())?
+        }
+        Value::Time { value, unit, .. } => temporal_text::time(temporal_text::nanos(*value, *unit))?,
+        _ => return Err(cast_err("Cannot cast value to text")),
+    })
+}
+
+fn cast_to_date(value: &Value, millis: bool, ctx: &EvalContext<'_>) -> Result<Value> {
+    let day = match value {
+        Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
+            value.date_days().ok_or_else(|| cast_err("Invalid date value"))?
+        }
+        Value::Timestamp { value, unit, timezone } => {
+            let per_sec = unit.units_per_second();
+            let secs = value.div_euclid(per_sec);
+            let nanos = (value.rem_euclid(per_sec) * (1_000_000_000 / per_sec)) as u32;
+            if timezone.is_some() {
+                let local = ctx.timezone.local_datetime(Instant::new(secs, nanos)?)?;
+                local.date().epoch_day()
+            } else {
+                CivilDateTime::from_epoch_second(secs, nanos)?.date().epoch_day()
+            }
+        }
+        Value::Utf8(s) => CivilDate::parse_iso(s.trim())?.epoch_day(),
+        _ => return Err(cast_err("Cannot cast value to date")),
+    };
+    if millis {
+        Ok(Value::DateMilli(day.checked_mul(MILLIS_PER_DAY).ok_or_else(overflow)?))
+    } else {
+        Ok(Value::calendar_date(CivilDate::from_epoch_day(day)?, DateUnit::Day))
+    }
+}
+
+fn cast_to_timestamp(
+    value: &Value,
+    unit: TimeUnit,
+    target_tz: Option<&str>,
+    ctx: &EvalContext<'_>,
+) -> Result<Value> {
+    let per_sec = unit.units_per_second();
+    let instant_to_ticks = |inst: Instant| -> Result<i64> {
+        let sub = i64::from(inst.nanos()) / (1_000_000_000 / per_sec);
+        inst.seconds()
+            .checked_mul(per_sec)
+            .and_then(|s| s.checked_add(sub))
+            .ok_or_else(overflow)
+    };
+    let ticks = match value {
+        Value::Timestamp { value: v, unit: src_unit, timezone: src_tz } => {
+            let sp = src_unit.units_per_second();
+            let secs = v.div_euclid(sp);
+            let nanos = (v.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
+            match (src_tz.is_some(), target_tz.is_some()) {
+                (true, true) | (false, false) => src_unit.rescale_ticks(*v, unit)?,
+                (false, true) => {
+                    let local = CivilDateTime::from_epoch_second(secs, nanos)?;
+                    instant_to_ticks(ctx.timezone.resolve_local(local, None)?)?
+                }
+                (true, false) => {
+                    let local = ctx.timezone.local_datetime(Instant::new(secs, nanos)?)?;
+                    let sub = i64::from(local.nano()) / (1_000_000_000 / per_sec);
+                    local
+                        .epoch_second()
+                        .checked_mul(per_sec)
+                        .and_then(|s| s.checked_add(sub))
+                        .ok_or_else(overflow)?
+                }
+            }
+        }
+        Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
+            let days = value.date_days().ok_or_else(|| cast_err("Invalid date"))?;
+            let date = CivilDate::from_epoch_day(days)?;
+            if target_tz.is_some() {
+                let sec = ctx.timezone.start_of_day(date)?;
+                sec.checked_mul(per_sec).ok_or_else(overflow)?
+            } else {
+                unit.midnight_ticks(days)?
+            }
+        }
+        Value::Utf8(s) => {
+            let text = s.trim();
+            if target_tz.is_some() {
+                let inst = Instant::parse_iso(text).or_else(|_| {
+                    let date = CivilDate::parse_iso(text)?;
+                    Instant::new(ctx.timezone.start_of_day(date)?, 0)
+                })?;
+                instant_to_ticks(inst)?
+            } else {
+                let inst = Instant::parse_iso(text).or_else(|_| {
+                    let date = CivilDate::parse_iso(text)?;
+                    Instant::new(date.epoch_day() * 86_400, 0)
+                })?;
+                instant_to_ticks(inst)?
+            }
+        }
+        _ => return Err(cast_err("Cannot cast value to timestamp")),
+    };
+    Ok(Value::Timestamp {
+        value: ticks,
+        unit,
+        timezone: target_tz.map(ToOwned::to_owned),
+    })
+}
+
+fn cast_to_time(value: &Value, unit: TimeUnit, ctx: &EvalContext<'_>) -> Result<Value> {
+    let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
+    let ticks = match value {
+        Value::Time { value: v, unit: src_unit, .. } => src_unit.rescale_ticks(*v, unit)?,
+        Value::Timestamp { value: v, unit: src_unit, timezone } => {
+            let sp = src_unit.units_per_second();
+            let secs = v.div_euclid(sp);
+            let nanos = (v.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
+            let local = if timezone.is_some() {
+                ctx.timezone.local_datetime(Instant::new(secs, nanos)?)?
+            } else {
+                CivilDateTime::from_epoch_second(secs, nanos)?
+            };
+            let day_secs = local.epoch_second().rem_euclid(86_400);
+            let per_sec = unit.units_per_second();
+            day_secs * per_sec + i64::from(local.nano()) / (1_000_000_000 / per_sec)
+        }
+        _ => return Err(cast_err("Cannot cast value to time")),
+    };
+    Ok(Value::Time { value: ticks, unit, bit_width })
+}
+
+fn cast_to_oid(value: &Value) -> Result<Value> {
+    match value {
+        Value::Oid(o) | Value::RegClass(o) | Value::RegProc(o) => Ok(Value::Oid(*o)),
+        _ => {
+            let n = cast_to_i128(value)?;
+            let o = i32::try_from(n).map_err(|_| overflow())?;
+            Ok(Value::Oid(o))
+        }
+    }
+}
+
+fn cast_to_regclass(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
+    match value {
+        Value::RegClass(o) | Value::Oid(o) => Ok(Value::RegClass(*o)),
+        Value::Utf8(name) => {
+            let oid = ctx
+                .names
+                .resolve_regclass(name, ctx.search_path)?
+                .ok_or_else(|| {
+                    Anomaly::incorrect(
+                        "rtdb.catalog/unknown-relation",
+                        format!("relation \"{name}\" does not exist"),
+                    )
+                })?;
+            Ok(Value::RegClass(oid))
+        }
+        _ => {
+            let n = cast_to_i128(value)?;
+            let o = i32::try_from(n).map_err(|_| overflow())?;
+            Ok(Value::RegClass(o))
+        }
+    }
+}
+
+fn cast_to_regproc(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
+    match value {
+        Value::RegProc(o) | Value::Oid(o) => Ok(Value::RegProc(*o)),
+        Value::Utf8(name) => {
+            let oid = ctx
+                .names
+                .resolve_regproc(name, ctx.search_path)?
+                .ok_or_else(|| {
+                    Anomaly::incorrect(
+                        "rtdb.catalog/unknown-procedure",
+                        format!("function \"{name}\" does not exist"),
+                    )
+                })?;
+            Ok(Value::RegProc(oid))
+        }
+        _ => {
+            let n = cast_to_i128(value)?;
+            let o = i32::try_from(n).map_err(|_| overflow())?;
+            Ok(Value::RegProc(o))
+        }
+    }
+}
+
+fn cast_err(msg: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/cast-error", msg)
+}
+
+fn overflow() -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+        .with_kind(AnomalyKind::NumericValueOutOfRange)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cast_plan_classifies_zone_free_as_immutable_and_zone_or_catalog_as_stable() {
+        let int_to_text = CastPlan::plan(
+            &LogicalType::Scalar(ScalarType::I64),
+            &CastTarget::Logical(LogicalType::Scalar(ScalarType::Utf8)),
+        )
+        .unwrap();
+        assert_eq!(int_to_text.volatility(), Volatility::Immutable);
+
+        let text_to_tstz = CastPlan::plan(
+            &LogicalType::Scalar(ScalarType::Utf8),
+            &CastTarget::Timestamp {
+                unit: TimeUnit::Microsecond,
+                timezone: Some("UTC".into()),
+                precision: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(text_to_tstz.volatility(), Volatility::Stable);
+
+        let text_to_regclass = CastPlan::plan(
+            &LogicalType::Scalar(ScalarType::Utf8),
+            &CastTarget::RegClass,
+        )
+        .unwrap();
+        assert_eq!(text_to_regclass.volatility(), Volatility::Stable);
+    }
+}

@@ -1,0 +1,56 @@
+//! Three-valued expression volatility (Pass I §3.3, M12).
+//!
+//! Totally ordered: `Immutable < Stable < Volatile`.
+//! - `Immutable`: depends solely on its operands (eligible for unconditional literal folding at bind).
+//! - `Stable`: fixed by its operands and the run's [`EvalContext`](crate::context::EvalContext)
+//!   (never folded at bind; eligible for lazy per-run memoisation in `ProgramRun`).
+//! - `Volatile`: may differ between two evaluations in the same run (never folded, never memoised,
+//!   never duplicated or moved by rewrites).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Volatility {
+    Immutable,
+    Stable,
+    Volatile,
+}
+
+impl Volatility {
+    /// Returns the least upper bound (maximum) of two volatilities.
+    pub const fn combine(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Volatile, _) | (_, Self::Volatile) => Self::Volatile,
+            (Self::Stable, _) | (_, Self::Stable) => Self::Stable,
+            (Self::Immutable, Self::Immutable) => Self::Immutable,
+        }
+    }
+
+    pub const fn is_immutable(self) -> bool {
+        matches!(self, Self::Immutable)
+    }
+
+    pub const fn is_stable_or_less(self) -> bool {
+        !matches!(self, Self::Volatile)
+    }
+
+    pub const fn is_volatile(self) -> bool {
+        matches!(self, Self::Volatile)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Volatility;
+
+    #[test]
+    fn volatility_is_totally_ordered_and_combines_by_max() {
+        assert!(Volatility::Immutable < Volatility::Stable);
+        assert!(Volatility::Stable < Volatility::Volatile);
+        assert_eq!(Volatility::Immutable.combine(Volatility::Immutable), Volatility::Immutable);
+        assert_eq!(Volatility::Immutable.combine(Volatility::Stable), Volatility::Stable);
+        assert_eq!(Volatility::Stable.combine(Volatility::Volatile), Volatility::Volatile);
+        assert!(Volatility::Stable.is_stable_or_less());
+        assert!(!Volatility::Volatile.is_stable_or_less());
+    }
+}

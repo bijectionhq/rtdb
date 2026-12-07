@@ -1,0 +1,25 @@
+[package]
+name = "rtdb-lang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
+bigdecimal.workspace = true
+num-bigint.workspace = true
+regex.workspace = true
+rtdb-budget.workspace = true
+rtdb-columnar.workspace = true
+rtdb-effects.workspace = true
+rtdb-geometry.workspace = true
+rtdb-sql-syntax.workspace = true
+rtdb-value = { workspace = true, features = ["arrow"] }
+serde.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

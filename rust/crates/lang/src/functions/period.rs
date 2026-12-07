@@ -1,0 +1,277 @@
+//! SQL:2011 temporal period constructor and predicate callables (Pass I §3.2).
+
+use rtdb_value::{
+    error::{Anomaly, Result},
+    logical::{ListKind, LogicalType, ScalarType, TimeUnit},
+    value::Value,
+};
+
+use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
+use crate::context::EvalContext;
+use crate::kernel::Kernel;
+use crate::volatility::Volatility;
+
+fn is_null(v: &Value) -> bool {
+    matches!(v, Value::Null | Value::Undefined)
+}
+
+fn period_err(msg: &str) -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+}
+
+fn to_micros(value: &Value, default_bound: i64) -> Result<i64> {
+    if is_null(value) {
+        return Ok(default_bound);
+    }
+    match value {
+        Value::Timestamp { value, unit, .. } => unit.rescale_ticks(*value, TimeUnit::Microsecond),
+        _ => Err(period_err("PERIOD endpoints must be timestamps or NULL")),
+    }
+}
+
+fn eval_period(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [from, to] = args else { return Err(period_err("PERIOD expects 2 arguments")); };
+    let lower = to_micros(from, i64::MIN)?;
+    let upper = to_micros(to, i64::MAX)?;
+    if lower >= upper {
+        return Err(Anomaly::incorrect("xtdb.expression/invalid-period", "PERIOD start must be strictly before end"));
+    }
+    Ok(Value::TimestampTzRange { lower, upper })
+}
+
+fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(period_err("Period lower expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::TimestampTzRange { lower, .. } = a else { return Err(period_err("Expected period")); };
+    if *lower == i64::MIN {
+        Ok(Value::Null)
+    } else {
+        Ok(Value::Timestamp { value: *lower, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+    }
+}
+
+fn eval_period_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(period_err("Period upper expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::TimestampTzRange { upper, .. } = a else { return Err(period_err("Expected period")); };
+    if *upper == i64::MAX {
+        Ok(Value::Null)
+    } else {
+        Ok(Value::Timestamp { value: *upper, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+    }
+}
+
+fn eval_lower_inf(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(period_err("LOWER_INF expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::TimestampTzRange { lower, .. } = a else { return Err(period_err("Expected period")); };
+    Ok(Value::Bool(*lower == i64::MIN))
+}
+
+fn eval_upper_inf(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(period_err("UPPER_INF expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::TimestampTzRange { upper, .. } = a else { return Err(period_err("Expected period")); };
+    Ok(Value::Bool(*upper == i64::MAX))
+}
+
+fn period_pair(args: &[Value], pred: fn((i64, i64), (i64, i64)) -> bool) -> Result<Value> {
+    let [a, b] = args else { return Err(period_err("Period predicate expects 2 arguments")); };
+    if is_null(a) || is_null(b) { return Ok(Value::Null); }
+    let (
+        Value::TimestampTzRange { lower: l1, upper: u1 },
+        Value::TimestampTzRange { lower: l2, upper: u2 },
+    ) = (a, b)
+    else {
+        return Err(period_err("Period predicate requires period operands"));
+    };
+    Ok(Value::Bool(pred((*l1, *u1), (*l2, *u2))))
+}
+
+fn eval_contains(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else { return Err(period_err("CONTAINS expects 2 arguments")); };
+    if is_null(a) || is_null(b) { return Ok(Value::Null); }
+    let Value::TimestampTzRange { lower: l1, upper: u1 } = a else {
+        return Err(period_err("CONTAINS first operand must be a period"));
+    };
+    match b {
+        Value::TimestampTzRange { lower: l2, upper: u2 } => Ok(Value::Bool(*l1 <= *l2 && *u1 >= *u2)),
+        Value::Timestamp { value, unit, .. } => {
+            let t = unit.rescale_ticks(*value, TimeUnit::Microsecond)?;
+            Ok(Value::Bool(*l1 <= t && t < *u1))
+        }
+        _ => Err(period_err("CONTAINS second operand must be period or timestamp")),
+    }
+}
+
+fn eval_equals(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 == l2 && u1 == u2)
+}
+fn eval_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 < u2 && l2 < u1)
+}
+fn eval_strictly_contains(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 < l2 && u1 > u2)
+}
+fn eval_strictly_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 < u2 && l2 < u1 && !(l1 == l2 && u1 == u2))
+}
+fn eval_precedes(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(_, u1), (l2, _)| u1 <= l2)
+}
+fn eval_strictly_precedes(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(_, u1), (l2, _)| u1 < l2)
+}
+fn eval_immediately_precedes(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(_, u1), (l2, _)| u1 == l2)
+}
+fn eval_succeeds(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, _), (_, u2)| l1 >= u2)
+}
+fn eval_strictly_succeeds(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, _), (_, u2)| l1 > u2)
+}
+fn eval_immediately_succeeds(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, _), (_, u2)| l1 == u2)
+}
+fn eval_lags(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 >= l2 && u1 >= u2)
+}
+fn eval_strictly_lags(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 > l2 && u1 > u2)
+}
+fn eval_immediately_lags(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 > l2 && u1 == u2)
+}
+fn eval_leads(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 <= l2 && u1 <= u2)
+}
+fn eval_strictly_leads(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 < l2 && u1 < u2)
+}
+fn eval_immediately_leads(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    period_pair(args, |(l1, u1), (l2, u2)| l1 == l2 && u1 < u2)
+}
+
+fn period_ty() -> LogicalType {
+    LogicalType::List {
+        kind: ListKind::TimestampTzRange,
+        element: Box::new(LogicalType::Scalar(ScalarType::Timestamp {
+            unit: TimeUnit::Microsecond,
+            timezone: Some("UTC".into()),
+        })),
+    }
+}
+
+fn tstz_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Timestamp {
+        unit: TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    }))
+}
+
+fn bool_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
+}
+
+fn period_pred_def(id: ScalarId, name: &'static str, func: crate::kernel::RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names: Nameable::named(name),
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Period, TypePattern::Period]),
+            result: bool_nullable(),
+            kernel: Kernel::Elementwise(func),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    vec![
+        FunctionDef {
+            id: ScalarId::Period,
+            names: Nameable::named("period"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Fixed(period_ty()),
+                kernel: Kernel::Elementwise(eval_period),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::PeriodLower,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Period]),
+                result: tstz_nullable(),
+                kernel: Kernel::Elementwise(eval_period_lower),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::PeriodUpper,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Period]),
+                result: tstz_nullable(),
+                kernel: Kernel::Elementwise(eval_period_upper),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::LowerInf,
+            names: Nameable::named("lower_inf"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Period]),
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(eval_lower_inf),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::UpperInf,
+            names: Nameable::named("upper_inf"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Period]),
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(eval_upper_inf),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::PeriodContains,
+            names: Nameable::named("contains"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Period, TypePattern::Period]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_contains),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Period, TypePattern::Timestamp]),
+                    result: bool_nullable(),
+                    kernel: Kernel::Elementwise(eval_contains),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        period_pred_def(ScalarId::PeriodEquals, "equals", eval_equals),
+        period_pred_def(ScalarId::PeriodOverlaps, "overlaps", eval_overlaps),
+        period_pred_def(ScalarId::PeriodStrictlyContains, "strictly_contains", eval_strictly_contains),
+        period_pred_def(ScalarId::PeriodStrictlyOverlaps, "strictly_overlaps", eval_strictly_overlaps),
+        period_pred_def(ScalarId::PeriodPrecedes, "precedes", eval_precedes),
+        period_pred_def(ScalarId::PeriodStrictlyPrecedes, "strictly_precedes", eval_strictly_precedes),
+        period_pred_def(ScalarId::PeriodImmediatelyPrecedes, "immediately_precedes", eval_immediately_precedes),
+        period_pred_def(ScalarId::PeriodSucceeds, "succeeds", eval_succeeds),
+        period_pred_def(ScalarId::PeriodStrictlySucceeds, "strictly_succeeds", eval_strictly_succeeds),
+        period_pred_def(ScalarId::PeriodImmediatelySucceeds, "immediately_succeeds", eval_immediately_succeeds),
+        period_pred_def(ScalarId::PeriodLags, "lags", eval_lags),
+        period_pred_def(ScalarId::PeriodStrictlyLags, "strictly_lags", eval_strictly_lags),
+        period_pred_def(ScalarId::PeriodImmediatelyLags, "immediately_lags", eval_immediately_lags),
+        period_pred_def(ScalarId::PeriodLeads, "leads", eval_leads),
+        period_pred_def(ScalarId::PeriodStrictlyLeads, "strictly_leads", eval_strictly_leads),
+        period_pred_def(ScalarId::PeriodImmediatelyLeads, "immediately_leads", eval_immediately_leads),
+    ]
+}

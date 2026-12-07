@@ -1,0 +1,430 @@
+//! Arithmetic and mathematical scalar callables (Pass I §3.2).
+
+use std::cmp::Ordering;
+
+use rtdb_value::{
+    error::{Anomaly, AnomalyKind, Result},
+    logical::{LogicalType, ScalarType},
+    numeric::{integer, number},
+    order::OrderKey,
+    value::Value,
+};
+
+use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
+use crate::context::EvalContext;
+use crate::kernel::Kernel;
+use crate::volatility::Volatility;
+
+fn overflow() -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+        .with_kind(AnomalyKind::NumericValueOutOfRange)
+}
+
+fn div_zero() -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/division-by-zero", "data exception - division by zero")
+}
+
+fn type_mismatch(msg: &str) -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+}
+
+fn is_null(v: &Value) -> bool {
+    matches!(v, Value::Null | Value::Undefined)
+}
+
+fn binary_num(
+    args: &[Value],
+    int_op: fn(i128, i128) -> Result<i128>,
+    flt_op: fn(f64, f64) -> Result<f64>,
+) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(type_mismatch("Binary arithmetic expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    if let (Some(ia), Some(ib)) = (integer(a), integer(b)) {
+        let out = int_op(ia, ib)?;
+        let narrow = matches!(a, Value::I8(_) | Value::I16(_) | Value::I32(_))
+            && matches!(b, Value::I8(_) | Value::I16(_) | Value::I32(_));
+        return if narrow {
+            if let Ok(v) = i32::try_from(out) {
+                Ok(Value::I32(v))
+            } else {
+                i64::try_from(out).map(Value::I64).map_err(|_| overflow())
+            }
+        } else {
+            i64::try_from(out).map(Value::I64).map_err(|_| overflow())
+        };
+    }
+    let (Some(fa), Some(fb)) = (number(a), number(b)) else {
+        return Err(type_mismatch("Arithmetic requires numeric operands"));
+    };
+    Ok(Value::F64(flt_op(fa, fb)?))
+}
+
+fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    binary_num(
+        args,
+        |a, b| a.checked_add(b).ok_or_else(overflow),
+        |a, b| Ok(a + b),
+    )
+}
+
+fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    binary_num(
+        args,
+        |a, b| a.checked_sub(b).ok_or_else(overflow),
+        |a, b| Ok(a - b),
+    )
+}
+
+fn eval_mul(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    binary_num(
+        args,
+        |a, b| a.checked_mul(b).ok_or_else(overflow),
+        |a, b| Ok(a * b),
+    )
+}
+
+fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    binary_num(
+        args,
+        |a, b| {
+            if b == 0 {
+                return Err(div_zero());
+            }
+            a.checked_div(b).ok_or_else(overflow)
+        },
+        |a, b| {
+            if b == 0.0 {
+                return Err(div_zero());
+            }
+            Ok(a / b)
+        },
+    )
+}
+
+fn eval_mod(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    binary_num(
+        args,
+        |a, b| {
+            if b == 0 {
+                return Err(div_zero());
+            }
+            a.checked_rem(b).ok_or_else(overflow)
+        },
+        |a, b| {
+            if b == 0.0 {
+                return Err(div_zero());
+            }
+            Ok(a % b)
+        },
+    )
+}
+
+fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else {
+        return Err(type_mismatch("Negation expects 1 argument"));
+    };
+    if is_null(a) {
+        return Ok(Value::Null);
+    }
+    match a {
+        Value::I8(v) => v.checked_neg().map(Value::I8).ok_or_else(overflow),
+        Value::I16(v) => v.checked_neg().map(Value::I16).ok_or_else(overflow),
+        Value::I32(v) => v.checked_neg().map(Value::I32).ok_or_else(overflow),
+        Value::I64(v) => v.checked_neg().map(Value::I64).ok_or_else(overflow),
+        Value::F32(v) => Ok(Value::F32(-v)),
+        Value::F64(v) => Ok(Value::F64(-v)),
+        _ => number(a)
+            .map(|n| Value::F64(-n))
+            .ok_or_else(|| type_mismatch("Negation requires numeric operand")),
+    }
+}
+
+fn eval_abs(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else {
+        return Err(type_mismatch("ABS expects 1 argument"));
+    };
+    if is_null(a) {
+        return Ok(Value::Null);
+    }
+    match a {
+        Value::I8(v) => v.checked_abs().map(Value::I8).ok_or_else(overflow),
+        Value::I16(v) => v.checked_abs().map(Value::I16).ok_or_else(overflow),
+        Value::I32(v) => v.checked_abs().map(Value::I32).ok_or_else(overflow),
+        Value::I64(v) => v.checked_abs().map(Value::I64).ok_or_else(overflow),
+        Value::F32(v) => Ok(Value::F32(v.abs())),
+        Value::F64(v) => Ok(Value::F64(v.abs())),
+        _ => number(a)
+            .map(|n| Value::F64(n.abs()))
+            .ok_or_else(|| type_mismatch("ABS requires numeric operand")),
+    }
+}
+
+fn unary_f64(args: &[Value], op: fn(f64) -> f64) -> Result<Value> {
+    let [a] = args else {
+        return Err(type_mismatch("Math function expects 1 argument"));
+    };
+    if is_null(a) {
+        return Ok(Value::Null);
+    }
+    let x = number(a).ok_or_else(|| type_mismatch("Math function requires numeric operand"))?;
+    Ok(Value::F64(op(x)))
+}
+
+fn eval_ceil(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    unary_f64(args, f64::ceil)
+}
+
+fn eval_floor(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    unary_f64(args, f64::floor)
+}
+
+fn eval_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [a] => {
+            if is_null(a) {
+                return Ok(Value::Null);
+            }
+            let x = number(a).ok_or_else(|| type_mismatch("ROUND requires numeric operand"))?;
+            Ok(Value::F64(x.round()))
+        }
+        [a, scale] => {
+            if is_null(a) || is_null(scale) {
+                return Ok(Value::Null);
+            }
+            let x = number(a).ok_or_else(|| type_mismatch("ROUND requires numeric operand"))?;
+            let s = integer(scale).ok_or_else(|| type_mismatch("ROUND scale must be integer"))?;
+            let factor = 10f64.powi(s.clamp(-308, 308) as i32);
+            Ok(Value::F64((x * factor).round() / factor))
+        }
+        _ => Err(type_mismatch("ROUND expects 1 or 2 arguments")),
+    }
+}
+
+fn eval_power(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(type_mismatch("POWER expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    let (Some(x), Some(y)) = (number(a), number(b)) else {
+        return Err(type_mismatch("POWER requires numeric operands"));
+    };
+    Ok(Value::F64(x.powf(y)))
+}
+
+fn eval_sqrt(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    unary_f64(args, f64::sqrt)
+}
+
+fn eval_exp(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    unary_f64(args, f64::exp)
+}
+
+fn eval_ln(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    unary_f64(args, f64::ln)
+}
+
+fn eval_log10(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    unary_f64(args, f64::log10)
+}
+
+fn eval_log(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [a] => unary_f64(&[a.clone()], f64::log10),
+        [base, x] => {
+            if is_null(base) || is_null(x) {
+                return Ok(Value::Null);
+            }
+            let (Some(b), Some(v)) = (number(base), number(x)) else {
+                return Err(type_mismatch("LOG requires numeric operands"));
+            };
+            Ok(Value::F64(v.log(b)))
+        }
+        _ => Err(type_mismatch("LOG expects 1 or 2 arguments")),
+    }
+}
+
+fn eval_sin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::sin) }
+fn eval_cos(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::cos) }
+fn eval_tan(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::tan) }
+fn eval_asin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::asin) }
+fn eval_acos(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::acos) }
+fn eval_atan(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::atan) }
+fn eval_sinh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::sinh) }
+fn eval_cosh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::cosh) }
+fn eval_tanh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::tanh) }
+
+fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> Result<Value> {
+    let mut best: Option<(rtdb_value::order::OwnedOrderKey, &Value)> = None;
+    for arg in args {
+        if is_null(arg) {
+            continue;
+        }
+        let key = OrderKey::from_value(arg, ctx.timezone)?.into_owned();
+        let replace = match &best {
+            None => true,
+            Some((cur, _)) => {
+                let ord = key.cmp(cur);
+                if pick_greater { ord == Ordering::Greater } else { ord == Ordering::Less }
+            }
+        };
+        if replace {
+            best = Some((key, arg));
+        }
+    }
+    Ok(best.map_or(Value::Null, |(_, v)| v.clone()))
+}
+
+fn eval_greatest(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_extremum(args, ctx, true)
+}
+
+fn eval_least(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_extremum(args, ctx, false)
+}
+
+fn f64_rule() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F64))
+}
+
+fn unary_math_def(id: ScalarId, names: Nameable, func: crate::kernel::RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Numeric]),
+            result: f64_rule(),
+            kernel: Kernel::Elementwise(func),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
+fn binary_arith_def(id: ScalarId, func: crate::kernel::RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names: Nameable::SyntaxOnly,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+            result: ResultRule::PromoteArgs,
+            kernel: Kernel::Elementwise(func),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    vec![
+        binary_arith_def(ScalarId::Add, eval_add),
+        binary_arith_def(ScalarId::Sub, eval_sub),
+        binary_arith_def(ScalarId::Mul, eval_mul),
+        binary_arith_def(ScalarId::Div, eval_div),
+        binary_arith_def(ScalarId::Mod, eval_mod),
+        FunctionDef {
+            id: ScalarId::Negate,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Numeric]),
+                result: ResultRule::SameAsArg(0),
+                kernel: Kernel::Elementwise(eval_negate),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Abs,
+            names: Nameable::named("abs"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Numeric]),
+                result: ResultRule::SameAsArg(0),
+                kernel: Kernel::Elementwise(eval_abs),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        unary_math_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), eval_ceil),
+        unary_math_def(ScalarId::Floor, Nameable::named("floor"), eval_floor),
+        FunctionDef {
+            id: ScalarId::Round,
+            names: Nameable::named("round"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Numeric]),
+                    result: f64_rule(),
+                    kernel: Kernel::Elementwise(eval_round),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Numeric, TypePattern::Int]),
+                    result: f64_rule(),
+                    kernel: Kernel::Elementwise(eval_round),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::Power,
+            names: Nameable::with_aliases("power", &["pow"]),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+                result: f64_rule(),
+                kernel: Kernel::Elementwise(eval_power),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        unary_math_def(ScalarId::Sqrt, Nameable::named("sqrt"), eval_sqrt),
+        unary_math_def(ScalarId::Exp, Nameable::named("exp"), eval_exp),
+        unary_math_def(ScalarId::Ln, Nameable::named("ln"), eval_ln),
+        FunctionDef {
+            id: ScalarId::Log,
+            names: Nameable::named("log"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Numeric]),
+                    result: f64_rule(),
+                    kernel: Kernel::Elementwise(eval_log),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+                    result: f64_rule(),
+                    kernel: Kernel::Elementwise(eval_log),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        unary_math_def(ScalarId::Log10, Nameable::named("log10"), eval_log10),
+        unary_math_def(ScalarId::Sin, Nameable::named("sin"), eval_sin),
+        unary_math_def(ScalarId::Cos, Nameable::named("cos"), eval_cos),
+        unary_math_def(ScalarId::Tan, Nameable::named("tan"), eval_tan),
+        unary_math_def(ScalarId::Asin, Nameable::named("asin"), eval_asin),
+        unary_math_def(ScalarId::Acos, Nameable::named("acos"), eval_acos),
+        unary_math_def(ScalarId::Atan, Nameable::named("atan"), eval_atan),
+        unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), eval_sinh),
+        unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), eval_cosh),
+        unary_math_def(ScalarId::Tanh, Nameable::named("tanh"), eval_tanh),
+        FunctionDef {
+            id: ScalarId::Greatest,
+            names: Nameable::named("greatest"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::PromoteArgs,
+                kernel: Kernel::Elementwise(eval_greatest),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Least,
+            names: Nameable::named("least"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::PromoteArgs,
+                kernel: Kernel::Elementwise(eval_least),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+    ]
+}

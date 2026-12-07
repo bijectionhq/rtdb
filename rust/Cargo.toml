@@ -49,6 +49,7 @@ rtdb-testkit = { path = "crates/testkit" }
 rtdb-simulation = { path = "crates/simulation" }
 rtdb-ordered-index = { path = "crates/ordered-index" }
 rtdb-observe = { path = "crates/observe" }
+rtdb-lang = { path = "crates/lang" }
 rtdb-plan = { path = "crates/plan" }
 rtdb-expr = { path = "crates/expr" }
 rtdb-query = { path = "crates/query" }

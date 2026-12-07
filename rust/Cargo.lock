@@ -5867,6 +5867,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-lang"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bigdecimal",
+ "num-bigint",
+ "regex",
+ "rtdb-budget",
+ "rtdb-columnar",
+ "rtdb-effects",
+ "rtdb-geometry",
+ "rtdb-sql-syntax",
+ "rtdb-value",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-log"
 version = "0.1.0"
 dependencies = [

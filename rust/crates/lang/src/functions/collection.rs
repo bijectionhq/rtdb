@@ -1,0 +1,433 @@
+//! Collection, struct, keyword, URI, and patch scalar callables (Pass I §3.2).
+
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::Keyword,
+    logical::{LogicalType, ScalarType},
+    numeric::integer,
+    order::OrderKey,
+    uri::UriParts,
+    value::Value,
+};
+
+use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
+use crate::context::EvalContext;
+use crate::kernel::Kernel;
+use crate::volatility::Volatility;
+
+fn is_null(v: &Value) -> bool {
+    matches!(v, Value::Null | Value::Undefined)
+}
+
+fn col_err(msg: &str) -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+}
+
+fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [list, index] = args else { return Err(col_err("NTH expects 2 arguments")); };
+    if is_null(list) || is_null(index) { return Ok(Value::Null); }
+    let Some(view) = list.list_view() else { return Err(col_err("NTH requires list operand")); };
+    let Some(idx) = integer(index) else { return Err(col_err("NTH index must be integer")); };
+    if idx < 0 || (idx as usize) >= view.len() {
+        return Ok(Value::Null);
+    }
+    Ok(view.get(idx as usize).map_or(Value::Null, |v| v.into_owned()))
+}
+
+fn eval_get_field(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [record, field] = args else { return Err(col_err("GET_FIELD expects 2 arguments")); };
+    if is_null(record) || is_null(field) { return Ok(Value::Null); }
+    let Value::Utf8(name) = field else { return Err(col_err("GET_FIELD field name must be text")); };
+    match record {
+        Value::Struct(fields) => Ok(fields.get(name).cloned().unwrap_or(Value::Null)),
+        Value::Map { entries, .. } => {
+            for (k, v) in entries {
+                if matches!(k, Value::Utf8(s) if s == name) {
+                    return Ok(v.clone());
+                }
+            }
+            Ok(Value::Null)
+        }
+        _ => Ok(Value::Null),
+    }
+}
+
+fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(col_err("CARDINALITY expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    if let Some(view) = a.list_view() {
+        return Ok(Value::I32(view.len() as i32));
+    }
+    match a {
+        Value::Set(items) => Ok(Value::I32(items.len() as i32)),
+        Value::Map { entries, .. } => Ok(Value::I32(entries.len() as i32)),
+        _ => Err(col_err("CARDINALITY requires collection operand")),
+    }
+}
+
+fn eval_array_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let (Some(arr), Some(dim)) = (args.first(), args.get(1)) else {
+        return Err(col_err("ARRAY_LENGTH expects 2 arguments"));
+    };
+    if is_null(arr) || is_null(dim) { return Ok(Value::Null); }
+    let Some(d) = integer(dim) else { return Err(col_err("ARRAY_LENGTH dimension must be integer")); };
+    if d != 1 {
+        return Ok(Value::Null);
+    }
+    let Some(view) = arr.list_view() else { return Err(col_err("ARRAY_LENGTH requires array operand")); };
+    Ok(Value::I32(view.len() as i32))
+}
+
+fn eval_array_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let (Some(arr), Some(dim)) = (args.first(), args.get(1)) else {
+        return Err(col_err("ARRAY_LOWER expects 2 arguments"));
+    };
+    if is_null(arr) || is_null(dim) { return Ok(Value::Null); }
+    let Some(d) = integer(dim) else { return Err(col_err("ARRAY_LOWER dimension must be integer")); };
+    let Some(view) = arr.list_view() else { return Err(col_err("ARRAY_LOWER requires array operand")); };
+    if d != 1 || view.is_empty() {
+        Ok(Value::Null)
+    } else {
+        Ok(Value::I32(1))
+    }
+}
+
+fn eval_array_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let (Some(arr), Some(dim)) = (args.first(), args.get(1)) else {
+        return Err(col_err("ARRAY_UPPER expects 2 arguments"));
+    };
+    if is_null(arr) || is_null(dim) { return Ok(Value::Null); }
+    let Some(d) = integer(dim) else { return Err(col_err("ARRAY_UPPER dimension must be integer")); };
+    let Some(view) = arr.list_view() else { return Err(col_err("ARRAY_UPPER requires array operand")); };
+    if d != 1 || view.is_empty() {
+        Ok(Value::Null)
+    } else {
+        Ok(Value::I32(view.len() as i32))
+    }
+}
+
+fn eval_trim_array(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [arr, count] = args else { return Err(col_err("TRIM_ARRAY expects 2 arguments")); };
+    if is_null(arr) || is_null(count) { return Ok(Value::Null); }
+    let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
+    let Some(n) = integer(count) else { return Err(col_err("TRIM_ARRAY count must be integer")); };
+    if n < 0 || (n as usize) > view.len() {
+        return Err(Anomaly::incorrect("xtdb.expression/array-element-error", "TRIM_ARRAY count out of range"));
+    }
+    let keep = view.len() - (n as usize);
+    let items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();
+    Ok(Value::list(items))
+}
+
+fn eval_coalesce(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    for arg in args {
+        if !is_null(arg) {
+            return Ok(arg.clone());
+        }
+    }
+    Ok(Value::Null)
+}
+
+fn eval_nullif(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else { return Err(col_err("NULLIF expects 2 arguments")); };
+    if is_null(a) { return Ok(Value::Null); }
+    if is_null(b) { return Ok(a.clone()); }
+    let ka = OrderKey::from_value(a, ctx.timezone)?;
+    let kb = OrderKey::from_value(b, ctx.timezone)?;
+    if ka.sql_eq(&kb) == Some(true) {
+        Ok(Value::Null)
+    } else {
+        Ok(a.clone())
+    }
+}
+
+fn eval_keyword(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [a] => {
+            if is_null(a) { return Ok(Value::Null); }
+            match a {
+                Value::Keyword(k) => Ok(Value::Keyword(k.clone())),
+                Value::Utf8(s) => Keyword::parse(s).map(Value::Keyword),
+                _ => Err(col_err("KEYWORD requires text or keyword")),
+            }
+        }
+        [ns, name] => {
+            if is_null(name) { return Ok(Value::Null); }
+            let Value::Utf8(n) = name else { return Err(col_err("KEYWORD name must be text")); };
+            match ns {
+                Value::Null | Value::Undefined => Keyword::parse(n).map(Value::Keyword),
+                Value::Utf8(s) => Keyword::parse(format!("{s}/{n}")).map(Value::Keyword),
+                _ => Err(col_err("KEYWORD namespace must be text or null")),
+            }
+        }
+        _ => Err(col_err("KEYWORD expects 1 or 2 arguments")),
+    }
+}
+
+fn eval_local_name(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(col_err("LOCAL_NAME expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::Keyword(k) = a else { return Err(col_err("LOCAL_NAME requires keyword")); };
+    let text = k.as_str();
+    let local = text.rsplit_once('/').map_or(text, |(_, name)| name);
+    Ok(Value::Utf8(local.to_owned()))
+}
+
+fn eval_namespace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(col_err("NAMESPACE expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let Value::Keyword(k) = a else { return Err(col_err("NAMESPACE requires keyword")); };
+    match k.as_str().rsplit_once('/') {
+        Some((ns, _)) => Ok(Value::Utf8(ns.to_owned())),
+        None => Ok(Value::Null),
+    }
+}
+
+fn uri_part(args: &[Value], extract: fn(&UriParts<'_>) -> Option<Value>) -> Result<Value> {
+    let [a] = args else { return Err(col_err("URI accessor expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let text = match a {
+        Value::Uri(s) | Value::Utf8(s) => s.as_str(),
+        _ => return Err(col_err("URI accessor requires URI or text")),
+    };
+    let parts = UriParts::parse(text)?;
+    Ok(extract(&parts).unwrap_or(Value::Null))
+}
+
+fn eval_uri_scheme(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    uri_part(args, |p| p.scheme().map(|s| Value::Utf8(s.to_owned())))
+}
+fn eval_uri_user_info(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    uri_part(args, |p| p.user_info().map(|s| Value::Utf8(s.into_owned())))
+}
+fn eval_uri_host(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    uri_part(args, |p| p.host().map(|s| Value::Utf8(s.to_owned())))
+}
+fn eval_uri_port(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    uri_part(args, |p| p.port().map(Value::I32))
+}
+fn eval_uri_path(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    uri_part(args, |p| p.path().map(|s| Value::Utf8(s.into_owned())))
+}
+fn eval_uri_query(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    uri_part(args, |p| p.query().map(|s| Value::Utf8(s.into_owned())))
+}
+fn eval_uri_fragment(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
+    uri_part(args, |p| p.fragment().map(|s| Value::Utf8(s.into_owned())))
+}
+
+fn eval_patch(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [base, patch] = args else { return Err(col_err("PATCH expects 2 arguments")); };
+    if is_null(base) { return Ok(patch.clone()); }
+    if is_null(patch) { return Ok(base.clone()); }
+    let (Value::Struct(mut fields), Value::Struct(updates)) = (base.clone(), patch) else {
+        return Err(col_err("PATCH requires struct operands"));
+    };
+    for (k, v) in updates {
+        fields.insert(k.clone(), v.clone());
+    }
+    Ok(Value::Struct(fields))
+}
+
+fn eval_entity_sort_key(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(col_err("entity_sort_key expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    let id = a.entity_id()?;
+    Ok(Value::Binary(id.handle_bytes()))
+}
+
+fn utf8_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Utf8))
+}
+
+fn i32_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32))
+}
+
+fn uri_def(id: ScalarId, name: &'static str, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names: Nameable::named(name),
+        body: Body::Compute(vec![
+            ComputeOverload {
+                params: Params::fixed([TypePattern::Uri]),
+                result: result.clone(),
+                kernel: Kernel::Elementwise(func),
+                volatility: Volatility::Immutable,
+            },
+            ComputeOverload {
+                params: Params::fixed([TypePattern::Text]),
+                result,
+                kernel: Kernel::Elementwise(func),
+                volatility: Volatility::Immutable,
+            },
+        ]),
+    }
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    vec![
+        FunctionDef {
+            id: ScalarId::Nth,
+            names: Nameable::named("nth"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                result: ResultRule::Derived(|args| match &args[0] {
+                    LogicalType::List { element, .. } => Ok(element.as_ref().clone().maybe()),
+                    LogicalType::Maybe(inner) => match inner.as_ref() {
+                        LogicalType::List { element, .. } => Ok(element.as_ref().clone().maybe()),
+                        _ => Ok(LogicalType::Null),
+                    },
+                    _ => Ok(LogicalType::Null),
+                }),
+                kernel: Kernel::Elementwise(eval_nth),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::GetField,
+            names: Nameable::named("get_field"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any, TypePattern::Text]),
+                result: ResultRule::Fixed(LogicalType::Null),
+                kernel: Kernel::Elementwise(eval_get_field),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Cardinality,
+            names: Nameable::named("cardinality"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::List]),
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(eval_cardinality),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::ArrayLength,
+            names: Nameable::named("array_length"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(eval_array_length),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::ArrayLower,
+            names: Nameable::named("array_lower"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(eval_array_lower),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::ArrayUpper,
+            names: Nameable::named("array_upper"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                result: i32_nullable(),
+                kernel: Kernel::Elementwise(eval_array_upper),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::TrimArray,
+            names: Nameable::named("trim_array"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::List, TypePattern::Int]),
+                result: ResultRule::SameAsArg(0),
+                kernel: Kernel::Elementwise(eval_trim_array),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Coalesce,
+            names: Nameable::named("coalesce"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::PromoteArgs,
+                kernel: Kernel::Elementwise(eval_coalesce),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Nullif,
+            names: Nameable::named("nullif"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Derived(|args| Ok(args[0].clone().maybe())),
+                kernel: Kernel::Elementwise(eval_nullif),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Keyword,
+            names: Nameable::named("keyword"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Keyword)),
+                    kernel: Kernel::Elementwise(eval_keyword),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any, TypePattern::Text]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Keyword)),
+                    kernel: Kernel::Elementwise(eval_keyword),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::LocalName,
+            names: Nameable::named("local_name"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Keyword]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_local_name),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Namespace,
+            names: Nameable::named("namespace"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Keyword]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_namespace),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        uri_def(ScalarId::UriScheme, "uri_scheme", utf8_nullable(), eval_uri_scheme),
+        uri_def(ScalarId::UriUserInfo, "uri_user_info", utf8_nullable(), eval_uri_user_info),
+        uri_def(ScalarId::UriHost, "uri_host", utf8_nullable(), eval_uri_host),
+        uri_def(ScalarId::UriPort, "uri_port", i32_nullable(), eval_uri_port),
+        uri_def(ScalarId::UriPath, "uri_path", utf8_nullable(), eval_uri_path),
+        uri_def(ScalarId::UriQuery, "uri_query", utf8_nullable(), eval_uri_query),
+        uri_def(ScalarId::UriFragment, "uri_fragment", utf8_nullable(), eval_uri_fragment),
+        FunctionDef {
+            id: ScalarId::Patch,
+            names: Nameable::named("patch"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Struct, TypePattern::Struct]),
+                result: ResultRule::SameAsArg(0),
+                kernel: Kernel::Elementwise(eval_patch),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::EntitySortKey,
+            names: Nameable::named("entity_sort_key"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any]),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                kernel: Kernel::Elementwise(eval_entity_sort_key),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+    ]
+}

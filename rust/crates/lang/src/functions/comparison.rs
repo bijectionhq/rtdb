@@ -1,0 +1,281 @@
+//! Comparison, equality, boolean, and type-predicate callables (Pass I §3.2, §3.4).
+//!
+//! All ordering delegates to `rtdb_value::order` (`OrderKey` and `compare_values`) as the single
+//! exact order in the workspace.
+
+use std::cmp::Ordering;
+
+use rtdb_value::{
+    error::{Anomaly, Result},
+    logical::{LogicalType, ScalarType},
+    numeric::{integer, number},
+    order::{OrderKey, compare_values},
+    value::Value,
+};
+
+use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
+use crate::context::EvalContext;
+use crate::kernel::Kernel;
+use crate::volatility::Volatility;
+
+fn is_null(v: &Value) -> bool {
+    matches!(v, Value::Null | Value::Undefined)
+}
+
+fn eval_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::incorrect("rtdb.lang/arity", "= expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    let ka = OrderKey::from_value(a, ctx.timezone)?;
+    let kb = OrderKey::from_value(b, ctx.timezone)?;
+    Ok(match ka.sql_eq(&kb) {
+        Some(eq) => Value::Bool(eq),
+        None => Value::Null,
+    })
+}
+
+fn eval_not_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    match eval_eq(args, ctx)? {
+        Value::Bool(b) => Ok(Value::Bool(!b)),
+        other => Ok(other),
+    }
+}
+
+fn eval_null_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::incorrect("rtdb.lang/arity", "null_eq expects 2 arguments"));
+    };
+    if is_null(a) && is_null(b) {
+        return Ok(Value::Bool(true));
+    }
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Bool(false));
+    }
+    let ka = OrderKey::from_value(a, ctx.timezone)?;
+    let kb = OrderKey::from_value(b, ctx.timezone)?;
+    Ok(Value::Bool(ka == kb))
+}
+
+fn eval_distinct_from(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    match eval_null_eq(args, ctx)? {
+        Value::Bool(b) => Ok(Value::Bool(!b)),
+        other => Ok(other),
+    }
+}
+
+fn eval_cmp(args: &[Value], ctx: &EvalContext<'_>, pred: fn(Ordering) -> bool) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::incorrect("rtdb.lang/arity", "Comparison expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    let ord = compare_values(a, b, ctx.timezone)?;
+    Ok(Value::Bool(pred(ord)))
+}
+
+fn eval_lt(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_cmp(args, ctx, |o| o == Ordering::Less)
+}
+
+fn eval_lt_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_cmp(args, ctx, |o| o != Ordering::Greater)
+}
+
+fn eval_gt(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_cmp(args, ctx, |o| o == Ordering::Greater)
+}
+
+fn eval_gt_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_cmp(args, ctx, |o| o != Ordering::Less)
+}
+
+fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::incorrect("rtdb.lang/arity", "compare expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Null);
+    }
+    let ord = compare_values(a, b, ctx.timezone)?;
+    Ok(Value::I32(match ord {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }))
+}
+
+fn eval_compare_nulls(args: &[Value], ctx: &EvalContext<'_>, nulls_first: bool) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::incorrect("rtdb.lang/arity", "compare expects 2 arguments"));
+    };
+    let ord = match (is_null(a), is_null(b)) {
+        (true, true) => Ordering::Equal,
+        (true, false) => if nulls_first { Ordering::Less } else { Ordering::Greater },
+        (false, true) => if nulls_first { Ordering::Greater } else { Ordering::Less },
+        (false, false) => compare_values(a, b, ctx.timezone)?,
+    };
+    Ok(Value::I32(match ord {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }))
+}
+
+fn eval_compare_nulls_first(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_compare_nulls(args, ctx, true)
+}
+
+fn eval_compare_nulls_last(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_compare_nulls(args, ctx, false)
+}
+
+fn eval_is_null(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(args.first().is_none_or(is_null)))
+}
+
+fn eval_is_true(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(true)))))
+}
+
+fn eval_is_false(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(false)))))
+}
+
+fn eval_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args.first() {
+        None | Some(Value::Null | Value::Undefined) => Ok(Value::Null),
+        Some(Value::Bool(b)) => Ok(Value::Bool(!b)),
+        _ => Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "NOT requires boolean input")),
+    }
+}
+
+fn eval_boolean(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(!matches!(
+        args.first(),
+        None | Some(Value::Null | Value::Undefined | Value::Bool(false))
+    )))
+}
+
+fn eval_boolean_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(_)))))
+}
+
+fn eval_number_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(args.first().is_some_and(|v| number(v).is_some() || matches!(v, Value::Decimal(_)))))
+}
+
+fn eval_integer_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(args.first().is_some_and(|v| integer(v).is_some())))
+}
+
+fn eval_float_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::F16(_) | Value::F32(_) | Value::F64(_)))))
+}
+
+fn eval_keyword_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::Keyword(_)))))
+}
+
+fn eval_list_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::List(_) | Value::FixedSizeList(_)))))
+}
+
+fn eval_map_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::Struct(_) | Value::Map { .. }))))
+}
+
+fn bool_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
+}
+
+fn bool_nonnull() -> ResultRule {
+    ResultRule::Fixed(LogicalType::Scalar(ScalarType::Bool))
+}
+
+fn binary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+            result,
+            kernel: Kernel::Elementwise(func),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
+fn unary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Any]),
+            result,
+            kernel: Kernel::Elementwise(func),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    vec![
+        binary_pred_def(ScalarId::Eq, Nameable::SyntaxOnly, bool_nullable(), eval_eq),
+        binary_pred_def(ScalarId::NotEq, Nameable::SyntaxOnly, bool_nullable(), eval_not_eq),
+        binary_pred_def(ScalarId::Lt, Nameable::SyntaxOnly, bool_nullable(), eval_lt),
+        binary_pred_def(ScalarId::LtEq, Nameable::SyntaxOnly, bool_nullable(), eval_lt_eq),
+        binary_pred_def(ScalarId::Gt, Nameable::SyntaxOnly, bool_nullable(), eval_gt),
+        binary_pred_def(ScalarId::GtEq, Nameable::SyntaxOnly, bool_nullable(), eval_gt_eq),
+        binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nullable(), eval_eq),
+        binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), bool_nonnull(), eval_null_eq),
+        binary_pred_def(ScalarId::DistinctFrom, Nameable::SyntaxOnly, bool_nonnull(), eval_distinct_from),
+        FunctionDef {
+            id: ScalarId::Compare,
+            names: Nameable::named("compare"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32)),
+                kernel: Kernel::Elementwise(eval_compare),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::CompareNullsFirst,
+            names: Nameable::named("compare_nulls_first"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I32)),
+                kernel: Kernel::Elementwise(eval_compare_nulls_first),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::CompareNullsLast,
+            names: Nameable::named("compare_nulls_last"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I32)),
+                kernel: Kernel::Elementwise(eval_compare_nulls_last),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        unary_pred_def(ScalarId::IsNull, Nameable::SyntaxOnly, bool_nonnull(), eval_is_null),
+        unary_pred_def(ScalarId::IsTrue, Nameable::SyntaxOnly, bool_nonnull(), eval_is_true),
+        unary_pred_def(ScalarId::IsFalse, Nameable::SyntaxOnly, bool_nonnull(), eval_is_false),
+        unary_pred_def(ScalarId::Not, Nameable::named("not"), bool_nullable(), eval_not),
+        unary_pred_def(ScalarId::Boolean, Nameable::named("boolean"), bool_nonnull(), eval_boolean),
+        unary_pred_def(ScalarId::BooleanPred, Nameable::named("boolean?"), bool_nonnull(), eval_boolean_pred),
+        unary_pred_def(ScalarId::NilPred, Nameable::named("nil?"), bool_nonnull(), eval_is_null),
+        unary_pred_def(ScalarId::NumberPred, Nameable::named("number?"), bool_nonnull(), eval_number_pred),
+        unary_pred_def(ScalarId::IntegerPred, Nameable::named("integer?"), bool_nonnull(), eval_integer_pred),
+        unary_pred_def(ScalarId::FloatPred, Nameable::named("float?"), bool_nonnull(), eval_float_pred),
+        unary_pred_def(ScalarId::KeywordPred, Nameable::named("keyword?"), bool_nonnull(), eval_keyword_pred),
+        unary_pred_def(ScalarId::ListPred, Nameable::named("list?"), bool_nonnull(), eval_list_pred),
+        unary_pred_def(ScalarId::MapPred, Nameable::named("map?"), bool_nonnull(), eval_map_pred),
+        unary_pred_def(ScalarId::FalsePred, Nameable::named("false?"), bool_nonnull(), eval_is_false),
+    ]
+}

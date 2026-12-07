@@ -20,7 +20,7 @@ BANDS = {
     'Storage and log': 'azure gcs identity identity-aws keys log s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
-    'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
+    'Query engine': 'expr lang ordered-index plan query query-aggregate query-columnar query-functions '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'kafka kafka-connect pg-source',
     'Control plane': 'cell edge',
