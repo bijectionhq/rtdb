@@ -1880,7 +1880,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1: a follower's aligned replay turns multiplexed at a split and folds no witness a writer of shards does not
 
-- status: claimed RT-B 2026-12-07T20:05
+- status: written 4143da33f9 (also extends the aligned-switch model with the split's `Place`/`Adopted`, the coordinator's follow-up to 13d15a9edb)
 - files: `rust/crates/tx/src/replay.rs` (`multiplexes`, `Committed::begin_multiplexed`, `Committed::read_multiplexed`, `Committed::open`, `Committed::apply`, the field `multiplexed_from`).
 - obligation: a home-scope replay that opened aligned turns multiplexed at a split's `Place` or `Adopted` too, as at another stream's frame, a cross-shard record or a stage-2 record; and a replay folds a frame's keeper witnesses into its fold metadata only below the first log position it reads multiplexed (`multiplexed_from`), since no writer of shards folds them. So the fold digest of every root a writer of shards publishes equals the one a follower's replay of the log from a pre-split root rebuilds. At N = 1 no frame turns the replay multiplexed, `multiplexed_from` stays `None`, and every witness folds as today.
 - maps-to: SHARD-v1 §0, §8 (split, root of roots), V1; `verification/rtdb/shells/inherited-restore.json` mounts `replay.rs`.
