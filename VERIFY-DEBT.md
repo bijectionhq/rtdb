@@ -2321,3 +2321,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(jvm): remove XTDB docs/ site` (hx-exit, Pass O item 10, Pass H §6). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh`.
 
 - Per commit: `refactor(tls): centralize node path and client possession verification` (mx-trust, M §3.4). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib path_validation_requires_the_requested_use_before_mapping_a_node`.
+- Per commit: `refactor(jvm): remove JVM Docker images and Helm charts` (hx-exit, Pass O item 10, Pass H §6). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh`.
