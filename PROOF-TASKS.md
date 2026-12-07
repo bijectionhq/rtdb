@@ -2201,7 +2201,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 restore: restore Lean production correspondence headers (`d3b8d044b9` restored)
 
-- status: todo
+- status: claimed RT-A 2026-12-07T23:30 (part of the coordinator's step-2 reconcile of the SHARD proofs after 67f2e3c84e)
 - files: `verification/rtdb/RTDB/Multi/AlignedSwitch.lean`, `verification/rtdb/RTDB/Multi/GlobalStamp.lean`, `verification/rtdb/RTDB/Multi/LostOwn.lean`, `verification/rtdb/RTDB/Multi/OwnWake.lean`
 - obligation: Revert the doc-comment edits from `d3b8d044b9` now that `rust/crates/writer/src/multi/shard/**` is restored (owner ruling 2026-12-07 21:12, "(a) Keep SHARD-v1", updating `MultiDatabase` to `WriterCore` and dropping the retired `TimedGlobals::step` mention). Exact find/replace edits:
   1. `verification/rtdb/RTDB/Multi/AlignedSwitch.lean`:
