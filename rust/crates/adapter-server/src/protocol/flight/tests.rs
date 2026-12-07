@@ -1960,6 +1960,7 @@ fn erase_request(retry_key: &'static [u8]) -> proto::EraseRequest {
             ids: Vec::new(),
         })),
         scope: proto::EraseReach::IssuerAndDescendants.into(),
+        expected_head: None,
     }
 }
 

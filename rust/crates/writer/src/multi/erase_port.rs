@@ -8,7 +8,8 @@ use rtdb_log::segment_log::{FindTxError, ScanError, segment_log_error};
 use rtdb_fold_persisted::meta::erase_inflight::EraseInflight;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::ObjectStore;
-use rtdb_value::error::Result;
+use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use rtdb_tx::log_entry::RecordLog;
@@ -46,6 +47,72 @@ impl ErasureView<'_> {
     /// A new publication of this writer, which an erase act seals its own records in.
     pub fn erase_publication(&self) -> Publication {
         self.database.flush_read().publications().publication()
+    }
+
+    /// Checks `expected` against this writer's live cut under any held suspension before admitting an erase.
+    pub async fn check_expected_head(&self, expected: Option<rtdb_tx::adapter_erase::ExpectedHead>) -> Result<()> {
+        let cut = self.database.head().cut();
+        let current_position = cut.basis.position();
+        let current_time = (current_position > 0).then_some(cut.system_time.0);
+        let db_bytes = self.database.options.database.into_bytes();
+        let (head_version, placement, suspension_record) = match self.database.db_log.seat() {
+            Some(seat) => {
+                let head_version = seat.log.head().await.map_or(seat.epoch.0, |head| head.version.0);
+                let cell = Cell::new(seat.log.db.cell.as_str());
+                let pool = seat.log.db.pool.as_str().to_owned();
+                let record = match self.database.options.domain_storage.directory_registers() {
+                    Some(registers) => registers.suspensions().suspension(&cell, Db(self.database.options.database)).await?
+                        .map(|record| record.value),
+                    None => None,
+                };
+                (head_version, Some((pool, seat.log.db.cell.as_str().to_owned())), record)
+            }
+            None => (0, None, None),
+        };
+        let attach_placement = |mut error: Anomaly| {
+            if let Some((pool, cell)) = &placement {
+                error = error.with_context("pool", pool.as_str().into()).with_context("cell", cell.as_str().into());
+            }
+            error
+        };
+        let held = match &suspension_record {
+            Some(SuspensionRecord::Suspending { scope, .. }) => {
+                return Err(if expected.is_none() {
+                    attach_placement(Anomaly::suspended(db_bytes, scope.writer_epoch, None))
+                } else {
+                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/suspension-busy", "A suspension is deciding; retry")
+                });
+            }
+            Some(record @ SuspensionRecord::Suspended { suspension, .. }) => {
+                if expected.is_none() {
+                    return Err(attach_placement(Anomaly::suspended(
+                        db_bytes, suspension.scope.writer_epoch, Some((suspension.fence.position, suspension.fence.time_micros)),
+                    )));
+                }
+                record.active_suspension_identity(Db(self.database.options.database))
+            }
+            Some(SuspensionRecord::Resuming { .. } | SuspensionRecord::Resumed { .. }) => None,
+            None => match self.database.admission() {
+                WriterAdmission::Suspended { scope, fence, .. } => {
+                    if expected.is_none() {
+                        return Err(attach_placement(Anomaly::suspended(
+                            db_bytes, scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
+                        )));
+                    }
+                    None
+                }
+                WriterAdmission::Serving { .. } => None,
+            },
+        };
+        if let Some(expected) = expected
+            && (expected.position != current_position || expected.time_micros != current_time)
+        {
+            let held = held.as_ref().zip(placement.as_ref()).map(|(held, (pool, cell))| {
+                (held.scope.writer_epoch, held.retry_key.as_slice(), pool.as_str(), cell.as_str())
+            });
+            return Err(Anomaly::head_moved(db_bytes, current_position, current_time, head_version, held));
+        }
+        Ok(())
     }
 
     /// Whether the log holds a transaction under `key` committed above position `from`: `None` where it no longer holds

@@ -79,6 +79,9 @@ impl OverloadCause {
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
 pub const GONE: &str = "rtdb/gone";
 
+/// The database's head cut does not match the caller's expected head.
+pub const HEAD_MOVED: &str = "rtdb/head-moved";
+
 /// An adapter submission's writer binding was superseded before its append; the `epoch` context names the current
 /// writer epoch, when this database holds one.
 pub const ADAPTER_FENCED: &str = "rtdb.adapter/fenced";
@@ -344,6 +347,29 @@ impl Anomaly {
                 .with_context("fence-position", position.into())
                 .with_context("fence-time", time.map_or(Value::Null, Value::from)),
             None => suspended,
+        }
+    }
+
+    pub fn head_moved(
+        database: [u8; 16], position: u64, time: Option<i64>, head_version: u64,
+        held: Option<(u64, &[u8], &str, &str)>,
+    ) -> Self {
+        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
+        let moved = Self::new(AnomalyCategory::Conflict, HEAD_MOVED, "The database head moved past the expected cut")
+            .with_context("database", hex.into())
+            .with_context("head-position", position.into())
+            .with_context("head-time", time.map_or(Value::Null, Value::from))
+            .with_context("head-version", head_version.into());
+        match held {
+            Some((writer_epoch, retry_key, pool, cell)) => {
+                let key_hex: String = retry_key.iter().map(|byte| format!("{byte:02x}")).collect();
+                moved
+                    .with_context("writer-epoch", writer_epoch.into())
+                    .with_context("suspension-retry-key", key_hex.into())
+                    .with_context("pool", pool.into())
+                    .with_context("cell", cell.into())
+            }
+            None => moved,
         }
     }
 

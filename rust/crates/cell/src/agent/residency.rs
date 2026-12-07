@@ -205,6 +205,15 @@ impl Drop for InUse {
 
 /// The reason a client or peer asks this node to serve a database.
 #[derive(Clone, Copy)]
+/// Outcome of preflighting an adapter erase before waking a parked database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ErasePreflight {
+    /// Proceed to acquire or relay to the database's writer.
+    Proceed,
+    /// The request already settled under exact retry comparison.
+    Settled(rtdb_tx::adapter_erase::ErasedRows),
+}
+
 pub enum WakeKind {
     Demand,
     Takeover,
@@ -338,6 +347,26 @@ impl Residency {
         let bound = self.cell.registers().names().name(self.cell.pool(), &named.name).await?
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
         Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
+    }
+
+    pub async fn preflight_erase(
+        &self, db_id: LineageDbId, request: &rtdb_tx::adapter_erase::EraseRows,
+    ) -> Result<ErasePreflight> {
+        let db = Db(db_id.0);
+        if matches!(self.tenant_access(db).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden)) {
+            return Err(Anomaly::gone("The database is hidden"));
+        }
+        self.cell.registers().shared().quarantines().require_clear(self.cell.cell(), db).await?;
+        match self.databases.storage().recall_settled_erase(db.0, request).await? {
+            rtdb_writer::domain::EraseRecall::Settled(erased) => return Ok(ErasePreflight::Settled(erased)),
+            rtdb_writer::domain::EraseRecall::InFlight => return Ok(ErasePreflight::Proceed),
+            rtdb_writer::domain::EraseRecall::Fresh => {}
+        }
+        if self.holdings.lock().get(&db_id).is_some() {
+            return Ok(ErasePreflight::Proceed);
+        }
+        self.cell.check_parked_erase(db, request.expected_head).await?;
+        Ok(ErasePreflight::Proceed)
     }
 
     pub async fn wake(&self, db_id: LineageDbId, kind: WakeKind) -> Result<Verdict> {

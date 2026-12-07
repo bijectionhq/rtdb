@@ -679,6 +679,12 @@ pub(super) fn erase(request: &proto::EraseRequest) -> Result<(), Status> {
         proto::EraseReach::try_from(request.scope).is_ok(),
         "unknown adapter erase scope",
     )?;
+    if let Some(expected) = &request.expected_head {
+        require(
+            expected.database_id == request.database_id,
+            "adapter erase expected_head must name the same database",
+        )?;
+    }
     match &request.selector {
         Some(Selector::Keys(keys)) => {
             require(

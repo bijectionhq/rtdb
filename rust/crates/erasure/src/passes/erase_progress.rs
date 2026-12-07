@@ -21,6 +21,7 @@ pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> Vec<String> {
     let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer));
     prefixes.extend([format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer),
         selections(domain, issuer), frames(domain, issuer), seals(domain, issuer), attempts(domain, issuer),
+        settled_prefix(domain, issuer),
         format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), unjudged_prefix(domain, issuer)]);
     prefixes
 }
@@ -59,6 +60,16 @@ fn selectors(domain: &str, issuer: Uuid) -> String {
 fn selector_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
     Ok(ObjectKey::new(format!("{}/{}", selectors(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+}
+
+/// The selector digest [`claim_selector`] recorded for `key`, or `None` while unclaimed.
+pub(crate) async fn selector(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<[u8; 32]>> {
+    match store.read_object(&selector_key(domain, issuer, key)?, ObjectRead::Whole).await {
+        Ok(bytes) => <[u8; 32]>::try_from(bytes.as_ref()).map(Some)
+            .map_err(|_| Anomaly::fault("rtdb/erase-selector", "An erase selector digest is not 32 bytes")),
+        Err(rtdb_store::error::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Claims `key` for the erase request whose selector digest is `digest`, create-only: of two requests racing under
@@ -179,6 +190,32 @@ pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, issuer:
 /// The seal [`record_seal`] recorded for the erase request under `key`, or `None` while it has not answered.
 pub(crate) async fn seal(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.read_object(&seal_key(domain, issuer, key)?, ObjectRead::Whole).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(rtdb_store::error::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn settled_prefix(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/settled/{}", issuer.simple())
+}
+
+fn settled_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
+    use sha2::{Digest as _, Sha256};
+    Ok(ObjectKey::new(format!("{}/{}", settled_prefix(domain, issuer), rtdb_unit_store::upload_tags::hex(&Sha256::digest(key))))?)
+}
+
+/// Records the settled adapter erase reply for `key`, create-only: a racing attempt's record stands.
+pub(crate) async fn record_settled(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], settled: Bytes) -> Result<()> {
+    match erase_ledger::put_unit(sealing, settled_key(domain, issuer, key)?, settled).await {
+        Ok(()) | Err(rtdb_store::error::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The settled adapter erase reply recorded for `key`, or `None` while unsettled.
+pub(crate) async fn settled(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
+    match store.read_object(&settled_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_store::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),

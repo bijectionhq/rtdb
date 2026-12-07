@@ -1,10 +1,10 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
 
 use crate::protocol::proto::{
-    Cut, Empty, ScopeRef, ServingScope,
-    refusal::{Fenced, Gone, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Rescope, Suspended, Unsupported, WriterEpochStale},
+    Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
+    refusal::{Fenced, Gone, GoneCause, HeadMoved, OutOfWindow, OverloadDimension, Overloaded, Reason, Rescope, Suspended, Unsupported, WriterEpochStale},
 };
 
 impl From<OverloadCause> for OverloadDimension {
@@ -70,6 +70,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         WRITER_EPOCH_STALE => Some(Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) })),
         // A refusal relayed by its code alone names no scope.
         SUSPENDED => Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
+        HEAD_MOVED => head_moved(error),
         WRITER_QUARANTINED => Some(Reason::WriterQuarantined(Empty {})),
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
@@ -93,14 +94,33 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     }
 }
 
+fn decode_hex(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() % 2 != 0 { return None; }
+    (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect()
+}
+
 fn serving_scope(error: &Anomaly) -> Option<ServingScope> {
-    let hex = error.context.get("database")?.as_str()?;
-    let database: Vec<u8> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect::<Option<_>>()?;
+    let database = decode_hex(error.context.get("database")?.as_str()?)?;
     if database.len() != 16 { return None; }
     let reference = ScopeRef { database_id: database.into(), writer_epoch: error.context.get("writer-epoch")?.as_u64()? };
     let pool = error.context.get("pool")?.as_str()?;
     let cell = error.context.get("cell")?.as_str()?;
     Some(ServingScope::placed(reference, pool, cell))
+}
+
+fn head_moved(error: &Anomaly) -> Option<Reason> {
+    let database = decode_hex(error.context.get("database")?.as_str()?)?;
+    if database.len() != 16 { return None; }
+    let position = error.context.get("head-position")?.as_u64()?;
+    let time_micros = error.context.get("head-time").and_then(|time| time.as_i64());
+    let head_version = error.context.get("head-version").and_then(|version| version.as_u64()).unwrap_or(0);
+    let held = error.context.get("suspension-retry-key").and_then(|key| key.as_str()).and_then(decode_hex)
+        .and_then(|retry_key| Some(SuspensionIdentity { retry_key: retry_key.into(), scope: Some(serving_scope(error)?) }));
+    Some(Reason::HeadMoved(HeadMoved {
+        head: Some(Cut { database_id: database.into(), position, time_micros }),
+        head_version,
+        held,
+    }))
 }
 
 fn suspended(error: &Anomaly) -> Option<Reason> {
@@ -165,6 +185,27 @@ mod tests {
         let unfenced_genesis = suspended(Some((0, None)));
         let Some(Reason::Suspended(at_zero)) = anomaly_refusal(&unfenced_genesis) else { panic!("Suspended") };
         assert_eq!(at_zero.fence_cut.map(|cut| (cut.position, cut.time_micros)), Some((0, None)));
+    }
+
+    #[test]
+    fn a_head_moved_anomaly_carries_cut_version_and_suspension_identity() {
+        let database = [7; 16];
+        let moved = Anomaly::head_moved(database, 12, Some(1_200), 15, Some((9, &[3; 16], "p", "c")));
+        assert_eq!(anomaly_refusal(&moved), Some(Reason::HeadMoved(HeadMoved {
+            head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 12, time_micros: Some(1_200) }),
+            head_version: 15,
+            held: Some(SuspensionIdentity {
+                retry_key: bytes::Bytes::from_static(&[3; 16]),
+                scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),
+            }),
+        })));
+        let unsuspended = Anomaly::head_moved(database, 0, None, 2, None);
+        assert_eq!(anomaly_refusal(&unsuspended), Some(Reason::HeadMoved(HeadMoved {
+            head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 0, time_micros: None }),
+            head_version: 2,
+            held: None,
+        })));
+        assert_eq!(anomaly_refusal(&Anomaly::new(AnomalyCategory::Conflict, HEAD_MOVED, "raw log refusal")), None);
     }
 
     #[test]

@@ -22,6 +22,13 @@ pub enum EraseReach {
     Family,
 }
 
+/// The head cut an erase request expects the database to sit at before committing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ExpectedHead {
+    pub position: u64,
+    pub time_micros: Option<i64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EraseRows {
     pub table: TableRef,
@@ -30,6 +37,63 @@ pub struct EraseRows {
     pub permit_digest: [u8; 32],
     pub selector: EraseSelector,
     pub reach: EraseReach,
+    pub expected_head: Option<ExpectedHead>,
+}
+
+impl EraseRows {
+    /// What this erase request selects and checks, as one digest: its table, its keys or predicate ranges in request
+    /// order, and its expected head cut.
+    pub fn selector_digest(&self) -> [u8; 32] {
+        use sha2::{Digest as _, Sha256};
+        let mut hash = Sha256::new();
+        let mut field = |bytes: &[u8]| {
+            hash.update((bytes.len() as u64).to_be_bytes());
+            hash.update(bytes);
+        };
+        field(self.table.to_string().as_bytes());
+        match &self.selector {
+            EraseSelector::Keys(keys) => {
+                field(b"keys");
+                for key in keys {
+                    match key {
+                        EraseKey::Bytes(key) => field(key),
+                        EraseKey::Id(id) => {
+                            let mut encoded = Vec::new();
+                            ciborium::into_writer(id, &mut encoded).expect("an entity id encodes");
+                            field(b"id");
+                            field(&encoded);
+                        }
+                    }
+                }
+            }
+            EraseSelector::Predicate(predicate) => {
+                field(b"predicate");
+                for range in predicate.ranges() {
+                    field(range.start());
+                    match range.end() {
+                        Some(end) => { field(b"to"); field(end); }
+                        None => field(b"open"),
+                    }
+                }
+            }
+        }
+        field(b"expected-head");
+        match self.expected_head {
+            None => field(b"none"),
+            Some(cut) => {
+                field(b"some");
+                hash.update(cut.position.to_be_bytes());
+                match cut.time_micros {
+                    Some(time) => {
+                        field(b"time");
+                        hash.update(time.to_be_bytes());
+                    }
+                    None => field(b"untimed"),
+                }
+            }
+        }
+        hash.finalize().into()
+    }
 }
 
 /// A recorded erase: its own cut, at its admission time, and its legal deadline, with the number of entities this

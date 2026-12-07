@@ -905,6 +905,12 @@ message EraseRequest {
   }
   EraseReach scope = 6;
   bytes database_id = 7;
+  // Optional when awake; mandatory while a suspension holds. Compared under
+  // the held suspension before any wake or mask; a mismatch is refused
+  // HeadMoved carrying the current cut, version and suspension identity.
+  // Settled requests are recalled under exact retry comparison before the
+  // head check.
+  Cut expected_head = 8;
 }
 
 message EraseRecorded {

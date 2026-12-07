@@ -1,5 +1,5 @@
 {
- "format_version": 211,
+ "format_version": 212,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -967,6 +967,7 @@
    "rtdb/erase-seal",
    "rtdb/erase-selection",
    "rtdb/erase-selector",
+   "rtdb/erase-settled",
    "rtdb/erased-since-basis",
    "rtdb/erased-under-view",
    "rtdb/erasure-pending",
@@ -1880,6 +1881,7 @@
    "rtdb.adapter.v1.EraseReply.recorded=1",
    "rtdb.adapter.v1.EraseReply.refusal=2",
    "rtdb.adapter.v1.EraseRequest.database_id=7",
+   "rtdb.adapter.v1.EraseRequest.expected_head=8",
    "rtdb.adapter.v1.EraseRequest.keys=4",
    "rtdb.adapter.v1.EraseRequest.permit_digest=3",
    "rtdb.adapter.v1.EraseRequest.predicate=5",

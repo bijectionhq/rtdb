@@ -1948,6 +1948,23 @@ mod suspension {
         assert!(matches!(parked.value, Head::Cold(..)), "the suspension parked the database");
         assert!(x.lifecycle.writing().is_empty());
 
+        let missing = y.lifecycle.check_parked_erase(db, None).await.unwrap_err();
+        assert_eq!(missing.code, rtdb_value::error::SUSPENDED, "missing expected_head while suspended is refused without waking");
+        let stale = rtdb_tx::adapter_erase::ExpectedHead { position: 99, time_micros: Some(9_900) };
+        let moved = y.lifecycle.check_parked_erase(db, Some(stale)).await.unwrap_err();
+        assert_eq!(moved.code, rtdb_value::error::HEAD_MOVED, "stale expected_head on a parked suspended erase gives HeadMoved");
+        assert_eq!(moved.context.get("head-position").and_then(|v| v.as_u64()), Some(suspension.fence.position));
+        assert_eq!(moved.context.get("head-version").and_then(|v| v.as_u64()), Some(parked.version.0));
+        assert_eq!(moved.context.get("writer-epoch").and_then(|v| v.as_u64()), Some(suspension.scope.writer_epoch));
+        let expected_key_hex: String = suspension.retry_key.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(moved.context.get("suspension-retry-key").and_then(|v| v.as_str()), Some(expected_key_hex.as_str()));
+        assert_eq!(head(&x.log, db).await, parked, "neither missing nor stale expected_head wakes a parked suspended head");
+        let matching = rtdb_tx::adapter_erase::ExpectedHead {
+            position: suspension.fence.position, time_micros: suspension.fence.time_micros,
+        };
+        y.lifecycle.check_parked_erase(db, Some(matching)).await.expect("matching expected_head admits the erase wake");
+        assert_eq!(head(&x.log, db).await, parked);
+
         assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(head(&x.log, db).await, parked, "an ordinary wake never advances a suspended parked head");
 

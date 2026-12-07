@@ -1092,6 +1092,7 @@ mod erase {
             selector: Some(selector),
             scope: proto::EraseReach::IssuerAndDescendants.into(),
             database_id: DATABASE.as_bytes().to_vec().into(),
+            expected_head: None,
         }
     }
 

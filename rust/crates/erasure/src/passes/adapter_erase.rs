@@ -60,6 +60,101 @@ struct Selection {
     system_time: Timestamp,
 }
 
+/// A settled adapter erase outcome, recorded create-only beside the selector claim so an exact retry recalls it before
+/// any wake or head check, storing only request-order indices for unmatched keys and never erased ids.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct SettledErase {
+    basis: Basis,
+    system_time: Timestamp,
+    erase_by: Timestamp,
+    resolved: u64,
+    unmatched_indices: Vec<u32>,
+    frame_digest: Option<[u8; 32]>,
+    scope: Vec<uuid::Uuid>,
+    inflight_micros: u64,
+    seal: Option<Vec<u8>>,
+    nothing_committed: bool,
+}
+
+impl SettledErase {
+    fn from_outcome(requested: &[EraseKey], outcome: &ErasedRows) -> Self {
+        let mut unmatched_indices = Vec::new();
+        let mut cursor = 0;
+        for unmatched in &outcome.unmatched {
+            if let Some(offset) = requested[cursor..].iter().position(|key| key == unmatched) {
+                let index = cursor + offset;
+                unmatched_indices.push(index as u32);
+                cursor = index + 1;
+            }
+        }
+        let (seal, nothing_committed) = match &outcome.seal {
+            EraseSeal::NothingCommitted => (None, true),
+            EraseSeal::Exact(seal) => (seal.bytes(), false),
+            EraseSeal::Unavailable => (None, false),
+        };
+        Self {
+            basis: outcome.basis,
+            system_time: outcome.system_time,
+            erase_by: outcome.erase_by,
+            resolved: outcome.resolved,
+            unmatched_indices,
+            frame_digest: outcome.frame_digest,
+            scope: outcome.scope.clone(),
+            inflight_micros: u64::try_from(outcome.inflight.as_micros()).unwrap_or(u64::MAX),
+            seal,
+            nothing_committed,
+        }
+    }
+
+    fn into_outcome(self, requested: &[EraseKey]) -> Result<ErasedRows> {
+        let unmatched = self.unmatched_indices.into_iter().map(|index| {
+            requested.get(index as usize).cloned()
+                .ok_or_else(|| Anomaly::fault("rtdb/erase-settled", "An erase's settled unmatched index is out of range"))
+        }).collect::<Result<Vec<_>>>()?;
+        let seal = if self.nothing_committed {
+            EraseSeal::NothingCommitted
+        } else if let Some(bytes) = self.seal {
+            rtdb_log::writer_seal::WriterSeal::decode(&bytes).map(EraseSeal::Exact)
+                .ok_or_else(|| Anomaly::fault("rtdb/erase-settled", "An erase's settled seal does not decode"))?
+        } else {
+            EraseSeal::Unavailable
+        };
+        Ok(ErasedRows {
+            basis: self.basis,
+            system_time: self.system_time,
+            erase_by: self.erase_by,
+            resolved: self.resolved,
+            unmatched,
+            frame_digest: self.frame_digest,
+            scope: self.scope,
+            inflight: std::time::Duration::from_micros(self.inflight_micros),
+            seal,
+        })
+    }
+}
+
+async fn recall_settled_from_store(
+    store: &dyn rtdb_unit_store::ObjectStore, domain: &str, database: uuid::Uuid, request: &EraseRows,
+) -> Result<crate::erasure_writer::domain::EraseRecall> {
+    use crate::erasure_writer::domain::EraseRecall;
+    let Some(recorded_digest) = super::erase_progress::selector(store, domain, database, &request.key).await? else {
+        return Ok(EraseRecall::Fresh);
+    };
+    if recorded_digest != request.selector_digest() {
+        return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "The key belongs to an erase of other rows"));
+    }
+    let Some(bytes) = super::erase_progress::settled(store, domain, database, &request.key).await? else {
+        return Ok(EraseRecall::InFlight);
+    };
+    let settled: SettledErase = ciborium::from_reader(bytes.as_ref())
+        .map_err(|error| Anomaly::fault("rtdb/erase-settled", error.to_string()))?;
+    let requested = match &request.selector {
+        EraseSelector::Keys(keys) => keys.as_slice(),
+        EraseSelector::Predicate(_) => &[],
+    };
+    Ok(EraseRecall::Settled(settled.into_outcome(requested)?))
+}
+
 /// Erases every version of the selected rows at or before the erase's admission time, here and, through its erase
 /// job, in the databases forked from this one.
 /// A table dropped since keeps its history readable as of a cut before the drop, so it is erased like any other.
@@ -81,6 +176,12 @@ impl crate::erasure_writer::domain::AdapterErasure for OrderedAdapterErasure {
     async fn erase(&self, database: &mut MultiDatabase, request: EraseRows) -> Result<ErasedRows> {
         erase_rows(database, request).await
     }
+
+    async fn recall_settled(
+        &self, storage: &crate::erasure_writer::domain::DomainStorage, database: uuid::Uuid, request: &EraseRows,
+    ) -> Result<crate::erasure_writer::domain::EraseRecall> {
+        recall_settled_from_store(storage.store().as_ref(), storage.domain_name(), database, request).await
+    }
 }
 
 /// One adapter erase over the writer of the database it erases in, and what it reads of that database.
@@ -91,8 +192,18 @@ struct AdapterErase<'a> {
 
 impl AdapterErase<'_> {
     async fn erase_rows(&mut self, request: EraseRows) -> Result<ErasedRows> {
-        let EraseRows { table, key, permit_digest, selector, reach } = request;
+        let digest = request.selector_digest();
+        if let crate::erasure_writer::domain::EraseRecall::Settled(outcome) =
+            recall_settled_from_store(self.site.store.as_ref(), &self.site.domain, self.site.database, &request).await?
+        {
+            return Ok(outcome);
+        }
+        let EraseRows { table, key, permit_digest, selector, reach, expected_head } = request;
         self.db.refresh().await?;
+        let existing_receipt = self.recorded_receipt(&key).await?;
+        if existing_receipt.is_none() {
+            self.db.erasure().check_expected_head(expected_head).await?;
+        }
         let head = self.db.head();
         if reach == EraseReach::Family && !self.is_lineage_root(&head.meta).await? {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, ERASE_FAMILY_FORBIDDEN,
@@ -106,8 +217,10 @@ impl AdapterErase<'_> {
         if !erasable {
             return Err(Anomaly::incorrect(NOT_ERASABLE, format!("The table {table} is not declared erasable")));
         }
-        self.require_erase_backlog().await?;
-        self.record_selector(&key, &table, &selector).await?;
+        if existing_receipt.is_none() {
+            self.require_erase_backlog().await?;
+        }
+        self.record_selector(&key, digest).await?;
         let iids = head.snapshot.lineage_keys().table(&table);
         // A table placed by a column other than `_id` keys each row at the place of its locality value (SHARD-v1 §7),
         // so its rows are found by a scan, recorded by the iids they are held under, and erased with that value.
@@ -145,12 +258,14 @@ impl AdapterErase<'_> {
         let scope_only = resolved == 0 && (!by_keys || placed.is_some());
         if scope_only && !self.has_fork_child().await? {
             let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
-            return Ok(ErasedRows {
+            let outcome = ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
                 frame_digest, scope: Vec::new(), inflight: self.site.erase_inflight.duration(), seal: EraseSeal::NothingCommitted,
-            });
+            };
+            self.record_settled(&key, &requested, &outcome).await?;
+            return Ok(outcome);
         }
-        let (receipt, fresh) = match self.recorded_receipt(&key).await? {
+        let (receipt, fresh) = match existing_receipt {
             Some(receipt) => (receipt, false),
             None => {
                 if !self.never_committed(&key).await? {
@@ -191,7 +306,9 @@ impl AdapterErase<'_> {
                 }).await?, true)
             }
         };
-        self.erased(&key, receipt, resolved, unmatched, fresh).await
+        let outcome = self.erased(&key, receipt, resolved, unmatched, fresh).await?;
+        self.record_settled(&key, &requested, &outcome).await?;
+        Ok(outcome)
     }
 
     /// Whether no erase under `key`, whose receipt this database no longer holds, can have committed: none answered,
@@ -333,12 +450,23 @@ impl AdapterErase<'_> {
         Ok(true)
     }
 
-    /// Records the digest of `selector` over `table` under the erase's `key`, refusing `rtdb/idempotency-key` where the
+    /// Records the request digest under the erase's `key`, refusing `rtdb/idempotency-key` where the
     /// key already records another: its receipt, or the erase still in flight under it, is another request's.
-    async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
+    async fn record_selector(&self, key: &[u8], digest: [u8; 32]) -> Result<()> {
         let publication = self.db.erasure().erase_publication();
         super::erase_progress::claim_selector(
-            publication.store.as_ref(), &self.site.domain, self.site.database, key, selector_digest(table, selector),
+            publication.store.as_ref(), &self.site.domain, self.site.database, key, digest,
+        ).await?;
+        Ok(publication.keys.publish().await?)
+    }
+
+    async fn record_settled(&self, key: &[u8], requested: &[EraseKey], outcome: &ErasedRows) -> Result<()> {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&SettledErase::from_outcome(requested, outcome), &mut bytes)
+            .map_err(|error| Anomaly::fault("rtdb/erase-settled", error.to_string()))?;
+        let publication = self.db.erasure().erase_publication();
+        super::erase_progress::record_settled(
+            publication.store.as_ref(), &self.site.domain, self.site.database, key, bytes.into(),
         ).await?;
         Ok(publication.keys.publish().await?)
     }
@@ -481,44 +609,6 @@ fn key_iid(iids: &rtdb_keys::lineage::TableIids, key: &EraseKey) -> Iid {
         EraseKey::Bytes(bytes) => iids.of(&EntityId::Binary(bytes.clone())),
         EraseKey::Id(id) => iids.of(id),
     }
-}
-
-/// What an erase request selects, as one digest: its table and its keys or predicate ranges, in request order.
-fn selector_digest(table: &TableRef, selector: &EraseSelector) -> [u8; 32] {
-    use sha2::{Digest as _, Sha256};
-    let mut hash = Sha256::new();
-    let mut field = |bytes: &[u8]| {
-        hash.update((bytes.len() as u64).to_be_bytes());
-        hash.update(bytes);
-    };
-    field(table.to_string().as_bytes());
-    match selector {
-        EraseSelector::Keys(keys) => {
-            field(b"keys");
-            for key in keys {
-                match key {
-                    EraseKey::Bytes(key) => field(key),
-                    EraseKey::Id(id) => {
-                        let mut encoded = Vec::new();
-                        ciborium::into_writer(id, &mut encoded).expect("an entity id encodes");
-                        field(b"id");
-                        field(&encoded);
-                    }
-                }
-            }
-        }
-        EraseSelector::Predicate(predicate) => {
-            field(b"predicate");
-            for range in predicate.ranges() {
-                field(range.start());
-                match range.end() {
-                    Some(end) => { field(b"to"); field(end); }
-                    None => field(b"open"),
-                }
-            }
-        }
-    }
-    hash.finalize().into()
 }
 
 #[cfg(test)]

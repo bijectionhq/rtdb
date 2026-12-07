@@ -255,6 +255,77 @@ impl CellLifecycle {
         self.admission(db).await?.require_unsuspended(&self.db_log(db).db)
     }
 
+    /// Checks `expected_head` against a parked database under any held suspension before waking it for an erase.
+    /// Returns `Ok(())` when the database is already awake or its parked cut matches `expected_head`.
+    pub async fn check_parked_erase(
+        &self, db: Db, expected_head: Option<rtdb_tx::adapter_erase::ExpectedHead>,
+    ) -> Result<()> {
+        use logkeeper_contract::{EndCause, Head};
+
+        let db_bytes = db.0.into_bytes();
+        let pool = self.options.pool.as_str();
+        let cell = self.options.cell.as_str();
+        let mut observed = crate::head_evidence::observe(self.log(), db).await?;
+        for _ in 0..3 {
+            match &observed.head.value {
+                Head::End { cause: EndCause::Moved { to: (pool, _) }, .. } => {
+                    return Err(Anomaly::gone("The database moved to another pool")
+                        .with_context("cause", "moved".into())
+                        .with_context("pool", pool.as_str().into()));
+                }
+                Head::End { .. } => return Err(Anomaly::ended()),
+                Head::Hot { .. } => {
+                    if expected_head.is_none() {
+                        self.admission(db).await?.require_unsuspended(&self.db_log(db).db)?;
+                    }
+                    return Ok(());
+                }
+                Head::Cold(..) => {}
+            }
+            let current = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?;
+            let version = observed.head.version.0;
+            let position = observed.head.value.recorded().0;
+            let time_micros = match observed.cut.time_micros {
+                Some(time) => Some(time),
+                None if position > 0 => self.storage.parked.cold_cut_time(db, position).await?,
+                None => None,
+            };
+            let held = match current.as_ref().map(|record| &record.value) {
+                Some(SuspensionRecord::Suspending { scope, .. }) => {
+                    return Err(if expected_head.is_none() {
+                        Anomaly::suspended(db_bytes, scope.writer_epoch, None)
+                            .with_context("pool", pool.into()).with_context("cell", cell.into())
+                    } else {
+                        busy()
+                    });
+                }
+                Some(record @ SuspensionRecord::Suspended { suspension, .. }) => {
+                    if expected_head.is_none() {
+                        return Err(Anomaly::suspended(
+                            db_bytes, suspension.scope.writer_epoch,
+                            Some((suspension.fence.position, suspension.fence.time_micros)),
+                        ).with_context("pool", pool.into()).with_context("cell", cell.into()));
+                    }
+                    record.held_identity(db, version, position)
+                }
+                None | Some(SuspensionRecord::Resuming { .. } | SuspensionRecord::Resumed { .. }) => None,
+            };
+            if let Some(expected) = expected_head
+                && (expected.position != position || expected.time_micros != time_micros)
+            {
+                let reobserved = crate::head_evidence::observe(self.log(), db).await?;
+                if reobserved.head.version.0 != version {
+                    observed = reobserved;
+                    continue;
+                }
+                let held = held.as_ref().map(|held| (held.scope.writer_epoch, held.retry_key.as_slice(), pool, cell));
+                return Err(Anomaly::head_moved(db_bytes, position, time_micros, version, held));
+            }
+            return Ok(());
+        }
+        Err(busy())
+    }
+
     /// Parks `db` under the turn, waking it here first when it is parked: the head an exact seal fixes. Another node's
     /// writer, an end or a move is the outcome to answer.
     async fn park_here(&self, db: Db) -> Result<std::result::Result<ParkedAt, Outcome>> {

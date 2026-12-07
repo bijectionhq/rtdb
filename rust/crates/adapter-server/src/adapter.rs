@@ -35,6 +35,7 @@ use rtdb_native_api::deployment::DeploymentLifecycle;
 
 type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>>;
 
+pub use rtdb_cell::agent::residency::ErasePreflight;
 pub use rtdb_native_api::flight::exchange::RequestOrigin;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,6 +51,13 @@ pub trait AdapterIngress: Debug + Send + Sync {
     async fn reader(&self, name: &str, principal: &Principal) -> rtdb_value::error::Result<Arc<dyn AdapterAttachment>>;
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
+
+    async fn erase_preflight(
+        &self, name: &str, principal: &Principal, request: &rtdb_tx::adapter_erase::EraseRows,
+    ) -> rtdb_value::error::Result<(rtdb_value::lineage::LineageDbId, rtdb_value::error::Result<ErasePreflight>)> {
+        let _ = (name, principal, request);
+        Ok((rtdb_value::lineage::LineageDbId(uuid::Uuid::nil()), Ok(ErasePreflight::Proceed)))
+    }
 }
 
 pub enum WriterTarget {
@@ -356,64 +364,86 @@ pub trait AdapterEraseRoute<D: AdapterAttachment>: Debug + Send + Sync {
 #[derive(Debug)]
 pub struct NodeErase;
 
+fn lower_erase(principal: &Principal, request: &EraseRequest) -> Result<rtdb_tx::adapter_erase::EraseRows, Reason> {
+    use proto::{EraseReach, erase_request::Selector};
+
+    let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
+    let permit_digest = request.permit_digest.as_ref().try_into().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let selector = match &request.selector {
+        Some(Selector::Keys(keys)) => rtdb_tx::adapter_erase::EraseSelector::Keys(
+            keys.keys.iter().map(|key| rtdb_tx::adapter_erase::EraseKey::Bytes(key.to_vec()))
+                .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_tx::adapter_erase::EraseKey::Id))
+                .collect(),
+        ),
+        Some(Selector::Predicate(predicate)) => rtdb_tx::adapter_erase::EraseSelector::Predicate(
+            rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys(
+                predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))),
+            ).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?,
+        ),
+        None => return Err(Reason::InvalidPredicate(proto::Empty {})),
+    };
+    let reach = match request.scope() {
+        EraseReach::IssuerAndDescendants => rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants,
+        EraseReach::Family => rtdb_tx::adapter_erase::EraseReach::Family,
+    };
+    let expected_head = request.expected_head.as_ref().map(|cut| rtdb_tx::adapter_erase::ExpectedHead {
+        position: cut.position,
+        time_micros: cut.time_micros,
+    });
+    let mut key = Sha256::new();
+    key.update(b"rtdb.adapter.v1.erase\0");
+    key.update(principal.user_id().unwrap_or_default().as_bytes());
+    key.update(b"\0");
+    key.update(&request.retry_key);
+    Ok(rtdb_tx::adapter_erase::EraseRows {
+        table: rtdb_value::id::TableRef::new(&table.schema, &table.name),
+        key: key.finalize().to_vec(),
+        permit_digest,
+        selector,
+        reach,
+        expected_head,
+    })
+}
+
+fn format_erase_recorded(database_id: &bytes::Bytes, erased: rtdb_tx::adapter_erase::ErasedRows) -> Outcome<EraseRecorded> {
+    let position = erased.basis.position();
+    let cut = proto::Cut {
+        database_id: database_id.clone(),
+        position,
+        time_micros: (position > 0).then_some(erased.system_time.0),
+    };
+    let sealed = match erased.seal {
+        rtdb_tx::adapter_erase::EraseSeal::NothingCommitted => None,
+        rtdb_tx::adapter_erase::EraseSeal::Exact(seal) => Some(sealed_exactly(Some(seal), &cut)?),
+        rtdb_tx::adapter_erase::EraseSeal::Unavailable => Some(sealed_exactly(None, &cut)?),
+    };
+    Ok(EraseRecorded {
+        cut: Some(cut),
+        erase_by_micros: erased.erase_by.0,
+        resolved: erased.resolved,
+        unmatched: erased.unmatched.into_iter().map(unmatched_key).collect(),
+        evidence: Some(cut_evidence(erased.frame_digest, sealed)),
+        inflight_micros: u64::try_from(erased.inflight.as_micros()).unwrap_or(u64::MAX),
+    })
+}
+
 #[async_trait::async_trait]
 impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
     async fn erase(&self, call: &AdapterWriteCall<D>, request: EraseRequest) -> Outcome<EraseRecorded> {
-        use proto::{EraseReach, erase_request::Selector};
-
-        let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
-        let permit_digest = request.permit_digest.as_ref().try_into().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        let selector = match &request.selector {
-            Some(Selector::Keys(keys)) => rtdb_tx::adapter_erase::EraseSelector::Keys(
-                keys.keys.iter().map(|key| rtdb_tx::adapter_erase::EraseKey::Bytes(key.to_vec()))
-                    .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_tx::adapter_erase::EraseKey::Id))
-                    .collect(),
-            ),
-            Some(Selector::Predicate(predicate)) => rtdb_tx::adapter_erase::EraseSelector::Predicate(
-                rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys(
-                    predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))),
-                ).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?,
-            ),
-            None => return Err(Reason::InvalidPredicate(proto::Empty {})),
-        };
-        let reach = match request.scope() {
-            EraseReach::IssuerAndDescendants => rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants,
-            EraseReach::Family => rtdb_tx::adapter_erase::EraseReach::Family,
-        };
-        let mut key = Sha256::new();
-        key.update(b"rtdb.adapter.v1.erase\0");
-        key.update(call.principal.user_id().unwrap_or_default().as_bytes());
-        key.update(b"\0");
-        key.update(&request.retry_key);
-        let erase = rtdb_tx::adapter_erase::EraseRows {
-            table: rtdb_value::id::TableRef::new(&table.schema, &table.name),
-            key: key.finalize().to_vec(),
-            permit_digest,
-            selector,
-            reach,
-        };
+        let erase = lower_erase(&call.principal, &request)?;
         let erased = call.lifecycle()
             .erase_rows(erase, &call.cancellation).await
             .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
-        let position = erased.basis.position();
-        let cut = proto::Cut {
-            database_id: request.database_id.clone(),
-            position,
-            time_micros: (position > 0).then_some(erased.system_time.0),
-        };
-        let sealed = match erased.seal {
-            rtdb_tx::adapter_erase::EraseSeal::NothingCommitted => None,
-            rtdb_tx::adapter_erase::EraseSeal::Exact(seal) => Some(sealed_exactly(Some(seal), &cut)?),
-            rtdb_tx::adapter_erase::EraseSeal::Unavailable => Some(sealed_exactly(None, &cut)?),
-        };
-        Ok(EraseRecorded {
-            cut: Some(cut),
-            erase_by_micros: erased.erase_by.0,
-            resolved: erased.resolved,
-            unmatched: erased.unmatched.into_iter().map(unmatched_key).collect(),
-            evidence: Some(cut_evidence(erased.frame_digest, sealed)),
-            inflight_micros: u64::try_from(erased.inflight.as_micros()).unwrap_or(u64::MAX),
-        })
+        format_erase_recorded(&request.database_id, erased)
+    }
+}
+
+struct PreflightErase(Mutex<Option<Outcome<EraseRecorded>>>);
+
+#[async_trait::async_trait]
+impl EraseBackend for PreflightErase {
+    async fn erase(&self, _: EraseRequest) -> Outcome<EraseRecorded> {
+        self.0.lock().unwrap().take().unwrap_or(Err(Reason::Unavailable(proto::Empty {})))
     }
 }
 
@@ -1157,6 +1187,50 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 }
             }
             RegisteredRoute::Write(route) => {
+                let mut requests = requests;
+                let mut prefetched = None;
+                if matches!(route, WriteRoute::Erase(_)) && unbound.writer_epoch.is_none()
+                    && let Some(ingress) = &self.ingress
+                {
+                    if Verb::from_frame(&first).map_err(|error| call.error(error))? != Verb::Erase {
+                        return Err(call.error(Status::unimplemented("expected adapter Erase command")));
+                    }
+                    let Some(frame) = requests.message().await.map_err(|error| call.error(error))? else {
+                        return Err(call.error(Status::invalid_argument("missing adapter Erase request")));
+                    };
+                    let request_frame = retain_frame(frame, call.memory(), 32).map_err(|error| call.error(error))?;
+                    let decoded = proto::EraseRequest::decode(request_frame.app_metadata.as_ref())
+                        .map_err(|error| call.error(Status::invalid_argument(format!("invalid adapter control message: {error}"))))?;
+                    let decoded_db = uuid::Uuid::from_slice(&decoded.database_id).map(|id| DatabaseId(*id.as_bytes())).unwrap_or(DatabaseId([0; 16]));
+                    let short_circuit = match lower_erase(&unbound.principal, &decoded) {
+                        Ok(erase) => match ingress.erase_preflight(call.database_name(), &unbound.principal, &erase).await {
+                            Ok((_, Ok(ErasePreflight::Proceed))) => None,
+                            Ok((db_id, Ok(ErasePreflight::Settled(erased)))) => {
+                                Some((DatabaseId(*db_id.0.as_bytes()), format_erase_recorded(&decoded.database_id, erased)))
+                            }
+                            Ok((db_id, Err(error))) => Some((DatabaseId(*db_id.0.as_bytes()), Err(refusal_of(&error)))),
+                            Err(error) => return Err(call.error(status(error))),
+                        },
+                        Err(reason) => Some((decoded_db, Err(reason))),
+                    };
+                    if let Some((bound, outcome)) = short_circuit {
+                        let rest: Output<FlightData> = Box::pin(
+                            futures::stream::once(std::future::ready(Ok(request_frame))).chain(retain_requests(requests)),
+                        );
+                        let mut frames = erase_exchange(bound, PreflightErase(Mutex::new(Some(outcome))), first, rest)
+                            .map_err(|error| call.error(error))?;
+                        let headers = call.response_metadata()?;
+                        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+                            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
+                                yield retain_frame(frame, call.memory(), 1)?;
+                            }
+                        });
+                        let mut response = Response::new(stream);
+                        *response.metadata_mut() = headers;
+                        return Ok(response);
+                    }
+                    prefetched = Some(request_frame);
+                }
                 let (database, hold) = if let Some(ingress) = &self.ingress {
                     let purpose = match route {
                         WriteRoute::Erase(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,
@@ -1166,13 +1240,20 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                         .map_err(|error| call.error(status(error)))?
                     {
                         WriterTarget::Local { catalog, hold } => (call.attachment_named(&catalog)?, Some(hold)),
-                        WriterTarget::Peer(peer) => return relay_exchange(call, peer, metadata, first, requests).await,
+                        WriterTarget::Peer(peer) => {
+                            let mut prefix = vec![first];
+                            if let Some(frame) = prefetched { prefix.push(frame); }
+                            return relay_exchange(call, peer, metadata, prefix, requests).await;
+                        }
                     }
                 } else {
                     (call.attachment()?, None)
                 };
                 let admitted = unbound.bind(database).map_err(|error| call.error(status(error)))?;
-                let requests = retain_requests(requests);
+                let requests: Output<FlightData> = match prefetched {
+                    Some(frame) => Box::pin(futures::stream::once(std::future::ready(Ok(frame))).chain(retain_requests(requests))),
+                    None => retain_requests(requests),
+                };
                 let response = match route {
                     WriteRoute::Submit(route) => self.adapter_submit_exchange(call, route, admitted, first, requests).await,
                     WriteRoute::Erase(route) => self.adapter_erase_exchange(call, route, admitted, first, requests).await,
@@ -1504,7 +1585,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
 
 async fn relay_exchange<D: AdapterAttachment>(
     call: Call<D>, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap,
-    first: FlightData, mut requests: Streaming<FlightData>,
+    prefix: Vec<FlightData>, mut requests: Streaming<FlightData>,
 ) -> Result<Response<Output<FlightData>>, Status> {
     use arrow_flight::flight_service_client::FlightServiceClient;
     use hyper_util::rt::TokioIo;
@@ -1518,7 +1599,9 @@ async fn relay_exchange<D: AdapterAttachment>(
         })).await.map_err(|_| call.error(Status::unavailable("The writer relay did not connect")))?;
     let memory = Arc::clone(call.memory());
     let frames = async_stream::stream! {
-        yield first;
+        for frame in prefix {
+            yield frame;
+        }
         while let Ok(Some(frame)) = requests.message().await {
             let Ok(frame) = retain_frame(frame, &memory, 1) else { break };
             yield frame;

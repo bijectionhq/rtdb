@@ -179,6 +179,7 @@ macro_rules! writer_case_helpers {
                 permit_digest: [7; 32],
                 selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]),
                 reach,
+                expected_head: None,
             }
         }
 

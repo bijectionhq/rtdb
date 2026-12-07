@@ -159,10 +159,28 @@ pub struct DomainStorage {
     reclaim_observer: Option<Arc<dyn rtdb_observe::ReclaimObserver>>,
 }
 
+/// Whether an adapter erase key already settled before any wake or head check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EraseRecall {
+    /// No prior attempt has claimed this key.
+    Fresh,
+    /// A matching attempt already claimed this key but has not recorded a settled reply yet.
+    InFlight,
+    /// A matching attempt already settled with this outcome.
+    Settled(rtdb_tx::adapter_erase::ErasedRows),
+}
+
 /// Orders an adapter erase on the database's writer.
 #[async_trait::async_trait]
 pub trait AdapterErasure: Send + Sync {
     async fn erase(&self, database: &mut crate::MultiDatabase, request: rtdb_tx::adapter_erase::EraseRows) -> Result<rtdb_tx::adapter_erase::ErasedRows>;
+
+    async fn recall_settled(
+        &self, storage: &DomainStorage, database: Uuid, request: &rtdb_tx::adapter_erase::EraseRows,
+    ) -> Result<EraseRecall> {
+        let _ = (storage, database, request);
+        Ok(EraseRecall::Fresh)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -631,6 +649,11 @@ impl DomainStorage {
     /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
         self.collection.run_erasures(self, issuer).await
+    }
+
+    /// Recalls a settled adapter erase outcome under `request`'s key and exact retry digest without waking `db`.
+    pub async fn recall_settled_erase(&self, db: Uuid, request: &rtdb_tx::adapter_erase::EraseRows) -> Result<EraseRecall> {
+        self.options.adapter_erasure.recall_settled(self, db, request).await
     }
 
     /// Asks the domain's [`Collection`] to execute the custody key destroys `db`'s fork family owes; returns the groups of
