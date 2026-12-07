@@ -3286,3 +3286,481 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
     };
     assert_eq!(returned.last_restore, Some(marker));
 }
+
+fn changes_many_db(tag: u8) -> Bytes {
+    Bytes::from(vec![tag; 16])
+}
+
+fn changes_many_table() -> proto::Table {
+    proto::Table {
+        schema: "public".into(),
+        name: "items".into(),
+    }
+}
+
+fn changes_many_entry(tag: u8, after: u64) -> proto::ChangesManyEntry {
+    proto::ChangesManyEntry {
+        database_id: changes_many_db(tag),
+        table: Some(changes_many_table()),
+        ranges: Vec::new(),
+        after,
+        projection: proto::ChangeProjection::Full.into(),
+    }
+}
+
+fn changes_many_page_with_rows(tag: u8, after: u64, at: u64, pairs: &[(&[u8], &[u8])]) -> (proto::ChangePage, Rows) {
+    let table = changes_many_table();
+    let touches = pairs
+        .iter()
+        .enumerate()
+        .map(|(row, _)| proto::Touch {
+            target: Some(proto::touch::Target::Put(proto::Key {
+                table: Some(table.clone()),
+                row: row as u32,
+            })),
+        })
+        .collect();
+    let rows = Rows::from_rows(pairs.iter().map(|(key, value)| Row {
+        key,
+        value: Some(value),
+        counter: None,
+    }));
+    let page = proto::ChangePage {
+        after,
+        through: Some(proto::Cut {
+            database_id: changes_many_db(tag),
+            position: at,
+            time_micros: Some(at as i64 * 10),
+        }),
+        seen: at,
+        groups: vec![proto::ChangeGroup {
+            at,
+            touches,
+            matched_ranges: Vec::new(),
+        }],
+        admitted_through: at,
+        sealed: None,
+    };
+    (page, rows)
+}
+
+fn wall_micros_after(delta: Duration) -> i64 {
+    let target = std::time::SystemTime::now() + delta;
+    let micros = target
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system time after unix epoch")
+        .as_micros();
+    i64::try_from(micros).expect("microseconds fit i64")
+}
+
+#[tokio::test]
+async fn changes_many_waits_over_many_idle_databases_and_returns_on_first_match() {
+    use std::collections::BTreeMap;
+
+    struct IdlePoolBackend {
+        heads: BTreeMap<Bytes, tokio::sync::watch::Sender<u64>>,
+        pages: Arc<Mutex<BTreeMap<Bytes, (proto::ChangePage, Rows)>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ChangesManyBackend for IdlePoolBackend {
+        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+
+        async fn poll_entry(&self, entry: &proto::ChangesManyEntry, _: u32, wait: Wait) -> Outcome<ChangePoll> {
+            if let Some((page, rows)) = self.pages.lock().unwrap().get(&entry.database_id).cloned() {
+                return Ok(Poll::Ready(ChangeResponse::Page(page, rows)));
+            }
+            let seen = *self.heads.get(&entry.database_id).unwrap().borrow();
+            if wait == Wait::BeforeDeadline {
+                Ok(Poll::Pending { observed: seen })
+            } else {
+                Ok(Poll::Ready(ChangeResponse::Page(
+                    proto::ChangePage {
+                        after: entry.after,
+                        through: Some(proto::Cut {
+                            database_id: entry.database_id.clone(),
+                            position: seen,
+                            time_micros: Some(50),
+                        }),
+                        seen,
+                        groups: Vec::new(),
+                        admitted_through: seen,
+                        sealed: None,
+                    },
+                    Rows::empty(),
+                )))
+            }
+        }
+
+        async fn wait_entry(&self, entry: &proto::ChangesManyEntry, observed: u64) -> Outcome<()> {
+            let mut rx = self.heads.get(&entry.database_id).unwrap().subscribe();
+            while *rx.borrow_and_update() <= observed {
+                if rx.changed().await.is_err() {
+                    return Err(proto::refusal::Reason::Unavailable(proto::Empty {}));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let mut heads = BTreeMap::new();
+    let mut entries = Vec::new();
+    for tag in 1u8..=8 {
+        let (tx, _) = tokio::sync::watch::channel(5u64);
+        heads.insert(changes_many_db(tag), tx);
+        entries.push(changes_many_entry(tag, 5));
+    }
+    let pages = Arc::new(Mutex::new(BTreeMap::new()));
+    let wake_tx = heads.get(&changes_many_db(6)).unwrap().clone();
+    let wake_pages = Arc::clone(&pages);
+
+    let backend = IdlePoolBackend { heads, pages };
+    let request = proto::ChangesManyRequest {
+        entries,
+        limit: 16,
+        wait_until_micros: Some(wall_micros_after(Duration::from_secs(5))),
+    };
+    let mut output = changes_many_exchange(
+        backend,
+        schema("rtdb.data.v1.changes_many"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+
+    let writer = tokio::spawn(async move {
+        tokio::task::yield_now().await;
+        wake_pages
+            .lock()
+            .unwrap()
+            .insert(changes_many_db(6), changes_many_page_with_rows(6, 5, 6, &[(b"hit", b"val")]));
+        let _ = wake_tx.send(6);
+    });
+
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let (reply, rows) = decode_frame::<proto::ChangesManyReply>(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(output.next().await.is_none());
+    writer.await.unwrap();
+
+    assert_eq!(reply.entries.len(), 1);
+    let entry = &reply.entries[0];
+    assert_eq!(entry.entry_index, 5);
+    assert_eq!(entry.database_id, changes_many_db(6));
+    assert_eq!(entry.row_offset, 0);
+    assert_eq!(entry.row_count, 1);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.get(0), Some(Row { key: b"hit", value: Some(b"val"), counter: None }));
+    let Some(proto::changes_many_entry_reply::Outcome::Page(page)) = &entry.outcome else {
+        panic!("expected a matching change page");
+    };
+    assert_eq!(page.through.as_ref().unwrap().position, 6);
+}
+
+#[tokio::test]
+async fn changes_many_refused_entry_does_not_block_other_entries() {
+    use proto::{
+        changes_many_entry_reply::Outcome as EntryOutcome,
+        refusal::{self, Gone, GoneCause, NotResident, Reason, Redirect, Rescope},
+    };
+
+    struct MixedBackend;
+
+    #[async_trait::async_trait]
+    impl ChangesManyBackend for MixedBackend {
+        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+
+        async fn poll_entry(&self, entry: &proto::ChangesManyEntry, _: u32, _: Wait) -> Outcome<ChangePoll> {
+            match entry.database_id[0] {
+                1 => Err(Reason::NotResident(NotResident {
+                    hint: Some(Redirect {
+                        node: Some("node-b".into()),
+                        addr: Some("10.0.0.2:443".into()),
+                    }),
+                })),
+                2 => {
+                    let (page, rows) = changes_many_page_with_rows(2, 5, 6, &[(b"k2", b"v2")]);
+                    Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
+                }
+                3 => Err(Reason::CursorExpired(refusal::CursorExpired {
+                    floor: Some(proto::Cut {
+                        database_id: entry.database_id.clone(),
+                        position: 10,
+                        time_micros: Some(100),
+                    }),
+                    restores: None,
+                    keeper_feed_floor: None,
+                })),
+                4 => Err(Reason::Gone(Gone {
+                    cause: GoneCause::Moved.into(),
+                    rescope: Some(Rescope {
+                        pool: Some("pool-east".into()),
+                        database_id: None,
+                        surviving_prefix: None,
+                    }),
+                    current_scope: None,
+                })),
+                5 => Ok(Poll::Ready(ChangeResponse::Restored {
+                    cap: 2,
+                    at: 7,
+                    cap_time_micros: Some(42),
+                })),
+                6 => {
+                    let (page, rows) = changes_many_page_with_rows(6, 5, 6, &[(b"k6a", b"v6a"), (b"k6b", b"v6b")]);
+                    Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
+                }
+                7 => Ok(Poll::Pending { observed: 5 }),
+                _ => unreachable!(),
+            }
+        }
+
+        async fn wait_entry(&self, _: &proto::ChangesManyEntry, _: u64) -> Outcome<()> {
+            unreachable!("ready and refused entries return immediately without waiting")
+        }
+    }
+
+    let request = proto::ChangesManyRequest {
+        entries: vec![
+            changes_many_entry(1, 5),
+            changes_many_entry(2, 5),
+            changes_many_entry(3, 5),
+            changes_many_entry(4, 5),
+            changes_many_entry(5, 4),
+            changes_many_entry(6, 5),
+            changes_many_entry(7, 5),
+        ],
+        limit: 16,
+        wait_until_micros: Some(wall_micros_after(Duration::from_secs(5))),
+    };
+    let mut output = changes_many_exchange(
+        MixedBackend,
+        schema("rtdb.data.v1.changes_many"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let (reply, rows) = decode_frame::<proto::ChangesManyReply>(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(output.next().await.is_none());
+
+    // Idle entry 6 (tag 7) is omitted; all 6 refused/non-empty entries appear in order.
+    assert_eq!(reply.entries.iter().map(|entry| entry.entry_index).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.get(0), Some(Row { key: b"k2", value: Some(b"v2"), counter: None }));
+    assert_eq!(rows.get(1), Some(Row { key: b"k6a", value: Some(b"v6a"), counter: None }));
+    assert_eq!(rows.get(2), Some(Row { key: b"k6b", value: Some(b"v6b"), counter: None }));
+
+    assert!(matches!(
+        &reply.entries[0].outcome,
+        Some(EntryOutcome::Refusal(proto::Refusal {
+            reason: Some(Reason::NotResident(NotResident {
+                hint: Some(Redirect { node: Some(node), .. }),
+            })),
+            ..
+        })) if node == "node-b"
+    ));
+    assert_eq!((reply.entries[1].row_offset, reply.entries[1].row_count), (0, 1));
+    assert!(matches!(
+        &reply.entries[2].outcome,
+        Some(EntryOutcome::Refusal(proto::Refusal { reason: Some(Reason::CursorExpired(_)), .. }))
+    ));
+    assert!(matches!(
+        &reply.entries[3].outcome,
+        Some(EntryOutcome::Refusal(proto::Refusal { reason: Some(Reason::Gone(gone)), .. }))
+            if gone.cause() == GoneCause::Moved
+    ));
+    assert!(matches!(
+        &reply.entries[4].outcome,
+        Some(EntryOutcome::Refusal(proto::Refusal { reason: Some(Reason::Undone(undone)), .. }))
+            if undone.cap.as_ref().unwrap().position == 2
+                && undone.restored_marker.as_ref().unwrap().position == 7
+    ));
+    assert_eq!((reply.entries[5].row_offset, reply.entries[5].row_count), (1, 2));
+    let Some(EntryOutcome::Page(page_5)) = &reply.entries[5].outcome else {
+        panic!("expected page for entry 5");
+    };
+    let shifted_rows: Vec<u32> = page_5.groups[0]
+        .touches
+        .iter()
+        .map(|touch| match touch.target.as_ref().unwrap() {
+            proto::touch::Target::Put(key) => key.row,
+            _ => panic!("expected Put touch"),
+        })
+        .collect();
+    assert_eq!(shifted_rows, vec![1, 2]);
+}
+
+#[tokio::test]
+async fn changes_many_refuses_1025th_entry_at_decode() {
+    struct CountingBackend(Arc<AtomicU64>);
+
+    #[async_trait::async_trait]
+    impl ChangesManyBackend for CountingBackend {
+        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+
+        async fn poll_entry(&self, _: &proto::ChangesManyEntry, _: u32, _: Wait) -> Outcome<ChangePoll> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            unreachable!("1025th entry must fail at decode before polling")
+        }
+
+        async fn wait_entry(&self, _: &proto::ChangesManyEntry, _: u64) -> Outcome<()> {
+            unreachable!()
+        }
+    }
+
+    let polls = Arc::new(AtomicU64::new(0));
+    let request = proto::ChangesManyRequest {
+        entries: (0..1025).map(|index| changes_many_entry((index % 250 + 1) as u8, 0)).collect(),
+        limit: 16,
+        wait_until_micros: None,
+    };
+    let mut output = changes_many_exchange(
+        CountingBackend(Arc::clone(&polls)),
+        schema("rtdb.data.v1.changes_many"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+
+    let status = output.next().await.unwrap().unwrap_err();
+    assert_eq!(status.code(), tonic::Code::InvalidArgument);
+    let refusal = crate::protocol::decode_status_refusal(&status).expect("typed LimitExceeded refusal");
+    assert_eq!(
+        refusal.reason,
+        Some(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
+            kind: proto::refusal::LimitKind::BatchSize.into(),
+            limit: Some(1024),
+        }))
+    );
+    assert_eq!(polls.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn changes_many_masked_rows_never_wake_the_wait() {
+    use std::collections::BTreeMap;
+    use rtdb_session::feeds::{AdapterChange, AdapterTouch};
+    use rtdb_value::timestamp::Timestamp;
+
+    struct MaskedBackend {
+        head: tokio::sync::watch::Sender<u64>,
+        touches: Arc<Mutex<Vec<AdapterTouch>>>,
+        polls: Arc<AtomicU64>,
+    }
+
+    #[async_trait::async_trait]
+    impl ChangesManyBackend for MaskedBackend {
+        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+
+        async fn poll_entry(&self, entry: &proto::ChangesManyEntry, limit: u32, wait: Wait) -> Outcome<ChangePoll> {
+            self.polls.fetch_add(1, Ordering::Relaxed);
+            let seen = *self.head.borrow();
+            let touches = self.touches.lock().unwrap().clone();
+            let times: BTreeMap<u64, Timestamp> = (0..=seen).map(|pos| (pos, Timestamp(pos as i64 * 10))).collect();
+            let request = proto::ChangesRequest {
+                database_id: entry.database_id.clone(),
+                after: entry.after,
+                through: None,
+                ranges: entry.ranges.clone(),
+                projection: proto::ChangeProjection::Full.into(),
+                wait_millis: 0,
+                limit_groups: limit,
+                table: entry.table.clone(),
+                require_seal_evidence: false,
+                seal_evidence: proto::SealKind::Covering.into(),
+            };
+            let db = DatabaseId(entry.database_id.as_ref().try_into().unwrap());
+            let table = entry.table.as_ref().unwrap();
+            match crate::adapter::project_adapter_changes(db, table, &request, seen, seen, &touches, &times, wait)? {
+                Poll::Ready((page, rows)) => Ok(Poll::Ready(ChangeResponse::Page(page, rows))),
+                Poll::Pending { observed } => Ok(Poll::Pending { observed }),
+            }
+        }
+
+        async fn wait_entry(&self, _: &proto::ChangesManyEntry, observed: u64) -> Outcome<()> {
+            let mut rx = self.head.subscribe();
+            while *rx.borrow_and_update() <= observed {
+                if rx.changed().await.is_err() {
+                    return Err(proto::refusal::Reason::Unavailable(proto::Empty {}));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let (head, _) = tokio::sync::watch::channel(5u64);
+    let touches = Arc::new(Mutex::new(Vec::<AdapterTouch>::new()));
+    let polls = Arc::new(AtomicU64::new(0));
+    let backend = MaskedBackend {
+        head: head.clone(),
+        touches: Arc::clone(&touches),
+        polls: Arc::clone(&polls),
+    };
+    let request = proto::ChangesManyRequest {
+        entries: vec![changes_many_entry(9, 5)],
+        limit: 16,
+        wait_until_micros: Some(wall_micros_after(Duration::from_secs(5))),
+    };
+    let mut output = changes_many_exchange(
+        backend,
+        schema("rtdb.data.v1.changes_many"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+
+    let mut next_frame = Box::pin(output.next());
+    // Initial poll sees head = 5 and parks in the wait.
+    assert!(poll!(&mut next_frame).is_pending());
+    assert_eq!(polls.load(Ordering::Relaxed), 1);
+
+    // Commit 6: invisible row (masked by scope). Head advances, poll re-runs, wait must stay asleep.
+    touches.lock().unwrap().push(AdapterTouch {
+        at: 6,
+        key: b"secret".to_vec(),
+        change: AdapterChange::Put(b"hidden".to_vec()),
+        visible: false,
+        withheld: false,
+        latest_erasure: None,
+    });
+    head.send(6).unwrap();
+    for _ in 0..4 {
+        assert!(poll!(&mut next_frame).is_pending());
+        tokio::task::yield_now().await;
+    }
+    assert!(polls.load(Ordering::Relaxed) >= 2);
+
+    // Commit 7: erase masks the prior touch at position 6 (`erasure = 7 > at = 6`). Wait must still stay asleep.
+    touches.lock().unwrap().push(AdapterTouch {
+        at: 6,
+        key: b"erased".to_vec(),
+        change: AdapterChange::Put(b"gone".to_vec()),
+        visible: true,
+        withheld: false,
+        latest_erasure: Some(7),
+    });
+    head.send(7).unwrap();
+    for _ in 0..4 {
+        assert!(poll!(&mut next_frame).is_pending());
+        tokio::task::yield_now().await;
+    }
+    assert!(polls.load(Ordering::Relaxed) >= 3);
+
+    // Commit 8: visible unmasked row wakes the wait and returns immediately.
+    touches.lock().unwrap().push(AdapterTouch {
+        at: 8,
+        key: b"visible".to_vec(),
+        change: AdapterChange::Put(b"ok".to_vec()),
+        visible: true,
+        withheld: false,
+        latest_erasure: None,
+    });
+    head.send(8).unwrap();
+
+    let schema_frame = next_frame.await.unwrap().unwrap();
+    check_schema(&schema_frame).unwrap();
+    let (reply, rows) = decode_frame::<proto::ChangesManyReply>(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(output.next().await.is_none());
+    assert_eq!(reply.entries.len(), 1);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.get(0), Some(Row { key: b"visible", value: Some(b"ok"), counter: None }));
+    let Some(proto::changes_many_entry_reply::Outcome::Page(page)) = &reply.entries[0].outcome else {
+        panic!("expected visible change page");
+    };
+    assert_eq!(page.through.as_ref().unwrap().position, 8);
+}

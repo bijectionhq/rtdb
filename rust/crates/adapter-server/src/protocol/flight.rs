@@ -291,6 +291,28 @@ pub trait ChangesBackend: Send + Sync + 'static {
     -> Outcome<()>;
 }
 
+/// Stateless multi-database change feed wait over resident entry databases.
+#[async_trait::async_trait]
+pub trait ChangesManyBackend: Send + Sync + 'static {
+    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock;
+
+    /// Poll one entry through J's exact-cut read port with masking before filtering.
+    /// Non-resident entries return `Err(Reason::NotResident(_))` without waking anything.
+    async fn poll_entry(
+        &self,
+        entry: &proto::ChangesManyEntry,
+        limit: u32,
+        wait: Wait,
+    ) -> Outcome<ChangePoll>;
+
+    /// Observe an applied position strictly above `observed` on a resident entry database.
+    async fn wait_entry(
+        &self,
+        entry: &proto::ChangesManyEntry,
+        observed: u64,
+    ) -> Outcome<()>;
+}
+
 /// Serve one admitted Read exchange on the route bound to `bound`. The reader opens the authorized snapshot
 /// and retains its delivery guard for the lifetime of the response stream.
 pub fn read_exchange<F>(
@@ -383,6 +405,20 @@ pub fn changes_exchange(
     }))
 }
 
+/// Serve one stateless multi-database `rtdb.data.v1.changes_many` exchange.
+pub fn changes_many_exchange(
+    backend: impl ChangesManyBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    if verb_from_frame(&first)? != Verb::ChangesMany {
+        return Err(unsupported_status("adapter.command", "expected adapter ChangesMany command"));
+    }
+    Ok(unary_frames(requests, move |frame, options| async move {
+        changes_many(&backend, frame, &options).await
+    }))
+}
+
 /// Serve one lifecycle exchange on the control plane, which resolves the named database itself.
 pub fn lifecycle_exchange(
     backend: impl LifecycleBackend,
@@ -453,7 +489,7 @@ pub fn exchange(
             "adapter.lifecycle",
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(unsupported_status(
+        Verb::ChangesMany | Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(unsupported_status(
             "adapter.directory",
             "adapter directory reads are served without a database route",
         )),
@@ -912,6 +948,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
+        Verb::ChangesMany => unreachable!("changes_many is served by changes_many_exchange"),
         Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
@@ -977,6 +1014,253 @@ async fn changes(
         rows,
         options,
     )
+}
+
+const MAX_CHANGES_MANY_WAIT: Duration = Duration::from_secs(60);
+const CHANGES_MANY_POLL_CONCURRENCY: usize = 32;
+
+fn changes_many_wait(clock: &dyn rtdb_budget::runtime::HostClock, wait_until_micros: Option<i64>) -> Duration {
+    let Some(until_micros) = wait_until_micros else {
+        return Duration::ZERO;
+    };
+    let Ok(until_micros) = u64::try_from(until_micros) else {
+        return Duration::ZERO;
+    };
+    let now_micros = clock
+        .wall_now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0u64, |elapsed| u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX));
+    Duration::from_micros(until_micros.saturating_sub(now_micros)).min(MAX_CHANGES_MANY_WAIT)
+}
+
+fn undone_refusal(database_id: &Bytes, cap: u64, at: u64, cap_time_micros: Option<i64>) -> proto::refusal::Reason {
+    let time_micros = (cap != 0).then_some(cap_time_micros).flatten();
+    proto::refusal::Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut {
+            database_id: database_id.clone(),
+            position: at,
+            time_micros,
+        }),
+        cap: Some(proto::Cut {
+            database_id: database_id.clone(),
+            position: cap,
+            time_micros,
+        }),
+    })
+}
+
+fn shift_change_page_rows(page: &mut proto::ChangePage, offset: u32) -> Result<(), Status> {
+    use proto::touch::Target;
+    if offset == 0 {
+        return Ok(());
+    }
+    for group in &mut page.groups {
+        for touch in &mut group.touches {
+            let key = match touch.target.as_mut() {
+                Some(Target::Put(key) | Target::Delete(key) | Target::Counter(key) | Target::Key(key)) => key,
+                Some(Target::Erase(_)) | None => continue,
+            };
+            key.row = key.row.checked_add(offset).ok_or_else(|| {
+                internal_status("adapter changes_many row offset overflow", RefusalEffect::NotApplied)
+            })?;
+        }
+    }
+    Ok(())
+}
+
+async fn wait_for_entry<B: ChangesManyBackend>(
+    backend: &B,
+    index: usize,
+    entry: &proto::ChangesManyEntry,
+    observed: u64,
+) -> (usize, u64, Outcome<()>) {
+    let result = backend.wait_entry(entry, observed).await;
+    (index, observed, result)
+}
+
+async fn changes_many<B: ChangesManyBackend>(
+    backend: &B,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use std::collections::BTreeMap;
+    use futures::stream::{self, FuturesUnordered};
+    use proto::changes_many_entry_reply::Outcome as EntryOutcome;
+
+    enum ReadyEntry {
+        Page(proto::ChangePage, Rows),
+        Refusal(proto::refusal::Reason),
+    }
+
+    let request: proto::ChangesManyRequest = decode_control(frame)?;
+    validate::changes_many(&request)?;
+    if request.entries.is_empty() {
+        return encode_frame(
+            proto::ChangesManyReply { entries: Vec::new() },
+            Rows::empty(),
+            options,
+        );
+    }
+
+    let wait = changes_many_wait(backend.clock(), request.wait_until_micros);
+    let deadline = tokio::time::Instant::from_std(backend.clock().runtime_now()) + wait;
+    let initial_wait = if wait.is_zero() { Wait::Immediate } else { Wait::BeforeDeadline };
+
+    let initial = stream::iter(request.entries.iter().enumerate())
+        .map(|(index, entry)| async move {
+            (index, backend.poll_entry(entry, request.limit, initial_wait).await)
+        })
+        .buffered(CHANGES_MANY_POLL_CONCURRENCY)
+        .collect::<Vec<_>>()
+        .await;
+
+    let mut ready = BTreeMap::<usize, ReadyEntry>::new();
+    let mut idle = Vec::<(usize, u64)>::new();
+    for (index, polled) in initial {
+        let entry = &request.entries[index];
+        match polled {
+            Ok(Poll::Ready(ChangeResponse::Page(page, rows))) => {
+                validate::changes_many_page(&page, &rows, entry, request.limit)?;
+                if !page.groups.is_empty() {
+                    ready.insert(index, ReadyEntry::Page(page, rows));
+                } else if initial_wait == Wait::BeforeDeadline {
+                    idle.push((index, page.seen));
+                }
+            }
+            Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros })) => {
+                if cap > entry.after || entry.after >= at {
+                    return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
+                }
+                ready.insert(index, ReadyEntry::Refusal(undone_refusal(&entry.database_id, cap, at, cap_time_micros)));
+            }
+            Ok(Poll::Pending { observed }) => {
+                idle.push((index, observed));
+            }
+            Err(reason) => {
+                validate::read_refusal(&reason, Some(&entry.database_id))?;
+                ready.insert(index, ReadyEntry::Refusal(reason));
+            }
+        }
+    }
+
+    if ready.is_empty() && !idle.is_empty() && !wait.is_zero() {
+        let mut waiters = FuturesUnordered::new();
+        for (index, observed) in idle {
+            waiters.push(wait_for_entry(backend, index, &request.entries[index], observed));
+        }
+        let sleep = tokio::time::sleep_until(deadline);
+        tokio::pin!(sleep);
+        while !waiters.is_empty() {
+            tokio::select! {
+                biased;
+                _ = &mut sleep => break,
+                woke = waiters.next() => {
+                    let Some((index, prev_observed, waited)) = woke else { break };
+                    let entry = &request.entries[index];
+                    match waited {
+                        Ok(()) => {
+                            let now = tokio::time::Instant::from_std(backend.clock().runtime_now());
+                            let wait_state = if now >= deadline { Wait::Expired } else { Wait::BeforeDeadline };
+                            match backend.poll_entry(entry, request.limit, wait_state).await {
+                                Ok(Poll::Ready(ChangeResponse::Page(page, rows))) => {
+                                    validate::changes_many_page(&page, &rows, entry, request.limit)?;
+                                    if !page.groups.is_empty() {
+                                        ready.insert(index, ReadyEntry::Page(page, rows));
+                                        break;
+                                    }
+                                    if wait_state == Wait::BeforeDeadline {
+                                        let next_observed = page.seen;
+                                        if next_observed <= prev_observed {
+                                            tokio::task::yield_now().await;
+                                        }
+                                        waiters.push(wait_for_entry(backend, index, entry, next_observed));
+                                    }
+                                }
+                                Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros })) => {
+                                    if cap > entry.after || entry.after >= at {
+                                        return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
+                                    }
+                                    ready.insert(index, ReadyEntry::Refusal(undone_refusal(&entry.database_id, cap, at, cap_time_micros)));
+                                    break;
+                                }
+                                Ok(Poll::Pending { observed }) => {
+                                    if wait_state == Wait::BeforeDeadline {
+                                        if observed <= prev_observed {
+                                            tokio::task::yield_now().await;
+                                        }
+                                        waiters.push(wait_for_entry(backend, index, entry, observed));
+                                    }
+                                }
+                                Err(reason) => {
+                                    validate::read_refusal(&reason, Some(&entry.database_id))?;
+                                    ready.insert(index, ReadyEntry::Refusal(reason));
+                                    break;
+                                }
+                            }
+                        }
+                        Err(reason) => {
+                            validate::read_refusal(&reason, Some(&entry.database_id))?;
+                            ready.insert(index, ReadyEntry::Refusal(reason));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut entries = Vec::with_capacity(ready.len());
+    let mut row_batches = Vec::new();
+    let mut total_rows = 0usize;
+    for (index, outcome) in ready {
+        let entry_index = u32::try_from(index).map_err(|_| {
+            internal_status("adapter changes_many entry index overflow", RefusalEffect::NotApplied)
+        })?;
+        let database_id = request.entries[index].database_id.clone();
+        match outcome {
+            ReadyEntry::Page(mut page, rows) => {
+                let row_offset = u32::try_from(total_rows).map_err(|_| {
+                    internal_status("adapter changes_many row offset overflow", RefusalEffect::NotApplied)
+                })?;
+                let row_count = u32::try_from(rows.len()).map_err(|_| {
+                    internal_status("adapter changes_many row count overflow", RefusalEffect::NotApplied)
+                })?;
+                shift_change_page_rows(&mut page, row_offset)?;
+                total_rows = total_rows.checked_add(rows.len()).ok_or_else(|| {
+                    internal_status("adapter changes_many row count overflow", RefusalEffect::NotApplied)
+                })?;
+                if !rows.is_empty() {
+                    row_batches.push(rows);
+                }
+                entries.push(proto::ChangesManyEntryReply {
+                    entry_index,
+                    database_id,
+                    outcome: Some(EntryOutcome::Page(page)),
+                    row_offset,
+                    row_count,
+                });
+            }
+            ReadyEntry::Refusal(reason) => {
+                entries.push(proto::ChangesManyEntryReply {
+                    entry_index,
+                    database_id,
+                    outcome: Some(EntryOutcome::Refusal(proto::Refusal::for_verb(
+                        Verb::ChangesMany,
+                        reason,
+                        true,
+                    ))),
+                    row_offset: 0,
+                    row_count: 0,
+                });
+            }
+        }
+    }
+    let combined_rows = if row_batches.is_empty() {
+        Rows::empty()
+    } else {
+        Rows::concat(&row_batches)
+    };
+    encode_frame(proto::ChangesManyReply { entries }, combined_rows, options)
 }
 
 async fn handoff(

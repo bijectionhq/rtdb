@@ -396,6 +396,29 @@ pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
     )
 }
 
+pub(super) const MAX_CHANGES_MANY_ENTRIES: usize = 1024;
+
+pub(super) fn changes_many(request: &proto::ChangesManyRequest) -> Result<(), Status> {
+    require_limit(
+        request.entries.len() <= MAX_CHANGES_MANY_ENTRIES,
+        proto::refusal::LimitKind::BatchSize,
+        MAX_CHANGES_MANY_ENTRIES as u64,
+        "adapter changes_many exceeds the maximum entry count",
+    )?;
+    for entry in &request.entries {
+        database(&entry.database_id)?;
+        table(entry.table.as_ref())?;
+        require(
+            proto::ChangeProjection::try_from(entry.projection).is_ok(),
+            "invalid adapter change projection",
+        )?;
+        for selected in &entry.ranges {
+            byte_range(&selected.start, selected.end.as_deref())?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     if let Some(range) = &request.range {
@@ -616,6 +639,29 @@ pub(super) fn change_page(
         seal_kind(page.sealed.as_ref(), request.seal_evidence())?;
     }
     change_page_groups(page, rows, request.table.as_ref(), &request.ranges, keys_only, through)
+}
+
+pub(super) fn changes_many_page(
+    page: &proto::ChangePage,
+    rows: &Rows,
+    entry: &proto::ChangesManyEntry,
+    limit: u32,
+) -> Result<(), Status> {
+    let invalid = || internal("invalid adapter changes page");
+    let cut = page.through.as_ref().ok_or_else(invalid)?;
+    let through = cut.position;
+    let keys_only = entry.projection() == proto::ChangeProjection::FirstTouch;
+    if page.after != entry.after
+        || cut.database_id != entry.database_id
+        || page.admitted_through > page.seen
+        || !(page.after..=page.admitted_through).contains(&through)
+        || (keys_only && page.groups.len() > 1)
+        || (limit != 0 && page.groups.len() > limit as usize)
+        || page.sealed.is_some()
+    {
+        return Err(invalid());
+    }
+    change_page_groups(page, rows, entry.table.as_ref(), &entry.ranges, keys_only, through)
 }
 
 pub(super) fn sealed_change_page(

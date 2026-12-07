@@ -41,9 +41,9 @@ pub use database::{DatabaseId, gone};
 pub(crate) use flight::{WatchRequest, WatchSubscription, read_refusal_frame, verb_from_frame, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal};
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
-    Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
+    Backend, ChangePoll, ChangeResponse, ChangesBackend, ChangesManyBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
     ReadStream, Row, Rows, SubmitBackend, SubmitResult, Subscription, Verb, WriterBinding, erase_exchange, exchange,
-    changes_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
+    changes_exchange, changes_many_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
 };
 pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, receipt_submit,

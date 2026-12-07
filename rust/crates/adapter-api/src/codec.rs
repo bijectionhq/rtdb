@@ -58,6 +58,7 @@ pub enum Verb {
     Submit,
     Read,
     Changes,
+    ChangesMany,
     SealedChanges,
     PendingRowDues,
     Hold,
@@ -97,6 +98,7 @@ impl Verb {
         Self::Submit,
         Self::Read,
         Self::Changes,
+        Self::ChangesMany,
         Self::SealedChanges,
         Self::PendingRowDues,
         Self::Hold,
@@ -136,6 +138,7 @@ impl Verb {
             Self::Submit => "rtdb.data.v1.submit",
             Self::Read => "rtdb.data.v1.read",
             Self::Changes => "rtdb.data.v1.changes",
+            Self::ChangesMany => "rtdb.data.v1.changes_many",
             Self::SealedChanges => "rtdb.data.v1.sealed_changes",
             Self::PendingRowDues => "rtdb.data.v1.pending_row_dues",
             Self::Hold => "rtdb.data.v1.hold",
@@ -194,6 +197,7 @@ impl Verb {
             b"rtdb.data.v1.submit" => Some(Self::Submit),
             b"rtdb.data.v1.read" => Some(Self::Read),
             b"rtdb.data.v1.changes" => Some(Self::Changes),
+            b"rtdb.data.v1.changes_many" => Some(Self::ChangesMany),
             b"rtdb.data.v1.sealed_changes" => Some(Self::SealedChanges),
             b"rtdb.data.v1.pending_row_dues" => Some(Self::PendingRowDues),
             b"rtdb.data.v1.hold" => Some(Self::Hold),
@@ -321,6 +325,37 @@ impl Rows {
             ],
         )
         .expect("Rows::from_rows matches fixed adapter schema");
+        Self(batch)
+    }
+
+    pub fn concat<'a>(batches: impl IntoIterator<Item = &'a Self>) -> Self {
+        let mut keys = BinaryBuilder::new();
+        let mut values = BinaryBuilder::new();
+        let mut counters = Int64Builder::new();
+        for batch in batches {
+            for index in 0..batch.len() {
+                if let Some(row) = batch.get(index) {
+                    keys.append_value(row.key);
+                    match row.value {
+                        Some(value) => values.append_value(value),
+                        None => values.append_null(),
+                    }
+                    match row.counter {
+                        Some(counter) => counters.append_value(counter),
+                        None => counters.append_null(),
+                    }
+                }
+            }
+        }
+        let batch = RecordBatch::try_new(
+            Self::schema(),
+            vec![
+                Arc::new(keys.finish()),
+                Arc::new(values.finish()),
+                Arc::new(counters.finish()),
+            ],
+        )
+        .expect("Rows::concat matches fixed adapter schema");
         Self(batch)
     }
 
@@ -559,5 +594,22 @@ mod tests {
             decode_frame::<data::Empty>(with_descriptor).unwrap_err(),
             FrameError::InvalidBatch
         );
+    }
+
+    #[test]
+    fn rows_concat_preserves_order_and_nullability() {
+        let a = Rows::from_rows([
+            Row { key: b"a0", value: Some(b"v0"), counter: None },
+        ]);
+        let empty = Rows::empty();
+        let b = Rows::from_rows([
+            Row { key: b"b0", value: None, counter: Some(3) },
+            Row { key: b"b1", value: None, counter: None },
+        ]);
+        let combined = Rows::concat([&a, &empty, &b]);
+        assert_eq!(combined.len(), 3);
+        assert_eq!(combined.get(0), Some(Row { key: b"a0", value: Some(b"v0"), counter: None }));
+        assert_eq!(combined.get(1), Some(Row { key: b"b0", value: None, counter: Some(3) }));
+        assert_eq!(combined.get(2), Some(Row { key: b"b1", value: None, counter: None }));
     }
 }

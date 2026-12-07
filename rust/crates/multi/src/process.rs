@@ -342,6 +342,30 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         Ok((db_id, agent.residency().preflight_erase(db_id, request).await))
     }
+
+    async fn resident_reader(
+        &self, database_id: uuid::Uuid, principal: &rtdb_auth::Principal,
+    ) -> Result<rtdb_adapter_server::ResidentAttachment> {
+        use rtdb_auth::{DatabaseAccess, SessionIdentity};
+        use rtdb_cell::agent::residency::ResidentReader;
+        let agent = self.agent()?;
+        let resident = agent.residency().resident_adapter_reader(
+            rtdb_value::lineage::LineageDbId(database_id),
+            principal.user_id(),
+            |name| principal.authorize_database(name, DatabaseAccess::Read).is_ok(),
+        ).await?;
+        Ok(match resident {
+            ResidentReader::Local(handle) => rtdb_adapter_server::ResidentAttachment::Local(
+                Arc::new(rtdb_session::serving::Attachment::new(handle, Arc::clone(&self.memory))),
+            ),
+            ResidentReader::NotResident { hint } => rtdb_adapter_server::ResidentAttachment::NotResident {
+                node: hint.as_ref().map(|route| route.node.clone()),
+                addr: hint.and_then(|route| route.addr),
+            },
+            ResidentReader::Gone(gone) => rtdb_adapter_server::ResidentAttachment::Gone(gone),
+            ResidentReader::Unauthorized => rtdb_adapter_server::ResidentAttachment::Unauthorized,
+        })
+    }
 }
 
 struct PoolPgwire(rtdb_pgwire::ServerHandle);

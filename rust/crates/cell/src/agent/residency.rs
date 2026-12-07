@@ -224,6 +224,18 @@ pub enum ErasePreflight {
     Settled(rtdb_tx::adapter_erase::ErasedRows),
 }
 
+/// Outcome of checking local residency for a stateless multi-database change wait.
+pub enum ResidentReader {
+    /// The database is resident on this node and authorized for the caller.
+    Local(Arc<DatabaseHandle>),
+    /// The database is not resident on this node; `hint` names its current writer node when known.
+    NotResident { hint: Option<crate::peer::NodeRef> },
+    /// The database is gone (dropped, moved pools, rebound, lost, or unknown).
+    Gone(crate::head_evidence::NameGone),
+    /// The caller is not authorized to read the database.
+    Unauthorized,
+}
+
 /// The reason a client or peer asks this node to serve a database.
 #[derive(Clone, Copy)]
 pub enum WakeKind {
@@ -352,6 +364,50 @@ impl Residency {
 
     pub async fn adapter_reader(&self, db_id: LineageDbId) -> Result<DatabaseHandle> {
         self.cell.open_adapter_reader(self.databases.as_ref(), db_id).await
+    }
+
+    /// Resolves `db_id` for a stateless multi-database change wait without waking a remote or parked database.
+    pub async fn resident_adapter_reader(
+        &self,
+        db_id: LineageDbId,
+        user: Option<&str>,
+        may_read: impl FnOnce(&str) -> bool,
+    ) -> Result<ResidentReader> {
+        use crate::head_evidence::{self, BindingRefusal, NameGone};
+        let db = Db(db_id.0);
+        match head_evidence::binding(self.cell.registers(), self.cell.cell(), db, user, may_read).await? {
+            Ok(binding) if binding.pool != *self.cell.pool() => {
+                return Ok(ResidentReader::Gone(NameGone::Moved(binding.pool.to_string())));
+            }
+            Ok(_) => {}
+            Err(BindingRefusal::Gone(gone)) => return Ok(ResidentReader::Gone(gone)),
+            Err(BindingRefusal::Unauthorized) => return Ok(ResidentReader::Unauthorized),
+        }
+        if let Some(serving) = self
+            .holdings
+            .lock()
+            .get(&db_id)
+            .filter(|tenancy| !handed_off(&tenancy.serving))
+            .map(|tenancy| Arc::clone(&tenancy.serving))
+        {
+            return Ok(ResidentReader::Local(serving));
+        }
+        let head = match self.cell.log().database(db.0).head().await {
+            Ok(head) => head,
+            Err(logkeeper_contract::Refusal::NotFound) => return Ok(ResidentReader::Gone(NameGone::Unknown)),
+            Err(_) => return Ok(ResidentReader::NotResident { hint: None }),
+        };
+        match head.value {
+            Head::Hot { writer, .. } if writer != self.cell.me() => {
+                let hint = self.presence.node_of(writer).await;
+                Ok(ResidentReader::NotResident { hint })
+            }
+            Head::End { cause: logkeeper_contract::EndCause::Moved { to }, .. } => {
+                Ok(ResidentReader::Gone(NameGone::Moved(to.0.as_str().to_owned())))
+            }
+            Head::End { .. } => Ok(ResidentReader::Gone(NameGone::Dropped)),
+            _ => Ok(ResidentReader::NotResident { hint: None }),
+        }
     }
 
     async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_store::directory::registers::named::TenantAccess>> {

@@ -109,6 +109,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::Gone(_)
         | Reason::NotWriter(_)
         | Reason::Redirect(_)
+        | Reason::NotResident(_)
         | Reason::OutOfWindow(_)
         | Reason::UnknownTable(_)
         | Reason::NotErasable(_)
@@ -161,6 +162,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::SealUnavailable(_)
         | Reason::NotWriter(_)
         | Reason::Redirect(_)
+        | Reason::NotResident(_)
         | Reason::IncompleteHistory(_)
         | Reason::Unindexed(_) => Code::Unavailable,
         Reason::Fenced(_)

@@ -9,8 +9,8 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use crate::protocol::{
-    ChangePoll, ChangeResponse, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, RefusalEffect, Rows,
-    SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
+    ChangePoll, ChangeResponse, ChangesBackend, ChangesManyBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, RefusalEffect, Rows,
+    SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, changes_many_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, select_changes,
@@ -65,6 +65,25 @@ pub trait AdapterIngress: Debug + Send + Sync {
         let _ = (name, principal, request);
         Ok((rtdb_value::lineage::LineageDbId(uuid::Uuid::nil()), Ok(ErasePreflight::Proceed)))
     }
+
+    async fn resident_reader(
+        &self, database_id: uuid::Uuid, principal: &Principal,
+    ) -> rtdb_value::error::Result<ResidentAttachment> {
+        let _ = (database_id, principal);
+        Ok(ResidentAttachment::NotResident { node: None, addr: None })
+    }
+}
+
+/// Outcome of resolving a database for a stateless multi-database change wait without waking it.
+pub enum ResidentAttachment {
+    /// The database is resident on this node and the principal is authorized to read it.
+    Local(Arc<dyn AdapterAttachment>),
+    /// The database is not resident on this node; `node` and `addr` carry the routing hint when known.
+    NotResident { node: Option<String>, addr: Option<String> },
+    /// The database is gone (moved pools, dropped, rebound, lost, or unknown).
+    Gone(rtdb_cell::head_evidence::NameGone),
+    /// The principal is not authorized to read this database.
+    Unauthorized,
 }
 
 pub enum WriterTarget {
@@ -737,42 +756,66 @@ const MAX_CHANGE_GROUPS: usize = 1024;
 #[derive(Debug)]
 pub struct NodeChanges;
 
+async fn poll_adapter_changes(
+    adapter: &dyn Adapter,
+    database: DatabaseId,
+    principal: &Principal,
+    request: &ChangesRequest,
+    wait: Wait,
+    cancellation: &CancellationToken,
+) -> Outcome<ChangePoll> {
+    use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest};
+
+    let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
+    let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
+    // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
+    let scope = principal.label_scope().map(|scope| scope.labels().clone());
+    let read = AdapterChangesRequest {
+        table: rtdb_value::id::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
+    };
+    let changes = adapter
+        .adapter_changes(read, cancellation)
+        .await
+        .map_err(|error| refusal_of(&error))?;
+    let (seen, through, touches, times) = match changes {
+        AdapterChanges::Restored { cap, at, cap_time } => {
+            return Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
+        }
+        AdapterChanges::Expired { floor, floor_time, last_restore } => {
+            let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
+            return Err(cursor_expired(floor, last_restore));
+        }
+        AdapterChanges::Touches { seen, through, touches, times } => (seen, through, touches, times),
+    };
+    if request.through.is_some_and(|requested| requested > seen) {
+        return match wait {
+            Wait::BeforeDeadline => Ok(Poll::Pending { observed: seen }),
+            Wait::Immediate | Wait::Expired => Err(Reason::Unindexed(proto::Empty {})),
+        };
+    }
+    let (page, rows) = match project_adapter_changes(database, table, request, seen, through, &touches, &times, wait)? {
+        Poll::Ready(selected) => selected,
+        Poll::Pending { observed } => return Ok(Poll::Pending { observed }),
+    };
+    Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
+}
+
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
     async fn changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
-        use rtdb_session::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
-
         let database = call.database_id();
-        let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
-        let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
-        // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
-        let scope = call.principal.label_scope().map(|scope| scope.labels().clone());
-        let read = AdapterChangesRequest {
-            table: rtdb_value::id::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
-        };
-        let changes = call.adapter()
-            .adapter_changes(read, &call.cancellation)
-            .await
-            .map_err(|error| refusal_of(&error))?;
-        let (seen, through, touches, times) = match changes {
-            AdapterChanges::Restored { cap, at, cap_time } => {
-                return Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
-            }
-            AdapterChanges::Expired { floor, floor_time, last_restore } => {
-                let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
-                return Err(cursor_expired(floor, last_restore));
-            }
-            AdapterChanges::Touches { seen, through, touches, times } => (seen, through, touches, times),
-        };
-        if request.through.is_some_and(|requested| requested > seen) {
-            return match wait {
-                Wait::BeforeDeadline => Ok(Poll::Pending { observed: seen }),
-                Wait::Immediate | Wait::Expired => Err(Reason::Unindexed(proto::Empty {})),
-            };
-        }
-        let (mut page, rows) = match project_adapter_changes(database, table, request, seen, through, &touches, &times, wait)? {
-            Poll::Ready(selected) => selected,
-            Poll::Pending { observed } => return Ok(Poll::Pending { observed }),
+        let polled = poll_adapter_changes(
+            call.adapter(),
+            database,
+            &call.principal,
+            request,
+            wait,
+            &call.cancellation,
+        )
+        .await?;
+        let (mut page, rows) = match polled {
+            Poll::Ready(ChangeResponse::Page(page, rows)) => (page, rows),
+            other => return Ok(other),
         };
         if request.require_seal_evidence {
             let incomplete = || Reason::IncompleteHistory(proto::Empty {});
@@ -788,6 +831,99 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
     async fn wait_for_changes(&self, call: &AdapterReadCall<D>, _: &ChangesRequest, observed: u64) -> Outcome<()> {
         call.adapter()
             .adapter_wait_applied(observed, &call.cancellation).await.map_err(|error| refusal_of(&error))
+    }
+}
+
+fn not_resident(node: Option<String>, addr: Option<String>) -> Reason {
+    let hint = (node.is_some() || addr.is_some()).then_some(proto::refusal::Redirect { node, addr });
+    Reason::NotResident(proto::refusal::NotResident { hint })
+}
+
+fn entry_as_changes_request(entry: &proto::ChangesManyEntry, limit: u32) -> ChangesRequest {
+    let projection = match entry.projection() {
+        proto::ChangeProjection::FirstTouch => proto::ChangeProjection::FirstTouch,
+        proto::ChangeProjection::Full | proto::ChangeProjection::Unspecified => proto::ChangeProjection::Full,
+    };
+    ChangesRequest {
+        database_id: entry.database_id.clone(),
+        after: entry.after,
+        through: None,
+        ranges: entry.ranges.clone(),
+        projection: projection.into(),
+        wait_millis: 0,
+        limit_groups: limit,
+        table: entry.table.clone(),
+        require_seal_evidence: false,
+        seal_evidence: proto::SealKind::Covering.into(),
+    }
+}
+
+enum ChangesManySource<D: AdapterAttachment> {
+    Pool(Arc<dyn AdapterIngress>),
+    Local(Arc<D>),
+}
+
+struct NodeChangesMany<D: AdapterAttachment> {
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    principal: Arc<Principal>,
+    cancellation: CancellationToken,
+    source: ChangesManySource<D>,
+    resident: Mutex<BTreeMap<uuid::Uuid, Arc<dyn AdapterAttachment>>>,
+}
+
+impl<D: AdapterAttachment> NodeChangesMany<D> {
+    async fn resolve(&self, database_id: &[u8]) -> Outcome<(DatabaseId, Arc<dyn AdapterAttachment>)> {
+        let uuid = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        let db = DatabaseId(*uuid.as_bytes());
+        if let Some(attachment) = self.resident.lock().unwrap().get(&uuid).cloned() {
+            return Ok((db, attachment));
+        }
+        match &self.source {
+            ChangesManySource::Pool(ingress) => {
+                let resident = ingress
+                    .resident_reader(uuid, &self.principal)
+                    .await
+                    .map_err(|error| refusal_of(&error))?;
+                match resident {
+                    ResidentAttachment::Local(attachment) => {
+                        self.resident.lock().unwrap().insert(uuid, Arc::clone(&attachment));
+                        Ok((db, attachment))
+                    }
+                    ResidentAttachment::NotResident { node, addr } => Err(not_resident(node, addr)),
+                    ResidentAttachment::Gone(gone) => Err(crate::heads::name_gone(gone)),
+                    ResidentAttachment::Unauthorized => Err(Reason::Unauthorized(proto::Empty {})),
+                }
+            }
+            ChangesManySource::Local(attachment) => {
+                if attachment.database_id() == db.0 {
+                    let attachment: Arc<dyn AdapterAttachment> = Arc::clone(attachment);
+                    self.resident.lock().unwrap().insert(uuid, Arc::clone(&attachment));
+                    Ok((db, attachment))
+                } else {
+                    Err(not_resident(None, None))
+                }
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl<D: AdapterAttachment> ChangesManyBackend for NodeChangesMany<D> {
+    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { self.clock }
+
+    async fn poll_entry(&self, entry: &proto::ChangesManyEntry, limit: u32, wait: Wait) -> Outcome<ChangePoll> {
+        let (db, attachment) = self.resolve(&entry.database_id).await?;
+        let request = entry_as_changes_request(entry, limit);
+        poll_adapter_changes(attachment.adapter(), db, &self.principal, &request, wait, &self.cancellation).await
+    }
+
+    async fn wait_entry(&self, entry: &proto::ChangesManyEntry, observed: u64) -> Outcome<()> {
+        let (_, attachment) = self.resolve(&entry.database_id).await?;
+        attachment
+            .adapter()
+            .adapter_wait_applied(observed, &self.cancellation)
+            .await
+            .map_err(|error| refusal_of(&error))
     }
 }
 
@@ -1113,7 +1249,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &HostWall(call.runtime_clock()),
                 ).await.map_err(|error| call.error(pre_anomaly(error)))?)
             }
-            Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
+            Some(Verb::ChangesMany | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
                 matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct)
             }) => None,
@@ -1129,6 +1265,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         }
         if watch_session {
             return self.adapter_watch_session(call, first, requests);
+        }
+        if verb == Some(Verb::ChangesMany) {
+            return self.adapter_changes_many_exchange(call, principal, first, requests).await;
         }
         if matches!(verb, Some(Verb::Heads | Verb::RestoreChain | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
             | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes))
@@ -1603,6 +1742,53 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let frames =
             changes_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
         self.checked_response(call, move |call| database.check(call), frames, RefusalEffect::NotApplied)
+    }
+
+    async fn adapter_changes_many_exchange(
+        &self,
+        mut call: Call<D>,
+        principal: Arc<Principal>,
+        first: FlightData,
+        requests: Streaming<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        if self.changes.is_none() {
+            return Err(call.error(unsupported_status("adapter.command", "Flight operation is not supported")));
+        }
+        let pre = |error| status_from_external(error, RefusalEffect::NotApplied);
+        let pre_anomaly = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
+        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
+        let (source, local_check) = match &self.ingress {
+            Some(ingress) => (ChangesManySource::Pool(Arc::clone(ingress)), None),
+            None => {
+                principal
+                    .authorize_database(call.database_name(), DatabaseAccess::Read)
+                    .map_err(|error| call.error(pre_anomaly(error)))?;
+                let database = call.attachment().map_err(pre)?;
+                (ChangesManySource::Local(Arc::clone(&database)), Some(database))
+            }
+        };
+        let memory = call.memory().clone();
+        let requests: Output<FlightData> = Box::pin(requests.map(move |frame| {
+            let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
+            retain_frame(frame, &memory, 32)
+        }));
+        let backend = NodeChangesMany {
+            clock: call.runtime_clock(),
+            principal,
+            cancellation: call.cancellation().clone(),
+            source,
+            resident: Mutex::new(BTreeMap::new()),
+        };
+        let frames = changes_many_exchange(backend, first, requests).map_err(|error| call.error(error))?;
+        self.checked_response(
+            call,
+            move |call| match &local_check {
+                Some(database) => call.check_attachment(database),
+                None => Ok(()),
+            },
+            frames,
+            RefusalEffect::NotApplied,
+        )
     }
 
     fn checked_response(

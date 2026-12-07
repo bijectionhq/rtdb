@@ -3,9 +3,9 @@ syntax = "proto3";
 package rtdb.data.v1;
 
 // Flight DoExchange commands for the byte-table data seam are the UTF-8 bytes
-// "rtdb.data.v1." followed by submit, read, changes, sealed_changes,
-// pending_row_dues, hold, unhold, handoff, erase, retained_footprint,
-// logical_census or capabilities.
+// "rtdb.data.v1." followed by submit, read, changes, changes_many,
+// sealed_changes, pending_row_dues, hold, unhold, handoff, erase,
+// retained_footprint, logical_census or capabilities.
 // Cell lifecycle, head inspection, watch_session and pool-feed commands live
 // in rtdb.cell.v1.
 //
@@ -725,6 +725,55 @@ message ChangesReply {
   }
 }
 
+// rtdb.data.v1.changes_many. Stateless bounded multi-database change wait,
+// served on a node without x-xtdb-database. Selects over resident entry
+// databases until any entry produces a visible matching change or
+// wait_until_micros arrives. Non-resident entries are refused NotResident at
+// once with a routing hint so the client groups entries by route.
+
+message ChangesManyEntry {
+  bytes database_id = 1;
+  Table table = 2;
+  // Half-open ranges in this table. Empty selects the whole table.
+  repeated ByteRange ranges = 3;
+  // Exclusive starting cursor.
+  uint64 after = 4;
+  // Defaults to CHANGE_PROJECTION_FULL when unspecified.
+  ChangeProjection projection = 5;
+}
+
+message ChangesManyRequest {
+  // At most 1024 entries. Exceeding 1024 is refused LimitExceeded{BATCH_SIZE}.
+  repeated ChangesManyEntry entries = 1;
+  // Maximum selected batch groups per entry. Zero selects the server default.
+  uint32 limit = 2;
+  // Optional witnessed wait deadline in microseconds since Unix epoch.
+  // Absent or at/before now performs one immediate poll without waiting.
+  optional sint64 wait_until_micros = 3;
+}
+
+message ChangesManyEntryReply {
+  // Zero-based index into ChangesManyRequest.entries.
+  uint32 entry_index = 1;
+  bytes database_id = 2;
+  oneof outcome {
+    ChangePage page = 3;
+    Refusal refusal = 4;
+  }
+  // Slice [row_offset, row_offset + row_count) in the reply's Arrow batch
+  // holding this entry's rows. Every Key.row inside page is already shifted
+  // by row_offset to index the reply's Arrow batch directly.
+  uint32 row_offset = 5;
+  uint32 row_count = 6;
+}
+
+message ChangesManyReply {
+  // Carries only entries that are non-empty or refused, in ascending
+  // entry_index order. Empty when wait_until_micros arrives with no matching
+  // changes and no refusals.
+  repeated ChangesManyEntryReply entries = 1;
+}
+
 // rtdb.data.v1.sealed_changes. Unary, served on a node of the database's pool
 // without a database route or writer epoch. Reads paged, Exact changes over
 // (after, terminal] on a terminally sealed database while its retention hold is
@@ -1305,6 +1354,10 @@ message Refusal {
     optional string node = 1;
     optional string addr = 2;
   }
+  // DEFINITE (NOT_APPLIED): the entry database is not resident on the serving
+  // node. hint names the node holding the database when known so the client
+  // can group its entries by route.
+  message NotResident { Redirect hint = 1; }
   // A pin's until is absent or lies beyond the database's history window.
   message OutOfWindow {
     // The latest until the database admits now, when known.
@@ -1509,6 +1562,7 @@ message Refusal {
     Empty cancelled = 61;
     Undone undone = 62;
     OutsideWindow outside_window = 63;
+    NotResident not_resident = 64;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

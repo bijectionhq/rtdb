@@ -19,6 +19,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::Submit,
         Verb::Read,
         Verb::Changes,
+        Verb::ChangesMany,
         Verb::SealedChanges,
         Verb::PendingRowDues,
         Verb::Hold,
@@ -103,6 +104,12 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Redirect(refusal::Redirect {
             node: Some("n1".into()),
             addr: None,
+        }),
+        Reason::NotResident(refusal::NotResident {
+            hint: Some(refusal::Redirect {
+                node: Some("n2".into()),
+                addr: Some("10.0.0.2:443".into()),
+            }),
         }),
         Reason::OutOfWindow(refusal::OutOfWindow {
             latest_until_micros: Some(100),
