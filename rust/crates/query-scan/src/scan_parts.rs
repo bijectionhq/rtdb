@@ -94,11 +94,23 @@ impl<W: ScanEvaluator> ScanPart<W> {
     }
 }
 
-pub struct ScanParts<W: ScanEvaluator> {
+/// Exact-route scan parts (union across partitions; the only variant that may hold remote fragments).
+pub struct UnionParts<W: ScanEvaluator> {
     parts: VecDeque<ScanPart<W>>,
     fragmenter: Option<Arc<dyn ScanFragmenter>>,
     observation: Arc<dyn ScanObservation>,
     memory: Arc<MemoryBudget>,
+}
+
+/// Sealed scan route chosen once at open from the per-partition side-index answers (Pass K §2, K-15d).
+///
+/// - `Union`: exact route over every partition (no ordered claim, or every partition declined);
+///   `remaining()` is always `None`; the only variant that may hold remote fragments (`ScanPart::Fragment`).
+/// - `Ordered`: at least one partition answered ordered; runs [`crate::BoundMerge`] over ordered heads
+///   and any declined partitions' exact reads; the only variant that can report `Some(OrderBound)`.
+pub enum ScanParts<W: ScanEvaluator> {
+    Union(UnionParts<W>),
+    Ordered(crate::BoundMerge<W>),
 }
 
 impl<W: ScanEvaluator> ScanParts<W> {
@@ -106,44 +118,85 @@ impl<W: ScanEvaluator> ScanParts<W> {
         parts: VecDeque<ScanPart<W>>, fragmenter: Option<Arc<dyn ScanFragmenter>>,
         observation: Arc<dyn ScanObservation>, memory: Arc<MemoryBudget>,
     ) -> Self {
-        Self { parts, fragmenter, observation, memory }
+        Self::Union(UnionParts { parts, fragmenter, observation, memory })
     }
 
-    pub fn is_empty(&self) -> bool { self.parts.is_empty() }
-    pub fn front(&self) -> Option<&ScanPart<W>> { self.parts.front() }
-    pub fn front_mut(&mut self) -> Option<&mut ScanPart<W>> { self.parts.front_mut() }
-    pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+    pub fn ordered(merge: crate::BoundMerge<W>) -> Self {
+        Self::Ordered(merge)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Union(union) => union.parts.is_empty(),
+            Self::Ordered(merge) => merge.is_empty(),
+        }
+    }
+
+    pub fn front(&self) -> Option<&ScanPart<W>> {
+        match self {
+            Self::Union(union) => union.parts.front(),
+            Self::Ordered(_) => None,
+        }
+    }
+
+    pub fn front_mut(&mut self) -> Option<&mut ScanPart<W>> {
+        match self {
+            Self::Union(union) => union.parts.front_mut(),
+            Self::Ordered(_) => None,
+        }
+    }
+
+    pub fn memory(&self) -> &Arc<MemoryBudget> {
+        match self {
+            Self::Union(union) => &union.memory,
+            Self::Ordered(merge) => merge.memory(),
+        }
+    }
+
+    /// The bound dominating every row not yet emitted by this scan (`None` for `Union`).
+    pub fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+        match self {
+            Self::Union(_) => None,
+            Self::Ordered(merge) => merge.remaining(),
+        }
+    }
 
     pub fn try_filter(&mut self, make: impl FnOnce(&Arc<MemoryBudget>) -> Result<Option<W::Filter>>) -> Result<bool> {
-        if self.parts.is_empty()
-            || !self.parts.iter().all(|part| matches!(part, ScanPart::Local(partition) if partition.can_filter_before_gather()))
+        let Self::Union(union) = self else { return Ok(false); };
+        if union.parts.is_empty()
+            || !union.parts.iter().all(|part| matches!(part, ScanPart::Local(partition) if partition.can_filter_before_gather()))
         {
             return Ok(false);
         }
-        let Some(filter) = make(&self.memory)? else { return Ok(false); };
+        let Some(filter) = make(&union.memory)? else { return Ok(false); };
         let filter = Arc::new(filter);
-        for part in &mut self.parts {
+        for part in &mut union.parts {
             if let ScanPart::Local(partition) = part { partition.set_filter(Arc::clone(&filter)); }
         }
         Ok(true)
     }
 
     pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        // Dispatch every fragment before awaiting the first so peers can read in parallel.
-        if let Some(fragmenter) = self.fragmenter.take() {
-            for part in &mut self.parts {
-                if let ScanPart::Fragment(fragment) = part { fragment.dispatch(&fragmenter, &self.memory); }
+        match self {
+            Self::Union(union) => {
+                // Dispatch every fragment before awaiting the first so peers can read in parallel.
+                if let Some(fragmenter) = union.fragmenter.take() {
+                    for part in &mut union.parts {
+                        if let ScanPart::Fragment(fragment) = part { fragment.dispatch(&fragmenter, &union.memory); }
+                    }
+                }
+                while let Some(part) = union.parts.front_mut() {
+                    let batch = match part {
+                        ScanPart::Local(partition) => partition.next_batch().await?,
+                        ScanPart::Fragment(fragment) => fragment.next_batch(&union.memory, union.observation.as_ref()).await?,
+                        ScanPart::Resolved(batch) => batch.take(),
+                    };
+                    if let Some(batch) = batch { return Ok(Some(batch)); }
+                    union.parts.pop_front();
+                }
+                Ok(None)
             }
+            Self::Ordered(merge) => merge.next_batch().await,
         }
-        while let Some(part) = self.parts.front_mut() {
-            let batch = match part {
-                ScanPart::Local(partition) => partition.next_batch().await?,
-                ScanPart::Fragment(fragment) => fragment.next_batch(&self.memory, self.observation.as_ref()).await?,
-                ScanPart::Resolved(batch) => batch.take(),
-            };
-            if let Some(batch) = batch { return Ok(Some(batch)); }
-            self.parts.pop_front();
-        }
-        Ok(None)
     }
 }

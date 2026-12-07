@@ -22,6 +22,11 @@ fn probe_input(runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: O
         move |pushdowns| build_batch_input(runtime, execution, pushdowns))
 }
 
+/// Whether a 1-to-1 row projection preserves an eligible order bound from its child cursor (Pass K §2, K-15).
+fn projection_preserves_order_bound(expressions: &[NamedExpr]) -> bool {
+    !expressions.is_empty() && expressions.iter().all(|named| !named.expr.volatility().is_volatile())
+}
+
 pub(crate) fn build_batch_input(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_columnar::BoxBatchCursor, bool)>>> {
@@ -175,11 +180,14 @@ async fn build_batches_at(
             let child = runtime.child(0)?;
             let pushdowns = pushdowns.map(|filters|filters.project(expressions,&execution.context.memory)).transpose()?;
             let Some((batches,_)) = build_batch_input(child,execution.child(0),pushdowns).await? else { return Ok(None) };
+            let preserve_bound = projection_preserves_order_bound(expressions);
             let batches: rtdb_columnar::BoxBatchCursor = match positions {
-                Some(positions) => Box::new(rtdb_query_operators::BatchProject::shared(batches,Arc::clone(positions),Arc::clone(&execution.context.memory))),
+                Some(positions) => Box::new(rtdb_query_operators::BatchProject::shared(batches,Arc::clone(positions),Arc::clone(&execution.context.memory))
+                    .preserving_remaining(preserve_bound)),
                 None => Box::new(rtdb_query_operators::expressions::BatchExpressions::admitted(batches,projections,execution.expressions())
                     .observing(execution.operator_observation())
-                    .validating_input(projections.scalar_fallback)),
+                    .validating_input(projections.scalar_fallback)
+                    .preserving_remaining(preserve_bound)),
             };
             Ok(Some((batches,true)))
         }
@@ -190,7 +198,8 @@ async fn build_batches_at(
             let Some((batches, _)) = build_batch_input(child, execution.child(0), pushdowns).await? else { return Ok(None); };
             let expressions = rtdb_query_operators::expressions::BatchExpressions::admitted(batches, projections, execution.expressions())
                 .observing(execution.operator_observation())
-                .validating_input(projections.scalar_fallback);
+                .validating_input(projections.scalar_fallback)
+                .preserving_remaining(true);
             Ok(Some((Box::new(expressions), true)))
         }
         Op::Set { operator, all, .. } => {

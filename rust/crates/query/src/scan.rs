@@ -512,6 +512,7 @@ impl rtdb_columnar::BatchCursor for OrderedPayload {
 #[async_trait]
 impl BatchCursor for ScanCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> { self.parts.remaining() }
 }
 
 

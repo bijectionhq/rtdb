@@ -340,6 +340,7 @@ pub struct BatchExpressions {
     programs: Arc<[Option<Program>]>,
     execution: ExpressionExecution,
     validate_input: bool,
+    preserving_remaining: bool,
     observation: Arc<dyn OperatorObservation>,
     scalar_fallbacks: Option<u64>,
 }
@@ -365,6 +366,7 @@ impl BatchExpressions {
             programs,
             execution,
             validate_input: false,
+            preserving_remaining: false,
             observation: discarding_operator_observation(),
             scalar_fallbacks,
         }
@@ -385,6 +387,7 @@ impl BatchExpressions {
             programs: Arc::clone(&projections.programs),
             execution,
             validate_input: false,
+            preserving_remaining: false,
             observation: discarding_operator_observation(),
             scalar_fallbacks,
         }
@@ -398,6 +401,12 @@ impl BatchExpressions {
 
     pub fn validating_input(mut self, validate: bool) -> Self {
         self.validate_input = validate;
+        self
+    }
+
+    /// Forwards `input.remaining()` when the order key survives this projection (Pass K §2, K-15).
+    pub fn preserving_remaining(mut self, preserve: bool) -> Self {
+        self.preserving_remaining = preserve;
         self
     }
 }
@@ -476,6 +485,10 @@ impl BatchCursor for BatchExpressions {
         let len = batch.len;
         drop(batch);
         finish_expression_page(columns, owners, len, base, reservation, memory).map(Some)
+    }
+
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+        self.preserving_remaining.then(|| self.input.remaining()).flatten()
     }
 }
 
@@ -565,6 +578,10 @@ impl BatchCursor for RetainedBatchState {
 
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
         self.input.skip_complete_pages(rows)
+    }
+
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+        self.input.remaining()
     }
 }
 

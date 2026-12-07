@@ -492,6 +492,9 @@ impl rtdb_columnar::BatchCursor for MeasuredBatches {
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
         self.input.skip_complete_pages(rows)
     }
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+        self.input.remaining()
+    }
 }
 
 #[cfg(test)]

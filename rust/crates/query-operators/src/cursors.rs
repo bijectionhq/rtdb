@@ -57,10 +57,24 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
     }
 }
 
-pub struct BatchProject { input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget> }
+pub struct BatchProject {
+    input: BoxBatchCursor,
+    positions: Arc<[usize]>,
+    memory: Arc<MemoryBudget>,
+    preserving_remaining: bool,
+}
 impl BatchProject {
-    pub fn new(input: BoxBatchCursor, positions: Vec<usize>, memory: Arc<MemoryBudget>) -> Self { Self::shared(input, positions.into(), memory) }
-    pub fn shared(input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget>) -> Self { Self { input, positions, memory } }
+    pub fn new(input: BoxBatchCursor, positions: Vec<usize>, memory: Arc<MemoryBudget>) -> Self {
+        Self::shared(input, positions.into(), memory)
+    }
+    pub fn shared(input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget>) -> Self {
+        Self { input, positions, memory, preserving_remaining: false }
+    }
+    /// Forwards `input.remaining()` when the order key survives this projection (Pass K §2, K-15).
+    pub fn preserving_remaining(mut self, preserve: bool) -> Self {
+        self.preserving_remaining = preserve;
+        self
+    }
 }
 #[async_trait::async_trait]
 impl BatchCursor for BatchProject {
@@ -70,4 +84,32 @@ impl BatchCursor for BatchProject {
         batch.project(&self.positions, &self.memory).map(Some)
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+        self.preserving_remaining.then(|| self.input.remaining()).flatten()
+    }
+}
+
+#[cfg(test)]
+mod remaining_tests {
+    use super::*;
+    use rtdb_value::order::{Direction, OrderBound, OrderKey};
+
+    struct BoundedInput(Option<OrderBound>);
+
+    #[async_trait::async_trait]
+    impl BatchCursor for BoundedInput {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(None) }
+        fn remaining(&self) -> Option<OrderBound> { self.0.clone() }
+    }
+
+    #[test]
+    fn batch_project_forwards_remaining_only_when_order_key_survives() {
+        let bound = OrderBound::new(OrderKey::Int(42), None, Direction::ASC_NULLS_LAST);
+        let memory = MemoryBudget::new(1 << 16);
+        let dropped = BatchProject::new(Box::new(BoundedInput(Some(bound.clone()))), vec![0], Arc::clone(&memory));
+        assert_eq!(dropped.remaining(), None);
+        let preserved = BatchProject::new(Box::new(BoundedInput(Some(bound.clone()))), vec![0], memory)
+            .preserving_remaining(true);
+        assert_eq!(preserved.remaining(), Some(bound));
+    }
 }

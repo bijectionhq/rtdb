@@ -47,7 +47,10 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
+mod bound_merge;
+pub use bound_merge::{BoundMerge, MAX_IN_FLIGHT, OrderedHeadSource, compare_bounds};
+
 mod scan_parts;
-pub use scan_parts::{ScanPart, ScanParts};
+pub use scan_parts::{ScanPart, ScanParts, UnionParts};
 
 pub mod basis;
