@@ -1,0 +1,114 @@
+//! Reads of a database written across shards (SHARD-v1 §4): the shards a read touches answer at one version `v_r`,
+//! each part at its own last batch at or below it, and the read unions their rows. At one shard none of this runs.
+
+use std::collections::BTreeSet;
+
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, position::{Version, WireBasis as Basis}};
+use rtdb_log::{applied_cut::Cut, selection::At};
+
+pub use rtdb_writer::shard::{FreshRead, ShardHead, ShardReads};
+
+use super::{DatabaseHandle, read_capture::{CapturedHead, DatabaseRead, exact}, read_files::DatabaseFiles};
+
+impl DatabaseHandle {
+    /// The readers of each shard of a database this node writes across several; `None` at one shard, whose reads take
+    /// today's path, and where this node writes nothing.
+    pub async fn shard_reads(&self) -> Result<Option<ShardReads>> {
+        match self.writes.shard_reads().await {
+            Err(error) if error.is(AnomalyKind::NoWriter) => Ok(None),
+            reply => reply,
+        }
+    }
+}
+
+/// One shard's part of a read across shards: the head it published and the cut it reads at.
+#[derive(Clone, Debug)]
+pub struct ShardCut {
+    pub shard: ShardId,
+    pub head: CapturedHead,
+    pub cut: Cut,
+}
+
+/// The cuts of a read across shards, before it loads its tables.
+#[derive(Clone, Debug)]
+pub struct ShardCuts {
+    /// The read's version `v_r`, at the latest system time any part reads at.
+    pub cut: Cut,
+    /// In shard order, home's first where the read touches home.
+    pub parts: Vec<ShardCut>,
+}
+
+impl ShardCuts {
+    /// The part whose head the read answers its catalog from: home's where it touches home, else its first. [`select`]
+    /// never returns cuts without a part.
+    pub fn primary(&self) -> Option<&ShardCut> {
+        self.parts.first()
+    }
+
+    /// The read of every part with those of `tables` it holds resident: a table home created after a shard split off
+    /// is not in that shard's catalog, and has no rows there.
+    pub async fn read(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
+        let placement = self.primary().map(|part| part.head.shard_placement().clone()).unwrap_or_default();
+        let mut parts = Vec::with_capacity(self.parts.len());
+        for part in &self.parts {
+            parts.push((part.shard, part.head.read(part.cut, &part.held(tables)).await?));
+        }
+        DatabaseRead::sharded(self.cut, placement, parts)
+    }
+
+    /// [`CapturedHead::require_erasures_masked`] on every part at its own cut.
+    pub async fn require_erasures_masked(&self, tables: &[TableRef]) -> Result<()> {
+        for part in &self.parts {
+            part.head.require_erasures_masked(part.cut, part.held(tables)).await?;
+        }
+        Ok(())
+    }
+}
+
+impl ShardCut {
+    fn held(&self, tables: &[TableRef]) -> Vec<TableRef> {
+        tables.iter().filter(|table| self.head.contains_table(table)).cloned().collect()
+    }
+}
+
+/// The cut of each of `shards` at the version `at` selects (SHARD-v1 §4): a fresh read across them at `v_r`
+/// ([`ShardReads::fresh`]), `AtLeast` and `Exactly` waiting until every shard is complete through their basis; an
+/// `Exactly` read at its basis, and an `AsOf` read at the last version at or below its time that none of the shards
+/// passed. Each part reads at its own last batch at or below the version, refused `rtdb/history-window` below its floor.
+pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &DatabaseFiles, at: At) -> Result<ShardCuts> {
+    let basis = match at {
+        At::Latest | At::Linearizable | At::AsOf(_) => None,
+        At::AtLeast(basis) | At::Exactly(basis) => Some(Version(basis.position())),
+    };
+    let fresh = reads.fresh(shards, basis).await?;
+    let heads: Vec<(ShardId, CapturedHead)> = fresh.heads.into_iter()
+        .map(|part| (part.shard, CapturedHead::from(part.head))).collect();
+    let version = match at {
+        At::Exactly(basis) => basis.position(),
+        At::AsOf(time) => {
+            let mut latest = 0;
+            for (_, head) in &heads {
+                latest = latest.max(storage.batch_at(head, time).await?);
+            }
+            latest.min(fresh.version.0)
+        }
+        At::Latest | At::Linearizable | At::AtLeast(_) => fresh.version.0,
+    };
+    let mut parts = Vec::with_capacity(heads.len());
+    for (shard, head) in heads {
+        let current = head.cut();
+        let cut = if current.basis.position() <= version { current }
+            else { exact(&head, storage, Basis::new(current.basis.database_id(), version)).await? };
+        rtdb_fold_persisted::read::within_floor(cut, head.history_floor())?;
+        parts.push(ShardCut { shard, head, cut });
+    }
+    // `fresh` answers in shard order, so home's part, shard 0, is first where the read touches home.
+    let first = parts.first().map(|part| part.cut)
+        .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
+    if let At::AtLeast(basis) | At::Exactly(basis) = at && basis.database_id() != first.basis.database_id() {
+        return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+    }
+    let system_time = parts.iter().map(|part| part.cut.system_time).max().unwrap_or(first.system_time);
+    Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts })
+}

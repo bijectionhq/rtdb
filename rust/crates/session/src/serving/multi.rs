@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use crate::connection::Writer;
 use crate::feeds::{
     AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FollowerStoreDelivery, MultiFollowerProgress,
-    StoreChangedKeys, StoreChanges, StoreWatch, WorkloadReadCut, change_page,
+    StoreChangedKeys, StoreChanges, StoreWatch, StreamFeed, WorkloadReadCut, change_page, merged_change_page,
 };
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::managed_workload;
@@ -17,7 +17,7 @@ use rtdb_cell::database_handle::store_reads::StoreWatchResult;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
-use rtdb_cell::database_handle::{read_capture::CapturedHead, transaction::OrderedTransaction};
+use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
 use rtdb_log::applied_cut::Cut;
 use rtdb_store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::database_handle::store_reads::StoreSizes;
@@ -373,10 +373,45 @@ impl Attachment {
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
+                if let Some(view) = self.open_sharded(&source, track).await? {
+                    return Ok(view);
+                }
                 let (reply, admitted) = self.admitted_reply(&source).await?;
                 self.open_admitted(reply, admitted, &source, track).await
             }).await.ok_or_else(interrupted)?
         }).await
+    }
+
+    /// A read of a database this node writes across shards (SHARD-v1 §4), `None` at one shard, whose reads take
+    /// today's path. Routed against home's head, the shards it touches answer at one version `v_r`, each part at its
+    /// own last batch at or below it, and their rows are unioned: one shard where `PLACE BY` predicates bound every
+    /// scan to its places, every shard where none does.
+    async fn open_sharded(&self, source: &QuerySource, track: bool) -> Result<Option<QueryView>> {
+        let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
+        let home = match source.at {
+            At::Linearizable => Arc::new(self.linearizable_head().await?),
+            _ => self.handle.coalesced_head().await?,
+        };
+        let shards = cut::route(&home, &source.reads, &reads.every_shard())?;
+        let cuts = sharded_read::select(&reads, &shards, &self.storage, source.at).await?;
+        let tables = cut::tables(&home, &source.reads)?;
+        cuts.require_erasures_masked(&tables).await?;
+        let snapshot = cuts.read(&tables).await?;
+        let custody_scan = CustodyScan::at(&home, self.tokens.custody_keys());
+        drop(home);
+        Ok(Some(QueryView {
+            snapshot, cut: cuts.cut, claim: self.view_claim(cuts.cut, track).await?, custody_groups: BTreeSet::new(),
+            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
+            key_generation: None,
+        }))
+    }
+
+    async fn view_claim(&self, selected: Cut, track: bool) -> Result<Option<rtdb_keys::claims::Claim>> {
+        if !track { return Ok(None); }
+        Ok(Some(self.tokens.seal_claim(&ClaimEvidence {
+            scope: rtdb_keys::claims::claim_scope(selected.basis),
+            footprint: Default::default(),
+        }).await?))
     }
 
     #[cfg(test)]
@@ -389,14 +424,7 @@ impl Attachment {
         let AdmittedRead { selected, custody_scan } = admitted;
         let snapshot = cut::read(&reply, selected, &source.reads).await?;
         drop(reply);
-        let claim = if track {
-            Some(self.tokens.seal_claim(&ClaimEvidence {
-                scope: rtdb_keys::claims::claim_scope(selected.basis),
-                footprint: Default::default(),
-            }).await?)
-        } else {
-            None
-        };
+        let claim = self.view_claim(selected, track).await?;
         Ok(QueryView {
             snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
             custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
@@ -547,6 +575,12 @@ impl FeedPort<'_> {
         self.0.serve(async {
             request.require_limit()?;
             let request = &request;
+            if let Some(reads) = self.0.handle.shard_reads().await? {
+                // Home's applied progress wakes the poll; a write to another shard alone waits out the poll's patience.
+                let reads = &reads;
+                return request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted,
+                    || async move { self.merged_changes(reads, request).await }).await;
+            }
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.0.current_head().await?;
                 let mut page = change_page(self.0.change_source(&head), request).await?;
@@ -556,6 +590,23 @@ impl FeedPort<'_> {
                 Ok(page)
             }).await
         }).await
+    }
+
+    /// A page of the feed of a database this node writes across shards (SHARD-v1 §4): every shard's stream read at one
+    /// version `v_r`, home's first, each contributing above the version it was born at, merged by version under
+    /// version cursors, which resume across a split and a merge alike.
+    async fn merged_changes(&self, reads: &sharded_read::ShardReads, request: &Changes) -> Result<ChangePage> {
+        let fresh = reads.fresh(&reads.every_shard(), None).await?;
+        let heads: Vec<(u64, CapturedHead)> = fresh.heads.into_iter()
+            .map(|part| (reads.born(part.shard).0, CapturedHead::from(part.head))).collect();
+        let streams: Vec<StreamFeed<'_>> = heads.iter()
+            .map(|(born, head)| StreamFeed { source: self.0.change_source(head), born: *born, complete: fresh.version.0 })
+            .collect();
+        let mut page = merged_change_page(&streams, request).await?;
+        if let Some(scan) = heads.first().and_then(|(_, home)| CustodyScan::at(home, self.0.tokens.custody_keys())) {
+            scan.open_changes(&mut page).await?;
+        }
+        Ok(page)
     }
 
     pub async fn changes_with_delivery(

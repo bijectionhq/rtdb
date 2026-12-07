@@ -59,7 +59,7 @@ impl StatementRead {
         memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = match read {
-            Some(read) => DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(files.storage().engine_files()), open_source),
+            Some(read) => crate::query_view::engine_snapshot(read, files.storage()),
             None => DatabaseSnapshot::without_partitions(Arc::clone(files.storage().engine_files()), open_source),
         };
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?;

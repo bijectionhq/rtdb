@@ -352,7 +352,7 @@ impl PlacedSessionHost for Node {
     fn build_query_context(&self, database: &str, held: &Arc<Database>, read: DatabaseRead, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(held.storage.engine_files()), rtdb_query::open_source))]);
+        let snapshots = BTreeMap::from([(database.to_owned(), crate::query_view::engine_snapshot(read, &held.storage))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
             .with_ordered_indexes((self.ordered_inventory)());
         if !matches!(cut, CatalogReadCut::Single) {

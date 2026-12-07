@@ -3,9 +3,12 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_log::applied_cut::Cut;
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
-use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
+use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead, EngineParts};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_fold_persisted::{meta::ShardPlacement, read::Read};
 use rtdb_query::{DatabaseSnapshot, QueryContext};
+use rtdb_query_scan::PartitionShare;
 use {rtdb_value::{instant_text::Instant, error::Result, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_keys::claims::Claim};
 
 use crate::{feeds::CustodyContributors, custody::CustodyScan, HeldQueryRead, ScopedLabels};
@@ -62,12 +65,36 @@ impl QueryFiles {
     }
 
     pub fn snapshot(&self, read: DatabaseRead) -> DatabaseSnapshot {
-        DatabaseSnapshot::from_read(read.into_engine_read(), Arc::clone(self.0.engine_files()), rtdb_query::open_source)
+        engine_snapshot(read, &self.0)
     }
 
     pub fn replace_snapshot(
         context: Arc<QueryContext>, read: DatabaseRead, files: Option<Self>, system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<QueryContext>> {
-        context.with_wire_snapshot_store(read.into_engine_read(), files.map(|files| Arc::clone(files.0.engine_files())), system_time, current_time)
+        let storage = files.map(|files| Arc::clone(files.0.engine_files()));
+        match read.into_engine_parts() {
+            EngineParts::Whole(read) => context.with_wire_snapshot_store(read, storage, system_time, current_time),
+            EngineParts::Shards { placement, reads } =>
+                context.with_wire_snapshot_parts(shared_parts(&placement, reads), storage, system_time, current_time),
+        }
     }
+}
+
+/// The engine's snapshot of `read`: today's one partition at one shard, and across shards (SHARD-v1 §4) each shard's
+/// part serving the rows that shard owns, so no row is read twice where a split left one file in two catalogs.
+pub fn engine_snapshot(read: DatabaseRead, storage: &DatabaseFiles) -> DatabaseSnapshot {
+    let files = Arc::clone(storage.engine_files());
+    match read.into_engine_parts() {
+        EngineParts::Whole(read) => DatabaseSnapshot::from_read(read, files, rtdb_query::open_source),
+        EngineParts::Shards { placement, reads } =>
+            DatabaseSnapshot::sharded(shared_parts(&placement, reads), files, rtdb_query::open_source),
+    }
+}
+
+/// Each shard's read with the rows it serves by `placement`: one partition per share, home's being a range per gap
+/// between the other shards' ranges beside its own home tables.
+fn shared_parts(placement: &ShardPlacement, reads: Vec<(ShardId, Read)>) -> Vec<(Read, PartitionShare)> {
+    reads.into_iter().flat_map(|(shard, read)| {
+        PartitionShare::shares_of(shard, placement).into_iter().map(move |share| (read.clone(), share))
+    }).collect()
 }

@@ -110,6 +110,11 @@ impl DatabaseSnapshot {
         }
     }
 
+    /// The same database read through `parts`, each serving the rows its share names.
+    pub(crate) fn set_shared_reads(&mut self, parts: Vec<(Read, PartitionShare)>) {
+        (self.partitions, self.shares) = parts.into_iter().map(|(read, share)| (read.into_snapshot(), share)).unzip();
+    }
+
     pub(crate) fn set_partition_cap(&mut self, index: usize, cap: Option<Timestamp>) -> Result<()> {
         let partition = &mut self.partitions[index];
         *partition = partition.clone().with_system_time_cap(cap)?;

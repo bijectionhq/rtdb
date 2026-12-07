@@ -293,6 +293,28 @@ impl QueryContext {
         self.with_wire_cut(system_time, current_time)
     }
 
+    /// [`Self::with_wire_snapshot_store`] for a read across shards (SHARD-v1 §4): each part with the rows it serves.
+    pub fn with_wire_snapshot_parts(
+        mut self: Arc<Self>, parts: Vec<(Read, rtdb_query_scan::PartitionShare)>,
+        storage: Option<Arc<rtdb_unit_store::cache::BufferPool>>, system_time: Timestamp, current_time: Instant,
+    ) -> Result<Arc<Self>> {
+        let context = Arc::make_mut(&mut self);
+        let catalog = &mut context.catalog;
+        let default_database = catalog.default_database.clone();
+        let Some(DatabaseCapture::Legacy(database)) = catalog.database_capture_mut(&default_database) else {
+            return Err(invalid("wire-cut", "A replacement exact cut requires new admission evidence"));
+        };
+        let physical = parts.iter().all(|(read, _)| read.catalog_cut().is_some());
+        database.set_shared_reads(parts);
+        if let Some(storage) = storage { database.replace_storage(storage); }
+        catalog.reset_sql_snapshot_view();
+        if !physical {
+            catalog.runtime = None;
+            catalog.ordered_indexes = None;
+        }
+        self.with_wire_cut(system_time, current_time)
+    }
+
 
 
 

@@ -118,16 +118,23 @@ pub async fn merged_change_page(streams: &[StreamFeed<'_>], request: &Changes) -
             break;
         }
         let mut rows = Vec::new();
+        // The rows earlier parts of the version emitted. Two shards' parts of a cross-shard version write disjoint
+        // places; a row two parts both hold is one batch held twice, by a stream that adopted its file from another
+        // (a receiver reopened at a wake, or home after a merge), and is emitted once.
+        let mut emitted = BTreeSet::new();
         for (index, batch) in parts {
             let source = &streams[*index].source;
+            let writes: Vec<_> = batch.writes.iter()
+                .filter(|write| !emitted.contains(&(write.table.clone(), write.event.iid))).collect();
             let before = source.storage.point_histories(
-                source.head, batch.previous, batch.writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+                source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
                 CHANGE_IMAGE_READ_BYTES,
             ).await?;
-            for write in &batch.writes {
+            for write in &writes {
                 let previous = before.point(&write.table, write.event.iid)?;
                 append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
             }
+            emitted.extend(writes.iter().map(|write| (write.table.clone(), write.event.iid)));
         }
         let cut = parts.first().map(|(_, batch)| batch.cut)
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A merged version holds a batch"))?;
@@ -164,7 +171,11 @@ mod tests {
     /// A feed read in pages over a split at version 6: the giver holds 3, 5 and 9; the receiver, born at the split,
     /// adopted the giver's 5 and then wrote 7 and 10.
     fn page(after: u64, upper: u64, limit: usize) -> Vec<u64> {
-        let streams = [(vec![3, 5, 9], 0), (vec![5, 7, 10], 6)];
+        page_of(&[(vec![3, 5, 9], 0), (vec![5, 7, 10], 6)], after, upper, limit)
+    }
+
+    /// The versions a page of `streams`, each its versions and the version it was born at, emits in `(after, upper]`.
+    fn page_of(streams: &[(Vec<u64>, u64)], after: u64, upper: u64, limit: usize) -> Vec<u64> {
         let read = streams.iter().map(|(versions, born)| match owned_window(after, upper, *born) {
             Some((from, to)) => versions.iter().filter(|version| from < **version && **version <= to).map(|version| (*version, ())).collect(),
             None => Vec::new(),
@@ -180,5 +191,22 @@ mod tests {
         let resumed = page(*first.last().unwrap(), 10, 100);
         assert_eq!(resumed, vec![7, 9, 10], "the version cursor resumes on both sides of the split");
         assert_eq!(page(4, 8, 100), vec![5, 7], "progress bounds the page: nothing above the minimum completeness");
+    }
+
+    /// A feed read across a split at 6 and then a merge at 11. Before the merge the giver, home, holds 3, 5 and 9, and
+    /// the receiver, born at 6, adopted 5 and wrote 7 and 10. The merge retires the receiver: home takes its files back,
+    /// so home alone holds every version, 5 twice (its own and the receiver's copy), and goes on to write 12.
+    #[test]
+    fn a_feed_resumes_across_a_split_and_then_a_merge_from_a_version_cursor() {
+        let split = [(vec![3, 5, 9], 0), (vec![5, 7, 10], 6)];
+        let merged = [(vec![3, 5, 5, 7, 9, 10, 12], 0)];
+        let first = page_of(&split, 0, 10, 3);
+        assert_eq!(first, vec![3, 5, 7], "a page read while both shards ran");
+        let resumed = page_of(&merged, *first.last().unwrap(), 12, 100);
+        assert_eq!(resumed, vec![9, 10, 12], "the cursor resumes on home alone, with the receiver's 10 now home's");
+        assert_eq!(page_of(&merged, 0, 12, 100), vec![3, 5, 7, 9, 10, 12], "the copy of 5 home took back is one version");
+        let wake = [(vec![3, 5, 9], 0), (vec![3, 5, 7, 10], 0)];
+        assert_eq!(page_of(&wake, 0, 10, 100), vec![3, 5, 7, 9, 10],
+            "a receiver reopened at a wake, born 0, shares the versions it adopted, each emitted once");
     }
 }

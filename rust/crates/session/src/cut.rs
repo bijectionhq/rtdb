@@ -2,7 +2,9 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_log::applied_cut::Cut;
-use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
+use rtdb_query_scan::{IdentityParameters, read_route};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::WireBasis as Basis}, rtdb_log::selection::At};
 
 use rtdb_keys::read_tokens::PageToken;
@@ -52,6 +54,43 @@ impl Reads {
             Self::Unknown => head.all_tables(),
         }
     }
+}
+
+/// The shards a read touches (SHARD-v1 §4), routed against home's `head`: SQL by its scans' `PLACE BY` predicates
+/// ([`read_route`]); named tables to home alone where none is placed by a column, else to `every` shard, since naming a
+/// table bounds none of its places; and a read naming none, or a statement that is not a query, to `every` shard.
+pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>) -> Result<BTreeSet<ShardId>> {
+    let placement = head.shard_placement();
+    let shards = match reads {
+        Reads::Sql { database, sql } => {
+            let catalog = Lookups { head, database, named: RefCell::default() };
+            let mut shards = BTreeSet::new();
+            for statement in rtdb_sql::parse(sql)? {
+                let prepared = statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
+                let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
+                shards.extend(read_route(relation, &NoParameters, &|table| head.row_iids(table), placement).shards());
+            }
+            shards
+        }
+        Reads::Tables(tables) if tables.iter().all(|table| head.row_iids(table).class().column().is_none()) =>
+            BTreeSet::from([ShardId::HOME]),
+        Reads::Tables(_) | Reads::Unknown => return Ok(every.clone()),
+    };
+    // A shard the placement names that no writer runs for here is kept, so the read is refused rather than short.
+    Ok(if shards.is_empty() { BTreeSet::from([ShardId::HOME]) } else { shards })
+}
+
+/// A statement routed before it is executed binds no parameter values: a parameter bounds no place.
+struct NoParameters;
+
+impl IdentityParameters for NoParameters {
+    fn known(&self, _index: usize) -> Option<&rtdb_value::value::Value> { None }
+    fn arrow_cell(&self, _index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { None }
+}
+
+/// Every table a read touches, for the erasure check of each shard's part.
+pub fn tables(head: &CapturedHead, reads: &Reads) -> Result<Vec<TableRef>> {
+    reads.tables(head)
 }
 
 pub async fn require_erasures_masked(head: &CapturedHead, selected: Cut, reads: &Reads) -> Result<()> {

@@ -12,6 +12,7 @@ pub mod read_files;
 pub mod read_progress;
 pub mod read_tokens;
 pub mod retained_batches;
+pub mod sharded_read;
 pub mod store_append;
 pub mod store_reads;
 pub mod store_writer;

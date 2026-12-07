@@ -1,5 +1,6 @@
-use rtdb_fold_persisted::meta::FoldMetaView;
-use std::collections::BTreeSet;
+use rtdb_fold_persisted::meta::{FoldMetaView, ShardPlacement};
+use rtdb_format::log_record::shard::ShardId;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
 use super::read_files::DatabaseFiles;
@@ -43,6 +44,19 @@ impl CapturedHead {
         let snapshot = &self.0.snapshot;
         let oid = snapshot.table_entry(table).map(|entry| entry.oid as i32);
         (oid, snapshot.column_types(table))
+    }
+
+    /// How `table`'s rows are keyed, which places a read's predicates bound it to; a table this head cannot key is
+    /// home's, so a read of it is routed to home.
+    pub fn row_iids(&self, table: &TableRef) -> rtdb_keys::lineage::RowIids {
+        self.0.snapshot.row_iids(table).unwrap_or_else(|_| {
+            rtdb_keys::lineage::RowIids::new(self.0.snapshot.iids(table), rtdb_value::id::PlacementClass::Home)
+        })
+    }
+
+    /// The placement this head folded: which shard owns each place.
+    pub fn shard_placement(&self) -> &ShardPlacement {
+        self.0.meta.shard_placement()
     }
 
     pub fn all_tables(&self) -> Result<Vec<TableRef>> {
@@ -94,19 +108,60 @@ impl EraseBasis for CapturedHead {
     }
 }
 
-/// A database cut admitted by the cell's read law.
+/// A database cut admitted by the cell's read law. A read across shards (SHARD-v1 §4) answers its erase basis and
+/// catalog from its first part, and holds every part beside it.
 #[derive(Clone, Debug)]
-pub struct DatabaseRead(Read);
+pub struct DatabaseRead(Read, Option<Arc<ShardParts>>);
+
+/// The parts of a read across shards at one version: each shard's read at its own last batch at or below it.
+#[derive(Clone, Debug)]
+pub struct ShardParts {
+    /// The read's version, with the latest system time any part reads at.
+    pub cut: Cut,
+    pub placement: ShardPlacement,
+    pub reads: Vec<(ShardId, Read)>,
+}
+
+/// What [`DatabaseRead::into_engine_parts`] hands an execution engine.
+pub enum EngineParts {
+    Whole(Read),
+    Shards { placement: ShardPlacement, reads: Vec<(ShardId, Read)> },
+}
 
 impl From<Read> for DatabaseRead {
     fn from(read: Read) -> Self {
-        Self(read)
+        Self(read, None)
     }
 }
 
 impl DatabaseRead {
+    /// A read across shards at `cut` from each shard's admitted part, in shard order: it answers its erase basis and
+    /// catalog from its first part, home's where the read touches home.
+    pub(crate) fn sharded(cut: Cut, placement: ShardPlacement, parts: Vec<(ShardId, DatabaseRead)>) -> Result<Self> {
+        let reads: Vec<(ShardId, Read)> = parts.into_iter().map(|(shard, part)| (shard, part.0)).collect();
+        let first = reads.first().map(|(_, read)| read.clone())
+            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
+        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
+    }
+
     pub fn cut(&self) -> Cut {
-        self.0.cut()
+        self.1.as_ref().map_or_else(|| self.0.cut(), |parts| parts.cut)
+    }
+
+    /// The parts of a read across shards; `None` at one shard, whose read is today's single partition.
+    pub fn shard_parts(&self) -> Option<&ShardParts> {
+        self.1.as_deref()
+    }
+
+    /// The partitions an engine reads: today's one at one shard, and each shard's part beside its shard across shards.
+    pub fn into_engine_parts(self) -> EngineParts {
+        match self.1 {
+            None => EngineParts::Whole(self.0),
+            Some(parts) => {
+                let ShardParts { placement, reads, .. } = Arc::unwrap_or_clone(parts);
+                EngineParts::Shards { placement, reads }
+            }
+        }
     }
 
     pub fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
@@ -118,7 +173,16 @@ impl DatabaseRead {
     }
 
     pub fn with_system_time_cap(self, cap: Option<rtdb_value::timestamp::Timestamp>) -> Result<Self> {
-        self.0.with_system_time_cap(cap).map(Self)
+        let parts = match self.1 {
+            None => None,
+            Some(parts) => {
+                let ShardParts { cut, placement, reads } = Arc::unwrap_or_clone(parts);
+                let reads = reads.into_iter().map(|(shard, read)| Ok((shard, read.with_system_time_cap(cap)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                Some(Arc::new(ShardParts { cut, placement, reads }))
+            }
+        };
+        Ok(Self(self.0.with_system_time_cap(cap)?, parts))
     }
 
     /// Retains the admitted read when passing it into an execution engine.
