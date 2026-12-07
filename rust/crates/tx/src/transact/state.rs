@@ -5,9 +5,10 @@ use crate::transaction_api::LATE_DURABILITY;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
+use rtdb_value::coord::TimedCut as Cut;
 
 use super::db_writer::{
-    Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
+    Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};

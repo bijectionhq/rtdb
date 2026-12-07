@@ -2615,3 +2615,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(read): use the statement lease for the read deadline` (jx-read, X13). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query held_view_retains_catalog_permit_and_certified_read_after_snapshot_release`.
 
 - `tidy(cell): own shard read routing and write anchors` (jx-read). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell database_handle::placement` and `cargo test --locked -p rtdb-session placed_route`.
+- Per commit: `fix(tx): import the canonical timed cut in transaction state` (bx-history-2, SHARD verification at db84247b7e). Built: no. From `rust/`, run `cargo check --locked -p rtdb-tx --all-targets` in the final pass.
