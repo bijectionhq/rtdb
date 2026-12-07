@@ -46,6 +46,7 @@ use super::{PoolLogs, pool_id};
 pub mod acts;
 mod adapter;
 pub mod desk;
+pub mod pool_heads;
 pub mod receipt_step;
 pub use adapter::{AdapterLifecycle, ErasureState};
 pub(crate) mod create;
