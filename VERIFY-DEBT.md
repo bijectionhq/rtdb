@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(testkit): remove the duplicate shard protocol model` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib a_group_takes_the_queue_in_arrival_order_up_to_its_size_and_an_alone_batch_by_itself`. The deleted shard-model and N=1 differential test targets are retired.
+
 - `refactor(plan): bound definitions have their own ddl type` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-sql --test binding declarations_bind` and `cargo test --locked -p rtdb-sql --test binding create_table_places_a_table`.
 
 - `refactor(tx): finishing resolution produces a resolved write` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-session write_retry` and `cargo test --locked -p rtdb-node --test native each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wrote`.
