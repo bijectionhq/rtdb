@@ -68,7 +68,7 @@
         "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
-        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\.ordered\\(move \\|database\\| Box::pin\\(async move \\{\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.ledger_reads\\.mark\\(\\)\\)\\)"
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\.ordered\\(move \\|database\\| Box::pin\\(async move \\{.*?if let Some\\(home\\) = database\\.sharded\\(\\)\\.and_then\\(\\|sharded\\| sharded\\.home_head\\(\\)\\) \\{\\s*return Ok\\(\\(home, database\\.ledger_reads\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.ledger_reads\\.mark\\(\\)\\)\\)"
       }
     },
     {
