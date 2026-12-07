@@ -18,7 +18,7 @@ checkpoint-bench = ["rtdb-session/checkpoint-bench", "rtdb-metrics/checkpoint-be
 multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka-connect = ["multi", "dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
-s3 = ["dep:rtdb-s3", "rtdb-unit-store/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
+s3 = ["dep:rtdb-s3", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
 pg-source = ["multi", "dep:rtdb-pg-source"]

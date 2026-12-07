@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use prost_types::Any;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::source::{SourceBinding, SourceCursor};
-use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_keys::secret_vault::{Secret, SecretVault};
 use rtdb_tx::external_source::SourceFactory;
 use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE};
 use rtdb_value::error::{Anomaly, Result};
@@ -38,11 +38,11 @@ impl std::fmt::Debug for PostgresCredential {
 
 impl PostgresCredential {
     /// The credential as its key-home entry holds it.
-    pub fn secret(&self) -> Result<SourceSecret> {
-        serde_json::to_vec(self).map(SourceSecret::new).map_err(|cause| invalid_credential(cause.to_string()))
+    pub fn secret(&self) -> Result<Secret> {
+        serde_json::to_vec(self).map(Secret::new).map_err(|cause| invalid_credential(cause.to_string()))
     }
 
-    fn of(secret: &SourceSecret) -> Result<Remote> {
+    fn of(secret: &Secret) -> Result<Remote> {
         let credential: Self = serde_json::from_slice(secret.expose()).map_err(|cause| invalid_credential(cause.to_string()))?;
         let mut remote = Remote::new(credential.hostname, credential.database, credential.username, credential.password);
         remote.port = credential.port;
@@ -53,7 +53,7 @@ impl PostgresCredential {
 
 /// Passive: the PostgreSQL source kind, with the domain's source credentials and the node's native indexer factories.
 pub struct PostgresSourceFactory {
-    credentials: Arc<dyn SourceCredentials>,
+    credentials: Arc<dyn SecretVault>,
     indexers: BTreeMap<String, Arc<dyn PostgresIndexerFactory>>,
     memory: Arc<MemoryBudget>,
     metrics: Option<Arc<dyn SourceMetricsFactory>>,
@@ -61,7 +61,7 @@ pub struct PostgresSourceFactory {
 impl PostgresSourceFactory {
     /// A binding's connection and credentials are its key-home credential, dereferenced through `credentials` when the
     /// binding opens or is polled; durable source messages name the credential only.
-    pub fn new(credentials: Arc<dyn SourceCredentials>, memory: Arc<MemoryBudget>) -> Self {
+    pub fn new(credentials: Arc<dyn SecretVault>, memory: Arc<MemoryBudget>) -> Self {
         Self { credentials, indexers: BTreeMap::new(), memory, metrics: None }
     }
     pub fn with_metrics(mut self, metrics: Arc<dyn SourceMetricsFactory>) -> Self { self.metrics = Some(metrics); self }

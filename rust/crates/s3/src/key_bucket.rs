@@ -1,9 +1,7 @@
-//! Amazon S3 key buckets and KMS multi-Region domain keys.
+//! Amazon S3 key buckets and KMS multi-Region domain keys (Pass L §3.1, §4).
 //!
-//! The buckets are provisioned by infrastructure as code with versioning
-//! never enabled, no replication, no Object Lock and an SCP that denies
-//! `PutBucketVersioning` and `PutBucketReplication` on them. `posture` reads
-//! what the provider reports so `qualification()` can refuse drift.
+//! Moved from `rtdb-unit-store/src/crypt/bucket/aws.rs` into the AWS leaf behind `KeyBucket` and
+//! `DomainKey`.
 
 use std::{collections::HashMap, fmt};
 
@@ -17,10 +15,11 @@ use aws_sdk_s3::{
     operation::get_object::GetObjectError,
     primitives::ByteStream,
 };
+use rtdb_unit_store::crypt::bucket::{
+    BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture,
+};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use zeroize::Zeroizing;
-
-use super::{BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture};
 
 fn unavailable(code: &'static str, error: impl fmt::Display) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, code, error.to_string())
@@ -45,18 +44,23 @@ impl S3KeyBucket {
 #[async_trait]
 impl KeyBucket for S3KeyBucket {
     async fn posture(&self) -> Result<BucketPosture> {
-        let location = self
+        let head = self
             .client
-            .get_bucket_location()
+            .head_bucket()
             .bucket(&self.bucket)
             .send()
             .await
             .map_err(|error| unavailable("rtdb.crypt/key-bucket", error))?;
-        let region = location
-            .location_constraint()
-            .map(|constraint| constraint.as_str().to_owned())
-            .filter(|constraint| !constraint.is_empty())
-            .unwrap_or_else(|| "us-east-1".to_owned());
+        let region = head
+            .bucket_region()
+            .filter(|region| !region.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                Anomaly::fault(
+                    "rtdb.crypt/key-bucket",
+                    "S3 HeadBucket returned no bucket region header",
+                )
+            })?;
         let versioning = self
             .client
             .get_bucket_versioning()

@@ -1,4 +1,5 @@
 mod credential;
+pub mod key_bucket;
 mod versioning;
 #[cfg(feature = "versioning")]
 pub mod registers;

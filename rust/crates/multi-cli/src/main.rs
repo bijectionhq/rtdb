@@ -261,7 +261,7 @@ async fn source_credential(arguments: &Arguments, clock: &'static dyn rtdb_budge
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A source credential is kept in the key home of the configuration's domain storage".into()))?;
     let name = rtdb_format::source::CredentialRef::new(arguments.required("name")?)?;
-    let secret = rtdb_unit_store::crypt::source_credentials::SourceSecret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
+    let secret = rtdb_keys::secret_vault::Secret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
     rtdb_host::domain_source_credentials(settings).await?.put(name.key_home_name(), &secret).await
 }
 

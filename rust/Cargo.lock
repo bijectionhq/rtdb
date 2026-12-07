@@ -5823,6 +5823,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-format",
  "rtdb-java-date",
+ "rtdb-keys",
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-unit-store",
@@ -5852,6 +5853,8 @@ dependencies = [
  "ring",
  "rtdb-budget",
  "rtdb-crypto",
+ "rtdb-effects",
+ "rtdb-seal",
  "rtdb-testkit",
  "rtdb-value",
  "serde",
@@ -5953,6 +5956,7 @@ dependencies = [
  "rtdb-edge",
  "rtdb-format",
  "rtdb-host",
+ "rtdb-keys",
  "rtdb-metrics",
  "rtdb-store",
  "rtdb-unit-store",
@@ -6134,9 +6138,9 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-keys",
  "rtdb-pg-codec",
  "rtdb-tx",
- "rtdb-unit-store",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -6448,6 +6452,7 @@ dependencies = [
  "async-trait",
  "aws-config",
  "aws-credential-types",
+ "aws-sdk-kms",
  "aws-sdk-s3",
  "aws-sdk-sts",
  "base64 0.22.1",
@@ -6464,6 +6469,7 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -6859,8 +6865,6 @@ name = "rtdb-unit-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aws-sdk-kms",
- "aws-sdk-s3",
  "base64 0.22.1",
  "bytes",
  "crc32fast",

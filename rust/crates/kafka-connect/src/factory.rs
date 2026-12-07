@@ -4,7 +4,7 @@ use prost::Message;
 use prost_types::Any;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::source::{SourceBinding, SourceCursor};
-use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_keys::secret_vault::{Secret, SecretVault};
 use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
 use crate::cluster::KafkaClusterConfig;
 use crate::transport::BrokerTransport;
@@ -37,11 +37,11 @@ impl std::fmt::Debug for KafkaCredential {
 
 impl KafkaCredential {
     /// The credential as its key-home entry holds it.
-    pub fn secret(&self) -> Result<SourceSecret> {
-        serde_json::to_vec(self).map(SourceSecret::new).map_err(|cause| invalid_credential(cause.to_string()))
+    pub fn secret(&self) -> Result<Secret> {
+        serde_json::to_vec(self).map(Secret::new).map_err(|cause| invalid_credential(cause.to_string()))
     }
 
-    fn of(secret: &SourceSecret) -> Result<KafkaClusterConfig> {
+    fn of(secret: &Secret) -> Result<KafkaClusterConfig> {
         let credential: Self = serde_json::from_slice(secret.expose()).map_err(|cause| invalid_credential(cause.to_string()))?;
         if credential.bootstrap_servers.is_empty() { return Err(invalid_credential("A Kafka credential names its bootstrap servers")); }
         Ok(KafkaClusterConfig {
@@ -53,7 +53,7 @@ impl KafkaCredential {
 
 /// Passive: the Kafka Connect source kind, with the domain's source credentials and the node's plugins and indexers.
 pub struct KafkaConnectSourceFactory {
-    credentials: Arc<dyn SourceCredentials>,
+    credentials: Arc<dyn SecretVault>,
     indexers: BTreeMap<String, Arc<dyn KafkaIndexerFactory>>,
     plugins: PluginRegistry,
     broker: BrokerTransport,
@@ -66,7 +66,7 @@ impl KafkaConnectSourceFactory {
     /// `environment` supplies the declared locale and timezone defaults for this factory's formatters.
     /// A binding's cluster connection and credentials are its key-home credential, dereferenced through `credentials`
     /// when the binding opens or is polled.
-    pub fn new(credentials: Arc<dyn SourceCredentials>, memory: Arc<MemoryBudget>, environment: DateEnvironmentInput, broker: BrokerTransport) -> Self {
+    pub fn new(credentials: Arc<dyn SecretVault>, memory: Arc<MemoryBudget>, environment: DateEnvironmentInput, broker: BrokerTransport) -> Self {
         Self { credentials, indexers: BTreeMap::new(), plugins: PluginRegistry::default(), broker, options: SourceOptions::default(), memory, observer: None, environment }
     }
     pub fn with_observer(mut self, observer: Arc<dyn SourceObserver>) -> Self { self.observer = Some(observer); self }
@@ -180,9 +180,9 @@ mod tests {
     /// The key home's credentials, as a map from name to entry.
     struct Credentials(BTreeMap<String, Vec<u8>>);
     #[async_trait]
-    impl SourceCredentials for Credentials {
-        async fn dereference(&self, credential: &str) -> Result<SourceSecret> {
-            self.0.get(credential).map(|secret| SourceSecret::new(secret.clone()))
+    impl SecretVault for Credentials {
+        async fn dereference(&self, credential: &str) -> Result<Secret> {
+            self.0.get(credential).map(|secret| Secret::new(secret.clone()))
                 .ok_or_else(|| Anomaly::incorrect("rtdb/source-credential", "The credential names no key-home entry"))
         }
     }

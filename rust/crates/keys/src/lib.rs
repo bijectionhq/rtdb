@@ -13,4 +13,8 @@ pub mod lineage;
 
 pub mod claims;
 
+pub mod secret_vault;
+
+pub mod sources;
+
 pub mod tokens;

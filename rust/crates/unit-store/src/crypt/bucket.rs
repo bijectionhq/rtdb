@@ -35,8 +35,6 @@ use {
     rtdb_budget::kernel::KeyName as ServiceGeneration,
 };
 
-#[cfg(feature = "aws")]
-pub mod aws;
 mod file;
 mod memory;
 

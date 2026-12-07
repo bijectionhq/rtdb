@@ -7,12 +7,12 @@ publish.workspace = true
 
 [features]
 default = ["ingest"]
-ingest = ["dep:rtdb-unit-store", "dep:serde"]
+ingest = ["dep:rtdb-keys", "dep:serde"]
 
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-unit-store = { workspace = true, optional = true }
+rtdb-keys = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
@@ -42,5 +42,5 @@ webpki-roots = "=1.0.12"
 workspace = true
 
 [dev-dependencies]
-rtdb-unit-store.workspace = true
+rtdb-keys.workspace = true
 tempfile.workspace = true

@@ -236,7 +236,6 @@ mod record_tests;
 #[cfg(test)]
 mod tests;
 
-pub mod source_credentials;
 pub mod lineage_secrets;
 pub mod lineage;
 pub mod pool_lineage;

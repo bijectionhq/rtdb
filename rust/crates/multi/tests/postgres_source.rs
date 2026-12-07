@@ -6,19 +6,19 @@ use prost::Message;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::source::CredentialRef;
 use rtdb_format::source::SourceBinding;
-use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_keys::secret_vault::{Secret, SecretVault};
 use rtdb_format::postgres::proto::PostgresSourceConfig;
 use rtdb_pg_source::PostgresCredential;
 use rtdb_host::source_factories;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 /// The key home's source credentials, as a map from name to entry.
-struct Credentials(BTreeMap<String, SourceSecret>);
+struct Credentials(BTreeMap<String, Secret>);
 
 #[async_trait::async_trait]
-impl SourceCredentials for Credentials {
-    async fn dereference(&self, credential: &str) -> Result<SourceSecret> {
-        self.0.get(credential).map(|secret| SourceSecret::new(secret.expose().to_vec()))
+impl SecretVault for Credentials {
+    async fn dereference(&self, credential: &str) -> Result<Secret> {
+        self.0.get(credential).map(|secret| Secret::new(secret.expose().to_vec()))
             .ok_or_else(|| Anomaly::incorrect("rtdb/source-credential", "The credential names no key-home entry"))
     }
 }
@@ -38,7 +38,7 @@ async fn a_postgres_source_opens_with_its_key_home_credential_and_never_a_node_r
     let upstream = PostgresCredential {
         hostname: "upstream.invalid".into(), port: 5432, database: "app".into(), username: "replicator".into(), password: "unused".into(),
     };
-    let credentials: Arc<dyn SourceCredentials> = Arc::new(Credentials(BTreeMap::from([("upstream".into(), upstream.secret().unwrap())])));
+    let credentials: Arc<dyn SecretVault> = Arc::new(Credentials(BTreeMap::from([("upstream".into(), upstream.secret().unwrap())])));
     let memory = MemoryBudget::new(64 << 20);
     let sources = source_factories(&credentials, &memory, rtdb_host::process_runtime::process_clock());
     let kind = "xtdb.postgres.proto.PostgresSourceConfig";

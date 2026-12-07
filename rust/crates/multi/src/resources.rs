@@ -24,7 +24,7 @@ pub(crate) fn open_disk_cache(
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_unit_store::crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> rtdb_tx::external_source::SourceFactories {
+pub fn source_factories(credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> rtdb_tx::external_source::SourceFactories {
     #[cfg(not(feature = "kafka-connect"))]
     let _ = clock;
     #[allow(unused_mut)]
@@ -72,9 +72,9 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_unit_store::crypt::source_cre
 
 /// The source credentials kept in the key home of `settings`' storage domain.
 #[cfg(feature = "multi")]
-pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_unit_store::crypt::source_credentials::KeyHomeSourceCredentials> {
+pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_keys::secret_vault::KeyHomeSecretVault> {
     let (primary, secondary, kms) = domain_key_media(settings).await?;
-    rtdb_unit_store::crypt::source_credentials::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
+    rtdb_keys::secret_vault::KeyHomeSecretVault::new(settings.domain.as_str(), primary, secondary, kms)
 }
 
 #[cfg(feature = "hosted")]
@@ -97,7 +97,8 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
         KeyServiceSettings::Files(path) => BucketKeyService::files(settings.domain.clone(), path.clone()).await,
         #[cfg(feature = "s3")]
         KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } => {
-            use rtdb_unit_store::crypt::{Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
+            use rtdb_s3::key_bucket::{KmsDomainKey, S3KeyBucket};
+            use rtdb_unit_store::crypt::Medium;
 
             async fn medium(bucket: &str, key: &crate::config::KmsKeyArn) -> Medium {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())

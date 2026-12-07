@@ -1,4 +1,5 @@
 use std::{
+    fmt,
     future::Future,
     sync::{Arc, Mutex},
 };
@@ -14,10 +15,70 @@ pub const DEFAULT_EPOCH: WallTime = WallTime::from_micros(1_700_000_000_000_000)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Seed(pub u64);
 
+/// Identifies a process in a deterministic run for per-process fault consultation.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ProcessIdentity(String);
+
+impl ProcessIdentity {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for ProcessIdentity {
+    fn from(value: &str) -> Self {
+        Self::new(value)
+    }
+}
+
+impl fmt::Display for ProcessIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Identifies one port fault site consulted by a deterministic decorator.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FaultSite {
+    pub domain: &'static str,
+    pub operation: &'static str,
+    pub detail: String,
+}
+
+impl FaultSite {
+    pub fn new(domain: &'static str, operation: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            domain,
+            operation,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// Decision returned by [`Consultation::consult`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FaultDecision {
+    Proceed,
+    Fail(Anomaly),
+}
+
+/// One scheduled fault injection rule in a [`FaultPlan`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FaultRule {
+    pub process: Option<ProcessIdentity>,
+    pub domain: String,
+    pub operation: Option<String>,
+    pub anomaly: Anomaly,
+}
+
 /// Fault plan handed to [`DeterministicEffects`] at construction.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FaultPlan {
-    entries: Vec<String>,
+    entries: Vec<FaultRule>,
 }
 
 impl FaultPlan {
@@ -25,8 +86,39 @@ impl FaultPlan {
         Self::default()
     }
 
+    pub fn with_rule(mut self, rule: FaultRule) -> Self {
+        self.entries.push(rule);
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+/// Passive handle through which deterministic per-port decorators consult [`DeterministicEffects`].
+///
+/// Constructible only via [`DeterministicEffects::consultation`], so no production or FFI process
+/// can construct a fault decorator.
+#[derive(Clone)]
+pub struct Consultation {
+    plan: Arc<FaultPlan>,
+}
+
+impl Consultation {
+    pub fn consult(&self, process: &ProcessIdentity, site: &FaultSite) -> FaultDecision {
+        for rule in &self.plan.entries {
+            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
+            let domain_ok = rule.domain == site.domain;
+            let op_ok = rule
+                .operation
+                .as_deref()
+                .is_none_or(|op| op == site.operation);
+            if process_ok && domain_ok && op_ok {
+                return FaultDecision::Fail(rule.anomaly.clone());
+            }
+        }
+        FaultDecision::Proceed
     }
 }
 
@@ -109,7 +201,7 @@ impl Entropy for SeededEntropy {
 pub struct DeterministicEffects {
     runtime: tokio::runtime::Runtime,
     seed: Seed,
-    faults: FaultPlan,
+    faults: Arc<FaultPlan>,
     effects: Effects,
 }
 
@@ -141,7 +233,7 @@ impl DeterministicEffects {
         Ok(Self {
             runtime,
             seed,
-            faults,
+            faults: Arc::new(faults),
             effects,
         })
     }
@@ -155,7 +247,14 @@ impl DeterministicEffects {
     }
 
     pub fn faults(&self) -> &FaultPlan {
-        &self.faults
+        self.faults.as_ref()
+    }
+
+    /// Returns the sole fault-consultation handle for deterministic per-port decorators.
+    pub fn consultation(&self) -> Consultation {
+        Consultation {
+            plan: Arc::clone(&self.faults),
+        }
     }
 
     pub fn handle(&self) -> &tokio::runtime::Handle {
@@ -164,5 +263,43 @@ impl DeterministicEffects {
 
     pub fn block_on<F: Future>(&self, future: F) -> F::Output {
         self.runtime.block_on(future)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::error::AnomalyCategory;
+
+    #[test]
+    fn consultation_fires_matching_process_and_site_rules() {
+        let fault = Anomaly::new(
+            AnomalyCategory::Unavailable,
+            "rtdb.crypt/key-media-fault",
+            "injected key media outage",
+        );
+        let plan = FaultPlan::empty().with_rule(FaultRule {
+            process: Some(ProcessIdentity::new("node-a")),
+            domain: "key-service".into(),
+            operation: Some("state".into()),
+            anomaly: fault.clone(),
+        });
+        let det = DeterministicEffects::new(Seed(7), plan).unwrap();
+        let consultation = det.consultation();
+
+        let state_site = FaultSite::new("key-service", "state", "gen-1");
+        let wrap_site = FaultSite::new("key-service", "wrap", "gen-1");
+        assert_eq!(
+            consultation.consult(&ProcessIdentity::new("node-a"), &state_site),
+            FaultDecision::Fail(fault)
+        );
+        assert_eq!(
+            consultation.consult(&ProcessIdentity::new("node-b"), &state_site),
+            FaultDecision::Proceed
+        );
+        assert_eq!(
+            consultation.consult(&ProcessIdentity::new("node-a"), &wrap_site),
+            FaultDecision::Proceed
+        );
     }
 }

@@ -704,6 +704,7 @@ The register of formats:
 | 232 | Frame header v7 carries system time only for a timed entry, with historical pending and terminal evidence encoded as distinct choices. Beacons and untimed control entries omit the time bytes. Readers refuse format 231 stores and v6 frame headers. Upgrade Adapter clients and servers together. |
 | 233 | Source binding, restart, unbind and ingest decisions store the source retry key and fingerprint without encoding source commands as transaction operations. Readers refuse format 232 stores. |
 | 234 | Database-level named deadlines (`Verb::EditDeadline`, `deadline/` and `deadline-receipt/` registers, `DueKind::{Deadline,DeadlineEdit,DeadlineReceiptExpiry}`, `ChangeKind::Due`, `PoolWatchLifecycle::Detail::Due`) are removed while row deadlines remain. Readers refuse format 233 stores and `ChangeKind` value 12. |
+| 235 | External secret storage moves from `source-credentials/` to `secrets/<domain>/<name>` sealed as `rtdb-seal::Record` envelopes under `SecretVaultKey`. Readers refuse format 234 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.
