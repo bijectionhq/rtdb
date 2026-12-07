@@ -19,6 +19,9 @@
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
     "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
     "proof::laws::admit_requires_fold": "verification/verus/fold/laws.rs",
+    "proof::laws::acknowledgement_at_offset_zero_is_the_existing_spec": "verification/verus/fold/laws.rs",
+    "proof::laws::a_version_without_a_record_is_refused": "verification/verus/fold/laws.rs",
+    "proof::laws::mixing_a_version_with_a_log_position_refuses_a_durable_record": "verification/verus/fold/laws.rs",
     "proof::laws::readiness_at_offset_zero_is_the_existing_statement": "verification/verus/fold/laws.rs",
     "proof::laws::a_reader_at_the_head_frontier_is_fresh": "verification/verus/fold/laws.rs",
     "proof::laws::the_raw_log_head_regresses_a_fresh_reader": "verification/verus/fold/laws.rs",
@@ -37,6 +40,23 @@
     "proof::select::eligible_position": "rust/crates/fold-core/src/select.rs"
   },
   "controls": {
+    "acknowledges_a_version_without_a_record": {
+      "defect": "A receipt version below the stream map's offset, which names no record, is acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ack.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => readback_matches,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "function": "a_version_without_a_record_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "readiness_reads_the_raw_log_head": {
       "defect": "Readiness compares a reader's version with the head's log position under a nonzero offset.",
       "mutate": [
