@@ -935,13 +935,14 @@ impl WriterCore {
             .ok_or_else(|| Anomaly::unsupported(SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
     }
 
-    /// A granted serving write's grant at N > 1, checked as today's writer checks it before its decision: it names
-    /// home's writer epoch, the suspension register admits it, and it has not expired. The shard writer checks the
-    /// expiry again at its admission.
+    /// A granted serving write's grant at N > 1: it names home's writer epoch, the suspension register admits it, and
+    /// it has not expired. No shard decision reads a wall clock. The expiry is judged conservatively on the keepers'
+    /// witnessed time, so the grant is refused once the witnessed upper bound reaches it. A grant is never honoured past
+    /// its expiry, even where the witnessed interval only straddles it.
     pub(crate) async fn shard_granted(&self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp) -> Result<()> {
         self.home_writer_epoch()?;
         self.require_scope(epoch).await?;
-        if Timestamp(self.options.wall.now().as_micros()) >= expiry {
+        if self.keeper_time().await?.upper() >= expiry {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                 "The workload grant expired before the writer decision"));
         }

@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/**/*.rs"
+      ],
+      "forbid": {
+        "no shard decision reads a wall clock": "\\bwall\\.now\\s*\\(|\\boptions\\.wall\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry": "self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope\\(epoch\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Forbidden,\\s*\"rtdb\\.auth/workload-grant\""
+      }
+    }
+  ]
+}

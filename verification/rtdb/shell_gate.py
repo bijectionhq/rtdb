@@ -1332,6 +1332,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_no_shard_decision_reads_a_wall_clock(self):
+        shell = "shard-clock"
+        witnessed = "if self.keeper_time().await?.upper() >= expiry {"
+        self.check_forbidden_replacements(
+            shell, "no shard decision reads a wall clock", witnessed,
+            ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
+             "if self.options.wall.now() >= std::time::SystemTime::UNIX_EPOCH && self.keeper_time().await?.upper() >= expiry {"),
+        )
+        self.check_rejected_replacements(
+            shell, "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry", witnessed,
+            ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
+             "if self.keeper_time().await?.lower() >= expiry {",
+             "if self.keeper_time().await?.upper() > expiry {"),
+        )
+
     def test_a_lost_own_log_append_is_resolved_definitely(self):
         shell = "lost-own"
         for law, original, replacement in (

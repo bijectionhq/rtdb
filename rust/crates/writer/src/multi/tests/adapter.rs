@@ -737,6 +737,33 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     assert_eq!(replayed.basis, committed.basis);
 }
 
+/// At N = 2 a granted write's expiry is judged on the keepers' witnessed upper bound, never on a wall clock. A grant
+/// whose expiry the witnessed interval may already have reached is refused, even while the wall clock stands before it.
+/// A grant is never honoured at or past its expiry.
+#[tokio::test]
+async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expire_whatever_the_wall_clock() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"g", b"granted")]);
+    cell.reach(submit.requested.0);
+    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submit);
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WriterHandle::new(writer);
+
+    // The wall clock stays at `wall` while the keepers witness [wall, wall + 1_000].
+    let wall = cell.time.load(std::sync::atomic::Ordering::SeqCst);
+    cell.set_keeper_interval(wall, wall + 1_000);
+    let straddled = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 500)).await.unwrap_err();
+    assert_eq!(straddled.code, "rtdb.auth/workload-grant", "the wall clock says the grant is live; the keepers may not");
+    let at_upper = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 1_000)).await.unwrap_err();
+    assert_eq!(at_upper.code, "rtdb.auth/workload-grant", "a grant is never honoured at its expiry");
+    let committed = pipeline.transact_at_epoch(granted, epoch, Timestamp(wall + 1_001)).await.unwrap();
+    assert!(!committed.replayed);
+}
+
 /// At N = 2 an adapter submission asking for an Exact seal gets the seal of an append home made of its frame alone,
 /// read through the database's merged view of home's log at the position home appended it, as today's submit is its
 /// own append; its exact retry answers the same seal.

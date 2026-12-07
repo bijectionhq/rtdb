@@ -38,6 +38,48 @@ impl ClaimVerifier for NoClaims {
     }
 }
 
+/// The decision-clock substitution never runs a shard's granted time backwards. When an ask carries no floor
+/// (`Timestamp::MIN`), `Home::grant_for` and `Home::grant_slot_for` use the keepers' witnessed upper bound as its floor.
+/// The sequencer's `max(last + 1, ...)` keeps every grant's time above the last one, even when the witnessed upper bound
+/// falls below the last grant.
+#[tokio::test]
+async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backwards() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let upper = Arc::new(AtomicI64::new(50_000));
+    let seen = Arc::clone(&upper);
+    let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+        FoldMeta::new([1; 16]));
+    let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), lead: None, framed: false, global: false };
+    let unfloored_ask = |shard: ShardId, epoch: u64| GrantAsk { asks: vec![unfloored], ..ask(shard, epoch, HOME_EPOCH) };
+    let time = |grant: &ShardGrant| grant.time.expect("a granted time");
+
+    let first = database.home.grant(unfloored_ask(ShardId(1), 1)).await.unwrap().grants[0];
+    assert!(time(&first) >= Timestamp(50_000), "an unfloored ask is floored at the keepers' witnessed upper bound");
+
+    // The witnessed upper bound falls below the last grant's time.
+    upper.store(10_000, Ordering::SeqCst);
+    let second = database.home.grant(unfloored_ask(ShardId::HOME, HOME_EPOCH.0)).await.unwrap().grants[0];
+    assert!(second.version > first.version);
+    assert!(time(&second) > time(&first), "a lower witnessed bound never runs granted time backwards");
+    let third = database.home.grant(unfloored_ask(ShardId(1), 1)).await.unwrap().grants[0];
+    assert!(time(&third) > time(&second), "on any shard");
+
+    upper.store(1, Ordering::SeqCst);
+    let slot = database.home.grant_slot(SlotAsk {
+        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { framed: true, ..unfloored }, transaction: [9; 32],
+        participants: std::collections::BTreeMap::from([
+            (ShardId::HOME, rtdb_format::log_record::shard::Hold::default()),
+            (ShardId(1), rtdb_format::log_record::shard::Hold::default()),
+        ]),
+    }).await.unwrap().grants[0];
+    assert!(slot.version > third.version);
+    assert!(time(&slot) > time(&third), "nor through a cross-shard slot's grant");
+}
+
 struct Database {
     home: Arc<Home>,
     log: Arc<MemoryHomeLog>,

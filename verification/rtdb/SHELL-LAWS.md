@@ -136,3 +136,12 @@ All 46 shard-runtime shell rules that had been classified `GONE BY DESIGN` below
 | `window-pending.json` | `writer/src/multi/shard/writer.rs` | `a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound` | **MOVED BACK** | Restored in `window-pending.json` on `writer/src/multi/shard/writer.rs` + `shell_gate.py`. |
 | `window-pending.json` | `writer/src/multi/shard/writer.rs` | `a shard writer's window-pending answer releases its versions and writes no frame` | **MOVED BACK** | Restored in `window-pending.json` on `writer/src/multi/shard/writer.rs` + `shell_gate.py`. |
 | `window-pending.json` | `writer/src/multi/shard/writer/cross.rs` | `a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame` | **MOVED BACK** | Restored in `window-pending.json` on `writer/src/multi/shard/writer/cross.rs` + `shell_gate.py`. |
+
+## 3. New shell `shard-clock.json` (shard-restore follow-up, SHARD design review 2026-12-07)
+
+This shell adds two laws and drops none. When `d3b8d044b9` was restored, `sharded.rs::shard_granted` came back judging a workload grant's expiry on `self.options.wall.now()`. A core decision must never read a wall clock, so the expiry is now judged on the keepers' witnessed time.
+
+| Shell | File | Rule | Kind | Mutants (`shell_gate.py`) |
+| --- | --- | --- | --- | --- |
+| `shard-clock.json` | `writer/src/multi/shard/**/*.rs` | `no shard decision reads a wall clock` | forbid `wall.now(` / `options.wall` | reintroduces `self.options.wall.now()` |
+| `shard-clock.json` | `writer/src/multi/shard/sharded.rs` | `a shard grant is refused once the keepers' witnessed upper bound reaches its expiry` | require | wall clock, witnessed `lower()`, strict `>` |
