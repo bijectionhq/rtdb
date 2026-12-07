@@ -1952,3 +1952,17 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: `encode_genesis` refuses with `rtdb.log/plain-commitment` any genesis, `Created`, `Forked` or `EmptyLoss`, whose coordinates give `version(lsn) != lsn`, so every genesis frame has offset 0: a fork has no root and takes the default stream, and the genesis frame fixes the offset (`through = fork.at` gives lsn = version). So the birth address the fork filter is staged at (`FrameAddress::birth(lsn)`) is the address its genesis frame is sealed under at every reachable fork. This supersedes the F3-forked-offset coordinate-carrying ruling above.
 - maps-to: SHARD-v1 §3 step 4 and §11 F3; `tx/src/replay.rs:328-347,396-402,1145-1150`, `writer/src/multi/seat.rs:422,441-466`, `writer.rs:702-713`.
 - mutation-controls: exempt `Forked` from the offset check; exempt `EmptyLoss` from it (both enforced in `verification/rtdb/shell_gate.py::ShellTests::test_every_genesis_is_sealed_at_offset_zero`); weaken `==` to `<=`.
+
+## Fork birth evidence survives disposal and pool moves (coordinator, 681517affd)
+
+- status: todo
+- source: RTDB 681517affd (ruling on f0f3047c39): `ensure_durable_fork_birth` in `keep_segment_evidence`, `require_durable_fork_birth` in `puncture_segment_records`, `ScopedHeadRegisters::for_adoption` / `AdoptedHead::verify`, and `ForkHistory::fork_birth_proof -> Result<SealedBirth>`.
+- obligation:
+  - A forked or SucceedsLoss database's genesis segment is never disposed while neither a scoped birth slot nor a seal Archive copy of its signed birth exists.
+  - A pool move preserves the birth slot.
+  - For any database whose head says forked/SucceedsLoss, the restore floor either reads the inherited basis from a durable birth copy or refuses with `rtdb/birth-evidence-missing`; it never reports "no birth".
+- maps-to: shells for "disposal never drops a forked genesis without a durable birth copy" and "a forked head with no birth evidence refuses rather than reporting no birth"; regressions in `seated.rs`.
+- mutation-controls:
+  - dispose without a durable copy;
+  - drop the slot on adoption;
+  - Ok(None) from the log fallback.
