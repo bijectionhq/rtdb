@@ -1,5 +1,5 @@
 {
-  "about": "Predicate and guard test vectors shared by the memory store and RTDB (RG-671 item 12). One table `items` with valid time and a lifetime, nullable columns `n` (int64) and `s` (utf8). Ids and places are UTF-8 strings; a member place is `label\u0000member`. Filters: eq, ne, lt, le, gt, ge as [column, value]; is_null column; live_at now; expiring_between [now, commit]; and, or, not. Columns `_id`, `_expires`, `_valid_from`, `_valid_to` are system columns. Guard scenarios commit `define` at time 1, then step k at time 10 * (k + 1); `since` names the step whose position the guard holds since (-1 is the definition); the guard is judged by a write-free batch at `time`.",
+  "about": "Predicate and guard test vectors shared by the memory store and RTDB (RG-671 item 12). One table `items` with valid time and a lifetime, nullable columns `n` (int64) and `s` (utf8). Ids and places are UTF-8 strings; a member place is `label\u0000member`. Filters: eq, ne, lt, le, gt, ge as [column, value]; is_null column; live_at now; expiring_between [now, commit]; and, or, not. Columns `_id`, `_expires`, `_valid_from`, `_valid_to` are system columns. Guard scenarios commit `define` at time 1, then step k at time 10 * (k + 1): `put` (optionally with opaque `units`), `delete`, `erase` of `units` at the root, or `define` adding a nullable utf8 column `extra` (an evolution that keeps the rows); `since` names the step whose position the guard holds since (-1 is the definition); the guard is judged by a write-free batch at `time`.",
   "rows": [
     { "id": "a", "place": "t1", "valid": [0, null], "expires": null, "n": 1, "s": "apple" },
     { "id": "b", "place": "t1", "valid": [0, 100], "expires": 50, "n": 2, "s": null },
@@ -77,6 +77,45 @@
       "name": "absent holds for a row at another place",
       "steps": [{ "put": { "id": "a", "place": "t2", "n": 1 } }],
       "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all" } }, "holds": true
+    },
+    {
+      "name": "unchanged holds when nothing commits after since",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all" } }, "holds": true
+    },
+    {
+      "name": "unchanged fails on an erase of a version at its place",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1, "units": ["u"] } }, { "erase": { "units": ["u"] } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all" } }, "holds": false
+    },
+    {
+      "name": "unchanged holds on an erase at another place",
+      "steps": [
+        { "put": { "id": "a", "place": "t2", "n": 1, "units": ["u"] } },
+        { "put": { "id": "b", "place": "t1", "n": 2 } },
+        { "erase": { "units": ["u"] } }
+      ],
+      "since": 1, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all" } }, "holds": true
+    },
+    {
+      "name": "unchanged fails table-wide on a schema change",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "define": { "extra": "t" } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all", "filter": { "eq": ["n", 99] } } }, "holds": false
+    },
+    {
+      "name": "absent fails on a live row of a family member",
+      "steps": [{ "put": { "id": "m", "place": "tenant\u0000m1", "n": 1 } }],
+      "since": 0, "time": 100, "guard": { "absent": { "places": [], "families": ["tenant"], "valid": "all" } }, "holds": false
+    },
+    {
+      "name": "absent holds once the row is deleted",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "delete": { "id": "a", "place": "t1" } }],
+      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all" } }, "holds": true
+    },
+    {
+      "name": "absent fails on a row that expires after the commit",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1, "expires": 500 } }],
+      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all" } }, "holds": false
     }
   ]
 }

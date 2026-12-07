@@ -1,0 +1,181 @@
+#![cfg(feature = "hosted")]
+
+//! The guard scenarios of the predicate vectors Bijection's reference store also runs
+//! (`crates/store/src/port/predicate_vectors.json`, copied verbatim into `rtdb-tx`), judged by a real writer: each
+//! scenario commits its steps, then a write-free batch carrying its guard either applies or refuses `AssertFailed`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
+
+use serde_json::Value as Json;
+use rtdb_testkit::{memory_store::MemoryStore, placed::TestCell};
+use rtdb_tx::{
+    adapter_request::{self as adapter, Evidence, Guard, Instant, Refusal, Term},
+    typed::{
+        filter::{Column, Compare, Filter, Predicate, ValidSelect},
+        model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value},
+    },
+};
+use rtdb_value::timestamp::Timestamp;
+use uuid::Uuid;
+
+const VECTORS: &str = include_str!("../../tx/src/typed/predicate_vectors.json");
+
+fn bytes(json: &Json) -> Vec<u8> {
+    json.as_str().expect("a vector string").as_bytes().to_vec()
+}
+
+fn table() -> TableName {
+    TableName::new("app", "items").expect("the vector table")
+}
+
+fn definition(extra: Option<&str>) -> TableDef {
+    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, default: None };
+    let mut columns = vec![column("n", ColumnType::Int64), column("s", ColumnType::Utf8)];
+    columns.extend(extra.map(|extra| column(extra, ColumnType::Utf8)));
+    TableDef { table: table(), columns, indexes: Vec::new(), valid_time: true, expires: true }
+}
+
+fn column(name: &str) -> Column {
+    match name {
+        "_id" => Column::Id,
+        "_expires" => Column::Expires,
+        "_valid_from" => Column::ValidFrom,
+        "_valid_to" => Column::ValidTo,
+        field => Column::Field(field.to_owned()),
+    }
+}
+
+fn value(column: &Column, json: &Json) -> Value {
+    match (column, json) {
+        (_, Json::Null) => Value::Null,
+        (Column::Id, Json::String(id)) => Value::Id(id.as_bytes().to_vec()),
+        (Column::Expires | Column::ValidFrom | Column::ValidTo, json) => Value::Timestamp(json.as_i64().expect("an instant")),
+        (_, Json::String(text)) => Value::Utf8(text.clone()),
+        (_, json) => Value::Int64(json.as_i64().expect("an integer")),
+    }
+}
+
+fn filter(json: &Json) -> Filter {
+    let (kind, argument) = json.as_object().and_then(|object| object.iter().next()).expect("a filter");
+    let compare = |op| {
+        let column = column(argument[0].as_str().expect("a column"));
+        let value = value(&column, &argument[1]);
+        Filter::Compare { column, op, value }
+    };
+    let expires = |op, at: &Json| Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at.as_i64().expect("an instant")) };
+    match kind.as_str() {
+        "eq" => compare(Compare::Eq),
+        "ne" => compare(Compare::Ne),
+        "lt" => compare(Compare::Lt),
+        "le" => compare(Compare::Le),
+        "gt" => compare(Compare::Gt),
+        "ge" => compare(Compare::Ge),
+        "is_null" => Filter::IsNull(column(argument.as_str().expect("a column"))),
+        "live_at" => Filter::Or(vec![Filter::IsNull(Column::Expires), expires(Compare::Gt, argument)]),
+        "expiring_between" => Filter::And(vec![expires(Compare::Gt, &argument[0]), expires(Compare::Le, &argument[1])]),
+        "and" => Filter::And(argument.as_array().expect("terms").iter().map(filter).collect()),
+        "or" => Filter::Or(argument.as_array().expect("terms").iter().map(filter).collect()),
+        "not" => Filter::Not(Box::new(filter(argument))),
+        other => panic!("an unknown vector filter {other}"),
+    }
+}
+
+fn valid_time(json: &Json) -> ValidTime {
+    ValidTime { from: json[0].as_i64().expect("a valid start"), to: json[1].as_i64() }
+}
+
+fn predicate(json: &Json) -> Predicate {
+    let set = |key: &str| json[key].as_array().map(|items| items.iter().map(bytes).collect()).unwrap_or_default();
+    let valid = match &json["valid"] {
+        Json::String(all) if all == "all" => ValidSelect::All,
+        Json::Object(object) if object.contains_key("at") => ValidSelect::At(object["at"].as_i64().expect("an instant")),
+        Json::Object(object) => ValidSelect::Overlaps(valid_time(&object["overlaps"])),
+        other => panic!("an unknown valid selection {other}"),
+    };
+    Predicate { table: table(), places: set("places"), families: set("families"), valid, filter: json.get("filter").map(filter) }
+}
+
+fn units(json: &Json) -> BTreeSet<Vec<u8>> {
+    json.as_array().map(|units| units.iter().map(bytes).collect()).unwrap_or_default()
+}
+
+fn step(json: &Json) -> adapter::Op {
+    if let Some(delete) = json.get("delete") {
+        return adapter::Op::Delete { table: table(), place: bytes(&delete["place"]), id: bytes(&delete["id"]) };
+    }
+    if let Some(erase) = json.get("erase") {
+        return adapter::Op::Erase(adapter::EraseUnits { units: units(&erase["units"]), permit: [9; 32], hold: None });
+    }
+    if let Some(define) = json.get("define") {
+        return adapter::Op::Define(definition(define["extra"].as_str()));
+    }
+    let put = &json["put"];
+    let valid = put.get("valid").filter(|valid| !valid.is_null()).map(valid_time);
+    let mut columns = BTreeMap::new();
+    for name in ["n", "s"] {
+        if let Some(cell) = put.get(name) {
+            columns.insert(name.to_owned(), Term::Value(value(&column(name), cell)));
+        }
+    }
+    adapter::Op::Put {
+        table: table(),
+        row: adapter::PutRow {
+            id: bytes(&put["id"]),
+            place: bytes(&put["place"]),
+            units: units(&put["units"]),
+            valid_from: valid.map(|valid| Instant::At(valid.from)),
+            valid_to: valid.and_then(|valid| valid.to).map(Instant::At),
+            expires: put.get("expires").and_then(Json::as_i64).map(Instant::At),
+            columns,
+        },
+    }
+}
+
+#[tokio::test]
+async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it() {
+    let vectors: Json = serde_json::from_str(VECTORS).expect("the shared vectors parse");
+    for (ordinal, case) in vectors["guards"].as_array().expect("guards").iter().enumerate() {
+        let name = case["name"].as_str().expect("a scenario name");
+        let clock = Arc::new(AtomicI64::new(0));
+        let cell = TestCell::over(Arc::new(MemoryStore::default()) as Arc<dyn rtdb_unit_store::ObjectStore>, {
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let db = Uuid::from_u128(0x700 + ordinal as u128);
+        cell.create(db).await;
+        let writer = cell.writer(db, 1).await;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+        let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>| adapter::Submit {
+            database_id, retry_key: vec![retry; 16], guards, ops, alternative: None, within: None,
+        };
+
+        clock.store(1, Ordering::SeqCst);
+        let defined = writer.adapter_submit(epoch, [4; 32], submit(1, Vec::new(), vec![adapter::Op::Define(definition(None))]),
+            adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0;
+        let mut positions = vec![defined.basis.position()];
+        for (index, json) in case["steps"].as_array().expect("steps").iter().enumerate() {
+            clock.store(10 * (index as i64 + 1), Ordering::SeqCst);
+            let receipt = writer.adapter_submit(epoch, [4; 32], submit(2 + index as u8, Vec::new(), vec![step(json)]),
+                adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0;
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{name}: step {index} applies: {:?}", receipt.adapter);
+            positions.push(receipt.basis.position());
+        }
+        let since = positions[usize::try_from(case["since"].as_i64().expect("a since") + 1).expect("a step")];
+        let guard = match (case["guard"].get("unchanged"), case["guard"].get("absent")) {
+            (Some(json), _) => Guard::Unchanged { predicate: predicate(json), since },
+            (_, Some(json)) => Guard::Absent { predicate: predicate(json) },
+            _ => panic!("{name}: a guard is unchanged or absent"),
+        };
+        clock.store(case["time"].as_i64().expect("a guard time"), Ordering::SeqCst);
+        let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), adapter::SubmitSeal::ReceiptOnly, None)
+            .await.unwrap().0;
+        let holds = match judged.adapter {
+            Some(Evidence::Applied { .. }) => true,
+            Some(Evidence::Refused(Refusal::AssertFailed { guard: 0 }) | Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })) => false,
+            other => panic!("{name}: {other:?}"),
+        };
+        assert_eq!(holds, case["holds"].as_bool().expect("a verdict"), "{name}");
+    }
+}

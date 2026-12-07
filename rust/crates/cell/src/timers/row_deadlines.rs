@@ -333,7 +333,7 @@ mod tests {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
-        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
         let cold = writer.park_cold().await.unwrap();
         let parked = writer.seal_parked(cold).await.unwrap();
         drop(writer);
@@ -538,7 +538,7 @@ mod tests {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
-        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
         let cold = writer.park_cold().await.unwrap();
         let parked = writer.seal_parked(cold).await.unwrap();
         drop(writer);
@@ -746,7 +746,7 @@ mod tests {
                 edit_op("keep", Edit::Set { at_micros: 900_000 }),
                 edit_op("fire_above", Edit::Set { at_micros: 20_000 }),
             ],
-        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
         let Some(Evidence::Applied { row_deadlines: cap_receipts, .. }) = &r1.adapter else { panic!("expected applied receipt"); };
         let keep_id = cap_receipts[0].armed.unwrap().event_id;
         let fire_above_id = cap_receipts[1].armed.unwrap().event_id;
@@ -762,7 +762,7 @@ mod tests {
                 edit_op("armed_above", Edit::Set { at_micros: 30_000 }),
                 edit_op("stale_above", Edit::Set { at_micros: 800_000 }),
             ],
-        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
         let Some(Evidence::Applied { row_deadlines: above_receipts, .. }) = &r2.adapter else { panic!("expected applied receipt"); };
         let armed_above_id = above_receipts[1].armed.unwrap().event_id;
         let cold = writer.park_cold().await.unwrap();

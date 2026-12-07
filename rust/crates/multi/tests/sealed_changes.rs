@@ -264,31 +264,31 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), adapter::SubmitSeal::None, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
     let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 110, vec![put(b"floor", b"f0", b"unit-floor")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     clock.store(120, Ordering::SeqCst);
     let _erased_put = writer.adapter_submit(epoch, [4; 32], submit(3, 120, vec![put(b"erased", b"pii", b"unit-erased")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     clock.store(130, Ordering::SeqCst);
     let receipt_put = writer.adapter_submit(epoch, [4; 32], submit(4, 130, vec![put(b"receipt", b"v1", b"unit-receipt")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     clock.store(140, Ordering::SeqCst);
     let receipt_del = writer.adapter_submit(epoch, [4; 32], submit(5, 140, vec![delete(b"receipt")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     clock.store(150, Ordering::SeqCst);
     let tail_put = writer.adapter_submit(epoch, [4; 32], submit(6, 150, vec![put(b"tail", b"v2", b"unit-tail")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     writer.park().await.unwrap();
     drop(writer);
@@ -428,7 +428,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
         alternative: None,
         within: None,
     };
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), adapter::SubmitSeal::None, None).await.unwrap();
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
     let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(rtdb_value::coord::DatabaseId::from(child_db.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -447,11 +447,11 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
 
     clock.store(210, Ordering::SeqCst);
     let post_erased_pos = child.adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![put(b"post_erased", b"secret", b"unit-post")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     clock.store(220, Ordering::SeqCst);
     let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![put(b"child_kept", b"ok", b"unit-kept")]),
-        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
 
     child.park().await.unwrap();
     drop(child);
@@ -474,7 +474,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
 
     // Erase the unit at the fork family's root AFTER the child was sealed.
     clock.store(300, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::None, None)
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None)
         .await.unwrap();
 
     // Sealed changes refreshes ancestor ledgers afresh and masks `post_erased` BEFORE paging.
@@ -528,7 +528,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         within: None,
         retry_key: vec![9; 16], guards: vec![], alternative: None,
         ops: vec![define(), put(b"seat", b"standing", b"unit-seat")],
-    }, adapter::SubmitSeal::None, None).await.unwrap();
+    }, adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
     writer.park().await.unwrap();
     drop(writer);
 
@@ -660,14 +660,14 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""), adapter::SubmitSeal::None, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
-    let cap_pos = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let cap_pos = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    let undone_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let undone_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
     writer.flush().await.unwrap();
 
     writer.restore_to(Timestamp(110), None).await.unwrap();
@@ -675,7 +675,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert!(cap_pos < undone_pos && undone_pos < marker);
 
     clock.store(150, Ordering::SeqCst);
-    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
     writer.park().await.unwrap();
     drop(writer);
 

@@ -361,7 +361,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         }],
         alternative: None,
         within: None,
-    }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+    }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
     let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
     let parked = database.park_cold().await.unwrap();
     database.seal_parked(parked).await.unwrap();
@@ -744,7 +744,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         }],
         alternative: None,
         within: None,
-    }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+    }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
     let parked = database.park_cold().await.unwrap();
     let predecessor = database.seal_parked(parked).await.unwrap();
     let retry = [7; 32];
