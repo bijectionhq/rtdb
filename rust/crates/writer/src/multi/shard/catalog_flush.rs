@@ -21,6 +21,7 @@ use rtdb_fold_persisted::{
     head::HeadState,
     pages::{BoundedCatalog, CatalogEvent, FoldImage, ShardRoot, catalog_id},
 };
+use rtdb_fold_core::erase_mask::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_fold_persisted::meta::FoldMetaView as _;
 use rtdb_unit_store::{ObjectStore, keyrings::PublicationKeys};
@@ -42,6 +43,12 @@ pub struct CatalogFlush {
     /// Where home's next `RootPublish` chain starts: the newest root's chain and the log position after the record it
     /// covers ([`super::super::flush::FlushRead::chain_from`]); `None` once the log was trimmed with no root.
     chain: Mutex<Option<([u8; 32], logkeeper_contract::Lsn)>>,
+    /// The lineage chain's erasures as the database last read its ledgers, and the mark they stand at: what each
+    /// shard's files are masked under, as today's cut masks its upload.
+    erased: Mutex<(Arc<LineageErasures>, Option<LedgerMark>)>,
+    /// The earliest mark files written since the database last took it were masked under: the erases newer than it are
+    /// run for the next root ([`super::super::erasure::ErasureWork::cover_unrooted`]).
+    unrooted: Mutex<Option<LedgerMark>>,
 }
 
 /// The publications of one flush, one keyring per table, kept so that each records its object names before the root
@@ -74,7 +81,21 @@ impl CatalogFlush {
         database: uuid::Uuid, home: Arc<Home>, publications: Publications, memory: Arc<MemoryBudget>,
         chain: Option<([u8; 32], logkeeper_contract::Lsn)>,
     ) -> Self {
-        Self { database, home, publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(chain) }
+        Self {
+            database, home, publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(chain),
+            erased: Mutex::new((LineageErasures::none(), None)), unrooted: Mutex::new(None),
+        }
+    }
+
+    /// Masks every later flush's files under `erased`, the lineage chain's erasures read at `mark` (SHARD-v1 §8, as
+    /// today's flush cut masks its upload).
+    pub(crate) fn erasures(&self, erased: Arc<LineageErasures>, mark: Option<LedgerMark>) {
+        *self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = (erased, mark);
+    }
+
+    /// Takes the earliest mark the files written since the last take were masked under.
+    pub(crate) fn take_unrooted(&self) -> Option<LedgerMark> {
+        self.unrooted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
     }
 
     /// Records `image` as `shard`'s newest root image: the base of its next root's page delta.
@@ -94,14 +115,21 @@ impl CatalogFlush {
     }
 
     /// Writes `head`'s live rows, every transaction it holds, into one level-0 file per table under the catalog
-    /// `catalog` names them in, and returns their `Publish` records. Nothing is folded yet.
+    /// `catalog` names them in, masked under the lineage chain's erasures as the database last read them, and returns
+    /// their `Publish` records. Nothing is folded yet.
     async fn write(&self, head: &HeadState, catalog: &BoundedCatalog) -> Result<Written> {
         let live = head.live();
         let Some(hi) = live.latest_completed_tx().filter(|_| !live.last_writes().is_empty() || !live.batch_times().is_empty()) else {
             return Ok(Written { records: Vec::new(), keys: Vec::new(), hi: None });
         };
         let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
-        let frozen = live.freeze(hi)?;
+        let (erased, mark) = self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        // No version an entry read before the flush erases reaches its files; the mark is held until a root covers them.
+        let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;
+        if let Some(mark) = mark {
+            let mut unrooted = self.unrooted.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            *unrooted = Some(unrooted.take().map_or_else(|| mark.clone(), |held| held.earliest(&mark)));
+        }
         let stores = ShardCutStores { publications: self.publications.clone(), opened: Mutex::default() };
         let records = flush_cut(&frozen, through, catalog, &stores, &self.memory, head.snapshot.stats_seed()).await?;
         let keys = stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);

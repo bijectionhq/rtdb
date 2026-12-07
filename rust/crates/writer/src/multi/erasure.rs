@@ -95,6 +95,10 @@ impl ErasureWork<'_> {
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, &chain, self.database.options.erase_ledger_bytes, marks.as_ref(),
             ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn rtdb_fold_persisted::ledger::erase_ledger::PredicateResolver),
         ).await?;
+        // The shards' flushes mask their files under what was read here (SHARD-v1 §8); nothing runs at N = 1.
+        if let Some(sharded) = self.database.sharded.as_deref() {
+            sharded.erasures(Arc::clone(&erasures), self.database.ledger_reads.read_mark());
+        }
         if let Some(writer) = self.database.write_state.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }

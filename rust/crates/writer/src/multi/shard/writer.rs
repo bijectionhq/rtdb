@@ -324,7 +324,16 @@ impl ShardWriter {
         if !self.uncertain {
             return Ok(());
         }
-        self.catch_up().await?;
+        self.append_control(Record::Beacon).await
+    }
+
+    /// Appends `record`, a control record that takes no time and folds into no shard's rows (a marker `Beacon`, home's
+    /// `Punctured`), as one frame of this writer's stream at a fresh grant, after catching up where an outcome is
+    /// unknown.
+    pub async fn append_control(&mut self, record: Record) -> Result<()> {
+        if self.uncertain {
+            self.catch_up().await?;
+        }
         let floor = (self.clock)();
         let ask = GrantAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
@@ -341,14 +350,14 @@ impl ShardWriter {
         self.check_grant(&grant)?;
         let batch = FrameBatch {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
-            frames: vec![ShardFrame { version: grant.version, record: Record::Beacon }], released: Vec::new(),
+            frames: vec![ShardFrame { version: grant.version, record }], released: Vec::new(),
         };
         match self.port.submit(batch).await {
             Ok(Some(bound)) => {
                 self.note_frame(bound.through, bound.lsn);
                 Ok(())
             }
-            Ok(None) => Err(Anomaly::fault("rtdb/transaction-order", "Home appended no marker frame")),
+            Ok(None) => Err(Anomaly::fault("rtdb/transaction-order", "Home appended no control frame")),
             Err(error) => {
                 self.uncertain |= !is_stale(&error);
                 Err(error)

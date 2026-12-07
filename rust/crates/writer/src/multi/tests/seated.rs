@@ -2172,7 +2172,12 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
 
     let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
         Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    // The files are masked under the ledgers as the database read them, and held unrooted at that mark.
+    let mark = rtdb_fold_core::erase_mask::LedgerMark(vec![([7; 16], Some(4))]);
+    flush.erasures(rtdb_fold_core::erase_mask::LineageErasures::none(), Some(mark.clone()));
     let root = flush.flush(&mut one, Version(written)).await.unwrap();
+    assert_eq!(flush.take_unrooted(), Some(mark), "a flush that wrote files holds the mark it masked them under");
+    assert_eq!(flush.take_unrooted(), None);
     assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
     assert_eq!(root.root.name.database_id, rtdb_fold_persisted::pages::catalog_id(writer.options.database, ShardId(1)),
         "a shard's root is named under its own catalog id");

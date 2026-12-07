@@ -116,6 +116,21 @@ impl Sharded {
     /// The trim gate over home's log.
     pub fn trim(&self) -> &TrimGate { &self.trim }
 
+    /// Masks every later flush's files under `erased`, the lineage chain's erasures read at `mark` (SHARD-v1 §8).
+    pub(crate) fn erasures(&self, erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>, mark: Option<rtdb_fold_core::erase_mask::LedgerMark>) {
+        self.flush.erasures(erased, mark);
+    }
+
+    /// Takes the earliest mark the shards' files written since the last take were masked under.
+    pub(crate) fn take_unrooted(&self) -> Option<rtdb_fold_core::erase_mask::LedgerMark> { self.flush.take_unrooted() }
+
+    /// Appends `record`, a control record of home's own stream such as a `Punctured`, through home's writer at rest.
+    pub(crate) async fn append_home_control(&mut self, record: Record) -> Result<()> {
+        self.rest().await?;
+        let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        home_writer.append_control(record).await
+    }
+
     /// What the serving layer reads this database through (SHARD-v1 §4): every running writer's reader, home's
     /// placement map, and each split receiver's birth version.
     pub fn reads(&self) -> ShardReads {
@@ -403,6 +418,8 @@ impl MultiDatabase {
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), limits: self.options.limits,
         };
+        // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
+        sharded.erasures(self.ledger_reads.current(), self.ledger_reads.read_mark());
         let placement = home.placement();
         let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         for shard in opened {
@@ -455,8 +472,48 @@ impl MultiDatabase {
     /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
     /// landed in home's log.
     pub async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {
+        self.sharded_or_refuse()?;
+        // A flush re-reads the lineage chain's ledgers, as today's cut does, so no version an entry written before it
+        // erases reaches the shards' files; the refresh hands them to the flush.
+        self.erasure_work().refresh_ledgers_now().await?;
         let root = self.sharded_or_refuse()?.flush_all().await?;
+        self.shards_rooted().await;
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
+    }
+
+    /// What today's publish runs once its root is appended, run once home's root of roots is: every erase newer than
+    /// what the shards' files were masked under is run for the new root, and the chain's punctures not yet in home's
+    /// log are appended on home's stream. Neither fails the flush: a failure is retried at the next root.
+    async fn shards_rooted(&mut self) {
+        if let Some(mark) = self.sharded.as_deref().and_then(Sharded::take_unrooted) {
+            self.erasure_work().masked_under(&mark);
+        }
+        if let Err(error) = self.erasure_work().cover_unrooted().await {
+            tracing::error!(code = %error.code, database = %self.options.database,
+                "An erase newer than the versions a root holds could not be run for it");
+        }
+        if let Err(error) = self.shard_punctures().await {
+            tracing::warn!(code = %error.code, database = %self.options.database,
+                "The punctures of the chain's erase jobs were not logged; the next root logs them");
+        }
+    }
+
+    /// Today's `log_punctures` on home's stream: a masking `Punctured` for each erase of the lineage chain whose job's
+    /// keyring swap punctured and which home's log does not yet carry, appended through home's writer.
+    async fn shard_punctures(&mut self) -> Result<()> {
+        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+        let (store, domain, database) = (Arc::clone(&self.store), self.options.domain.clone(), self.options.database);
+        for issuer in chain {
+            for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
+                self.sharded_or_refuse()?.append_home_control(Record::Punctured { issuer, erase: Version(erase) }).await?;
+                let publication = self.flush_read().publications().publication();
+                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
+                publication.keys.publish().await?;
+            }
+        }
+        Ok(())
     }
 
     /// Splits `places` off `giver` to the new shard `receiver` ([`Sharded::split`]).

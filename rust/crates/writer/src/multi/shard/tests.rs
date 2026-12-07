@@ -678,6 +678,19 @@ async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame
 }
 
 #[tokio::test]
+async fn home_s_writer_appends_a_puncture_as_a_control_frame_of_its_own_stream() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let issuer = uuid::Uuid::from_bytes([9; 16]);
+    home.append_control(Record::Punctured { issuer, erase: Version(3) }).await.unwrap();
+    let (lsn, frame) = database.log.frames().last().cloned().unwrap();
+    assert!(matches!(frame.record, Record::Punctured { issuer: logged, erase: Version(3) } if logged == issuer));
+    assert!(matches!(frame.coordinates.stream, FrameStream::Home), "home's puncture is a frame of home's own stream");
+    assert_eq!(home.last_frame(), Some((frame.version(lsn).unwrap(), lsn)));
+    assert!(database.home.complete_through(ShardId::HOME, frame.version(lsn).unwrap()));
+}
+
+#[tokio::test]
 async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_ships_its_global_records() {
     let database = Database::new();
     let placed = database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
