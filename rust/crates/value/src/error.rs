@@ -131,7 +131,6 @@ pub enum IncorrectKind {
     TransactionCharacteristicsFixed,
     NumericValueOutOfRange,
     InputOutOfOrder,
-    GrammarRejected,
     InvalidEntityId,
     UnindexedTx,
     InvalidArgText,
@@ -271,7 +270,6 @@ impl Kind {
             AnomalyKind::MissingObject => Self::NotFound(NotFoundKind::MissingObject),
             AnomalyKind::CorruptObject => Self::Fault(FaultKind::CorruptObject),
             AnomalyKind::InputOutOfOrder => Self::Incorrect(IncorrectKind::InputOutOfOrder),
-            AnomalyKind::GrammarRejected => Self::Incorrect(IncorrectKind::GrammarRejected),
             AnomalyKind::BasisAhead => Self::Busy(BusyKind::BasisAhead),
             AnomalyKind::UnknownBasis => Self::Incorrect(IncorrectKind::UnknownBasis),
             AnomalyKind::NoWriter => Self::Route(RouteRefusal::NoWriter),
@@ -419,8 +417,6 @@ pub enum AnomalyKind {
     CorruptObject,
     /// An index build was handed rows outside the order it requires.
     InputOutOfOrder,
-    /// A construct the vendor SQL parser admits but XTDB's grammar has no production for.
-    GrammarRejected,
     /// A read asked for a basis this node has not applied yet.
     BasisAhead,
     /// A read asked for a basis this database never had, or one from another database id.
@@ -716,7 +712,6 @@ fn legacy_kind_for(kind: &Kind) -> Option<AnomalyKind> {
         Kind::NotFound(NotFoundKind::MissingObject) => Some(AnomalyKind::MissingObject),
         Kind::Fault(FaultKind::CorruptObject) => Some(AnomalyKind::CorruptObject),
         Kind::Incorrect(IncorrectKind::InputOutOfOrder) => Some(AnomalyKind::InputOutOfOrder),
-        Kind::Incorrect(IncorrectKind::GrammarRejected) => Some(AnomalyKind::GrammarRejected),
         Kind::Busy(BusyKind::BasisAhead) => Some(AnomalyKind::BasisAhead),
         Kind::Incorrect(IncorrectKind::UnknownBasis) => Some(AnomalyKind::UnknownBasis),
         Kind::Route(RouteRefusal::NoWriter) => Some(AnomalyKind::NoWriter),
@@ -819,7 +814,7 @@ mod tests {
             (AnomalyKind::ProgramLimitExceeded, "program-limit-exceeded"), (AnomalyKind::NumericValueOutOfRange, "numeric-value-out-of-range"),
             (AnomalyKind::TableNotFound, "table-not-found"), (AnomalyKind::OptimisticConflict, "optimistic-conflict"),
             (AnomalyKind::MissingObject, "missing-object"), (AnomalyKind::CorruptObject, "corrupt-object"),
-            (AnomalyKind::InputOutOfOrder, "input-out-of-order"), (AnomalyKind::GrammarRejected, "grammar-rejected"),
+            (AnomalyKind::InputOutOfOrder, "input-out-of-order"),
             (AnomalyKind::BasisAhead, "basis-ahead"), (AnomalyKind::UnknownBasis, "unknown-basis"), (AnomalyKind::NoWriter, "no-writer"),
             (AnomalyKind::ReadExpired, "read-expired"), (AnomalyKind::InvalidEntityId, "invalid-entity-id")] {
             assert_eq!(serde_json::to_value(kind).unwrap(), name);

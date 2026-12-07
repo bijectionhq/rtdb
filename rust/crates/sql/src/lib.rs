@@ -25,14 +25,11 @@ mod json_access;
 mod materialized;
 mod wildcard;
 mod returning;
-mod lexer;
-mod parser;
 mod batch;
 
 pub use parse::{CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, StatementKind, StatementSyntax, StatementSyntaxBatch, parse_in, parse_syntax_in};
 pub use mutation::{Mutation, PREVIOUS_IID, StaticMutation, StaticMutationKind, prepare_tx_in, prepare_patch, prepare_static_in};
 pub use control::{AdmittedControl, ParsedControl, parse_admitted_control_in, parse_control_in, parse_control_syntax_in};
-pub use parser::{ContextualStatementDiagnostic, StatementSyntaxDiagnostic, batch_syntax_diagnostic, statement_syntax_diagnostic};
 pub use split::{SplitStatements, split_statements, split_statements_in};
 pub use batch::{BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, PrepareSyntax, StatementBatch, parse_statement_batch, parse_statement_batch_with_frontend_response};
 pub use batch::{ExtendedParse, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, parse_extended_statement};
@@ -104,7 +101,6 @@ mod owner_tests {
         let control = parsed.bind(&PrepareOptions::default()).unwrap();
         assert!(matches!(control, rtdb_plan::ControlStatement::SetTimeZone(_)));
         assert_eq!(budget.used_bytes(), 0);
-    }
 
         let trailing = format!("{source} TRAILING");
         let error = parse_control_in(&trailing, &PrepareOptions::default(), &budget).unwrap_err();

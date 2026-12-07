@@ -90,7 +90,6 @@ fn wire_kind(kind: &Kind) -> ErrorKind {
         }
         Kind::Incorrect(IncorrectKind::NumericValueOutOfRange) => ErrorKind::IncorrectNumericValueOutOfRange,
         Kind::Incorrect(IncorrectKind::InputOutOfOrder) => ErrorKind::IncorrectInputOutOfOrder,
-        Kind::Incorrect(IncorrectKind::GrammarRejected) => ErrorKind::IncorrectGrammarRejected,
         Kind::Incorrect(IncorrectKind::InvalidEntityId) => ErrorKind::IncorrectInvalidEntityId,
         Kind::Incorrect(IncorrectKind::UnindexedTx) => ErrorKind::IncorrectUnindexedTx,
         Kind::Incorrect(IncorrectKind::InvalidArgText) => ErrorKind::IncorrectInvalidArgText,

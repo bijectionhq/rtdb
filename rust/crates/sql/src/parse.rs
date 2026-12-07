@@ -428,9 +428,7 @@ fn tokenize_into(
     mut append: impl FnMut(&mut Vec<TokenWithSpan>, TokenWithSpan) -> Result<()>,
 ) -> Result<()> {
     let quoted_error = |span: Span| {
-        let bytes = source_span(source, span);
-        crate::lexer::RecognitionError::for_delimited_identifier(source, bytes.start, bytes.end)
-            .map(|error| error.compatibility_anomaly(memory))
+        Some(sql_error("Invalid delimited identifier", source, span))
     };
     let mut invalid_token = None;
     let result = tokenizer.try_tokenize_with_location_into_buf(tokens, |tokens, token| {
@@ -452,10 +450,7 @@ fn tokenize_into(
     result.map_err(|error| match error {
         TokenizeBufferError::Lexer(error) => {
             let at = Span::new(error.location, error.location);
-            let start = source_span(source, at).start;
-            crate::lexer::RecognitionError::for_delimited_identifier(source, start, source.len())
-                .map(|error| error.compatibility_anomaly(memory))
-                .unwrap_or_else(|| sql_error(error.to_string(), source, at))
+            sql_error(error.to_string(), source, at)
         }
         TokenizeBufferError::Append(error) => error,
     })
@@ -559,7 +554,7 @@ pub(super) fn parse_statement_syntax<'input>(
                 let Token::Word(name) = next.token else {
                     return Err(sql_error("Expected an INSERT column name", sql, next.span));
                 };
-                if name.quote_style.is_none() && !crate::parser::is_unquoted_identifier(&name.value) {
+                if name.quote_style.is_none() && !rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&name.value) {
                     return Err(sql_error("Expected an INSERT column name", sql, next.span));
                 }
                 columns.push(name.to_ident(next.span));
@@ -865,7 +860,7 @@ fn identifier_token(token: &TokenWithSpan) -> Result<Identifier> {
 
 fn grammar_identifier_token(token: &TokenWithSpan, source: &str) -> Result<Identifier> {
     match &token.token {
-        Token::Word(word) if word.quote_style.is_some() || crate::parser::is_unquoted_identifier(&word.value) =>
+        Token::Word(word) if word.quote_style.is_some() || rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&word.value) =>
             identifier_token(token),
         _ => Err(sql_error("Expected an identifier", source, token.span)),
     }

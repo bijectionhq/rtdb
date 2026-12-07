@@ -187,7 +187,18 @@ impl Lexicon {
         ALL_KEYWORDS
     }
 
-    /// Returns `true` if `ident` can be written unquoted in RTDB SQL.
+    /// Returns `true` if `ident` can appear as an unquoted identifier in SQL source (case-insensitive,
+    /// not a reserved keyword).
+    pub fn is_valid_unquoted_ident(ident: &str) -> bool {
+        let mut bytes = ident.bytes();
+        let valid_chars = bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$');
+        valid_chars && !Self::is_reserved(ident)
+    }
+
+    /// Returns `true` if `ident` can be written unquoted in rendered SQL without case-folding change (`quote_ident`).
     pub fn is_unquoted_identifier(ident: &str) -> bool {
         let mut bytes = ident.bytes();
         let simple = bytes

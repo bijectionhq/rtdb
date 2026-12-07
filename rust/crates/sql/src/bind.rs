@@ -134,17 +134,8 @@ fn bind_using<'input, T>(
     result.map_err(|error| grammar_report(error, input, span, memory))
 }
 
-/// Replaces a binder-detected grammar rejection with the reference listener's report when the ported grammar produces one.
-/// The statement keeps its line and column: text before it is blanked rather than removed.
-fn grammar_report(error: Anomaly, input: &str, span: SourceSpan, memory: &Arc<MemoryBudget>) -> Anomaly {
-    if !is_grammar_rejection(&error) { return error; }
-    let mut source: String = input[..span.start].chars().map(|ch| if matches!(ch, '\n' | '\r') { ch } else { ' ' }).collect();
-    source.push_str(&input[span.start..span.end]);
-    match crate::parser::statement_syntax_diagnostic(&source, &error, memory) {
-        Ok(Some(report)) => report.anomaly().clone(),
-        Ok(None) => error,
-        Err(admission) => admission,
-    }
+fn grammar_report(error: Anomaly, _input: &str, _span: SourceSpan, _memory: &Arc<MemoryBudget>) -> Anomaly {
+    error
 }
 
 fn bind_parsed<T>(
@@ -464,16 +455,14 @@ pub(crate) fn unsupported(message: impl std::fmt::Display) -> Anomaly { Anomaly:
 
 const GRAMMAR_REJECTION: &str = "Errors parsing SQL statement:\n  - ";
 
-/// A construct the vendor parser admits but the reference `Sql.g4` grammar has no production for.
 pub(crate) fn grammar_rejected(construct: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("xtdb/sql-error", format!("{GRAMMAR_REJECTION}{construct} is not part of the XTDB SQL grammar"))
-        .with_kind(AnomalyKind::GrammarRejected)
 }
 
 pub(crate) fn grammar_identifier(name: &ast::Ident, position: &str) -> Result<()> {
     match name.quote_style {
         Some('"') => Ok(()),
-        None if crate::parser::is_unquoted_identifier(&name.value) => Ok(()),
+        None if rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&name.value) => Ok(()),
         _ => Err(grammar_rejected(format!("{name} as a {position}"))),
     }
 }
@@ -559,7 +548,6 @@ pub(crate) fn grammar_join(joined: &ast::Join) -> Result<(JoinKind, Option<&ast:
     Ok((kind, Some(constraint)))
 }
 
-fn is_grammar_rejection(error: &Anomaly) -> bool { error.is(AnomalyKind::GrammarRejected) }
 
 fn scan_target(input: &Relation) -> Result<(QualifiedTable, TemporalFilter)> {
     match input.node() {

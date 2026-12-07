@@ -242,7 +242,7 @@ impl ControlParser<'_> {
     fn grammar_identifier(&mut self) -> Result<Identifier> {
         let token = self.index;
         let identifier = self.identifier()?;
-        if !identifier.quoted && !crate::parser::is_unquoted_identifier(&identifier.text) {
+        if !identifier.quoted && !rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&identifier.text) {
             return Err(sql_error(format!("Expected an identifier, found the reserved word {}", identifier.text), self.source, self.tokens[token].span));
         }
         Ok(identifier)
@@ -250,7 +250,7 @@ impl ControlParser<'_> {
     fn statement_name(&mut self) -> Result<String> {
         let token = self.index;
         let identifier = self.identifier()?;
-        if !identifier.quoted && !crate::parser::is_unquoted_identifier(&identifier.text) {
+        if !identifier.quoted && !rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&identifier.text) {
             return Err(sql_error("Expected a prepared statement name", self.source, self.tokens[token].span));
         }
         Ok(identifier.normalized())

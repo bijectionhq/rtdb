@@ -152,19 +152,17 @@ impl<'sql> PrepareChild<'sql> {
     }
 }
 
-pub struct StatementDiagnostic(sql::ContextualStatementDiagnostic);
+pub struct StatementDiagnostic(Anomaly);
 
 impl StatementDiagnostic {
     pub fn from_batch(
-        source: &str, original: &str, error: &Anomaly, memory: &Arc<MemoryBudget>,
+        _source: &str, _original: &str, _error: &Anomaly, _memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
-        sql::batch_syntax_diagnostic(source, error, memory)?
-            .map(|report| report.with_sql_context(original).map(Self))
-            .transpose()
+        Ok(None)
     }
 
     pub fn anomaly(&self) -> &Anomaly {
-        self.0.anomaly()
+        &self.0
     }
 }
 

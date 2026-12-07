@@ -200,7 +200,7 @@ impl ast::Visitor for ReturningSyntax {
                     return ControlFlow::Break(grammar_rejected("TRY_CAST or a cast format"));
                 }
                 if let Err(error) = crate::types::cast_target(data_type, None)
-                    && error.is(AnomalyKind::GrammarRejected)
+                    && error.code == "xtdb/sql-error"
                 {
                     return ControlFlow::Break(error);
                 }

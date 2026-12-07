@@ -13,6 +13,7 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-columnar.workspace = true
 rtdb-expr.workspace = true
 rtdb-plan.workspace = true
+rtdb-sql-syntax.workspace = true
 rtdb-text.workspace = true
 rtdb-xtql.workspace = true
 sqlparser = { workspace = true, features = ["visitor"] }

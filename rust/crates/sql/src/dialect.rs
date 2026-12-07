@@ -16,7 +16,7 @@ const NON_RESERVED_KEYWORDS: &[&str] = &[
 
 /// The grammar token an unquoted word lexes as; an alternative spelling such as INT8 lexes as its canonical keyword.
 fn grammar_keyword(token: &TokenWithSpan) -> Option<&'static str> {
-    match &token.token { Token::Word(word) if word.quote_style.is_none() => crate::lexer::keyword(&word.value).map(crate::lexer::Keyword::name), _ => None }
+    match &token.token { Token::Word(word) if word.quote_style.is_none() => rtdb_sql_syntax::Lexicon::lookup(&word.value).map(|kw| kw.canonical), _ => None }
 }
 fn non_reserved(token: &TokenWithSpan) -> bool {
     grammar_keyword(token).is_some_and(|word| NON_RESERVED_KEYWORDS.iter().any(|keyword| word.eq_ignore_ascii_case(keyword)))
@@ -672,8 +672,8 @@ mod keyword_tier_tests {
 
     fn accepted_by(source: impl Fn(&str) -> String) -> BTreeSet<&'static str> {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        crate::lexer::spellings().filter(|(spelling, name)| spelling == name && name.chars().all(|c| c.is_ascii_alphabetic() || c == '_'))
-            .map(|(name, _)| name).filter(|word| crate::parse_in(&source(word), &memory).is_ok()).collect()
+        rtdb_sql_syntax::Lexicon::all().iter().map(|kw| kw.canonical).filter(|name| name.chars().all(|c| c.is_ascii_alphabetic() || c == '_'))
+            .filter(|word| crate::parse_in(&source(word), &memory).is_ok()).collect()
     }
 
     /// The tier's keywords the vocabulary walk enumerates: as in the reference's test, those spelt with letters and underscores.

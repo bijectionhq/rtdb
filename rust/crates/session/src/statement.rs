@@ -774,12 +774,8 @@ fn session_statement(source: &str, options: &PrepareOptions, memory: &Arc<Memory
     }
 }
 
-fn statement_syntax_error(source: &str, error: Anomaly, memory: &Arc<MemoryBudget>) -> Anomaly {
-    match rtdb_sql::statement_syntax_diagnostic(source, &error, memory) {
-        Ok(Some(diagnostic)) => diagnostic.anomaly().clone(),
-        Ok(None) => error,
-        Err(admission) => admission,
-    }
+fn statement_syntax_error(_source: &str, error: Anomaly, _memory: &Arc<MemoryBudget>) -> Anomaly {
+    error
 }
 
 fn exactly_one_statement(mut parsed: Vec<ParsedStatement<'_>>) -> Result<ParsedStatement<'_>> {

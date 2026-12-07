@@ -24,7 +24,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             IncorrectKind::Invalid
             | IncorrectKind::ProtocolViolation
             | IncorrectKind::InputOutOfOrder
-            | IncorrectKind::GrammarRejected
             | IncorrectKind::InvalidEntityId
             | IncorrectKind::UnknownBasis => SqlState("08P01"),
             IncorrectKind::TransactionCharacteristicsFixed => SqlState("25001"),
