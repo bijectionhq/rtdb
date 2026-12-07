@@ -53,7 +53,8 @@ message ResolvedTx {
     // The two coordinates checked by a strict writer before staging this
     // committed attempt. Both travel with its effect through log recovery.
     AcceptanceStage acceptance_stage = 1001;
-    bytes search_delta = 1002;
+    reserved 1002;
+    reserved search_delta;
 
     // Exact reserved input commitment, prefixed with the terminal kind.
     bytes placed_slot_terminal = 1003;

@@ -54,7 +54,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ".xtdb.log.proto.ResolvedTx.value",
         ".xtdb.log.proto.ResolvedTx.error",
         ".xtdb.log.proto.ResolvedTx.placed_attempt",
-        ".xtdb.log.proto.ResolvedTx.search_delta",
         ".xtdb.log.proto.NoOp.serving_record",
         ".xtdb.log.proto.SourceLogMessage.serving_transact",
     ]);

@@ -33,14 +33,14 @@ impl ScanProjection {
             && let Some(source) = scan.columns.iter().find(|field| field.id == top.column)
         {
             let scorer = constants.search_query(&top.query, top.analyzer).await?.map(|query| Arc::clone(query.scorer()));
-            Some(RankProjection { output, source: source.name.clone(), scorer, verified: None, live: None })
+            Some(RankProjection { output, source: source.name.clone(), scorer, verified: None })
         } else { None };
         Ok(Self { queries, ranking, slots })
     }
 
     fn primary(&self, iids: IidAdmission<'_>) -> PrimaryAccess {
         let matches = self.queries.iter().map(|query| ScanMatch {
-            query: query.as_deref().map(PreparedSearchQuery::parsed), files: None, live: None,
+            query: query.as_deref().map(PreparedSearchQuery::parsed), files: None,
         }).collect();
         PrimaryAccess { candidate_iids: iids.candidates().cloned(), ranking: self.ranking.clone(), matches }
     }

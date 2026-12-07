@@ -16,7 +16,6 @@ use {
 
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
-use crate::search::ServingSearch;
 use crate::table_catalog::TableMeta;
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
@@ -878,7 +877,6 @@ pub struct LiveIndex {
     last_writes: BTreeMap<TableRef, TransactionKey>,
     batches: BTreeMap<u64, LiveBatch>,
     batch_times: BTreeMap<u64, Timestamp>,
-    search: Option<ServingSearch>,
     config: TrieConfig,
 }
 
@@ -949,14 +947,10 @@ impl FrozenLive {
 }
 
 impl LiveIndex {
-    pub fn serving_search<T: std::any::Any>(&self) -> Option<&T> { self.search.as_ref()?.get() }
-
-    pub fn set_serving_search(&mut self, search: Option<ServingSearch>) { self.search = search; }
-
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { flushed, latest_completed_tx: flushed, sealed: imbl::Vector::new(), active: LiveSegment::default(),
-            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), search: None, config }
+            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), config }
     }
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }

@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_columnar::OwnedBatch;
-use crate::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_format::derived::KindId;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::{StorageEpoch, StorageVersion}};
@@ -11,9 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::derived::{ArtefactDefinition, ArtefactJob, ArtefactSource, DerivedPublisher};
 
 pub trait ArtefactView: Send + Sync + 'static {
-    type Read: Send + 'static;
     type Database;
-    type Write: Send + Sync + 'static;
 }
 
 pub trait SnapshotSource<S>: Send + Sync {
@@ -22,25 +18,7 @@ pub trait SnapshotSource<S>: Send + Sync {
 
 #[async_trait]
 pub trait ArtefactBuilder<S: ArtefactView>: Send + Sync {
-    fn builds_live_pages(&self) -> bool { false }
-
-    fn prepares_serving_search(&self) -> bool { false }
-
-    async fn prepare_serving_search(&self, _read: S::Read, _cancellation: &CancellationToken) -> Result<Option<ServingSearch>> { Ok(None) }
-
-    fn logs_search_deltas(&self) -> bool { false }
-
-    async fn prepare_search_delta(&self, _read: S::Read, _write: Arc<S::Write>,
-        _cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta<OwnedBatch>>> { Ok(None) }
-
-    async fn install_search_delta(&self, read: S::Read, _write: &S::Write, _delta: Option<SearchDelta<OwnedBatch>>,
-        cancellation: &CancellationToken) -> Result<Option<ServingSearch>> {
-        self.prepare_serving_search(read, cancellation).await
-    }
-
     fn retire_with_owner(&self, _record: &ArtefactRecord) -> bool { false }
-
-    async fn build_live_pages(&self, _snapshot: &Arc<S>, _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
 
     async fn maintain_independent(&self, _snapshots: &dyn SnapshotSource<S>, _publisher: &dyn ArtefactPublisher,
         _storage: (StorageVersion, StorageEpoch), _cancellation: &CancellationToken) -> Result<()> { Ok(()) }

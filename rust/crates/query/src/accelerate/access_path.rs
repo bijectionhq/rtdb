@@ -221,7 +221,7 @@ impl AccessPathSelection<'_> {
     }
 
     pub(crate) async fn project(&self, bounds: TemporalBounds, candidate_iids: Option<CandidateIids>,
-        mut ranking: Option<RankProjection>, queries: &[Option<Arc<PreparedSearchQuery>>],
+        ranking: Option<RankProjection>, queries: &[Option<Arc<PreparedSearchQuery>>],
         match_answers: MatchAnswerSource) -> Result<PrimaryAccess> {
         let verifier = self.verifier;
         let scan = verifier.scan;
@@ -236,17 +236,9 @@ impl AccessPathSelection<'_> {
         let request = crate::ScanRequest { database: name, scan, candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds,
             memory: &execution.context.memory, current_time: execution.context.current_time,
             cancellation: &execution.context.cancellation, constants, verifier, read: database };
-        let ranked_analyzer = ranking.as_ref().and_then(|ranking| ranking.scorer.as_ref()).map(|scorer| scorer.query().analyzer());
-        if let Some(ranking) = &mut ranking && let Some(analyzer) = ranked_analyzer {
-            ranking.live = live_terms(indexes, request, &ranking.source, analyzer).await?;
-        }
         for (evaluated, query) in scan.access.matches().iter().zip(queries) {
             let mut answers = None;
-            let mut live = None;
             if let Some(query) = query {
-                live = ranking.as_ref().filter(|ranking| ranking.source == evaluated.column && ranked_analyzer == Some(evaluated.analyzer))
-                    .and_then(|ranking| ranking.live.clone());
-                if live.is_none() { live = live_terms(indexes, request, &evaluated.column, evaluated.analyzer).await?; }
                 if matches!(match_answers, MatchAnswerSource::Index) {
                     let ask = IndexAsk::Match(MatchAsk::Answers { column: &evaluated.column, query });
                     if let Some(Narrowing::Rows(RowNarrowing::Match(found))) = indexes.narrow(request, &ask).await? {
@@ -254,7 +246,7 @@ impl AccessPathSelection<'_> {
                     }
                 }
             }
-            matches.push(ScanMatch { query: query.as_deref().map(PreparedSearchQuery::parsed), files: answers, live });
+            matches.push(ScanMatch { query: query.as_deref().map(PreparedSearchQuery::parsed), files: answers });
         }
         Ok(PrimaryAccess { candidate_iids, ranking, matches })
     }
@@ -289,13 +281,4 @@ pub(crate) fn spatial_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<Ind
         }
         _ => None,
     }
-}
-
-pub(crate) async fn live_terms(indexes: IndexSet<'_>, request: crate::ScanRequest<'_>, column: &str,
-    analyzer: rtdb_text::Analyzer) -> Result<Option<Arc<dyn rtdb_query_scan::LiveSearchTerms>>> {
-    let ask = IndexAsk::Match(MatchAsk::LiveTerms { column, analyzer });
-    Ok(match indexes.narrow(request, &ask).await? {
-        Some(Narrowing::Rows(RowNarrowing::LiveTerms(terms))) => Some(terms),
-        _ => None,
-    })
 }

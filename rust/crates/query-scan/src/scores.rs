@@ -80,8 +80,3 @@ impl CandidateScores {
         })
     }
 }
-
-pub trait LiveSearchTerms: Send + Sync {
-    fn matches(&self, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize, query: &rtdb_text::Query) -> Option<bool>;
-    fn score(&self, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize, scorer: &rtdb_text::Scorer) -> Option<f64>;
-}

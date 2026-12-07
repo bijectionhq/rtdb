@@ -9,12 +9,12 @@ use rtdb_format::data::PutText;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, ScanCounts, Schema};
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead, PreparedSearchQuery, basis::bounds, gather_with_funded_columns, live_match, resolved_match_column};
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead, PreparedSearchQuery, basis::bounds, gather_with_funded_columns, resolved_match_column};
 use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventOp, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 
 use crate::{context::Execution, invalid, scan::{PushdownFilters, admission::ScanAdmission, bind_partition, include_iid, open::{PrimaryPartition, open_primary_partition}}};
 
-use super::{ExecutionConstants, access_path::live_terms};
+use super::ExecutionConstants;
 
 /// Runs the scan itself over one partition, restricted to a batch of IIDs, its predicates applied as the scan's filter applies them; narrowing is skipped because the IIDs are fixed.
 pub(crate) struct ScanVerifier<'a> {
@@ -466,17 +466,10 @@ impl ScanVerifier<'_> {
             resolved.push(ResolvedRow { source: (batch, position), valid_time: row.visibility.valid_time, system_time: row.visibility.system_time });
         }
         let mut matches = BTreeMap::new();
-        let database = &scan.table.name.database;
-        let request = crate::ScanRequest { database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage, bounds: bounds(scan, self.partition, self.execution).await?, memory,
-            current_time: self.execution.context.current_time, cancellation: &self.execution.context.cancellation,
-            constants: self.constants, verifier: self, read: self.execution.context.catalog.database(database)? };
         for evaluated in scan.access.matches() {
             if reused_position(evaluated.id).is_some() { continue; }
             let query = self.constants.search_query(&evaluated.query, evaluated.analyzer).await?;
-            let live = if query.is_none() { None } else {
-                live_terms(self.execution.context.indexes_for(database, self.partition)?, request, &evaluated.column, evaluated.analyzer).await?
-            };
-            matches.insert(evaluated.id, (&evaluated.column, query, live));
+            matches.insert(evaluated.id, (&evaluated.column, query));
         }
         let result = gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
             let id = scan.columns[position].id;
@@ -484,10 +477,8 @@ impl ScanVerifier<'_> {
                 let (column, charge) = rtdb_query_columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
                 return Ok(Some((column, Some(charge))));
             }
-            matches.get(&id).map(|(name, query, live)| {
-                resolved_match_column(name, query.as_deref().map(PreparedSearchQuery::query), &resolved, &sources, memory, |_, row, query| {
-                    live_match(live.as_deref(), row, &sources, query)
-                }).map(|column| (column, None))
+            matches.get(&id).map(|(name, query)| {
+                resolved_match_column(name, query.as_deref().map(PreparedSearchQuery::query), &resolved, &sources, memory, |_, _, _| None).map(|column| (column, None))
             }).transpose()
         })?;
         let mut counts = self.counts.lock();

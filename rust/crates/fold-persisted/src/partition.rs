@@ -15,7 +15,6 @@ use crate::head::HeadState;
 use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::pages::BoundedCatalog;
 use crate::inventory::{CatalogTrie, TrieCatalog, TrieState};
-use crate::search::ServingSearch;
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::meta::FoldMeta;
 use crate::table_catalog::TableCatalog;
@@ -264,8 +263,7 @@ impl PartitionState {
     /// fails against an unchanged value would fail the same way there, so its error is returned.
     pub fn apply(&self, write: &StagedWrite) -> Result<()> {
         let captured = self.value();
-        let built = captured.live.apply(write).and_then(|mut live| {
-            live.set_serving_search(None);
+        let built = captured.live.apply(write).and_then(|live| {
             Ok((live, register_tables(&captured.table_catalog, write)?))
         });
         let mut value = self.value.write();
@@ -287,8 +285,7 @@ impl PartitionState {
 
     fn apply_locked(&self, write: &StagedWrite) -> Result<()> {
         let mut value = self.value.write();
-        let mut live = value.live.apply(write)?;
-        live.set_serving_search(None);
+        let live = value.live.apply(write)?;
         let table_catalog = register_tables(&value.table_catalog, write)?;
         let mut next = value.as_ref().clone();
         next.live = Arc::new(live);
@@ -305,12 +302,11 @@ impl PartitionState {
         Ok(PreparedWrite { predecessor: Arc::clone(&captured.live), predecessor_catalog: Arc::clone(&captured.table_catalog), next, write: write.clone() })
     }
 
-    pub fn install_write(&self, mut prepared: PreparedWrite, search: Option<ServingSearch>) -> Result<()> {
+    pub fn install_write(&self, prepared: PreparedWrite) -> Result<()> {
         let mut value = self.value.write();
         if !Arc::ptr_eq(&prepared.predecessor, &value.live) {
-            return Err(invalid("Prepared search data no longer follows the live index"));
+            return Err(invalid("Prepared write no longer follows the live index"));
         }
-        Arc::make_mut(&mut prepared.next.live).set_serving_search(search);
         let mut next = value.as_ref().clone();
         next.table_catalog = if Arc::ptr_eq(&prepared.predecessor_catalog, &value.table_catalog) {
             prepared.next.table_catalog

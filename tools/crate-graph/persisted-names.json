@@ -1,5 +1,5 @@
 {
- "format_version": 245,
+ "format_version": 246,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -675,7 +675,6 @@
    "rtdb.search/definition-dropped",
    "rtdb.search/file",
    "rtdb.search/input-order",
-   "rtdb.search/invalid-delta",
    "rtdb.search/invalid-statistic",
    "rtdb.search/malformed-definition",
    "rtdb.search/requires-index",
@@ -3231,7 +3230,6 @@
    "xtdb.log.proto.ResolvedTx.placed_attempt=1000",
    "xtdb.log.proto.ResolvedTx.placed_direct_admission=1004",
    "xtdb.log.proto.ResolvedTx.placed_slot_terminal=1003",
-   "xtdb.log.proto.ResolvedTx.search_delta=1002",
    "xtdb.log.proto.ResolvedTx.src_msg_id=9",
    "xtdb.log.proto.ResolvedTx.system_time_micros=2",
    "xtdb.log.proto.ResolvedTx.table_data=5",

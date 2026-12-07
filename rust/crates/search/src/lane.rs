@@ -6,10 +6,9 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_persisted::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
 use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner};
-use rtdb_fold_persisted::{PartitionValue, read::Read};
+use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::derived::DerivedPublisher;
 use rtdb_fold_persisted::derived::StagedDerived;
@@ -98,69 +97,8 @@ impl SearchBuilder {
 
 #[async_trait]
 impl ArtefactBuilder<PartitionValue> for SearchBuilder {
-    fn builds_live_pages(&self) -> bool { true }
-
-    fn prepares_serving_search(&self) -> bool { self.runtime.write_format() >= crate::file::PACKED_FORMAT_VERSION }
-
-    fn logs_search_deltas(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
-
-    async fn prepare_search_delta(&self, read: Read, write: Arc<rtdb_fold_persisted::live::StagedWrite>,
-        cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta<OwnedBatch>>> {
-        if write.tables().values().all(|table| table.row_count() == 0) { return Ok(None); }
-        let result = async {
-            let database = DatabaseSnapshot::from_read(read, Arc::clone(&self.storage), rtdb_query::open_source);
-            let definitions = self.runtime.definitions(&self.database, &database,
-                &self.memory, (self.clock)(), cancellation).await?;
-            let runtime = Arc::clone(&self.runtime);
-            let cancellation = cancellation.clone();
-            stage_blocking(self.runtime.stager, move || runtime.prepare_delta(&definitions, &write, &cancellation)).await.map_err(fault)?
-        }.await;
-        match result {
-            Err(error) if is_search_gap(&error, cancellation) => { self.runtime.record_serving_gap(); Ok(None) }
-            result => result,
-        }
-    }
-
-    async fn install_search_delta(&self, read: Read, write: &rtdb_fold_persisted::live::StagedWrite,
-        delta: Option<SearchDelta<OwnedBatch>>, cancellation: &CancellationToken) -> Result<Option<ServingSearch>> {
-        if !self.logs_search_deltas() { return self.prepare_serving_search(read, cancellation).await; }
-        let reservation = match &delta {
-            Some(SearchDelta::Prepared(delta)) => self.memory.reserve(delta.encoded.len()).ok(),
-            Some(SearchDelta::Replayed(bytes)) if bytes.len() <= crate::delta::MAX_BYTES => self.memory.reserve(bytes.len()).ok(),
-            _ => None,
-        };
-        let delta = delta.filter(|_| reservation.is_some());
-        let runtime = Arc::clone(&self.runtime);
-        let write = write.clone();
-        let cancellation = cancellation.clone();
-        stage_blocking(self.runtime.stager, move || {
-            let _reservation = reservation;
-            runtime.install_delta(read.snapshot(), &write, delta, &cancellation).map(Some)
-        }).await.map_err(fault)?
-    }
-
     fn retire_with_owner(&self, record: &ArtefactRecord) -> bool {
         record.encoding().ends_with("f15") || record.encoding().ends_with("f16h") || record.encoding().ends_with("f16w")
-    }
-
-    async fn prepare_serving_search(&self, read: Read, cancellation: &CancellationToken)
-        -> Result<Option<ServingSearch>> {
-        let result = async {
-            let now = (self.clock)();
-            let database = DatabaseSnapshot::from_read(read.clone(), Arc::clone(&self.storage), rtdb_query::open_source);
-            let public = self.runtime.definitions(&self.database, &database, &self.memory, now, cancellation).await?;
-            let runtime = Arc::clone(&self.runtime);
-            let cancellation = cancellation.clone();
-            stage_blocking(self.runtime.stager, move || runtime.prepare_serving_search(read.snapshot(), &public, &cancellation).map(Some))
-                .await.map_err(fault)?
-        }.await;
-        match result {
-            Err(error) if is_search_gap(&error, cancellation) => {
-                self.runtime.record_serving_gap();
-                Ok(None)
-            }
-            result => result,
-        }
     }
 
     async fn maintain_independent(&self, snapshots: &dyn rtdb_fold_persisted::derived::SnapshotSource<PartitionValue>, publisher: &dyn rtdb_fold_persisted::derived::ArtefactPublisher,
@@ -177,24 +115,6 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         Ok(())
     }
 
-    async fn build_live_pages(&self, partition: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<()> {
-        let snapshot = partition.snapshot();
-        let definitions = self.runtime.definitions(&self.database, &self.read(partition)?, &self.memory,
-            (self.clock)(), cancellation).await?;
-        let (runtime, database, cancellation) = (Arc::clone(&self.runtime), self.database.clone(), cancellation.clone());
-        stage_blocking(self.runtime.stager, move || {
-            for definition in definitions.iter() {
-                for segment in snapshot.iter_segments(&definition.table) {
-                    for column in &definition.columns {
-                        if cancellation.is_cancelled() { return Ok(()); }
-                        runtime.publish_live(&database, segment, column, definition.analyzer, &cancellation)?;
-                    }
-                }
-            }
-            Ok(())
-        }).await.map_err(fault)?
-    }
-
     async fn definitions(&self, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
         let definitions = self.search_definitions(snapshot, cancellation).await?;
         let mut columns = self.columns.lock();
@@ -209,7 +129,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
                 columns.insert((definition.table.clone(), id, definition.version), (definition.columns.clone(), definition.analyzer));
             }
             ArtefactDefinition { table: definition.table.clone(), kind: KIND.into(), id, version: definition.version,
-                historical: definition.history, group_bytes: (!logical).then(|| group_bytes(&self.memory)), packed: self.prepares_serving_search() }
+                historical: definition.history, group_bytes: (!logical).then(|| group_bytes(&self.memory)), packed: self.runtime.write_format() >= crate::file::PACKED_FORMAT_VERSION }
         }).collect())
     }
 
@@ -314,15 +234,6 @@ impl SearchBuilder {
         let identity = artefact_identity(entry.slug.as_str(), &job.owner, &definition.id, definition.version);
         let stager = self.runtime.stager;
         let workdir = stager.directory("rtdb-search-").map_err(fault)?;
-        let seal = match (&job.owner, source) {
-            (ArtefactOwner::Trie(trie), rtdb_fold_persisted::derived::ArtefactSource::Local { .. })
-                if format == crate::file::PACKED_FORMAT_VERSION && trie.level() == 0 => {
-                    let view = snapshot.snapshot();
-                    view.iter_segments(&definition.table).next().cloned()
-                        .map(|segment| (view.clone(), segment))
-                }
-            _ => None,
-        };
         let (inputs, size) = match source.local_input() {
             Some((size, path)) => {
                 if !matches!(job.owner, ArtefactOwner::Trie(_)) {
@@ -361,7 +272,6 @@ impl SearchBuilder {
             let file = std::io::BufWriter::new(stager.create(&output).map_err(fault)?);
             let members = opened.into_iter().map(|(reader, opening)| {
                 let mut rows = PageRows::new(reader, opening, Arc::clone(&memory), token.clone(), analyzer);
-                rows.seal = seal.clone();
                 if history { rows.mode = crate::file::BuildMode::History; }
                 rows
             });
@@ -397,14 +307,8 @@ fn is_search_gap(error: &Anomaly, cancellation: &CancellationToken) -> bool {
     !cancellation.is_cancelled() && error.category != rtdb_value::error::AnomalyCategory::Interrupted
 }
 
-fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::Analyzer,
-    seal: Option<&(rtdb_fold_persisted::snapshot::Snapshot, Arc<rtdb_fold_persisted::live::LiveTable>)>, mode: crate::file::BuildMode) -> Result<IndexedRow<'a>> {
+fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::Analyzer, mode: crate::file::BuildMode) -> Result<IndexedRow<'a>> {
     let header = event.header();
-    let cached = seal.and_then(|(snapshot, segment)| {
-        let postings = snapshot.serving_search::<crate::runtime::ServingPostings>()?;
-        let row = segment.row_of_version(header.version()).ok().flatten()?;
-        Some((postings, segment, row))
-    });
     let mut values = Vec::new();
     let mut revisions = Vec::new();
     for column in columns {
@@ -416,8 +320,7 @@ fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::
         let tokens = match text {
             PutText::Missing => None,
             PutText::Other if mode == crate::file::BuildMode::Postings => None,
-            PutText::Utf8(text) => Some(cached.and_then(|(postings, segment, row)| postings.tokens_for_row(segment, column, analyzer, row))
-                .unwrap_or_else(|| analyzer.analyze(text))),
+            PutText::Utf8(text) => Some(analyzer.analyze(text)),
             PutText::Other => Some(arrow_array::StringArray::from(Vec::<&str>::new())),
         };
         if mode == crate::file::BuildMode::Postings {
@@ -448,14 +351,13 @@ pub(crate) fn test_row(row: IndexedRow<'_>) -> Result<SearchRow> {
 
 #[cfg(test)]
 fn search_batch(batch: &EventBatch, columns: &[String]) -> Result<Vec<SearchRow>> {
-    (0..batch.len()).map(|row| search_row(batch.borrow_event(row)?, columns, rtdb_text::Analyzer::Simple, None, crate::file::BuildMode::Combined).and_then(test_row)).collect()
+    (0..batch.len()).map(|row| search_row(batch.borrow_event(row)?, columns, rtdb_text::Analyzer::Simple, crate::file::BuildMode::Combined).and_then(test_row)).collect()
 }
 
 pub(crate) struct ArrowSearchPage {
     events: EventBatch,
     analyzer: rtdb_text::Analyzer,
     _owned: OwnedBatch,
-    seal: Option<(rtdb_fold_persisted::snapshot::Snapshot, Arc<rtdb_fold_persisted::live::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
 
@@ -465,7 +367,7 @@ impl SearchPage for ArrowSearchPage {
     fn row(&mut self, row: usize, columns: &[String]) -> Result<IndexedRow<'_>> {
         let event = self.events.borrow_event(row)?;
         let origin = event.origin();
-        let mut indexed = search_row(event, columns, self.analyzer, self.seal.as_ref(), self.mode)?;
+        let mut indexed = search_row(event, columns, self.analyzer, self.mode)?;
         if self.mode == crate::file::BuildMode::Postings && indexed.header.position.is_none() {
             indexed.header.commit_position = logical::posting_position(indexed.header, origin, row)?;
         }
@@ -480,14 +382,13 @@ pub(crate) struct PageRows {
     cancellation: CancellationToken,
     page: usize,
     analyzer: rtdb_text::Analyzer,
-    seal: Option<(rtdb_fold_persisted::snapshot::Snapshot, Arc<rtdb_fold_persisted::live::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
 
 impl PageRows {
     fn new(reader: ArrowFile, opening: Arc<MemoryReservation>, memory: Arc<MemoryBudget>,
            cancellation: CancellationToken, analyzer: rtdb_text::Analyzer) -> Self {
-        Self { reader, _opening: opening, memory, cancellation, page: 0, analyzer, seal: None, mode: crate::file::BuildMode::Combined }
+        Self { reader, _opening: opening, memory, cancellation, page: 0, analyzer, mode: crate::file::BuildMode::Combined }
     }
 }
 
@@ -503,7 +404,7 @@ impl Iterator for PageRows {
         self.page += 1;
         Some(read_page(&mut self.reader, page, &self.memory).and_then(|owned| {
             let events = EventBatch::new(owned.batch().clone())?;
-            Ok(ArrowSearchPage { events, analyzer: self.analyzer, _owned: owned, seal: self.seal.clone(), mode: self.mode })
+            Ok(ArrowSearchPage { events, analyzer: self.analyzer, _owned: owned, mode: self.mode })
         }))
     }
 }

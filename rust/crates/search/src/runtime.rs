@@ -4,16 +4,14 @@ use rtdb_unit_store::artefact_io::{ArtefactStager, stage_blocking};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
-use arrow_array::{Array, BooleanArray, Float64Array, Int64Array, LargeListArray, StringArray, UInt32Array,
+use arrow_array::{Array, Float64Array, Int64Array, LargeListArray, StringArray, UInt32Array,
     builder::{Float64Builder, Int64Builder, LargeListBuilder, StringBuilder, UInt32Builder}, cast::AsArray, types::UInt32Type};
-use arrow_buffer::{BooleanBuffer, NullBuffer, OffsetBuffer};
+use arrow_buffer::OffsetBuffer;
 use arrow_schema::{DataType, Field};
 use async_lock::OnceCell;
 use event_listener::Event;
 use parking_lot::Mutex;
-use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_persisted::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
@@ -226,7 +224,6 @@ pub(crate) struct LivePostingPage {
     rows: LargeListArray,
     frequencies: UInt32Array,
     tokens: LargeListArray,
-    shared_tokens: bool,
     ids: Int64Array,
     peak_scores: Float64Array,
     peak_ids: Int64Array,
@@ -247,14 +244,12 @@ struct LivePostingInput<'a> {
     analyzer: rtdb_text::Analyzer,
     from: u32,
     to: u32,
-    prepared: Option<(&'a BooleanArray, LargeListArray, std::ops::Range<usize>)>,
 }
 
 impl LivePostingPage {
     fn bytes(&self) -> usize {
         self.terms.get_array_memory_size() + self.rows.get_array_memory_size()
-            + if self.shared_tokens { self.tokens.nulls().map_or(0, |nulls| nulls.buffer().capacity()) }
-              else { self.tokens.get_array_memory_size() }
+            + self.tokens.get_array_memory_size()
             + self.peak_scores.get_array_memory_size() + self.peak_ids.get_array_memory_size()
             + self.frequencies.get_array_memory_size() + self.ids.get_array_memory_size() + 256
     }
@@ -262,7 +257,7 @@ impl LivePostingPage {
     fn from_rows(input: LivePostingInput<'_>, available: usize, cancellation: &CancellationToken,
         admit: impl FnOnce(usize) -> Option<Arc<MemoryReservation>>,
     ) -> Result<Option<Self>> {
-        let LivePostingInput { segment, column, analyzer, from, to, prepared } = input;
+        let LivePostingInput { segment, column, analyzer, from, to } = input;
         let mut texts = [None; LIVE_PAGE_ROWS as usize];
         let mut estimated = 16_384 + (to - from) as usize * 128;
         let complete = visit_live_rows(segment, from, to, column, |row, column, offset| {
@@ -276,7 +271,7 @@ impl LivePostingPage {
         })?;
         if !complete || estimated > available { return Ok(None); }
         let Some(mut reservation) = admit(estimated) else { return Ok(None); };
-        let Some(mut page) = Self::from_text(from, &texts[..(to - from) as usize], analyzer, estimated, cancellation, prepared)?
+        let Some(mut page) = Self::from_text(from, &texts[..(to - from) as usize], analyzer, estimated, cancellation)?
             else { return Ok(None); };
         let retained = page.bytes();
         if retained > reservation.bytes() { return Ok(None); }
@@ -288,9 +283,8 @@ impl LivePostingPage {
     }
 
     fn from_text(from: u32, texts: &[Option<LiveText<'_>>], analyzer: rtdb_text::Analyzer,
-        available: usize, cancellation: &CancellationToken,
-        prepared: Option<(&BooleanArray, LargeListArray, std::ops::Range<usize>)>) -> Result<Option<Self>> {
-        let mut builder = prepared.is_none().then(|| LargeListBuilder::new(StringBuilder::new()));
+        available: usize, cancellation: &CancellationToken) -> Result<Option<Self>> {
+        let mut builder = LargeListBuilder::new(StringBuilder::new());
         let mut ids = Vec::with_capacity(texts.len());
         let mut minimum_id: Option<i64> = Some(i64::MAX);
         let mut estimated = 4096 + texts.len() * 32;
@@ -300,29 +294,15 @@ impl LivePostingPage {
                 estimated = estimated.saturating_add(text.len().saturating_mul(48));
                 if estimated > available { return Ok(None); }
                 minimum_id = minimum_id.zip(id).map(|(left, right)| left.min(right));
-                if let Some((present, _, range)) = &prepared {
-                    if !present.value(range.start + ids.len()) {
-                        return Err(rtdb_value::error::Anomaly::fault("rtdb.search/invalid-delta", "Committed text row has no token sequence"));
-                    }
-                } else if let Some(builder) = &mut builder {
-                    analyzer.append_tokens(text, builder.values());
-                    builder.append(true);
-                }
+                analyzer.append_tokens(text, builder.values());
+                builder.append(true);
                 ids.push(Some(id));
             } else {
-                if let Some(builder) = &mut builder { builder.append(false); }
+                builder.append(false);
                 ids.push(None);
             }
         }
-        let shared_tokens = prepared.is_some();
-        let tokens = if let Some((_, list, _)) = prepared {
-            let nulls = ids.iter().any(Option::is_none)
-                .then(|| NullBuffer::new(BooleanBuffer::collect_bool(ids.len(), |row| ids[row].is_some())));
-            let (field, offsets, values, _) = list.into_parts();
-            LargeListArray::new(Arc::new(field.as_ref().clone().with_nullable(true)), offsets, values, nulls)
-        } else {
-            builder.expect("unprepared page has a token builder").finish()
-        };
+        let tokens = builder.finish();
         let values = tokens.values().as_string::<i32>();
         let token_offsets = tokens.value_offsets();
         let integer_ids = Int64Array::from_iter(ids.iter().map(|id| id.flatten()));
@@ -392,7 +372,6 @@ impl LivePostingPage {
             rows: LargeListArray::new(field, offsets, Arc::new(UInt32Array::from(rows)), None),
             frequencies: UInt32Array::from(frequencies),
             tokens,
-            shared_tokens,
             ids: integer_ids,
             peak_scores: peak_scores.finish(),
             peak_ids: peak_ids.finish(),
@@ -470,126 +449,6 @@ impl LivePostingPage {
     }
 }
 
-struct ServingTerms {
-    analyzer: rtdb_text::Analyzer,
-    batches: BTreeMap<usize, ServingBatch>,
-    _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
-}
-
-struct ServingBatch {
-    _batch: std::sync::Weak<rtdb_fold_persisted::live::IndexBatch>,
-    first: u32,
-    pages: Arc<[Arc<LivePostingPage>]>,
-}
-
-impl ServingTerms {
-    fn covered(&self, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize) -> Option<(&LivePostingPage, u32)> {
-        let source = self.batches.get(&(std::ptr::from_ref(batch) as usize))?;
-        let row = source.first.checked_add(u32::try_from(row).ok()?)?;
-        let page = source.pages.get(source.pages.partition_point(|page| {
-            page.first_row + page.tokens.len() as u32 <= row
-        }))?;
-        let offset = row.checked_sub(page.first_row)? as usize;
-        page.tokens.is_valid(offset).then_some((page, row))
-    }
-}
-
-impl rtdb_query_scan::LiveSearchTerms for ServingTerms {
-    fn matches(&self, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize, query: &rtdb_text::Query) -> Option<bool> {
-        if query.analyzer() != self.analyzer { return None; }
-        let (page, row) = self.covered(batch, row)?;
-        let matched = !query.terms().is_empty() && query.terms().iter().all(|term| {
-            page.postings(term).is_some_and(|rows| rows.binary_search(&row).is_ok())
-        }) && (query.phrases().is_empty() || query.matches_arrow(&page.tokens(row)));
-        Some(matched)
-    }
-
-    fn score(&self, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize, scorer: &rtdb_text::Scorer) -> Option<f64> {
-        if scorer.query().analyzer() != self.analyzer { return None; }
-        let (page, row) = self.covered(batch, row)?;
-        Some(page.score(row, scorer))
-    }
-}
-
-#[derive(Clone)]
-struct ServingColumn {
-    segment: std::sync::Weak<rtdb_fold_persisted::live::LiveTable>,
-    postings: LivePostings,
-}
-
-pub(crate) struct ServingPostings {
-    flushed: Option<rtdb_value::position::TransactionKey>,
-    columns: BTreeMap<crate::delta::Column, ServingColumn>,
-}
-
-impl ServingPostings {
-    pub fn prepare(snapshot: &Snapshot, definitions: &[SearchDefinition], budget: &Arc<MemoryBudget>,
-        cancellation: &CancellationToken) -> Result<Self> {
-        let columns: BTreeSet<_> = definitions.iter().flat_map(|definition| {
-            definition.columns.iter().map(|column| (definition.table.clone(), column.clone(), definition.analyzer))
-        }).collect();
-        Self::extend(snapshot, columns, None, budget, cancellation)
-    }
-
-    fn extend(snapshot: &Snapshot, columns: BTreeSet<crate::delta::Column>,
-        commit: Option<(&crate::delta::Delta, &rtdb_fold_persisted::live::StagedWrite)>, budget: &Arc<MemoryBudget>,
-        cancellation: &CancellationToken) -> Result<Self> {
-        let flushed = snapshot.live().flushed();
-        let previous = snapshot.serving_search::<Self>().filter(|previous| previous.flushed == flushed);
-        let mut indexed = if commit.is_some() { Self::preserve(snapshot).columns } else { BTreeMap::new() };
-        for key in columns {
-            let (table, column, analyzer) = &key;
-            let Some(segment) = snapshot.iter_segments(table).next() else { continue; };
-            let mut postings = previous.and_then(|previous| previous.columns.get(&key)).map(|entry| entry.postings.clone()).unwrap_or_default();
-            let first = match commit {
-                Some((_, write)) => segment.row_count().checked_sub(write.tables()[table].row_count() as u32)
-                    .filter(|first| *first == postings.rows),
-                None => Some(postings.rows),
-            };
-            let Some(first) = first else { continue; };
-            while postings.rows < segment.row_count() {
-                if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
-                let from = postings.rows;
-                let to = from.saturating_add(LIVE_PAGE_ROWS).min(segment.row_count());
-                let prepared = commit.map(|(delta, _)| delta.page(&key, (from - first) as usize..(to - first) as usize));
-                let input = LivePostingInput { segment, column, analyzer: *analyzer, from, to, prepared };
-                let Some(page) = LivePostingPage::from_rows(input, usize::MAX, cancellation,
-                    |bytes| budget.reserve(bytes).ok())? else { break; };
-                postings.bytes += page._reservation.as_ref().expect("admitted page").bytes();
-                postings.pages.push(Arc::new(page));
-                postings.rows = to;
-            }
-            let column = ServingColumn { segment: Arc::downgrade(segment), postings };
-            indexed.insert(key, column);
-        }
-        Ok(Self { flushed, columns: indexed })
-    }
-
-    fn preserve(snapshot: &Snapshot) -> Self {
-        let flushed = snapshot.live().flushed();
-        let columns = snapshot.serving_search::<Self>().filter(|previous| previous.flushed == flushed)
-            .into_iter().flat_map(|previous| &previous.columns).filter_map(|(key, entry)| {
-                let segment = snapshot.iter_segments(&key.0).next()?;
-                Some((key.clone(), ServingColumn { segment: Arc::downgrade(segment), postings: entry.postings.clone() }))
-            }).collect();
-        Self { flushed, columns }
-    }
-
-    fn pages(&self, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer) -> Option<(Vec<Arc<LivePostingPage>>, u32)> {
-        let entry = self.columns.get(&(segment.table().clone(), column.to_owned(), analyzer))?;
-        if !std::ptr::eq(entry.segment.as_ptr(), segment) { return None; }
-        Some((entry.postings.pages.clone(), entry.postings.rows))
-    }
-
-    pub(crate) fn tokens_for_row(&self, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer, row: u32) -> Option<StringArray> {
-        let entry = self.columns.get(&(segment.table().clone(), column.to_owned(), analyzer))?;
-        if !std::ptr::eq(entry.segment.as_ptr(), segment) || row >= entry.postings.rows { return None; }
-        let index = entry.postings.pages.partition_point(|page| page.first_row <= row).checked_sub(1)?;
-        let page = &entry.postings.pages[index];
-        page.tokens.is_valid((row - page.first_row) as usize).then(|| page.tokens(row))
-    }
-}
-
 #[derive(Clone, Default)]
 struct LivePostings {
     lineage: Option<rtdb_fold_persisted::live::LiveRowProof>,
@@ -606,7 +465,7 @@ impl LivePostings {
         while from < segment.row_count() {
             let to = from.saturating_add(LIVE_PAGE_ROWS).min(segment.row_count());
             let remaining = LIVE_POSTING_BYTES.saturating_sub(self.bytes);
-            let input = LivePostingInput { segment, column, analyzer, from, to, prepared: None };
+            let input = LivePostingInput { segment, column, analyzer, from, to };
             let Some(page) = LivePostingPage::from_rows(input, remaining, cancellation, &mut admit)? else { break; };
             let bytes = page._reservation.as_ref().expect("admitted page").bytes();
             self.pages.push(Arc::new(page));
@@ -700,7 +559,6 @@ pub struct SearchRuntime {
     routing: Mutex<Bounded<crate::accelerate::routing::RoutingKey, Arc<crate::accelerate::routing::TableRouting>>>,
     file_admission: Arc<MemoryBudget>,
     tree_admission: Arc<MemoryBudget>,
-    serving_admission: Arc<MemoryBudget>,
     serving_gaps: std::sync::atomic::AtomicU64,
     logical_run_reads: std::sync::atomic::AtomicU64,
     definitions: Mutex<Bounded<DefinitionKey, Arc<Vec<SearchDefinition>>>>,
@@ -739,7 +597,7 @@ impl SearchRuntime {
         Arc::new(Self { stager, write_format, search_pages: Arc::new(crate::file::PageCache::new(file_bytes / 4)),
             trees: Mutex::new(Bounded::new(file_bytes.saturating_mul(8))),
             routing: Mutex::new(Bounded::new(file_bytes / 16)),
-            file_admission, tree_admission, serving_admission: MemoryBudget::new(LIVE_POSTING_BYTES.min(file_bytes)), serving_gaps: Default::default(),
+            file_admission, tree_admission, serving_gaps: Default::default(),
             logical_run_reads: Default::default(),
             definitions: Mutex::new(Bounded::new(256)), live: ResidentCache::new(LIVE_POSTING_BYTES),
             files: Mutex::new(Bounded::new(file_bytes)), built: Arc::new(Mutex::new(BuiltFiles::new(file_bytes / 2))),
@@ -776,37 +634,6 @@ impl SearchRuntime {
             if routing.bytes <= kept.limit { kept.insert(key, Arc::clone(&routing), routing.bytes); }
         }
         Ok(routing)
-    }
-
-    pub(crate) fn prepare_serving_search(&self, snapshot: &Snapshot, definitions: &[SearchDefinition],
-        cancellation: &CancellationToken) -> Result<ServingSearch> {
-        Ok(ServingSearch::new(ServingPostings::prepare(snapshot, definitions, &self.serving_admission, cancellation)?))
-    }
-
-    pub(crate) fn prepare_delta(&self, definitions: &[SearchDefinition], write: &rtdb_fold_persisted::live::StagedWrite,
-        cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta<OwnedBatch>>> {
-        crate::delta::prepare(definitions, write, &self.serving_admission, cancellation)
-    }
-
-    pub(crate) fn install_delta(&self, snapshot: &Snapshot, write: &rtdb_fold_persisted::live::StagedWrite, delta: Option<SearchDelta<OwnedBatch>>,
-        cancellation: &CancellationToken) -> Result<ServingSearch> {
-        let Some(delta) = delta else { return Ok(ServingSearch::new(ServingPostings::preserve(snapshot))); };
-        let delta = match delta {
-            SearchDelta::Prepared(delta) => crate::delta::Delta::new(delta.batch, write),
-            SearchDelta::Replayed(encoded) => crate::delta::Delta::read(encoded, write, &self.serving_admission),
-        };
-        let result = delta.and_then(|delta| {
-            let columns = delta.columns().cloned().collect();
-            ServingPostings::extend(snapshot, columns, Some((&delta, write)), &self.serving_admission, cancellation)
-        });
-        match result {
-            Ok(index) => Ok(ServingSearch::new(index)),
-            Err(_) if !cancellation.is_cancelled() => {
-                self.record_serving_gap();
-                Ok(ServingSearch::new(ServingPostings::preserve(snapshot)))
-            }
-            Err(error) => Err(error),
-        }
     }
 
     pub(crate) fn can_scan_live_gap(&self, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, covered: u32) -> Result<bool> {
@@ -1145,6 +972,14 @@ impl SearchRuntime {
         (pages, covered)
     }
 
+    pub(crate) fn open_live_pages(
+        &self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str,
+        analyzer: rtdb_text::Analyzer, cancellation: &CancellationToken,
+    ) -> Result<(Vec<Arc<LivePostingPage>>, u32)> {
+        self.publish_live(database, segment, column, analyzer, cancellation)?;
+        Ok(self.live_pages(database, segment, column, analyzer))
+    }
+
     pub(crate) fn visit_live_matches(&self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str,
         query: &rtdb_text::Query, phrases: bool, cancellation: &CancellationToken, visit: impl FnMut(u32, LiveMatch<'_>) -> Result<bool>,
     ) -> Result<bool> {
@@ -1152,44 +987,15 @@ impl SearchRuntime {
         self.visit_live_matches_at(request, cancellation, visit)
     }
 
-    pub(crate) fn live_pages_at(&self, snapshot: Option<&Snapshot>, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str,
-        analyzer: rtdb_text::Analyzer) -> (Vec<Arc<LivePostingPage>>, u32) {
-        snapshot.and_then(Snapshot::serving_search::<ServingPostings>)
-            .and_then(|search| search.pages(segment, column, analyzer))
-            .unwrap_or_else(|| self.live_pages(database, segment, column, analyzer))
-    }
-
-    /// The serving postings of a column under the analyzer of the query they answer.
-    pub(crate) fn serving_terms(&self, request: &rtdb_query::ScanRequest<'_>, column: &str, analyzer: rtdb_text::Analyzer)
-        -> Option<Arc<dyn rtdb_query_scan::LiveSearchTerms>> {
-        if request.memory.is_prepaid() { return None; }
-        let serving = request.snapshot.serving_search::<ServingPostings>()?;
-        let mut reservation = request.memory.reserve(256).ok()?;
-        let mut batches = BTreeMap::new();
-        for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
-            let Some((pages, covered)) = serving.pages(segment, column, analyzer) else { continue; };
-            if covered == 0 { continue; }
-            let lease = Arc::get_mut(&mut reservation).expect("Serving terms own their allocation");
-            lease.grow_to(lease.bytes().saturating_add(64 + pages.len().saturating_mul(16))).ok()?;
-            let pages: Arc<[_]> = pages.into();
-            let mut first = 0;
-            for batch in segment.batches() {
-                if first >= covered { break; }
-                lease.grow_to(lease.bytes().saturating_add(128)).ok()?;
-                batches.insert(Arc::as_ptr(batch) as usize, ServingBatch {
-                    _batch: Arc::downgrade(batch), first, pages: Arc::clone(&pages),
-                });
-                first += u32::try_from(batch.len()).ok()?;
-            }
-        }
-        (!batches.is_empty()).then(|| Arc::new(ServingTerms { analyzer, batches, _reservation: reservation }) as Arc<dyn rtdb_query_scan::LiveSearchTerms>)
-    }
-
     pub(crate) fn visit_live_matches_at(&self, request: LiveMatchQuery<'_>, cancellation: &CancellationToken,
         mut visit: impl FnMut(u32, LiveMatch<'_>) -> Result<bool>,
     ) -> Result<bool> {
         let LiveMatchQuery { snapshot, database, segment, column, query, phrases } = request;
-        let (pages, covered) = self.live_pages_at(snapshot, database, segment, column, query.analyzer());
+        let (pages, covered) = if snapshot.is_some() {
+            self.open_live_pages(database, segment, column, query.analyzer(), cancellation)?
+        } else {
+            self.live_pages(database, segment, column, query.analyzer())
+        };
         if snapshot.is_some() && !self.can_scan_live_gap(segment, column, covered)? { return Ok(false); }
         for page in pages {
             if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
@@ -1292,54 +1098,6 @@ mod tests {
     }
 
     #[test]
-    fn arrow_build_live_pages_keep_the_delta_slice_and_its_charge() {
-        use rtdb_format::data::{StoredEvent, StoredOperation};
-        use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
-        use rtdb_fold_persisted::live::IndexBatch;
-        use rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
-
-        let table = TableRef::new("public", "docs");
-        let memory = MemoryBudget::new(8 << 20);
-        let delta_memory = MemoryBudget::new(8 << 20);
-        let cancellation = CancellationToken::new();
-        let row = |id, operation| StoredEvent { position: None, origin: None, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&table).of(&EntityId::Integer(id)),
-            system_from: Timestamp(2), commit_position: 0, valid_time: Interval::ALL, operation, recency: None };
-        let events = [
-            row(1, StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8("ignored prefix".into()))]))),
-            row(2, StoredOperation::Delete),
-            row(3, StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8("Audit report audit".into()))]))),
-        ];
-        let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
-        let write = StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None,
-            BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
-        let live = LiveIndex::new(None, Default::default()).apply(&write).unwrap();
-        let segment = &live.tables()[&table];
-        let definition = SearchDefinition { name: "docs".into(), ordinal: 16_390, table: table.clone(), columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true };
-        let encoded = crate::delta::prepare(&[definition], &write, &delta_memory, &cancellation).unwrap().unwrap();
-        let delta = crate::delta::Delta::new(encoded.batch, &write).unwrap();
-        let key = (table, "body".into(), rtdb_text::Analyzer::Simple);
-        let input = delta.page(&key, 1..3);
-        let child = input.1.values().as_string::<i32>().value_data().as_ptr();
-        let input = LivePostingInput { segment, column: "body", analyzer: rtdb_text::Analyzer::Simple, from: 1, to: 3, prepared: Some(input) };
-        let page = LivePostingPage::from_rows(input, 1 << 20, &cancellation,
-            |bytes| memory.reserve(bytes).ok()).unwrap().unwrap();
-        drop(delta);
-        drop(encoded.encoded);
-        assert_eq!(page.tokens.values().as_string::<i32>().value_data().as_ptr(), child);
-        assert!(page.tokens.is_null(0));
-        assert!(page.tokens.value_offsets()[0] > 0);
-        assert_eq!(page.postings("audit"), Some(&[2][..]));
-        assert_eq!(page.frequencies.values(), &[2, 1]);
-        assert!(rtdb_text::Query::parse(r#""report audit""#).matches_arrow(&page.tokens(2)));
-        assert!(delta_memory.used_bytes() > 0);
-        let escaped_tokens = page.tokens(2);
-        drop(page);
-        assert!(delta_memory.used_bytes() > 0);
-        drop(escaped_tokens);
-        assert_eq!(delta_memory.used_bytes(), 0);
-    }
-
-    #[test]
     fn live_posting_columns_align_frequencies_and_peak_ties() {
         let row = |text, integer_id| Some(LiveText { text, integer_id });
         let page = LivePostingPage::from_text(
@@ -1354,7 +1112,6 @@ mod tests {
             rtdb_text::Analyzer::Simple,
             1 << 20,
             &CancellationToken::new(),
-            None,
         ).unwrap().unwrap();
         assert_eq!(page.terms.iter().collect::<Vec<_>>(), [Some("apple"), Some("pear")]);
         assert_eq!(page.rows.value_offsets(), &[0, 3, 5]);
@@ -1524,7 +1281,6 @@ mod live_coverage_tests {
 
     #[test]
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
-        use rtdb_query_scan::LiveSearchTerms;
         let memory = MemoryBudget::new(8 << 20);
         let runtime = SearchRuntime::new(4 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let token = CancellationToken::new();
@@ -1545,24 +1301,11 @@ mod live_coverage_tests {
         assert_eq!(extended.batches().count(), 2);
         assert!(Arc::ptr_eq(prefix.batches().next().unwrap(), extended.batches().next().unwrap()));
 
-        runtime.publish_live("db", &prefix, "body", rtdb_text::Analyzer::Simple, &token).unwrap();
+        assert_eq!(runtime.live_pages("db", &prefix, "body", rtdb_text::Analyzer::Simple).1, 0);
+        let (_, opened) = runtime.open_live_pages("db", &prefix, "body", rtdb_text::Analyzer::Simple, &token).unwrap();
+        assert_eq!(opened, 1);
         let (initial, covered) = runtime.live_pages("db", &extended, "body", rtdb_text::Analyzer::Simple);
         assert_eq!(covered, 1);
-        let batch = extended.batches().next().unwrap();
-        let terms = ServingTerms {
-            analyzer: rtdb_text::Analyzer::Simple,
-            batches: BTreeMap::from([(Arc::as_ptr(batch) as usize, ServingBatch {
-                _batch: Arc::downgrade(batch), first: 0, pages: initial.clone().into(),
-            })]),
-            _reservation: memory.reserve(256).unwrap(),
-        };
-        let phrase = rtdb_text::Query::parse(r#""report paid""#);
-        let scorer = rtdb_text::Scorer::new(phrase.clone(), None);
-        assert_eq!(terms.matches(batch, 0, &phrase), Some(true));
-        assert_eq!(terms.matches(extended.batches().nth(1).unwrap(), 0, &phrase), None);
-        assert_eq!(terms.matches(divergent.batches().nth(1).unwrap(), 0, &phrase), None);
-        assert_eq!(terms.score(batch, 0, &scorer).unwrap().to_bits(), scorer.bm25_text("report report paid").to_bits());
-        drop(terms);
         let matching = rtdb_text::Query::parse("report");
         assert_eq!(runtime.live_rows("db", &extended, "body", &matching).unwrap().values(), &[0, 1]);
 

@@ -104,8 +104,6 @@ impl IndexAccess for SearchAccelerator {
             IndexAsk::Match(MatchAsk::Candidates) => self.nominate(&request).await?,
             IndexAsk::Match(MatchAsk::Answers { column, query }) =>
                 self.match_answers(&request, column, query).await?.map(|answers| IndexNarrowing::Rows(RowNarrowing::Match(answers))),
-            IndexAsk::Match(MatchAsk::LiveTerms { column, analyzer }) =>
-                self.runtime.serving_terms(&request, column, *analyzer).map(|terms| IndexNarrowing::Rows(RowNarrowing::LiveTerms(terms))),
             IndexAsk::RankedText => self.rank_source(request).await?.map(|source| IndexNarrowing::Ranked(RankedNarrowing::Source(source))),
             IndexAsk::Points(iids) => self.point_rows(&request, iids).await?.map(|rows| IndexNarrowing::Rows(RowNarrowing::Points(rows))),
             _ => None,

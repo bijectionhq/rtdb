@@ -715,6 +715,7 @@ The register of formats:
 | 243 | Delete legacy `cell::registers::member` (`member/<pool>/<ring>/<node>`, `alias/<pool>/*`, `membership/<pool>/snapshot`, `put_over`); all pool membership reads/writes use `ControlFamily::Member` and `ControlFamily::MembershipSnapshot` with conditional tag CAS (`MembershipAgent`). Readers refuse format 242. |
 | 244 | Erasure metadata patches store only `MetadataPatch { file }` without a `dropped` artefact list (X8''''); followers do not subtract artefacts through metadata patches and audits read pre-erase derived objects from catalogs. Readers refuse format 243. |
 | 245 | Remaining ordered-Store engine records and metadata (`Record::StorePurgeFloor`, `Record::StorePurgeReclaim`, `FoldMetaWire.{store_history_floor,last_store_reading,store_writer_fences}`, `Outcome::{StoreDenied,StoreWriterClosed}`, `Receipt.store_reading`, `STORE_RECORD_VERSION`) are removed with the Store v1 engine and `vendor/bijection*` exit. Readers refuse format 244 stores. |
+| 246 | Resolved replica transactions reserve field 1002 after the search delta cutover. Search readers derive live postings lazily from the captured rows. Readers refuse format 245 stores and resolved replica records carrying the retired field. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

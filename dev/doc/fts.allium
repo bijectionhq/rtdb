@@ -360,7 +360,7 @@ rule RepairUnreadableSearchFile {
 -- Ranked pruning applies to unit scoring and to explicit statistics supplied as literals or bound parameters.
 --
 -- A definition covers a MATCH when it indexes the MATCH's column under the MATCH's analyzer; a column indexed only under another analyzer is scanned.
--- Live postings, the commit's search delta and serving postings are kept per table, column and analyzer.
+-- Live search reads the captured live rows for its column and analyzer.
 -- A ranked scan uses a definition only when its SEARCH_SCORE names the analyzer of its MATCH.
 --
 -- A scan with a MATCH conjunct on a column that a definition in force covers is narrowed before it opens:
@@ -600,16 +600,11 @@ contract SearchCorrectness {
         -- A reopened snapshot token preserves its requested cut and captures the applied head again at admission.
 
     @invariant LiveSearchSharesTheCommitCut
-        -- A committed native snapshot holds its admitted search postings alongside the primary live rows of that cut.
+        -- The reader derives its live search evidence lazily from the captured live rows.
+        -- An admitted live posting prefix can extend to an append whose row lineage names that prefix.
         -- A live posting page is admitted before construction and its reservation survives cache eviction while the page or its tokens remain in use.
-        -- A live posting page can retain its token list as a slice of the accepted delta under the delta buffers' reservation.
-        -- The log delta writer limits the complete Arrow IPC file to 1 MiB, including its schema, record and footer.
-        -- A write that would cross the allowance declines the delta before extending its output buffer.
-        -- Matching replica readback reuses the prepared Arrow batch held with the encoded delta.
-        -- Replay checks the single-record delta profile and row allowance before admitting Arrow decode.
         -- A newer commit or block boundary does not advance search evidence held by an earlier snapshot.
         -- A partially admitted segment keeps its coverage frontier.
-        -- Commit deltas and live postings read a selected text child once per Arrow batch and retain the existing input and page admission limits.
         -- Each live posting page writes row ordinals and frequencies to their final columns and derives score bounds within each term's page-local span.
         -- If a query cannot cover the frontier within the accelerated tail budget, ordinary SQL evaluation supplies the answer.
 

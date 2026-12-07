@@ -18,7 +18,7 @@ use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, Column
 use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
-use crate::{invalid, CandidateIids, CandidateScores, Head, LiveSearchTerms, MatchAnswers, OpenedRange, PageRange, PageTest, RangeFile,
+use crate::{invalid, CandidateIids, CandidateScores, Head, MatchAnswers, OpenedRange, PageRange, PageTest, RangeFile,
     RangePageRead, RangeReadBatch, SCAN_LOOK_AHEAD_TASKS, ScanPage, ScanSource, ScanTask, ScanTaskPlan,
     check_page_order, file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
     page_temporal, resolved_match_column, resolved_text, summarize_headers};
@@ -238,13 +238,11 @@ pub struct RankProjection {
     pub source: String,
     pub scorer: Option<Arc<rtdb_text::Scorer>>,
     pub verified: Option<CandidateScores>,
-    pub live: Option<Arc<dyn LiveSearchTerms>>,
 }
 
 pub struct ScanMatch {
     pub query: Option<Arc<rtdb_text::Query>>,
     pub files: Option<MatchAnswers>,
-    pub live: Option<Arc<dyn LiveSearchTerms>>,
 }
 
 pub struct ResolvedScanTask {
@@ -1195,14 +1193,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     fn match_column(&self, evaluated: usize, source: &PageSource, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_query_columnar::Column> {
-        let ScanMatch { query, files, live } = &self.matches[evaluated];
+        let ScanMatch { query, files } = &self.matches[evaluated];
         let page_answers = match (files, source) {
             (Some(answers), PageSource::File { file, page, .. }) => answers.file(self.files.entries[*file].key()).map(|matches| (matches, *page)),
             _ => None,
         };
-        resolved_match_column(&self.read.scan.access.matches()[evaluated].column, query.as_deref(), rows, batches, self.read.evaluator.memory(), |_, row, query| {
+        resolved_match_column(&self.read.scan.access.matches()[evaluated].column, query.as_deref(), rows, batches, self.read.evaluator.memory(), |_, row, _| {
             page_answers.and_then(|(matches, page)| matches.value(page, row.source.1 as usize).ok())
-                .or_else(|| live_match(live.as_deref(), row, batches, query))
         })
     }
 
@@ -1217,10 +1214,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let position = row.source.1 as usize;
             let iid = batch.header(position)?.iid;
             if let Some(score) = ranking.verified.as_ref().and_then(|verified| verified.score(iid)) {
-                values.append_value(score);
-                continue;
-            }
-            if let Some(score) = ranking.live.as_ref().and_then(|live| live.score(batch, position, scorer)) {
                 values.append_value(score);
                 continue;
             }
@@ -1239,11 +1232,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::F64).maybe()),
         })
     }
-}
-
-pub fn live_match(live: Option<&dyn LiveSearchTerms>, row: &ResolvedRow<(u32, u32)>, batches: &[Arc<IndexBatch>],
-    query: &rtdb_text::Query) -> Option<Option<bool>> {
-    live?.matches(&batches[row.source.0 as usize], row.source.1 as usize, query).map(Some)
 }
 
 fn recency(date: Option<rtdb_value::calendar::CivilDate>) -> Result<Timestamp> {

@@ -2,7 +2,7 @@ pub(crate) mod access_path;
 pub(crate) mod point_read;
 pub(crate) mod verifier;
 
-use rtdb_query_scan::{CandidateScores, LiveSearchTerms, SnapshotRow};
+use rtdb_query_scan::{CandidateScores, SnapshotRow};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -208,7 +208,6 @@ pub enum IndexAsk<'a> {
 pub enum MatchAsk<'a> {
     Candidates,
     Answers { column: &'a str, query: &'a PreparedSearchQuery },
-    LiveTerms { column: &'a str, analyzer: rtdb_text::Analyzer },
 }
 
 #[derive(Clone)]
@@ -245,7 +244,6 @@ pub enum RankedNarrowing<'a> {
 pub enum RowNarrowing {
     Points(Vec<ResolvedSearchRow>),
     Match(MatchAnswers),
-    LiveTerms(Arc<dyn LiveSearchTerms>),
 }
 
 /// Consults an index over the partition in the request. The primary scan resolves candidate IIDs and applies its predicates.

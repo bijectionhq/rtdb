@@ -215,14 +215,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn search_arrow_delta_keeps_the_length_delimited_replica_field() {
-        use crate::log::proto::ResolvedTx;
-        use prost::Message;
-
-        let wire = [0xd2, 0x3e, 3, 0x00, 0x7f, 0xff];
-        let decoded = ResolvedTx::decode(wire.as_slice()).unwrap();
-        assert_eq!(decoded.search_delta.as_deref(), Some(&wire[3..]));
-        assert_eq!(decoded.encode_to_vec(), wire);
-    }
 }

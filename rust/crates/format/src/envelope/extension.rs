@@ -41,7 +41,7 @@ pub fn replica_uses_extension(body: &ReplicaBody) -> bool {
 }
 
 fn resolved_uses_extension(tx: &ResolvedTx) -> bool {
-    tx.placed_attempt.is_some() || tx.acceptance_stage.is_some() || tx.search_delta.is_some()
+    tx.placed_attempt.is_some() || tx.acceptance_stage.is_some()
         || tx.placed_slot_terminal.is_some() || tx.placed_direct_admission.is_some()
         || tx.table_data.keys().any(|table| rtdb_only_table(table))
 }

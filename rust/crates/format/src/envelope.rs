@@ -120,21 +120,21 @@ fn peek_key(bytes: &mut &[u8]) -> Result<(u32, u8)> {
     Ok((field, (key & 7) as u8))
 }
 #[derive(Debug, PartialEq, Eq)]
-pub struct ReplicaPeek<'a> {
+pub struct ReplicaPeek {
     pub term: Term,
     pub term_sequence: Option<TermSequence>,
-    pub body: ReplicaPeekBody<'a>,
+    pub body: ReplicaPeekBody,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum ReplicaPeekBody<'a> {
-    Resolved { tx_id: Option<i64>, source: Option<i64>, time: Option<i64>, search_delta: Option<&'a [u8]> },
+pub enum ReplicaPeekBody {
+    Resolved { tx_id: Option<i64>, source: Option<i64>, time: Option<i64> },
     NoOp(Option<i64>),
 }
 
-impl<'a> ReplicaPeek<'a> {
+impl ReplicaPeek {
     /// Projects the common wire shapes. Other shapes go through the full decoder, including malformed records.
-    pub fn read(bytes: &'a [u8]) -> Option<Self> {
+    pub fn read(bytes: &[u8]) -> Option<Self> {
         let mut wire = match bytes.split_first()? {
             (&PROTOBUF_LOG_HEADER, wire) => wire,
             (&RTDB_EXTENSION_LOG_HEADER, framed) => framed.strip_prefix(XTDB_REFUSAL_PREFIX.as_slice())?,
@@ -156,8 +156,8 @@ impl<'a> ReplicaPeek<'a> {
         Some(Self { term, term_sequence, body: body? })
     }
 
-    fn resolved(mut wire: &'a [u8]) -> Option<ReplicaPeekBody<'a>> {
-        let (mut tx_id, mut source, mut time, mut search_delta) = (None, None, None, None);
+    fn resolved(mut wire: &[u8]) -> Option<ReplicaPeekBody> {
+        let (mut tx_id, mut source, mut time) = (None, None, None);
         while !wire.is_empty() {
             match peek_key(&mut wire).ok()? {
                 (1, 0) => tx_id = Some(wire_varint(&mut wire).ok()? as i64),
@@ -166,11 +166,10 @@ impl<'a> ReplicaPeek<'a> {
                 (4 | 8, 2) => { wire_bytes(&mut wire)?; }
                 (5, 2) => Self::table_entry(wire_bytes(&mut wire)?)?,
                 (9, 0) => source = Some(wire_varint(&mut wire).ok()? as i64),
-                (RESOLVED_SEARCH_DELTA, 2) => search_delta = Some(wire_bytes(&mut wire)?),
                 _ => return None,
             }
         }
-        Some(ReplicaPeekBody::Resolved { tx_id, source, time, search_delta })
+        Some(ReplicaPeekBody::Resolved { tx_id, source, time })
     }
 
     fn table_entry(mut wire: &[u8]) -> Option<()> {
@@ -193,9 +192,6 @@ impl<'a> ReplicaPeek<'a> {
         Some(source)
     }
 }
-
-/// `ResolvedTx.search_delta` in replica-log.proto.
-const RESOLVED_SEARCH_DELTA: u32 = 1002;
 
 fn wire_bytes<'a>(wire: &mut &'a [u8]) -> Option<&'a [u8]> {
     let length = usize::try_from(wire_varint(wire).ok()?).ok()?;

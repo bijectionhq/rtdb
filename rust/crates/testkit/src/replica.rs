@@ -49,7 +49,7 @@ pub fn decode_replica(
         let terminal = PlacedTerminal::decode(wire)?;
         if message.placed_attempt.is_none() || (terminal.fenced && (
             message.committed != Some(false) || message.acceptance_stage.is_some()
-            || message.external_source_token.is_some() || message.search_delta.is_some()
+            || message.external_source_token.is_some()
             || message.table_data.keys().any(|table| table != "xt/txs" && table != "xt/placed_attempt_outcomes")
         )) {
             return Err(invalid("A placed receiver fence cannot publish effects"));

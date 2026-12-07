@@ -236,7 +236,6 @@ impl Snapshot {
     pub fn memo<T: Any + Send + Sync>(&self, create: impl FnOnce() -> T) -> Arc<T> {
         self.visible.memos.memo(create)
     }
-    pub fn serving_search<T: std::any::Any>(&self) -> Option<&T> { self.visible.durable.serving_search() }
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }

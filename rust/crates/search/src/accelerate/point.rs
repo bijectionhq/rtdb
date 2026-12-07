@@ -63,8 +63,7 @@ impl PackedVisibility {
             .filter(|entry| entry.state == TrieState::Live && !indexed.contains(&entry.key))
             .filter(|entry| entry.key.recency().is_none_or(|day| day.epoch_day().saturating_mul(86_400_000_000) > earliest))
             .map(|entry| entry.key.clone()).collect();
-        let enabled = (!indexed.is_empty()
-            || request.snapshot.serving_search::<crate::runtime::ServingPostings>().is_some());
+        let enabled = !indexed.is_empty();
         Self { missing, column, enabled, logical }
     }
 

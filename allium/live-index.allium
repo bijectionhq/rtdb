@@ -508,11 +508,7 @@ rule LogErase {
 rule CommitTransaction {
     -- The resolver STAGES a committed transaction onto its queue and advances its RESOLVED head.
     -- The staged transaction is then appended to the replica log.
-    -- An admitted token delta travels in the accepted replica record and becomes searchable at the same basis as the corresponding events.
-    -- The leader retains the prepared token batch until readback confirms the delta.
-    -- Installed pages share token buffers while they retain the corresponding memory reservation.
-    -- The delta preserves its Arrow layout, row order and analyzer token sequence for replica readers.
-    -- If a delta is absent, the existing proven posting prefix survives and ordinary SQL remains exact over the uncovered rows.
+    -- The writer appends primary events independently of side indexes.
     --
     -- It does NOT advance the DURABLE head and does NOT refresh the external shared snapshot.
     -- Those happen only when the leader reads the transaction BACK off its own replica log and imports it (ApplyResolvedTx).
@@ -585,7 +581,7 @@ rule ApplyResolvedTx {
     -- This is where a committed transaction becomes queryable: durably replicated AND confirmed unfenced.
     --
     -- The native read-back must confirm the encoded transaction at its pending append sequence before the leader can buffer or apply it.
-    -- Immediate read-back of a confirmed body uses the staged transaction and its authenticated search delta.
+    -- Immediate read-back of a confirmed body uses the staged transaction.
     -- Buffered read-back retains the complete effect for application after demotion.
     -- Before importing rows from the queue head, the native leader checks that it is the transaction owned by that pending append.
     -- Both engines apply the queue head's catalog operation after matching the transaction.
@@ -594,8 +590,6 @@ rule ApplyResolvedTx {
     --
     -- The DURABLE head advance ALONE makes the transaction queryable.
     -- The shared external snapshot is a lazily-advanced cache, rebuilt on the next demanding read, and is not refreshed here.
-    -- In the native packed-search mode, the durable head installs the admitted search coverage with the imported live tables.
-    -- Inadequate search admission may leave a coverage gap that follows the pinned view and is evaluated by the scan.
     when: RecordApplied(resolver)
 
     requires: not resolver.is_empty

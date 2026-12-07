@@ -25,7 +25,6 @@ pub mod root_metadata;
 pub mod row_deadlines;
 #[cfg(test)]
 mod row_address;
-pub mod search;
 pub mod sketch;
 pub mod snapshot;
 pub mod table_catalog;

@@ -63,7 +63,7 @@ mod native {
     }
 
     pub(in super::super) fn decode_replica_buf(bytes: impl Buf + Clone) -> Result<ReplicaFields> {
-        use prost::encoding::{DecodeContext, decode_key, skip_field};
+        use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field};
 
         let mut fields = bytes.clone();
         let context = DecodeContext::default();
@@ -72,7 +72,21 @@ mod native {
             if field == 1002 {
                 return Err(invalid("Replica message carries the retired owned table retirement"));
             }
-            skip_field(kind, field, &mut fields, context.clone()).map_err(|error| invalid(error.to_string()))?;
+            if field == 1 && kind == WireType::LengthDelimited {
+                let length = decode_varint(&mut fields).map_err(|error| invalid(error.to_string()))?;
+                let length = usize::try_from(length).ok().filter(|length| *length <= fields.remaining())
+                    .ok_or_else(|| invalid("Resolved transaction extends past its replica frame"))?;
+                let mut resolved = (&mut fields).take(length);
+                while resolved.has_remaining() {
+                    let (field, kind) = decode_key(&mut resolved).map_err(|error| invalid(error.to_string()))?;
+                    if field == 1002 {
+                        return Err(invalid("Resolved transaction carries the retired search delta"));
+                    }
+                    skip_field(kind, field, &mut resolved, context.clone()).map_err(|error| invalid(error.to_string()))?;
+                }
+            } else {
+                skip_field(kind, field, &mut fields, context.clone()).map_err(|error| invalid(error.to_string()))?;
+            }
         }
         let message =
             ReplicaLogMessage::decode(bytes).map_err(|error| invalid(error.to_string()))?;

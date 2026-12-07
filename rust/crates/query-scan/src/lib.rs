@@ -36,10 +36,10 @@ pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork,
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
-    ProjectionEvidence, RankProjection, ScanMatch, live_match, point_resolver, projects_archive_history, projects_retained_metadata};
+    ProjectionEvidence, RankProjection, ScanMatch, point_resolver, projects_archive_history, projects_retained_metadata};
 
 mod scores;
-pub use scores::{CandidateScores, LiveSearchTerms, SnapshotRow};
+pub use scores::{CandidateScores, SnapshotRow};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())

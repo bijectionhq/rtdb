@@ -31,18 +31,16 @@ fn arrow_byte_path_every_message_kind_keeps_prost_envelope_bytes() {
 #[test]
 fn arrow_byte_path_replica_wire_projection_and_prost_share_the_payload() {
     let ipc = Bytes::from(vec![0xa5; 16_000]);
-    let delta = Bytes::from_static(b"binary\0delta");
     let body = ReplicaBody::ResolvedTx(pb::ResolvedTx {
-        tx_id: Some(-3), src_msg_id: Some(0), system_time_micros: Some(-2), search_delta: Some(delta.clone()),
+        tx_id: Some(-3), src_msg_id: Some(0), system_time_micros: Some(-2),
         table_data: [("public/test".into(), ipc.clone())].into(), ..Default::default()
     });
     let encoded = Bytes::from(ReplicaEnvelope { term: Term(9), term_sequence: Some(TermSequence(0)), message: body }.encode());
     let peek = ReplicaPeek::read(&encoded).unwrap();
     assert_eq!((peek.term, peek.term_sequence), (Term(9), Some(TermSequence(0))));
-    let ReplicaPeekBody::Resolved { tx_id, source, time, search_delta: Some(found) } = peek.body else { panic!("expected projected transaction") };
-    assert_eq!((tx_id, source, time, found), (Some(-3), Some(0), Some(-2), delta.as_ref()));
+    let ReplicaPeekBody::Resolved { tx_id, source, time } = peek.body else { panic!("expected projected transaction") };
+    assert_eq!((tx_id, source, time), (Some(-3), Some(0), Some(-2)));
     let ReplicaBody::ResolvedTx(decoded) = ReplicaFrame::decode_bytes(encoded.clone()).unwrap().message.unwrap() else { panic!("expected decoded transaction") };
-    assert_eq!(decoded.search_delta.unwrap().as_ptr(), found.as_ptr());
     let offset = encoded.windows(ipc.len()).position(|window| window == ipc.as_ref()).unwrap();
     assert_eq!(decoded.table_data["public/test"].as_ptr(), encoded[offset..].as_ptr());
 

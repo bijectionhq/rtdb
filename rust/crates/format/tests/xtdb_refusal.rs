@@ -46,7 +46,6 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("Tx", 1004, Fork::Framed),
     ("ResolvedTx", 1000, Fork::Framed),
     ("ResolvedTx", 1001, Fork::Framed),
-    ("ResolvedTx", 1002, Fork::Framed),
     ("ResolvedTx", 1003, Fork::Framed),
     ("ResolvedTx", 1004, Fork::Framed),
     ("NoOp", 1000, Fork::Framed),
@@ -126,7 +125,6 @@ fn envelope(message: ReplicaBody) -> ReplicaEnvelope {
 fn extension_replica_bodies() -> Vec<(Option<(&'static str, u32)>, ReplicaBody)> {
     vec![
         (Some(("ResolvedTx", 1000)), resolved(|tx| tx.placed_attempt = Some(vec![1; 96].into()))),
-        (Some(("ResolvedTx", 1002)), resolved(|tx| tx.search_delta = Some(vec![1].into()))),
         (Some(("ResolvedTx", 1003)), resolved(|tx| tx.placed_slot_terminal = Some(vec![1].into()))),
         (Some(("ResolvedTx", 1004)), resolved(|tx| tx.placed_direct_admission = Some(vec![1].into()))),
         (None, resolved(|tx| tx.table_data = [("xt/idempotency_receipts".to_owned(), vec![1].into())].into_iter().collect())),
@@ -299,4 +297,15 @@ fn the_retired_owned_table_retirement_is_refused_when_decoding() {
     assert_eq!(refused.message.as_deref(), Some("Replica message carries the retired owned table retirement"));
     let refused_bytes = ReplicaFrame::decode_bytes(Bytes::from(retired)).err().unwrap();
     assert_eq!(refused_bytes, refused);
+}
+
+#[test]
+fn the_retired_search_delta_is_refused_when_decoding() {
+    let mut retired = vec![RTDB_EXTENSION_LOG_HEADER];
+    retired.extend_from_slice(&XTDB_REFUSAL_PREFIX);
+    retired.extend_from_slice(&[0x0a, 4, 0xd2, 0x3e, 1, 0, 0x38, 1]);
+    assert!(rtdb_format::envelope::ReplicaPeek::read(&retired).is_none());
+    let refused = ReplicaFrame::decode(&retired).err().unwrap();
+    assert_eq!(refused.message.as_deref(), Some("Resolved transaction carries the retired search delta"));
+    assert_eq!(ReplicaFrame::decode_bytes(Bytes::from(retired)).err().unwrap(), refused);
 }
