@@ -63,10 +63,10 @@ theorem link_claim_code (cut atPosition : Nat) (extendsTip : Bool) (overlap : Op
     by_cases gap : 1 < atPosition - cut <;> cases extendsTip <;>
     simp [claim_code, RTDB.Recovery.Cursor.decideClaim, RTDB.Recovery.Cursor.decide, tagClaim, *]
 
-theorem link_announced_in_evidence (floor head position through : Nat) :
-    announced_in_evidence floor head position through ↔
+theorem link_published_in_evidence (floor head position through : Nat) :
+    published_in_evidence floor head position through ↔
       RTDB.Recovery.Install.announcedInEvidence floor head position through = true := by
-  simp [announced_in_evidence, RTDB.Recovery.Install.announcedInEvidence, and_assoc]
+  simp [published_in_evidence, RTDB.Recovery.Install.announcedInEvidence, and_assoc]
 
 theorem link_eligible_position (floor head position through : Nat) :
     eligible_position floor head position through ↔

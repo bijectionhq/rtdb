@@ -4,7 +4,7 @@
       "may_acknowledge": "RTDB.Read.Ack.mayAcknowledge"
     },
     "rust/crates/fold-core/src/admission_bounds.rs": {
-      "announced_in_evidence": "RTDB.Recovery.Install.announcedInEvidence"
+      "published_in_evidence": "RTDB.Recovery.Install.announcedInEvidence"
     },
     "rust/crates/fold-core/src/cover.rs": {
       "first_suffix_position": "RTDB.Recovery.Cover.firstPosition"

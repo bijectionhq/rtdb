@@ -56,13 +56,13 @@
     "file": "rust/crates/fold-core/src/admission_bounds.rs",
     "find": "ensures out == (floor > 0 && floor <= at && at <= head && through < at)",
     "replace": "ensures out == (floor > 0 && at <= head && through < at)",
-    "theorem": "link_announced_in_evidence"
+    "theorem": "link_published_in_evidence"
   },
   {
     "name": "inconsistent_lean_announcement_head",
     "find": "announcedInEvidence floor head position through = true",
     "replace": "announcedInEvidence floor (head + 1) position through = true",
-    "theorem": "link_announced_in_evidence"
+    "theorem": "link_published_in_evidence"
   },
   {
     "name": "uncovered_floor_candidate",

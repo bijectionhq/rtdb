@@ -53,7 +53,7 @@ The [fold area notes](areas/fold/README.md) describe the ordering and encoding c
 | --- | --- |
 | `link_decide` | `link_decision_code` relates the cursor decisions to their Lean counterparts. |
 | `link_step` | The fold differential compares the cursor decision and the installed result of replaying native deliveries with the Lean oracle. |
-| `link_admit` | `link_announced_in_evidence` links the publication-evidence predicate. The fold differential compares install refusal classes. |
+| `link_admit` | `link_published_in_evidence` links the publication-evidence predicate. The fold differential compares install refusal classes. |
 | `link_rank` | `Recovery.Select.rank_sound_greatest` and the native rank tests check ordering on each side. The cross-language ordering equivalence remains open. |
 | `link_bases` | `link_eligible_position` links membership. `Recovery.Select.bases_sorted` and the native bases tests check ordering on each side. The equivalence for the whole ordered list remains open. |
 | `link_readiness` | `link_readiness_code` relates the readiness verdicts. |
@@ -79,7 +79,7 @@ These names come from the current area manifests and their matching equivalence 
 | `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |
 | `envelope` | `link_context_suffix` |
 | `erase_kernel` | `link_arm_timely_spec`, `link_withheld_decision`, `link_inherited_bound_spec`, `link_rearm_due_spec`, `link_publication_tag_spec`, `link_receipt_order_spec` |
-| `fold` | `link_may_acknowledge`, `link_announced_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
+| `fold` | `link_may_acknowledge`, `link_published_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
 | `framing_decoders` | `link_bounded_field_end` |
 | `idempotency_window` | `link_redacted_retry`, `link_advance_retry_clock` |
 | `iid_partition` | `link_valid_path` |
