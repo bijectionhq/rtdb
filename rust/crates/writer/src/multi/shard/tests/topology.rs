@@ -396,3 +396,26 @@ async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_pas
     assert_eq!(ledger.above(), 0);
     ok(two.transact(&[delete(b"b", TWO)]).await);
 }
+
+#[tokio::test]
+async fn a_restore_raises_home_time_above_cap_across_live_grants_and_resume() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let mut two = database.writer(ShardId(2), 1).await;
+    ok(two.transact(&[delete(b"a", TWO)]).await);
+
+    let cap = 1_000_000_000;
+    let bound = restore(&database.home, &NoFlush::default(), std::slice::from_mut(&mut one),
+        restored(&database, cap, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
+    assert_eq!(one.head().meta.census_fold().time(), Timestamp(cap));
+
+    let (resume, _) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+    assert_eq!(resume.last_time, Some(Timestamp(cap)));
+
+    let after = ok(two.transact(&[delete(b"b", TWO)]).await);
+    assert!(after > bound.through.0);
+    assert!(two.head().cut().system_time > Timestamp(cap));
+    assert_eq!(two.head().meta.census_fold().time(), two.head().cut().system_time);
+}

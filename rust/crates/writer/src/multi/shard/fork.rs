@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_fold_persisted::{meta::ShardPlacement, pages::{BoundedCatalog, ShardRoot}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 
 use super::{Bound, Home, ShardFlush, ShardWriter, TOPOLOGY_INVALID};
 
@@ -71,9 +71,10 @@ pub fn child_catalog(parent: &BoundedCatalog, roots: Vec<ShardRoot>) -> Result<B
 /// flushes through it, since a shard restores only a head whose rows are all in files, then it commits and each writer
 /// applies it at once. A writer not given applies it with its next grant, before any later version.
 pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [ShardWriter], record: Record) -> Result<Bound> {
-    if !matches!(record, Record::Restored { .. }) {
+    let Record::Restored { cap, .. } = &record else {
         return Err(Anomaly::incorrect(TOPOLOGY_INVALID, "A restore of shards is home's Restored record"));
-    }
+    };
+    let cap = Timestamp(*cap);
     let pending = home.begin_global(record)?;
     for writer in writers.iter_mut() {
         if writer.head().live().row_count() != 0 {
@@ -81,9 +82,12 @@ pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [Sh
         }
     }
     let bound = pending.commit().await?;
+    home.raise_time(cap);
     for writer in writers.iter_mut() {
         writer.catch_up().await?;
-        home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
+        let census = writer.head().meta.census_fold();
+        home.raise_time(census.time());
+        home.raise_commit_ts(census.moment_time());
     }
     Ok(bound)
 }

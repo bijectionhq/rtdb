@@ -266,8 +266,13 @@ impl HomeResume {
         Ok((resume, meta))
     }
 
-    /// Raises `last_time` and `last_commit_ts` to the timestamps `record` took, where it is a transaction or share.
+    /// Raises `last_time` and `last_commit_ts` to the timestamps `record` took, where it is a transaction, share, or restore cap.
     fn observe(&mut self, record: &Record) -> Result<()> {
+        if let Record::Restored { cap, .. } = record {
+            let cap = Timestamp(*cap);
+            self.last_time = Some(self.last_time.map_or(cap, |last| last.max(cap)));
+            return Ok(());
+        }
         let tx = match record {
             Record::Tx { payload, .. } => match rtdb_tx::transact::TransactionRecord::decode(payload)? {
                 rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
@@ -1105,6 +1110,10 @@ impl Home {
                             state.own.leased(Version(*through_version), Timestamp(*through_micros));
                         }
                         committed_globals = true;
+                    }
+                    if let Record::Restored { cap, .. } = &record {
+                        let cap = Timestamp(*cap);
+                        state.previous = Some(state.previous.map_or(cap, |previous| previous.max(cap)));
                     }
                     let global = state.timed.step(version, &record);
                     committed_globals |= armed || global.is_some();
