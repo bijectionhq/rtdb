@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package rtdb.history;
+
+message Entry {
+  repeated Section sections = 1;
+}
+
+message Section {
+  optional string family = 1;
+  optional bytes schema = 2;
+  optional bytes payload = 3;
+}

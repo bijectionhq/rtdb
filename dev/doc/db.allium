@@ -6,6 +6,9 @@
 -- RTDB replaces block flushing with flush cuts that publish catalog roots in one position space; see the section "RTDB: one position space, flush cuts and catalog roots".
 -- RTDB history versions name logical database cuts.
 -- Log sequence numbers name physical positions in a log segment.
+-- An RTDB history entry carries an ordered list of sections with at most one section per family.
+-- Each section carries the owner schema name, schema identity and encoded record.
+-- A register claims its families and supplies its own snapshot and restore.
 -- Compaction job selection and the merge algorithm are compaction.allium's; the compaction message flow is here.
 --
 -- Scope: one database (e.g. "xtdb" or a secondary).

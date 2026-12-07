@@ -31,6 +31,7 @@ rtdb-value = { path = "crates/value" }
 rtdb-java-date = { path = "crates/java-date" }
 rtdb-columnar = { path = "crates/columnar" }
 rtdb-format = { path = "crates/format" }
+rtdb-history = { path = "crates/history" }
 rtdb-store = { path = "crates/store" }
 rtdb-store-fs = { path = "crates/store-fs" }
 rtdb-keys = { path = "crates/keys" }

@@ -16,7 +16,7 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
-    'Foundation': 'budget columnar format java-date observe pg-codec text value',
+    'Foundation': 'budget columnar format history java-date observe pg-codec text value',
     'Storage and log': 'azure gcs identity keys log s3 store store-fs tls unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',

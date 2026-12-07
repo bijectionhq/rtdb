@@ -5546,6 +5546,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-history"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
+ "rtdb-format",
+ "rtdb-value",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "rtdb-host"
 version = "0.1.0"
 dependencies = [

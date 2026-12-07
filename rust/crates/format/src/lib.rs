@@ -113,3 +113,5 @@ pub mod term;
 pub mod source;
 
 pub mod transaction_metadata;
+
+pub mod schema;
