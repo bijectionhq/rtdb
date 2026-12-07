@@ -1375,6 +1375,33 @@ async fn a_fork_at_a_pins_time_works_after_the_window_has_passed_it() {
 }
 
 #[tokio::test]
+async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disabled() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    let expected = parent.head().meta.census_aggregate().clone();
+    parent.apply_transaction(&put(2, 2, "erased after the fork")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.park().await.unwrap();
+
+    parent.apply_transaction(&erase(3, 2)).await.unwrap();
+    let reader = cell.reader(CHILD).await;
+    assert_eq!(visible_docs(&reader).await, expected.ungrouped().live_keys);
+    drop(reader);
+    cell.store.disable_row_reads();
+
+    let log = cell.logs.observer(CHILD);
+    let observed = log.observe_head().await.unwrap();
+    let mut reader = cell.storage.recorded_reader_at_head(log, observed.head.clone()).await.unwrap();
+    assert_eq!(reader.recorded_census(observed.cut.time_micros.map(Timestamp)).await.unwrap(), expected);
+    assert!(reader.confirm_recorded_masks(observed.head.value.recorded().0).await.unwrap());
+}
+
+#[tokio::test]
 async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_masked_rewrite() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

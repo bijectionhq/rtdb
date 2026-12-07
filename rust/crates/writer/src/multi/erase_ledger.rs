@@ -49,11 +49,11 @@ impl MultiDatabase {
             return Ok(false);
         }
         let head = self.state().transactions.head();
-        for (database, position) in &ledgers.0 {
+        for (database, _) in &ledgers.0 {
             if database == own.as_bytes() { continue; }
             let cap = head.meta.ancestors().iter().find(|ancestor| ancestor.database_id == *database)
                 .map(|ancestor| ancestor.forked_at);
-            if *position > cap || revocations.newest(Uuid::from_bytes(*database)) > cap {
+            if revocations.newest(Uuid::from_bytes(*database)) > cap {
                 return Ok(false);
             }
         }

@@ -76,7 +76,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 18;
+const PAGE_FORMAT: u32 = 19;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -1898,6 +1898,11 @@ mod tests {
     #[test]
     fn catalog_root_refuses_the_page_format_before_writer_census() {
         refuses_retired_page_format(14);
+    }
+
+    #[test]
+    fn catalog_root_refuses_the_page_format_without_census_erase_ordinals() {
+        refuses_retired_page_format(18);
     }
 
     #[test]

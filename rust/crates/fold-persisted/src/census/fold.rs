@@ -66,10 +66,11 @@ impl CensusFold {
 
     pub fn apply_event(&mut self, table: &TableRef, table_id: Iid, at: Timestamp, event: StoredEvent) -> Result<()> {
         let id = (table_id, event.iid);
+        let written = (event.system_from, event.header().ordinal());
         match event.operation {
             StoredOperation::Put(cells) => {
                 let (key, size) = super::measure(table, cells)?;
-                self.put(id, &key, at, event.valid_time, size)
+                self.put_version(id, &key, at, event.valid_time, size, written)
             }
             StoredOperation::Delete => self.delete(id, at, event.valid_time),
             StoredOperation::Erase => self.erase(id),
@@ -94,11 +95,17 @@ impl CensusFold {
     }
 
     pub fn put(&mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize) -> Result<()> {
+        self.put_version(id, key, at, valid, size, (at, 0))
+    }
+
+    fn put_version(
+        &mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize, written: (Timestamp, u64),
+    ) -> Result<()> {
         let old = self.rows.get(&id).cloned();
         let bucket = self.aggregate.bucket(key);
         let mut next = old.clone().unwrap_or_else(|| Row { bucket, timeline: RowTimeline::empty(at) });
         if next.bucket != bucket { return Err(register_mismatch()); }
-        next.timeline.write(at, valid, Some(size))?;
+        next.timeline.write_version(at, valid, Some(size), written.0, written.1)?;
         self.replace(id, old.as_ref(), next)
     }
 
@@ -115,6 +122,25 @@ impl CensusFold {
         if let Some(time) = row.timeline.next_change() { self.due.remove(&(time, id)); }
         self.rows.remove(&id);
         Ok(())
+    }
+
+    pub fn aggregate_with_erases<'a>(
+        &self, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
+        erasures: &rtdb_fold_core::erase_mask::LineageErasures,
+    ) -> Result<Aggregate> {
+        let mut totals = self.aggregate.clone();
+        for table in tables {
+            let Some(erased) = erasures.table(table) else { continue; };
+            let table_id = super::table_id(keys, table);
+            for (iid, mark) in erased.marks() {
+                if let Some(row) = self.rows.get(&(table_id, iid))
+                    && row.timeline.covered_by(mark)
+                {
+                    totals.replace_in(row.bucket, row.timeline.current(), None)?;
+                }
+            }
+        }
+        Ok(totals)
     }
 
     pub fn drop_table(&mut self, table: Iid) -> Result<()> {

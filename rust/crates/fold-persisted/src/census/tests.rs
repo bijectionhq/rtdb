@@ -176,3 +176,50 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
     assert!(timeline.advance(Timestamp(20)).is_err());
     Ok(())
 }
+
+#[test]
+fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_cut() -> Result<()> {
+    use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_value::{id::{EntityId, Iid, TableRef}, position::TxId, time::EventPosition};
+
+    let table = TableRef::new("public", "docs");
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let table_id = table_id(&keys, &table);
+    let subject = keys.table(&table).of(&EntityId::Binary(b"d/x".to_vec()));
+    let other = keys.table(&table).of(&EntityId::Binary(b"d/y".to_vec()));
+    let at = Timestamp(1);
+    let later = Timestamp(3);
+    let entries = [
+        (subject, b"d/x".as_slice(), 1, Interval::ALL, "covered"),
+        (other, b"d/y".as_slice(), 2, Interval::ALL, "untouched"),
+        (subject, b"d/x".as_slice(), 3, Interval::new(later, Timestamp::MAX)?, "reinserted"),
+    ];
+    let mut census = CensusFold::empty(register(1));
+    census.advance(at)?;
+    let document = |key: &[u8], value: &str| StructFields::from([
+        ("_id".into(), Value::Binary(key.to_vec())),
+        ("v".into(), Value::Utf8(value.to_owned())),
+    ]);
+    for (iid, key, ordinal, valid_time, value) in entries {
+        census.apply_event(&table, table_id, at, StoredEvent {
+            position: Some(EventPosition { transaction: TxId(1), ordinal }), origin: None,
+            iid, system_from: at, commit_position: 0, valid_time, entity_key: None,
+            operation: StoredOperation::Put(document(key, value)), recency: None,
+        })?;
+    }
+    let mut masks = LineageErasures::default();
+    masks.erase_through(&table, subject, EraseMark { time: at, ordinal: 1 });
+    for time in [at, later] {
+        census.advance(time)?;
+        let mut visible = BTreeMap::<Iid, (&[u8], RowSize)>::new();
+        for (iid, key, ordinal, valid, value) in entries {
+            if valid.contains(time) && (iid != subject || ordinal > 1) {
+                visible.insert(iid, (key, measure(&table, document(key, value))?.1));
+            }
+        }
+        let totals = census.aggregate_with_erases(&keys, std::iter::once(&table), &masks)?;
+        assert_recount(&totals, &visible.into_values().collect());
+    }
+    Ok(())
+}

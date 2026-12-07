@@ -5,12 +5,19 @@ use serde::{Deserialize, Serialize};
 
 use super::RowSize;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Contribution {
+    size: RowSize,
+    system_from: Timestamp,
+    ordinal: u64,
+}
+
 /// One key's contribution as valid time advances with the database's system time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowTimeline {
     at: Timestamp,
-    current: Option<RowSize>,
-    changes: BTreeMap<Timestamp, Option<RowSize>>,
+    current: Option<Contribution>,
+    changes: BTreeMap<Timestamp, Option<Contribution>>,
 }
 
 impl RowTimeline {
@@ -18,11 +25,15 @@ impl RowTimeline {
         Self { at, current: None, changes: BTreeMap::new() }
     }
 
-    pub fn current(&self) -> Option<RowSize> { self.current }
+    pub fn current(&self) -> Option<RowSize> { self.current.map(|contribution| contribution.size) }
+
+    pub(super) fn covered_by(&self, mark: rtdb_fold_core::erase_mask::EraseMark) -> bool {
+        self.current.is_some_and(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
+    }
 
     pub fn next_change(&self) -> Option<Timestamp> { self.changes.first_key_value().map(|(time, _)| *time) }
 
-    fn value_at(&self, time: Timestamp) -> Option<RowSize> {
+    fn value_at(&self, time: Timestamp) -> Option<Contribution> {
         self.changes.range(..=time).next_back().map_or(self.current, |(_, size)| *size)
     }
 
@@ -41,7 +52,14 @@ impl RowTimeline {
 
     /// Applies a put or delete in event order at the transaction's system time.
     pub fn write(&mut self, time: Timestamp, valid: Interval, size: Option<RowSize>) -> Result<()> {
+        self.write_version(time, valid, size, time, 0)
+    }
+
+    pub(super) fn write_version(
+        &mut self, time: Timestamp, valid: Interval, size: Option<RowSize>, system_from: Timestamp, ordinal: u64,
+    ) -> Result<()> {
         self.advance(time)?;
+        let size = size.map(|size| Contribution { size, system_from, ordinal });
         let lower = valid.lower().max(time);
         let upper = valid.upper();
         if lower >= upper { return Ok(()); }
