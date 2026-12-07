@@ -103,3 +103,11 @@ pub fn allocation_overflow() -> Anomaly {
     Anomaly::incorrect("rtdb.tx/allocation-overflow", "Transaction allocation exceeds address space")
         .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
 }
+
+pub fn checked_add(left: usize, right: usize) -> Result<usize> {
+    left.checked_add(right).ok_or_else(allocation_size_overflow)
+}
+
+pub fn checked_mul(value: usize, factor: usize) -> Result<usize> {
+    value.checked_mul(factor).ok_or_else(allocation_size_overflow)
+}

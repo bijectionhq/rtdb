@@ -1,0 +1,285 @@
+//! Arrow query-argument admission (`ArgumentBatch::admit`), shared by every frontend.
+//!
+//! Uses `rtdb-budget` checked arithmetic and charges schema and batch retention before use.
+
+use std::sync::Arc;
+
+use arrow_array::RecordBatch;
+use arrow_schema::Schema;
+use rtdb_budget::allocation::{checked_add, checked_mul};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_value::{
+    error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result},
+    logical::LogicalType,
+    value::Value,
+};
+
+use crate::{OwnedBatch, from_field};
+
+const INVALID_ARGUMENTS: Code = Code::new(
+    "rtdb.columnar/invalid-arguments",
+    Kind::Incorrect(IncorrectKind::InvalidArgument),
+);
+
+const ARGUMENT_LIMIT: Code = Code::new(
+    "rtdb.columnar/argument-limit",
+    Kind::Incorrect(IncorrectKind::ProgramLimitExceeded),
+);
+
+/// Admission bounds enforced by [`ArgumentBatch::admit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArgumentLimits {
+    pub max_columns: usize,
+    pub max_rows: usize,
+}
+
+impl ArgumentLimits {
+    /// Limits for single-row SQL query parameters.
+    pub const fn single_row() -> Self {
+        Self {
+            max_columns: 65_535,
+            max_rows: 1,
+        }
+    }
+}
+
+impl Default for ArgumentLimits {
+    fn default() -> Self {
+        Self::single_row()
+    }
+}
+
+/// An admitted Arrow parameter batch with its charged logical parameter types.
+pub struct ArgumentBatch {
+    batch: OwnedBatch,
+    types: ParameterTypes,
+}
+
+impl ArgumentBatch {
+    /// Admits a raw Arrow `RecordBatch`, enforcing `limits`, charging both batch buffers and
+    /// logical parameter types against `budget`, and validating every column.
+    pub fn admit(
+        batch: RecordBatch,
+        budget: &Arc<MemoryBudget>,
+        limits: ArgumentLimits,
+    ) -> Result<Self> {
+        check_limits(&batch, limits)?;
+        let owned = OwnedBatch::new(batch, budget)?;
+        Self::from_owned(owned, budget, limits)
+    }
+
+    /// Admits an already-charged [`OwnedBatch`] as query arguments.
+    pub fn from_owned(
+        batch: OwnedBatch,
+        budget: &Arc<MemoryBudget>,
+        limits: ArgumentLimits,
+    ) -> Result<Self> {
+        check_limits(batch.batch(), limits)?;
+        let types = ParameterTypes::from_batch(batch.batch(), budget)?;
+        Ok(Self { batch, types })
+    }
+
+    pub fn batch(&self) -> &OwnedBatch {
+        &self.batch
+    }
+
+    pub fn types(&self) -> &[LogicalType] {
+        self.types.as_slice()
+    }
+
+    pub fn parameter_types(&self) -> &ParameterTypes {
+        &self.types
+    }
+
+    pub fn into_parts(self) -> (OwnedBatch, ParameterTypes) {
+        (self.batch, self.types)
+    }
+
+    pub fn validate_columns(&self, budget: &Arc<MemoryBudget>) -> Result<()> {
+        validate_argument_columns(self.batch.batch(), self.types.as_slice(), budget)
+    }
+
+    pub fn first_row(&self, budget: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>)> {
+        first_query_row(self.batch.batch(), self.types.as_slice(), budget)
+    }
+}
+
+fn check_limits(batch: &RecordBatch, limits: ArgumentLimits) -> Result<()> {
+    if batch.num_rows() == 0 {
+        return Err(Anomaly::from_code(
+            INVALID_ARGUMENTS,
+            "Query parameter batch has no rows",
+        ));
+    }
+    if batch.num_rows() > limits.max_rows {
+        return Err(
+            Anomaly::from_code(
+                ARGUMENT_LIMIT,
+                format!(
+                    "Query parameter batch has {} rows, exceeding limit {}",
+                    batch.num_rows(),
+                    limits.max_rows
+                ),
+            )
+            .with_limit(LimitKind::RowCount),
+        );
+    }
+    if batch.num_columns() > limits.max_columns {
+        return Err(
+            Anomaly::from_code(
+                ARGUMENT_LIMIT,
+                format!(
+                    "Query parameter batch has {} columns, exceeding limit {}",
+                    batch.num_columns(),
+                    limits.max_columns
+                ),
+            )
+            .with_limit(LimitKind::BatchSize),
+        );
+    }
+    Ok(())
+}
+
+pub fn schema_bound(schema: &Schema) -> Result<usize> {
+    let metadata = schema.metadata().iter().try_fold(8192usize, |size, (key, value)| {
+        checked_add(
+            size,
+            checked_add(checked_mul(checked_add(key.len(), value.len())?, 8)?, 128)?,
+        )
+    })?;
+    schema.fields().iter().try_fold(metadata, |size, field| {
+        checked_add(size, checked_add(checked_mul(field.size(), 8)?, 2048)?)
+    })
+}
+
+fn logical_parameter_types(schema: &Schema) -> Result<Vec<LogicalType>> {
+    schema.fields().iter().map(|field| from_field(field)).collect()
+}
+
+pub struct ParameterTypes {
+    types: Vec<LogicalType>,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl ParameterTypes {
+    pub fn from_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let schema = batch.schema_ref();
+        let reservation = memory.reserve(schema_bound(schema)?)?;
+        Ok(Self {
+            types: logical_parameter_types(schema)?,
+            reservation,
+        })
+    }
+
+    pub fn compact(&mut self) -> Result<()> {
+        let spare = self.types.capacity() - self.types.len();
+        let retained = self.types.iter().try_fold(
+            checked_add(256, checked_mul(spare, std::mem::size_of::<LogicalType>())?)?,
+            |bytes, ty| checked_add(bytes, ty.retained_bytes()?),
+        )?;
+        let grant = Arc::get_mut(&mut self.reservation).expect("parameter types own their grant");
+        if retained <= grant.bytes() {
+            grant.shrink_to(retained)
+        } else {
+            grant.grow_to(retained)
+        }
+    }
+
+    pub fn as_slice(&self) -> &[LogicalType] {
+        &self.types
+    }
+}
+
+pub fn validate_argument_columns(
+    record: &RecordBatch,
+    types: &[LogicalType],
+    memory: &Arc<MemoryBudget>,
+) -> Result<()> {
+    for ((field, array), logical) in record
+        .schema_ref()
+        .fields()
+        .iter()
+        .zip(record.columns())
+        .zip(types)
+    {
+        crate::validate_readable_column(field, array.as_ref(), logical, memory)?;
+    }
+    Ok(())
+}
+
+pub fn reserve_first_query_row(
+    batch: &RecordBatch,
+    width: usize,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Arc<MemoryReservation>> {
+    if batch.num_rows() == 0 {
+        return Err(Anomaly::from_code(
+            INVALID_ARGUMENTS,
+            "Query parameter batch has no rows",
+        ));
+    }
+    let bound = batch.schema_ref().fields().iter().zip(batch.columns()).try_fold(
+        checked_mul(width, std::mem::size_of::<Value>())?,
+        |bytes, (field, array)| {
+            checked_add(bytes, crate::estimate_read_value_bytes(field, array.as_ref(), 0)?)
+        },
+    )?;
+    memory.reserve(bound)
+}
+
+pub fn first_query_row(
+    batch: &RecordBatch,
+    types: &[LogicalType],
+    memory: &Arc<MemoryBudget>,
+) -> Result<(Vec<Value>, Arc<MemoryReservation>)> {
+    let charge = reserve_first_query_row(batch, types.len(), memory)?;
+    let mut row = Vec::with_capacity(types.len());
+    for ((field, array), ty) in batch
+        .schema_ref()
+        .fields()
+        .iter()
+        .zip(batch.columns())
+        .zip(types)
+    {
+        row.push(crate::read_value_as(ty, field, array.as_ref(), 0)?);
+    }
+    row.iter_mut().try_for_each(Value::admit_object_dates)?;
+    Ok((row, charge))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_array::{ArrayRef, Int64Array};
+
+    #[test]
+    fn argument_batch_admit_enforces_limits_and_charges_budget() {
+        let memory = MemoryBudget::new(1 << 20);
+        let one = RecordBatch::try_from_iter([("p", Arc::new(Int64Array::from(vec![7])) as ArrayRef)]).unwrap();
+        let admitted = ArgumentBatch::admit(one, &memory, ArgumentLimits::single_row()).unwrap();
+        assert_eq!(admitted.types().len(), 1);
+        assert!(memory.used_bytes() > 0);
+        let (row, _charge) = admitted.first_row(&memory).unwrap();
+        assert_eq!(row, vec![Value::I64(7)]);
+        drop(_charge);
+        drop(admitted);
+        assert_eq!(memory.used_bytes(), 0);
+
+        let two = RecordBatch::try_from_iter([("p", Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef)]).unwrap();
+        let err = ArgumentBatch::admit(two, &memory, ArgumentLimits::single_row()).unwrap_err();
+        assert_eq!(err.limit(), Some(LimitKind::RowCount));
+        assert_eq!(memory.used_bytes(), 0);
+
+        let wide = RecordBatch::try_from_iter([
+            ("a", Arc::new(Int64Array::from(vec![1])) as ArrayRef),
+            ("b", Arc::new(Int64Array::from(vec![2])) as ArrayRef),
+        ]).unwrap();
+        let err = ArgumentBatch::admit(
+            wide,
+            &memory,
+            ArgumentLimits { max_columns: 1, max_rows: 1 },
+        ).unwrap_err();
+        assert_eq!(err.limit(), Some(LimitKind::BatchSize));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}

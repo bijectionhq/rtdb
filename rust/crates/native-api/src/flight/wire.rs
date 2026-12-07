@@ -10,7 +10,7 @@ use bytes::Bytes;
 use rtdb_columnar::{FundedBatch, FundedColumn, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::normalize_stream_slices;
-use rtdb_columnar::query_arguments::{ParameterTypes, validate_argument_columns};
+use rtdb_columnar::arguments::{ParameterTypes, validate_argument_columns};
 use rtdb_value::logical::LogicalType;
 #[cfg(test)]
 use rtdb_value::value::Value;
@@ -26,7 +26,7 @@ pub fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> B
 pub fn add(left: usize, right: usize) -> Result<usize, Status> { left.checked_add(right).ok_or_else(|| invalid("Flight allocation size overflow")) }
 pub fn mul(value: usize, factor: usize) -> Result<usize, Status> { value.checked_mul(factor).ok_or_else(|| invalid("Flight allocation size overflow")) }
 pub fn schema_bound(schema: &Schema) -> Result<usize, Status> {
-    rtdb_columnar::query_arguments::schema_bound(schema).map_err(|error| invalid(error.to_string()))
+    rtdb_columnar::arguments::schema_bound(schema).map_err(|error| invalid(error.to_string()))
 }
 pub struct OwnedSchema { schema: Schema, reservation: Arc<MemoryReservation> }
 impl std::ops::Deref for OwnedSchema { type Target = Schema; fn deref(&self) -> &Schema { &self.schema } }
@@ -522,7 +522,7 @@ impl BoundParameters {
 
     #[cfg(test)]
     fn first_query_row(&self, types: &[LogicalType], memory: &Arc<MemoryBudget>) -> Result<(Vec<Value>, Arc<MemoryReservation>), Status> {
-        rtdb_columnar::query_arguments::first_query_row(self.batch(), types, memory).map_err(status)
+        rtdb_columnar::arguments::first_query_row(self.batch(), types, memory).map_err(status)
     }
 
     pub fn admit_arguments<T>(

@@ -18,7 +18,7 @@ mod hash;
 pub mod memory;
 mod read_allocation;
 mod read_check;
-pub mod query_arguments;
+pub mod arguments;
 mod schema;
 mod text;
 mod values;

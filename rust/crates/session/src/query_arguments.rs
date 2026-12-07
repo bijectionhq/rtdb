@@ -7,24 +7,16 @@ use arrow_array::{
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{ArrowCell, OwnedBatch};
+use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::query_arguments::{ParameterTypes, first_query_row, reserve_first_query_row, schema_bound, validate_argument_columns};
+use rtdb_columnar::arguments::{
+    ArgumentBatch, ArgumentLimits, ParameterTypes, first_query_row, reserve_first_query_row,
+    schema_bound, validate_argument_columns,
+};
 use rtdb_query::{QueryContext, QueryCursor};
 use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value}, rtdb_keys::claims::ClaimFootprint};
 
 use crate::{PreparedSql, ResultCursor, SharedPlans, StatementOptions, StatementRead};
-
-fn add(left: usize, right: usize) -> Result<usize> {
-    left.checked_add(right).ok_or_else(overflow)
-}
-
-fn mul(value: usize, factor: usize) -> Result<usize> {
-    value.checked_mul(factor).ok_or_else(overflow)
-}
-
-fn overflow() -> Anomaly {
-    incorrect("Flight allocation size overflow")
-}
 
 fn incorrect(message: &str) -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-request", message)
@@ -90,12 +82,9 @@ impl QueryArguments {
         if batch.batch().num_rows() != 1 {
             return Err(incorrect("Parameters require exactly one row"));
         }
-        let types =
-            ParameterTypes::from_batch(batch.batch(), memory)?;
-        Ok(Self {
-            batch: batch.clone(),
-            types,
-        })
+        let admitted = ArgumentBatch::from_owned(batch.clone(), memory, ArgumentLimits::single_row())?;
+        let (batch, types) = admitted.into_parts();
+        Ok(Self { batch, types })
     }
 
     pub fn types(&self) -> &[LogicalType] {
