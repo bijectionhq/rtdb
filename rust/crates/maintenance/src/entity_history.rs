@@ -22,13 +22,14 @@ use rtdb_fold_persisted::derived::ArtefactBuilder;
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 pub struct EntityHistoryPublication {
+    builder: EntityHistoryBuilder,
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
 }
 
 impl EntityHistoryPublication {
-    pub fn new(store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
-        Self { store, memory }
+    pub fn new(builder: EntityHistoryBuilder, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
+        Self { builder, store, memory }
     }
 }
 
@@ -92,6 +93,7 @@ impl EntityHistoryPublication {
         let token = cancellation.clone();
         let writer_path = output.clone();
         let worker_directory = temporary.clone();
+        let builder = self.builder;
         let (root, size) = tokio::task::spawn_blocking(move || {
             let _directory = worker_directory;
             input.read(&memory, &token, |mut input| {
@@ -102,7 +104,7 @@ impl EntityHistoryPublication {
                     let batch = read_page(&mut input.reader, page, &memory)?;
                     Ok((u32::try_from(page).map_err(crate::invalid)?, batch))
                 });
-                let (sink, root) = EntityHistoryBuilder::build(BufWriter::new(file), owner, pages, &memory)?;
+                let (sink, root) = builder.build(BufWriter::new(file), owner, pages, &memory)?;
                 let size = i64::try_from(sink.get_ref().metadata().map_err(crate::invalid)?.len()).map_err(crate::invalid)?;
                 Ok((root, size))
             })

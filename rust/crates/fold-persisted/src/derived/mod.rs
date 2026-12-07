@@ -2,9 +2,11 @@ use rtdb_format::derived::{FormatGeneration, KindId};
 
 pub mod entity_history;
 mod job;
+mod kinds;
 mod staged;
 
 pub use job::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+pub use kinds::DerivedKinds;
 pub use staged::StagedDerived;
 mod publication;
 

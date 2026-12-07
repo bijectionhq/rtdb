@@ -76,7 +76,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         buffer_bytes: 1 << 20,
         clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
         disposal_pace: Duration::from_secs(60),
-        artefact_kinds: Vec::new(),
+        derived_kinds: Default::default(),
         search_audit: Arc::new(rtdb_search::SearchRunAudit),
         read_cache: None,
         plaintext_cache: None,

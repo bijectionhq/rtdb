@@ -436,7 +436,9 @@ impl Cell {
             buffer_bytes: 16 << 20,
             clock,
             disposal_pace: Duration::from_secs(60),
-            artefact_kinds: rtdb_host::node_assembly::default_artefact_kinds(rtdb_host::node_assembly::SearchFileFormat::default()),
+            derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
+                rtdb_host::node_assembly::default_artefact_kinds(rtdb_host::node_assembly::SearchFileFormat::default()),
+            )?,
             search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,

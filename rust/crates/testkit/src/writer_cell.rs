@@ -176,7 +176,7 @@ macro_rules! writer_cell_fixture {
                     buffer_bytes: 1 << 20,
                     clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
                     disposal_pace: Duration::from_secs(60),
-                    artefact_kinds: Vec::new(),
+                    derived_kinds: Default::default(),
                     search_audit: Arc::new($crate::__search::SearchRunAudit),
                     read_cache: None,
                     plaintext_cache: None,

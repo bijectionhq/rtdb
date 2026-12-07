@@ -78,7 +78,7 @@ impl TestCell {
             buffer_bytes: 1 << 20,
             clock,
             disposal_pace: Duration::from_secs(5 * 60),
-            artefact_kinds,
+            derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(artefact_kinds).unwrap(),
             search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,

@@ -13,11 +13,13 @@ pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     owner: OwnerPolicy::Trie,
 };
 
+#[derive(Clone, Copy, Default)]
 pub struct EntityHistoryBuilder;
 
 impl EntityHistoryBuilder {
     /// Writes one owner's event headers and returns the receipt for the resulting object.
     pub fn build<W: Write>(
+        &self,
         sink: W,
         owner: [u8; 32],
         pages: impl IntoIterator<Item = Result<(u32, OwnedBatch)>>,
@@ -39,7 +41,7 @@ mod tests {
     #[test]
     fn an_empty_owner_has_an_empty_authenticated_history() {
         let owner = [7; 32];
-        let (bytes, receipt) = EntityHistoryBuilder::build(
+        let (bytes, receipt) = EntityHistoryBuilder.build(
             Vec::new(), owner, [], &MemoryBudget::new(1 << 20),
         ).unwrap();
         let root = HistoryRoot::decode(&receipt.encode(), bytes.len() as i64).unwrap();

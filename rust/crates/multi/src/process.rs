@@ -81,7 +81,9 @@ pub async fn domain_storage(
         memory: memory.scope(),
         clock,
         disposal_pace: settings.collection_interval,
-        artefact_kinds: crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
+        derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
+            crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
+        )?,
         search_audit: Arc::new(rtdb_search::SearchRunAudit),
         read_cache: cache.cloned(),
         plaintext_cache: plaintext_cache(settings, memory)?,

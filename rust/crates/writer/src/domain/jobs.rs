@@ -229,14 +229,14 @@ impl DomainStorage {
     /// The intrinsic history builder and each registered plug-in builder for this database.
     fn artefact_builders(&self, db_id: Uuid, store: &Arc<dyn ObjectStore>) -> Result<Vec<(String, Arc<dyn ArtefactBuilder<PartitionValue>>)>> {
         let history: Arc<dyn ArtefactBuilder<PartitionValue>> = Arc::new(EntityHistoryPublication::new(
-            Arc::clone(store), Arc::clone(&self.options.memory),
+            self.options.derived_kinds.entity_history(), Arc::clone(store), Arc::clone(&self.options.memory),
         ));
-        self.options.artefact_kinds.iter().map(|kind| {
+        self.options.derived_kinds.plugins().map(|(id, kind)| {
             let builder = kind.builder(ArtefactDatabase {
                 name: db_id.to_string(), store: Arc::clone(store), storage: Arc::clone(&self.buffers),
                 memory: Arc::clone(&self.options.memory), history: None, clock: Arc::clone(&self.options.clock),
             })?;
-            Ok((kind.kind().to_string(), builder))
+            Ok((id.to_string(), builder))
         }).chain(std::iter::once(Ok((ENTITY_HISTORY.id.to_string(), history)))).collect()
     }
 
