@@ -25,8 +25,8 @@ fn effects() -> Vec<Effect<'static, FeedValue<'static>>> {
     ]
 }
 
-fn request(projection: proto::ChangeProjection) -> proto::ChangesRequest {
-    proto::ChangesRequest {
+fn request(projection: proto::ChangeProjection) -> proto::SealedChangesRequest {
+    proto::SealedChangesRequest {
         database_id: Bytes::from_static(&[21; 16]),
         projection: projection.into(),
         table: Some(proto::Table {
@@ -39,7 +39,7 @@ fn request(projection: proto::ChangeProjection) -> proto::ChangesRequest {
 
 fn selected<'a>(
     entries: &'a [Option<Vec<Effect<'a, FeedValue<'a>>>>],
-    request: &proto::ChangesRequest,
+    request: &proto::SealedChangesRequest,
 ) -> FeedPage<'a, FeedValue<'a>> {
     let history = Retained {
         trimmed_through: 0,
@@ -64,7 +64,7 @@ fn selected<'a>(
     page
 }
 
-fn cut(request: &proto::ChangesRequest, position: u64) -> proto::Cut {
+fn cut(request: &proto::SealedChangesRequest, position: u64) -> proto::Cut {
     proto::Cut {
         database_id: request.database_id.clone(),
         position,
@@ -82,7 +82,7 @@ fn adapter_change_projection_keeps_the_batch_and_opaque_typed_rows() {
     let (page, rows) = page
         .into_wire(request.table.as_ref().unwrap(), cut(&request, 2))
         .unwrap();
-    validate::change_page(&page, &rows, &request).unwrap();
+    validate::sealed_change_page(&page, &rows, &request).unwrap();
     assert_eq!(page.after, 0);
     assert_eq!(page.through, Some(cut(&request, 2)));
     assert_eq!(page.admitted_through, 2);
@@ -128,7 +128,7 @@ fn adapter_change_projection_preserves_keys_only_and_selected_range_indices() {
     let (page, rows) = selected(&entries, &request)
         .into_wire(table, cut(&request, 1))
         .unwrap();
-    validate::change_page(&page, &rows, &request).unwrap();
+    validate::sealed_change_page(&page, &rows, &request).unwrap();
     assert_eq!(page.admitted_through, 2);
     assert_eq!(page.through, Some(cut(&request, 1)));
     assert_eq!(page.groups[0].matched_ranges, [0, 1]);

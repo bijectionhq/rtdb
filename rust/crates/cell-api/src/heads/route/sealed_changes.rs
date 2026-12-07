@@ -76,18 +76,7 @@ impl BoundHeads {
                 return Err(cursor_expired(floor, last_restore));
             }
             AdapterChanges::Touches { seen, through, touches, times } => {
-                let bounded = proto::ChangesRequest {
-                    database_id: request.database_id.clone(),
-                    after: request.after,
-                    through: Some(target),
-                    ranges: request.ranges.clone(),
-                    projection: request.projection,
-                    wait_millis: 0,
-                    limit_groups: request.limit_groups,
-                    table: request.table.clone(),
-                    require_seal_evidence: true,
-                    seal_evidence: proto::SealKind::Exact.into(),
-                };
+                let bounded = proto::SealedChangesRequest { through: Some(target), ..request.clone() };
                 let Poll::Ready((mut page, rows)) = project_adapter_changes(
                     database, table, &bounded, seen, through, &touches, &times, Wait::Immediate,
                 )? else {

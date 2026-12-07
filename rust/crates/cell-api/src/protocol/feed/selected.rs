@@ -21,7 +21,7 @@ pub enum FeedPage<'a, G> {
 /// The caller supplies the maximum selected groups and the per-group admission.
 pub fn select_changes<'a, G>(
     history: Retained<'a, Effect<'a, G>>,
-    request: &proto::ChangesRequest,
+    request: &proto::SealedChangesRequest,
     seen: u64,
     wait: Wait,
     max_groups: NonZeroUsize,
@@ -239,7 +239,7 @@ mod tests {
             history_floor: 0,
             entries: &entries,
         };
-        let request = proto::ChangesRequest {
+        let request = proto::SealedChangesRequest {
             ranges: vec![proto::ByteRange {
                 start: bytes::Bytes::from_static(b"b"),
                 end: None,

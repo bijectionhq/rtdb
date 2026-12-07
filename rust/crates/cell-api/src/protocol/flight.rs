@@ -45,8 +45,27 @@ fn frame_error_status(error: FrameError) -> Status {
 }
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
-pub type ReadStream = BoxStream<'static, Outcome<(proto::ReadPage, Rows)>>;
-pub type ChangePoll = Poll<ChangeResponse>;
+pub type ReadStream = BoxStream<'static, Outcome<proto::ReadPage>>;
+pub type ChangePoll = Poll<RowChangeResponse>;
+
+/// One poll of a typed change feed.
+pub enum RowChangeResponse {
+    Page(proto::RowChangePage),
+    /// The marker of the restore whose record is at `at`, for a cursor in `[cap, at)`.
+    Restored {
+        cap: u64,
+        at: u64,
+        cap_time_micros: Option<i64>,
+    },
+}
+
+/// What an erase's status is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EraseStatus {
+    /// Masked at commit; the physical purge is owed by `erase_by_micros`.
+    Pending { erase_by_micros: i64 },
+    Purged(proto::PurgeReceipt),
+}
 
 pub enum ChangeResponse {
     Page(proto::ChangePage, Rows),
@@ -101,16 +120,16 @@ pub trait SubmitBackend: Send + Sync + 'static {
         &self,
         writer: WriterBinding,
         request: proto::SubmitRequest,
-        rows: Rows,
+        wire_bytes: usize,
     ) -> Outcome<SubmitResult>;
 }
 
-/// Erase on one authenticated database route: one thin call into the database's single erase entry point.
+/// The status of an erase a typed submit recorded, on one authenticated database route.
 #[async_trait::async_trait]
 pub trait EraseBackend: Send + Sync + 'static {
-    /// Record a validated erase whose database id the transport has admitted.
-    /// An identical retry under the same retry key returns the original cut and `erase_by`.
-    async fn erase(&self, request: proto::EraseRequest) -> Outcome<proto::EraseRecorded>;
+    /// Whether the erase the id names is purged, and its purge receipt. A malformed id is refused InvalidRequest, and one
+    /// naming a position not yet applied NoDecision.
+    async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus>;
 }
 
 /// Feed holds on one authenticated database route.
@@ -291,29 +310,6 @@ pub trait ChangesBackend: Send + Sync + 'static {
     -> Outcome<()>;
 }
 
-/// Stateless multi-database change feed wait over resident entry databases.
-#[async_trait::async_trait]
-pub trait ChangesManyBackend: Send + Sync + 'static {
-    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic;
-    fn wall(&self) -> &dyn rtdb_effects::WallClock;
-
-    /// Poll one entry through J's exact-cut read port with masking before filtering.
-    /// Non-resident entries return `Err(Reason::NotResident(_))` without waking anything.
-    async fn poll_entry(
-        &self,
-        entry: &proto::ChangesManyEntry,
-        limit: u32,
-        wait: Wait,
-    ) -> Outcome<ChangePoll>;
-
-    /// Observe an applied position strictly above `observed` on a resident entry database.
-    async fn wait_entry(
-        &self,
-        entry: &proto::ChangesManyEntry,
-        observed: u64,
-    ) -> Outcome<()>;
-}
-
 /// Serve one admitted Read exchange on the route bound to `bound`. The reader opens the authorized snapshot
 /// and retains its delivery guard for the lifetime of the response stream.
 pub fn read_exchange<F>(
@@ -343,18 +339,18 @@ pub fn submit_exchange(
     Ok(submit_frames(backend, requests))
 }
 
-/// Serve one admitted Erase exchange on the route bound to `bound`.
-pub fn erase_exchange(
+/// Serve one admitted EraseStatus exchange on the route bound to `bound`.
+pub fn erase_status_exchange(
     bound: DatabaseId,
     backend: impl EraseBackend,
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if verb_from_frame(&first)? != Verb::Erase {
-        return Err(unsupported_status("adapter.command", "expected adapter Erase command"));
+    if verb_from_frame(&first)? != Verb::EraseStatus {
+        return Err(unsupported_status("adapter.command", "expected adapter EraseStatus command"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
-        erase(bound, &backend, frame, &options).await
+        erase_status(bound, &backend, frame, &options).await
     }))
 }
 
@@ -403,20 +399,6 @@ pub fn changes_exchange(
     }
     Ok(unary_frames(requests, move |frame, options| async move {
         changes(bound, &backend, frame, &options).await
-    }))
-}
-
-/// Serve one stateless multi-database `rtdb.data.v1.changes_many` exchange.
-pub fn changes_many_exchange(
-    backend: impl ChangesManyBackend,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if verb_from_frame(&first)? != Verb::ChangesMany {
-        return Err(unsupported_status("adapter.command", "expected adapter ChangesMany command"));
-    }
-    Ok(unary_frames(requests, move |frame, options| async move {
-        changes_many(&backend, frame, &options).await
     }))
 }
 
@@ -490,7 +472,7 @@ pub fn exchange(
             "adapter.lifecycle",
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::ChangesMany | Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(unsupported_status(
+        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(unsupported_status(
             "adapter.directory",
             "adapter directory reads are served without a database route",
         )),
@@ -735,8 +717,8 @@ fn submit_frames(
         while let Some(frame) = requests.next().await {
             let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
             let wire_bytes = frame.encoded_len();
-            let (request, rows) = decode_frame::<proto::SubmitRequest>(frame)?;
-            let over_envelope = match validate::submit(&request, &rows, wire_bytes) {
+            let request = decode_control::<proto::SubmitRequest>(frame)?;
+            let over_envelope = match validate::submit(&request, wire_bytes) {
                 Ok(()) => false,
                 Err(validate::SubmitError::EnvelopeExceeded) => true,
                 Err(validate::SubmitError::Malformed(status)) => Err(status)?,
@@ -750,7 +732,7 @@ fn submit_frames(
                     Ok(()) if over_envelope => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
                     Ok(()) => {
                         after_handoff = true;
-                        backend.submit(*writer, request, rows).await
+                        backend.submit(*writer, request, wire_bytes).await
                     }
                     Err(rebound) => Err(rebound),
                 },
@@ -857,19 +839,16 @@ where
     use proto::read_reply::Outcome;
 
     try_stream! {
-        let range_count = request.ranges.len();
-        let keys_only = request.keys_only;
-        let stream_all = request.stream_all;
+        let query_count = request.queries.len();
         let expected_database = request.database_id.clone();
         let expected_at = request.at;
         let seal_kind = super::read_seal_kind(&request);
         let require_cut_evidence = seal_kind.is_some();
-        let require_row_origins = request.require_row_origins;
         let preparation_estimate = request.preparation_estimate;
         let database_id = expected_database.clone().unwrap_or_else(|| bound.to_wire());
-        let encode = |outcome, rows| encode_frame(proto::ReadReply {
+        let encode = |outcome| encode_frame(proto::ReadReply {
             database_id: database_id.clone(), outcome: Some(outcome),
-        }, rows, options);
+        }, Rows::empty(), options);
         let admitted = match expected_database.as_deref() {
             Some(database) => bound.admit(database),
             None => Ok(()),
@@ -882,7 +861,7 @@ where
             Ok(responses) => responses,
             Err(reason) => {
                 validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                yield encode(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)), Rows::empty())?;
+                yield encode(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)))?;
                 return;
             }
         };
@@ -891,19 +870,19 @@ where
         loop {
             let response = responses.next().await
                 .ok_or_else(|| internal_status("adapter read ended before its terminal chunk", RefusalEffect::NotApplied))?;
-            let (page, rows) = match response {
+            let page = match response {
                 Ok(chunk) => chunk,
                 Err(reason) => {
                     validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                    yield encode(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)), Rows::empty())?;
+                    yield encode(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)))?;
                     break;
                 }
             };
-            validate::read_page(&page, &rows, range_count, keys_only)?;
+            validate::read_page(&page, query_count)?;
             let cut = page.cut.as_ref()
                 .ok_or_else(|| internal_status("adapter read is missing its cut", RefusalEffect::NotApplied))?;
             let evidence = page.evidence.as_ref();
-            validate::read_provenance(cut, evidence, &page.origins, rows.len(), require_cut_evidence, require_row_origins)?;
+            validate::read_provenance(cut, evidence, require_cut_evidence)?;
             if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0) {
                 validate::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
@@ -924,10 +903,7 @@ where
                 Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
             }
             let complete = page.complete;
-            if !stream_all && !complete {
-                Err(internal_status("bounded adapter read returned a partial chunk", RefusalEffect::NotApplied))?;
-            }
-            yield encode(Outcome::Page(page), rows)?;
+            yield encode(Outcome::Page(page))?;
             if complete {
                 break;
             }
@@ -947,9 +923,8 @@ async fn unary(
         Verb::Hold => hold(bound, backend, frame, options).await,
         Verb::Unhold => unhold(bound, backend, frame, options).await,
         Verb::Handoff => handoff(bound, backend, frame, options).await,
-        Verb::Erase => erase(bound, backend, frame, options).await,
+        Verb::EraseStatus => erase_status(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::ChangesMany => unreachable!("changes_many is served by changes_many_exchange"),
         Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
@@ -984,12 +959,12 @@ async fn changes(
         }
         Err(rebound) => Err(rebound),
     };
-    let (outcome, rows) = match polled {
-        Ok(ChangeResponse::Page(page, rows)) => {
-            validate::change_page(&page, &rows, &request)?;
-            (Outcome::Page(page), rows)
+    let outcome = match polled {
+        Ok(RowChangeResponse::Page(page)) => {
+            validate::change_page(&page, &request)?;
+            Outcome::Page(page)
         }
-        Ok(ChangeResponse::Restored {
+        Ok(RowChangeResponse::Restored {
             cap,
             at,
             cap_time_micros,
@@ -1003,262 +978,18 @@ async fn changes(
                 at: Some(at),
                 cap_time_micros,
             };
-            (Outcome::Restored(restored), Rows::empty())
+            Outcome::Restored(restored)
         }
-        Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true)), Rows::empty()),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true)),
     };
     encode_frame(
         proto::ChangesReply {
             database_id: request.database_id,
             outcome: Some(outcome),
         },
-        rows,
+        Rows::empty(),
         options,
     )
-}
-
-const MAX_CHANGES_MANY_WAIT: Duration = Duration::from_secs(60);
-const CHANGES_MANY_POLL_CONCURRENCY: usize = 32;
-
-fn changes_many_wait(wall: &dyn rtdb_effects::WallClock, wait_until_micros: Option<i64>) -> Duration {
-    let Some(until_micros) = wait_until_micros else {
-        return Duration::ZERO;
-    };
-    let Ok(until_micros) = u64::try_from(until_micros) else {
-        return Duration::ZERO;
-    };
-    let now_micros = u64::try_from(wall.now().as_micros()).unwrap_or(0);
-    Duration::from_micros(until_micros.saturating_sub(now_micros)).min(MAX_CHANGES_MANY_WAIT)
-}
-
-fn undone_refusal(database_id: &Bytes, cap: u64, at: u64, cap_time_micros: Option<i64>) -> proto::refusal::Reason {
-    let time_micros = (cap != 0).then_some(cap_time_micros).flatten();
-    proto::refusal::Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut {
-            database_id: database_id.clone(),
-            position: at,
-            time_micros,
-        }),
-        cap: Some(proto::Cut {
-            database_id: database_id.clone(),
-            position: cap,
-            time_micros,
-        }),
-    })
-}
-
-fn shift_change_page_rows(page: &mut proto::ChangePage, offset: u32) -> Result<(), Status> {
-    use proto::touch::Target;
-    if offset == 0 {
-        return Ok(());
-    }
-    for group in &mut page.groups {
-        for touch in &mut group.touches {
-            let key = match touch.target.as_mut() {
-                Some(Target::Put(key) | Target::Delete(key) | Target::Counter(key) | Target::Key(key)) => key,
-                Some(Target::Erase(_)) | None => continue,
-            };
-            key.row = key.row.checked_add(offset).ok_or_else(|| {
-                internal_status("adapter changes_many row offset overflow", RefusalEffect::NotApplied)
-            })?;
-        }
-    }
-    Ok(())
-}
-
-async fn wait_for_entry<B: ChangesManyBackend>(
-    backend: &B,
-    index: usize,
-    entry: &proto::ChangesManyEntry,
-    observed: u64,
-) -> (usize, u64, Outcome<()>) {
-    let result = backend.wait_entry(entry, observed).await;
-    (index, observed, result)
-}
-
-async fn changes_many<B: ChangesManyBackend>(
-    backend: &B,
-    frame: FlightData,
-    options: &IpcWriteOptions,
-) -> Result<FlightData, Status> {
-    use std::collections::BTreeMap;
-    use futures::stream::{self, FuturesUnordered};
-    use proto::changes_many_entry_reply::Outcome as EntryOutcome;
-
-    enum ReadyEntry {
-        Page(proto::ChangePage, Rows),
-        Refusal(proto::refusal::Reason),
-    }
-
-    let request: proto::ChangesManyRequest = decode_control(frame)?;
-    validate::changes_many(&request)?;
-    if request.entries.is_empty() {
-        return encode_frame(
-            proto::ChangesManyReply { entries: Vec::new() },
-            Rows::empty(),
-            options,
-        );
-    }
-
-    let wait = changes_many_wait(backend.wall(), request.wait_until_micros);
-    let deadline = backend.monotonic().now().saturating_add(wait);
-    let initial_wait = if wait.is_zero() { Wait::Immediate } else { Wait::BeforeDeadline };
-
-    let initial = stream::iter(request.entries.iter().enumerate())
-        .map(|(index, entry)| async move {
-            (index, backend.poll_entry(entry, request.limit, initial_wait).await)
-        })
-        .buffered(CHANGES_MANY_POLL_CONCURRENCY)
-        .collect::<Vec<_>>()
-        .await;
-
-    let mut ready = BTreeMap::<usize, ReadyEntry>::new();
-    let mut idle = Vec::<(usize, u64)>::new();
-    for (index, polled) in initial {
-        let entry = &request.entries[index];
-        match polled {
-            Ok(Poll::Ready(ChangeResponse::Page(page, rows))) => {
-                validate::changes_many_page(&page, &rows, entry, request.limit)?;
-                if !page.groups.is_empty() {
-                    ready.insert(index, ReadyEntry::Page(page, rows));
-                } else if initial_wait == Wait::BeforeDeadline {
-                    idle.push((index, page.seen));
-                }
-            }
-            Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros })) => {
-                if cap > entry.after || entry.after >= at {
-                    return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
-                }
-                ready.insert(index, ReadyEntry::Refusal(undone_refusal(&entry.database_id, cap, at, cap_time_micros)));
-            }
-            Ok(Poll::Pending { observed }) => {
-                idle.push((index, observed));
-            }
-            Err(reason) => {
-                validate::read_refusal(&reason, Some(&entry.database_id))?;
-                ready.insert(index, ReadyEntry::Refusal(reason));
-            }
-        }
-    }
-
-    if ready.is_empty() && !idle.is_empty() && !wait.is_zero() {
-        let mut waiters = FuturesUnordered::new();
-        for (index, observed) in idle {
-            waiters.push(wait_for_entry(backend, index, &request.entries[index], observed));
-        }
-        let sleep = backend.monotonic().sleep_until(deadline);
-        tokio::pin!(sleep);
-        while !waiters.is_empty() {
-            tokio::select! {
-                biased;
-                _ = &mut sleep => break,
-                woke = waiters.next() => {
-                    let Some((index, prev_observed, waited)) = woke else { break };
-                    let entry = &request.entries[index];
-                    match waited {
-                        Ok(()) => {
-                            let now = backend.monotonic().now();
-                            let wait_state = if now >= deadline { Wait::Expired } else { Wait::BeforeDeadline };
-                            match backend.poll_entry(entry, request.limit, wait_state).await {
-                                Ok(Poll::Ready(ChangeResponse::Page(page, rows))) => {
-                                    validate::changes_many_page(&page, &rows, entry, request.limit)?;
-                                    if !page.groups.is_empty() {
-                                        ready.insert(index, ReadyEntry::Page(page, rows));
-                                        break;
-                                    }
-                                    if wait_state == Wait::BeforeDeadline {
-                                        let next_observed = page.seen;
-                                        if next_observed <= prev_observed {
-                                            tokio::task::yield_now().await;
-                                        }
-                                        waiters.push(wait_for_entry(backend, index, entry, next_observed));
-                                    }
-                                }
-                                Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros })) => {
-                                    if cap > entry.after || entry.after >= at {
-                                        return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
-                                    }
-                                    ready.insert(index, ReadyEntry::Refusal(undone_refusal(&entry.database_id, cap, at, cap_time_micros)));
-                                    break;
-                                }
-                                Ok(Poll::Pending { observed }) => {
-                                    if wait_state == Wait::BeforeDeadline {
-                                        if observed <= prev_observed {
-                                            tokio::task::yield_now().await;
-                                        }
-                                        waiters.push(wait_for_entry(backend, index, entry, observed));
-                                    }
-                                }
-                                Err(reason) => {
-                                    validate::read_refusal(&reason, Some(&entry.database_id))?;
-                                    ready.insert(index, ReadyEntry::Refusal(reason));
-                                    break;
-                                }
-                            }
-                        }
-                        Err(reason) => {
-                            validate::read_refusal(&reason, Some(&entry.database_id))?;
-                            ready.insert(index, ReadyEntry::Refusal(reason));
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    let mut entries = Vec::with_capacity(ready.len());
-    let mut row_batches = Vec::new();
-    let mut total_rows = 0usize;
-    for (index, outcome) in ready {
-        let entry_index = u32::try_from(index).map_err(|_| {
-            internal_status("adapter changes_many entry index overflow", RefusalEffect::NotApplied)
-        })?;
-        let database_id = request.entries[index].database_id.clone();
-        match outcome {
-            ReadyEntry::Page(mut page, rows) => {
-                let row_offset = u32::try_from(total_rows).map_err(|_| {
-                    internal_status("adapter changes_many row offset overflow", RefusalEffect::NotApplied)
-                })?;
-                let row_count = u32::try_from(rows.len()).map_err(|_| {
-                    internal_status("adapter changes_many row count overflow", RefusalEffect::NotApplied)
-                })?;
-                shift_change_page_rows(&mut page, row_offset)?;
-                total_rows = total_rows.checked_add(rows.len()).ok_or_else(|| {
-                    internal_status("adapter changes_many row count overflow", RefusalEffect::NotApplied)
-                })?;
-                if !rows.is_empty() {
-                    row_batches.push(rows);
-                }
-                entries.push(proto::ChangesManyEntryReply {
-                    entry_index,
-                    database_id,
-                    outcome: Some(EntryOutcome::Page(page)),
-                    row_offset,
-                    row_count,
-                });
-            }
-            ReadyEntry::Refusal(reason) => {
-                entries.push(proto::ChangesManyEntryReply {
-                    entry_index,
-                    database_id,
-                    outcome: Some(EntryOutcome::Refusal(proto::Refusal::for_verb(
-                        Verb::ChangesMany,
-                        reason,
-                        true,
-                    ))),
-                    row_offset: 0,
-                    row_count: 0,
-                });
-            }
-        }
-    }
-    let combined_rows = if row_batches.is_empty() {
-        Rows::empty()
-    } else {
-        Rows::concat(&row_batches)
-    };
-    encode_frame(proto::ChangesManyReply { entries }, combined_rows, options)
 }
 
 async fn handoff(
@@ -1386,41 +1117,25 @@ async fn unhold(
     if after_handoff { encoded.map_err(|error| status_after_handoff(Verb::Unhold, error)) } else { encoded }
 }
 
-async fn erase(
+async fn erase_status(
     bound: DatabaseId,
     backend: &impl EraseBackend,
     frame: FlightData,
     options: &IpcWriteOptions,
 ) -> Result<FlightData, Status> {
-    use proto::erase_reply::Outcome;
-    let request: proto::EraseRequest = decode_control(frame)?;
-    validate::erase(&request)?;
+    use proto::erase_status_reply::Outcome;
+    let request: proto::EraseStatusRequest = decode_control(frame)?;
+    validate::erase_status(&request)?;
     let database_id = request.database_id.clone();
-    let admitted = validate::erase_predicate(&request).and_then(|()| bound.admit(&request.database_id));
-    let mut after_handoff = false;
-    let post = |error| status_after_handoff(Verb::Erase, error);
-    let outcome = match admitted {
-        Ok(()) => {
-            after_handoff = true;
-            match backend.erase(request).await {
-                Ok(recorded) => {
-                    validate::erase_recorded(&recorded, &bound.0).map_err(post)?;
-                    Outcome::Recorded(recorded)
-                }
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Erase, reason, true)),
-            }
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Erase, reason, false)),
-    };
-    let encoded = encode_frame(
-        proto::EraseReply {
-            database_id,
-            outcome: Some(outcome),
+    let outcome = match bound.admit(&request.database_id) {
+        Ok(()) => match backend.erase_status(request).await {
+            Ok(EraseStatus::Pending { erase_by_micros }) => Outcome::PendingEraseByMicros(erase_by_micros),
+            Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
         },
-        Rows::empty(),
-        options,
-    );
-    if after_handoff { encoded.map_err(post) } else { encoded }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
+    };
+    encode_frame(proto::EraseStatusReply { database_id, outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn heads(

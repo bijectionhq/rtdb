@@ -6,7 +6,7 @@ use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, Row, Rows, proto, seal_evidence,
+    APPEND_ENVELOPE, RefusalEffect, Rows, proto, seal_evidence,
     status::{internal_status, invalid_request_status, limit_exceeded_status},
 };
 
@@ -57,82 +57,11 @@ fn table(table: Option<&proto::Table>) -> Result<(), Status> {
     )
 }
 
-fn range(range: Option<&proto::KeyRange>) -> Result<(), Status> {
-    let range = range.ok_or_else(|| invalid_request_status("missing adapter key range"))?;
-    table(range.table.as_ref())?;
-    byte_range(&range.start, range.end.as_deref())
-}
-
 fn byte_range(start: &[u8], end: Option<&[u8]>) -> Result<(), Status> {
     require(
         end.is_none_or(|end| start < end),
         "adapter key range must have increasing endpoints",
     )
-}
-
-fn key<'a>(key: Option<&proto::Key>, rows: &'a Rows, put: bool) -> Result<Row<'a>, Status> {
-    let key = key.ok_or_else(|| invalid_request_status("missing adapter key"))?;
-    table(key.table.as_ref())?;
-    let row = rows
-        .get(key.row as usize)
-        .ok_or_else(|| invalid_request_status("adapter key references a missing Arrow row"))?;
-    require(
-        row.value.is_some() == put && row.counter.is_none(),
-        "adapter operation does not match the referenced Arrow row",
-    )?;
-    Ok(row)
-}
-
-fn add<'a>(add: &proto::BoundedAdd, rows: &'a Rows) -> Result<Row<'a>, Status> {
-    let row = key(add.key.as_ref(), rows, false)?;
-    require(add.min <= add.max, "adapter counter bounds are reversed")?;
-    Ok(row)
-}
-
-fn add_group(group: &proto::BoundedAddGroup, rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
-    require(
-        !group.adds.is_empty(),
-        "adapter counter group must be nonempty",
-    )?;
-    let mut cells = BTreeSet::new();
-    for update in &group.adds {
-        let row = add(update, rows)?;
-        budget.operation(update, Some(row))?;
-        let key = update
-            .key
-            .as_ref()
-            .ok_or_else(|| invalid_request_status("missing adapter counter key"))?;
-        let table = key
-            .table
-            .as_ref()
-            .ok_or_else(|| invalid_request_status("missing adapter counter table"))?;
-        require(
-            cells.insert((&table.schema, &table.name, row.key)),
-            "adapter counter group contains a duplicate cell",
-        )?;
-    }
-    Ok(())
-}
-
-fn guard(guard: &proto::Guard, rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
-    use proto::guard::Predicate;
-    let row = match &guard.predicate {
-        Some(Predicate::Unchanged(unchanged)) => {
-            range(unchanged.range.as_ref())?;
-            None
-        }
-        Some(Predicate::Absent(absent)) => Some(key(Some(absent), rows, false)?),
-        None => return Err(invalid_request_status("missing adapter guard predicate").into()),
-    };
-    budget.operation(guard, row)
-}
-
-fn assert_all(group: &proto::AssertionGroup, rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
-    require(
-        !group.guards.is_empty(),
-        "adapter assertion group must be nonempty",
-    )?;
-    group.guards.iter().try_for_each(|check| guard(check, rows, budget))
 }
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
@@ -156,48 +85,48 @@ fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
     require(valid, "invalid row deadline edit")
 }
 
-fn mutations(mutations: &[proto::Mutation], rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
+/// The guards, mutations and condition members a submission counts against the envelope: an asserting condition is a
+/// guard, an add condition a mutation, and both arms count.
+fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget) -> Result<(), SubmitError> {
     use proto::mutation::Op;
     for mutation in mutations {
-        let row = match &mutation.op {
-            Some(Op::Put(put)) => Some(key(Some(put), rows, true)?),
-            Some(Op::Delete(delete)) => Some(key(Some(delete), rows, false)?),
-            Some(Op::Add(update)) => Some(add(update, rows)?),
-            Some(Op::SaturatingAdd(update)) => {
-                let counter_key = update.key.as_ref().ok_or_else(|| invalid_request_status("missing adapter counter key"))?;
-                let counter = key(Some(counter_key), rows, false)?;
-                require(update.min <= update.max, "adapter counter bounds are reversed")?;
-                let crossing = update.crossing.as_ref().map(|crossing| {
-                    let put_key = crossing.put.as_ref().ok_or_else(|| invalid_request_status("missing adapter crossing key"))?;
-                    let put = key(Some(put_key), rows, true)?;
-                    require(
-                        put.key != counter.key || put_key.table != counter_key.table,
-                        "adapter crossing names the counter key",
-                    )?;
-                    Ok::<_, Status>(put)
-                }).transpose()?;
-                budget.operation(mutation, std::iter::once(counter).chain(crossing))?;
-                continue;
+        match &mutation.op {
+            Some(Op::Define(def)) => table(def.table.as_ref())?,
+            Some(Op::DropTable(drop)) => {
+                table(drop.table.as_ref())?;
+                permit(&drop.permit_digest)?;
             }
-            Some(Op::RowDeadline(edit)) => {
-                row_deadline(edit)?;
-                None
+            Some(Op::Put(put)) => table(put.table.as_ref())?,
+            Some(Op::Delete(row)) => table(row.table.as_ref())?,
+            Some(Op::Add(add)) => {
+                table(add.table.as_ref())?;
+                require(add.min <= add.max, "adapter counter bounds are reversed")?;
+            }
+            Some(Op::Erase(erase)) => {
+                permit(&erase.permit_digest)?;
+                require(!erase.units.is_empty(), "an erase names at least one unit")?;
             }
             Some(Op::Floor(floor)) => {
                 table(floor.table.as_ref())?;
                 permit(&floor.permit_digest)?;
-                None
             }
-            Some(Op::DropTable(drop)) => {
-                table(drop.table.as_ref())?;
-                permit(&drop.permit_digest)?;
-                None
-            }
+            Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
             None => return Err(invalid_request_status("missing adapter mutation").into()),
-        };
-        budget.operation(mutation, row)?;
+        }
+        budget.operation(mutation)?;
     }
     Ok(())
+}
+
+fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), SubmitError> {
+    use proto::guard::Guard;
+    let predicate = match &guard.guard {
+        Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
+        Some(Guard::Absent(predicate)) => Some(predicate),
+        None => None,
+    };
+    table(predicate.ok_or_else(|| invalid_request_status("missing adapter guard predicate"))?.table.as_ref())?;
+    budget.operation(guard)
 }
 
 #[derive(Debug)]
@@ -212,24 +141,20 @@ impl From<Status> for SubmitError {
     }
 }
 
-struct AppendBudget {
-    remaining: usize,
-}
+struct AppendBudget;
 
 impl AppendBudget {
-    fn operation<'a>(&mut self, message: &impl Message, rows: impl IntoIterator<Item = Row<'a>>) -> Result<(), SubmitError> {
-        let row_bytes: usize = rows.into_iter()
-            .map(|row| row.key.len() + row.value.map_or(0, <[u8]>::len))
-            .sum();
-        if message.encoded_len().saturating_add(row_bytes) > APPEND_ENVELOPE.max_bytes_per_operation as usize {
+    fn operation(&mut self, message: &impl Message) -> Result<(), SubmitError> {
+        if message.encoded_len() > APPEND_ENVELOPE.max_bytes_per_operation as usize {
             return Err(SubmitError::EnvelopeExceeded);
         }
-        self.remaining = self.remaining.checked_sub(row_bytes).ok_or(SubmitError::EnvelopeExceeded)?;
         Ok(())
     }
 }
 
-pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows, wire_bytes: usize) -> Result<(), SubmitError> {
+/// The structure of a typed submission and its envelope. What its rows, definitions and predicates mean is checked
+/// as they are lowered, and against the tables' definitions when the batch is judged.
+pub(super) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
     use proto::alternative::Condition;
 
     database(&request.database_id)?;
@@ -244,10 +169,8 @@ pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows, wire_bytes: us
     }
     let alternative = request.alternative.as_ref();
     let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
-        Some(Condition::Assert(_)) => (1, 0),
-        Some(Condition::AssertAll(group)) => (group.guards.len(), 0),
-        Some(Condition::Add(_)) => (0, 1),
-        Some(Condition::AddGroup(group)) => (0, group.adds.len()),
+        Some(Condition::Guards(group)) => (group.guards.len(), 0),
+        Some(Condition::Adds(group)) => (0, group.adds.len()),
         None => (0, 0),
     };
     let guard_count = request.guards.len().saturating_add(condition_guards);
@@ -256,32 +179,42 @@ pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows, wire_bytes: us
         .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()));
     if guard_count > APPEND_ENVELOPE.max_guards as usize
         || mutation_count > APPEND_ENVELOPE.max_mutations as usize
+        || wire_bytes.max(request.encoded_len()) > APPEND_ENVELOPE.max_bytes as usize
     {
         return Err(SubmitError::EnvelopeExceeded);
     }
-    let max_bytes = APPEND_ENVELOPE.max_bytes as usize;
-    if wire_bytes > max_bytes {
-        return Err(SubmitError::EnvelopeExceeded);
+    let mut tables = BTreeSet::new();
+    for rows in &request.rows {
+        table(rows.table.as_ref())?;
+        let named = rows.table.as_ref().map(|table| (&table.schema, &table.name));
+        require(tables.insert(named), "adapter rows name one table once")?;
     }
-    let remaining = max_bytes.checked_sub(request.encoded_len()).ok_or(SubmitError::EnvelopeExceeded)?;
-    let mut budget = AppendBudget { remaining };
+    let mut budget = AppendBudget;
     for predicate in &request.guards {
-        guard(predicate, rows, &mut budget)?;
+        guard(predicate, &mut budget)?;
     }
-    mutations(&request.mutations, rows, &mut budget)?;
+    mutations(&request.mutations, &mut budget)?;
     if let Some(alternative) = alternative {
         match &alternative.condition {
-            Some(Condition::Assert(predicate)) => guard(predicate, rows, &mut budget)?,
-            Some(Condition::Add(update)) => budget.operation(update, Some(add(update, rows)?))?,
-            Some(Condition::AddGroup(group)) => add_group(group, rows, &mut budget)?,
-            Some(Condition::AssertAll(group)) => assert_all(group, rows, &mut budget)?,
-            None => {
-                return Err(invalid_request_status(
-                    "missing adapter alternative condition",
-                ).into());
+            Some(Condition::Guards(group)) => {
+                require(!group.guards.is_empty(), "adapter assertion group must be nonempty")?;
+                for predicate in &group.guards { guard(predicate, &mut budget)?; }
             }
+            Some(Condition::Adds(group)) => {
+                require(!group.adds.is_empty(), "adapter counter group must be nonempty")?;
+                let mut cells = BTreeSet::new();
+                for add in &group.adds {
+                    table(add.table.as_ref())?;
+                    require(add.min <= add.max, "adapter counter bounds are reversed")?;
+                    require(add.overflow() == proto::Overflow::Refuse, "a condition add refuses overflow")?;
+                    let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
+                    require(cells.insert((named, &add.id, &add.column)), "adapter counter group contains a duplicate cell")?;
+                    budget.operation(add)?;
+                }
+            }
+            None => return Err(invalid_request_status("missing adapter alternative condition").into()),
         }
-        mutations(&alternative.on_false, rows, &mut budget)?;
+        mutations(&alternative.on_false, &mut budget)?;
     }
     Ok(())
 }
@@ -362,8 +295,15 @@ pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
             "exact adapter reads require a database id",
         )?,
     }
-    for read in &request.ranges {
-        range(read.range.as_ref())?;
+    require_limit(
+        !request.queries.is_empty() && request.queries.len() <= rtdb_tx::typed::model::MAX_QUERIES,
+        proto::refusal::LimitKind::BatchSize,
+        rtdb_tx::typed::model::MAX_QUERIES as u64,
+        "a read names 1 to 64 queries",
+    )?;
+    for query in &request.queries {
+        table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
+        require(query.shape.is_some(), "a query names its shape")?;
     }
     require(
         request.at.is_some() || request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
@@ -373,50 +313,26 @@ pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
 
 pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
     database(&request.database_id)?;
-    table(request.table.as_ref())?;
     require(
         request
             .through
             .is_none_or(|through| request.after <= through),
         "adapter changes cursor is above the requested cut",
     )?;
-    require(
-        matches!(
-            request.projection(),
-            proto::ChangeProjection::Full | proto::ChangeProjection::FirstTouch
-        ),
-        "missing adapter change projection",
+    require_limit(
+        !request.selections.is_empty() && request.selections.len() <= 64,
+        proto::refusal::LimitKind::BatchSize,
+        64,
+        "a change feed names 1 to 64 selections",
     )?;
-    for selected in &request.ranges {
-        byte_range(&selected.start, selected.end.as_deref())?;
+    for selection in &request.selections {
+        table(selection.table.as_ref())?;
+        require(selection.places.len() <= rtdb_tx::typed::model::MAX_PLACES, "a selection names at most 64 places")?;
     }
     require(
         request.seal_evidence() == proto::SealKind::Covering || request.require_seal_evidence,
         "an exact adapter seal is asked for with the seal evidence",
     )
-}
-
-pub(super) const MAX_CHANGES_MANY_ENTRIES: usize = 1024;
-
-pub(super) fn changes_many(request: &proto::ChangesManyRequest) -> Result<(), Status> {
-    require_limit(
-        request.entries.len() <= MAX_CHANGES_MANY_ENTRIES,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_CHANGES_MANY_ENTRIES as u64,
-        "adapter changes_many exceeds the maximum entry count",
-    )?;
-    for entry in &request.entries {
-        database(&entry.database_id)?;
-        table(entry.table.as_ref())?;
-        require(
-            proto::ChangeProjection::try_from(entry.projection).is_ok(),
-            "invalid adapter change projection",
-        )?;
-        for selected in &entry.ranges {
-            byte_range(&selected.start, selected.end.as_deref())?;
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result<(), Status> {
@@ -469,22 +385,11 @@ pub(super) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(
     Ok(())
 }
 
-pub(super) fn read_page(
-    page: &proto::ReadPage,
-    rows: &Rows,
-    range_count: usize,
-    keys_only: bool,
-) -> Result<(), Status> {
-    let row_count = page.pages.iter().try_fold(0usize, |total, range| {
-        total.checked_add(range.rows as usize)
-    });
-    if page.pages.len() != range_count || row_count != Some(rows.len())
+pub(super) fn read_page(page: &proto::ReadPage, query_count: usize) -> Result<(), Status> {
+    if page.answers.len() != query_count || page.answers.iter().any(|answer| answer.answer.is_none())
         || page.register_version == 0 || page.register_digest.len() != 32
     {
         return Err(internal("invalid adapter read page"));
-    }
-    if keys_only && (0..rows.len()).any(|index| !key_only(rows, index)) {
-        return Err(internal("adapter keys-only read carries a payload"));
     }
     Ok(())
 }
@@ -492,10 +397,7 @@ pub(super) fn read_page(
 pub(super) fn read_provenance(
     cut: &proto::Cut,
     evidence: Option<&proto::ReadCutEvidence>,
-    origins: &[proto::RowOrigin],
-    rows: usize,
     require_cut: bool,
-    require_rows: bool,
 ) -> Result<(), Status> {
     use proto::read_cut_evidence::Anchor;
 
@@ -511,19 +413,10 @@ pub(super) fn read_provenance(
             None => false,
         },
     };
-    if !valid_anchor || (require_rows || !origins.is_empty()) && origins.len() != rows {
+    if !valid_anchor {
         return Err(invalid());
     }
-    sealed(evidence.and_then(|evidence| evidence.sealed.as_ref()), cut.position)?;
-    if origins.iter().any(|origin| {
-        let database = origin.database_id.as_ref().unwrap_or(&cut.database_id);
-        database.len() != 16
-            || origin.position == 0
-            || (database == &cut.database_id && origin.position > cut.position)
-    }) {
-        return Err(invalid());
-    }
-    Ok(())
+    sealed(evidence.and_then(|evidence| evidence.sealed.as_ref()), cut.position)
 }
 
 /// A read's estimate: on its first chunk exactly when asked for, and on a later chunk absent or unchanged.
@@ -612,23 +505,16 @@ pub(super) fn read_refusal(
     Ok(())
 }
 
-pub(super) fn change_page(
-    page: &proto::ChangePage,
-    rows: &Rows,
-    request: &proto::ChangesRequest,
-) -> Result<(), Status> {
+pub(super) fn change_page(page: &proto::RowChangePage, request: &proto::ChangesRequest) -> Result<(), Status> {
+    use proto::row_event::Event;
+
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
-    let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
     if page.after != request.after
         || cut.database_id != request.database_id
-        || page.admitted_through > page.seen
-        || request
-            .through
-            .is_some_and(|target| page.admitted_through > target)
-        || !(page.after..=page.admitted_through).contains(&through)
-        || (keys_only && page.groups.len() > 1)
+        || request.through.is_some_and(|target| through > target)
+        || through < page.after
         || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
         || (page.sealed.is_some() && !request.require_seal_evidence)
     {
@@ -638,30 +524,22 @@ pub(super) fn change_page(
     if request.require_seal_evidence {
         seal_kind(page.sealed.as_ref(), request.seal_evidence())?;
     }
-    change_page_groups(page, rows, request.table.as_ref(), &request.ranges, keys_only, through)
-}
-
-pub(super) fn changes_many_page(
-    page: &proto::ChangePage,
-    rows: &Rows,
-    entry: &proto::ChangesManyEntry,
-    limit: u32,
-) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter changes page");
-    let cut = page.through.as_ref().ok_or_else(invalid)?;
-    let through = cut.position;
-    let keys_only = entry.projection() == proto::ChangeProjection::FirstTouch;
-    if page.after != entry.after
-        || cut.database_id != entry.database_id
-        || page.admitted_through > page.seen
-        || !(page.after..=page.admitted_through).contains(&through)
-        || (keys_only && page.groups.len() > 1)
-        || (limit != 0 && page.groups.len() > limit as usize)
-        || page.sealed.is_some()
-    {
-        return Err(invalid());
+    let mut previous = page.after;
+    for group in &page.groups {
+        if group.at <= previous || group.at > through || group.events.is_empty() {
+            return Err(invalid());
+        }
+        previous = group.at;
+        for event in &group.events {
+            let selection = request.selections.get(event.selection as usize).ok_or_else(invalid)?;
+            if event.table != selection.table || event.event.is_none()
+                || matches!(event.event, Some(Event::Put(_))) && selection.ids_only
+            {
+                return Err(invalid());
+            }
+        }
     }
-    change_page_groups(page, rows, entry.table.as_ref(), &entry.ranges, keys_only, through)
+    Ok(())
 }
 
 pub(super) fn sealed_change_page(
@@ -753,84 +631,9 @@ fn key_only(rows: &Rows, index: usize) -> bool {
         .is_some_and(|row| row.value.is_none() && row.counter.is_none())
 }
 
-pub(super) fn erase(request: &proto::EraseRequest) -> Result<(), Status> {
-    use proto::erase_request::Selector;
-
+pub(super) fn erase_status(request: &proto::EraseStatusRequest) -> Result<(), Status> {
     database(&request.database_id)?;
-    table(request.table.as_ref())?;
-    retry_key(&request.retry_key)?;
-    permit(&request.permit_digest)?;
-    require(
-        proto::EraseReach::try_from(request.scope).is_ok(),
-        "unknown adapter erase scope",
-    )?;
-    if let Some(expected) = &request.expected_head {
-        require(
-            expected.database_id == request.database_id,
-            "adapter erase expected_head must name the same database",
-        )?;
-    }
-    match &request.selector {
-        Some(Selector::Keys(keys)) => {
-            require(
-                !keys.keys.is_empty() || !keys.ids.is_empty(),
-                "adapter erase requires at least one key",
-            )?;
-            require(
-                keys.ids.iter().all(erase_id),
-                "adapter erase id is empty or malformed",
-            )
-        }
-        Some(Selector::Predicate(_)) => Ok(()),
-        None => Err(invalid_request_status("missing adapter erase selector")),
-    }
-}
-
-/// An erase predicate's ranges are a domain refusal, not a framing error.
-pub(super) fn erase_predicate(request: &proto::EraseRequest) -> Result<(), proto::refusal::Reason> {
-    use proto::erase_request::Selector;
-
-    match &request.selector {
-        Some(Selector::Predicate(predicate))
-            if predicate.ranges.is_empty()
-                || predicate
-                    .ranges
-                    .iter()
-                    .any(|range| byte_range(&range.start, range.end.as_deref()).is_err()) =>
-        {
-            Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {}))
-        }
-        _ => Ok(()),
-    }
-}
-
-fn erase_id(id: &proto::EraseId) -> bool {
-    use proto::erase_id::Id;
-    match &id.id {
-        Some(Id::Uuid(uuid)) => uuid.len() == 16,
-        Some(Id::Integer(_) | Id::String(_) | Id::Keyword(_) | Id::Binary(_)) => true,
-        None => false,
-    }
-}
-
-pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -> Result<(), Status> {
-    use proto::read_cut_evidence::Anchor;
-    outcome_cut(recorded.cut.as_ref(), database)?;
-    let anchor = recorded.evidence.as_ref().and_then(|evidence| evidence.anchor.as_ref());
-    let valid = match (recorded.cut.as_ref(), anchor) {
-        (Some(cut), Some(Anchor::Genesis(_))) => cut.position == 0 && cut.time_micros.is_none() && recorded.resolved == 0,
-        (Some(cut), Some(Anchor::Record(record))) => {
-            cut.position > 0
-                && record.frame_digest.len() == 32
-                && cut.time_micros.is_some_and(|admitted| recorded.erase_by_micros >= admitted)
-                && recorded.inflight_micros > 0
-        }
-        _ => false,
-    };
-    if !valid {
-        return Err(internal("adapter erase has an invalid recorded cut, deadline or frame identity"));
-    }
-    custody_seal(recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref()), recorded.cut.as_ref().map_or(0, |cut| cut.position))
+    require(request.erasure.len() == 16, "an erasure id is 16 bytes")
 }
 
 /// The most databases one heads read names.
@@ -1946,21 +1749,6 @@ mod seal_terminal_tests {
             evidence: Some(Evidence::FenceBacked(fence(&damaged))), ..receipt.clone()
         }, &verifier).is_err());
 
-        asked.expected_head.as_mut().unwrap().time_micros = Some(10);
-        let erase = |sealed| proto::EraseRecorded {
-            cut: asked.expected_head.clone(), erase_by_micros: 11, inflight_micros: 1,
-            evidence: Some(proto::ReadCutEvidence {
-                anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![1; 32].into() })),
-                sealed,
-            }),
-            ..Default::default()
-        };
-        assert!(erase_recorded(&erase(None), &asked.database_id).is_ok());
-        let disguised = proto::SealEvidence {
-            kind: proto::SealKind::Exact.into(), segment_id: segment.id().0.to_be_bytes().to_vec().into(),
-            genesis: segment.bytes().into(), seal: fence(&checkpoint).encode_to_vec().into(),
-        };
-        assert!(erase_recorded(&erase(Some(disguised)), &asked.database_id).is_err());
     }
 }
 

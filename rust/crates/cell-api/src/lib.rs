@@ -4,6 +4,7 @@
 //! pool watch/feed, heads, seals-after, fork-filter opening, serving scope, deployments)
 //! driven through `rtdb-cell` ports (Pass N §3.3, I09-52).
 
+pub mod adapter;
 pub mod decode;
 pub mod heads;
 pub mod lifecycle;

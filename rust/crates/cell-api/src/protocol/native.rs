@@ -1,10 +1,12 @@
+use std::collections::BTreeMap;
+
 use bytes::Bytes;
-use rtdb_tx::adapter_request as tx;
-use {rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_budget::kernel::Digest};
+use rtdb_tx::{adapter_request as tx, typed::model::{Row, TableName, ValidTime}};
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
-    DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto,
+    DatabaseId, Outcome, SubmitResult, WriterBinding, proto, typed_wire,
     status::invalid_request_status,
 };
 
@@ -21,50 +23,6 @@ impl From<Status> for DataSubmitError {
     }
 }
 
-#[cfg(test)]
-enum SubmitDecision {
-    Reply(SubmitResult),
-    Append(rtdb_tx::adapter::PreparedBatch),
-}
-
-/// Resolve a lowered request against the predecessor confirmed by the writer.
-/// A predecessor in another log than the binding's has superseded it and refuses `Fenced`.
-#[cfg(test)]
-fn resolve_submit(
-    writer: &WriterBinding,
-    predecessor: &impl tx::Predecessor,
-    principal: Digest,
-    request: &tx::Submit,
-    observed: Timestamp,
-) -> Outcome<SubmitDecision> {
-    if predecessor.head().cut.database_id != writer.db_log
-        || request.database_id != writer.db_log.0
-    {
-        return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
-            epoch: None,
-        }));
-    }
-    let database = writer.database;
-    match rtdb_tx::adapter::SubmitJudge::judge_at(predecessor, principal, request, observed, |previous| {
-        rtdb_tx::system_time::assign(None, previous, rtdb_tx::system_time::TimeReq::Observed(observed.0))
-            .map(Timestamp)
-            .map_err(tx::Refusal::from)
-    })
-    .map_err(|refusal| submit_refusal(database, refusal))?
-    {
-        rtdb_tx::adapter::Resolution::Replay(recorded) => {
-            Ok(SubmitDecision::Reply(complete_submit(database, recorded)))
-        }
-        rtdb_tx::adapter::Resolution::Validated { head, branch } => Ok(SubmitDecision::Reply(
-            SubmitResult::Validated(proto::Validated {
-                cut: Some(cut(database, head)),
-                took_alternative: branch == tx::Branch::Alternative,
-            }),
-        )),
-        rtdb_tx::adapter::Resolution::Append(batch) => Ok(SubmitDecision::Append(batch)),
-    }
-}
-
 /// Convert the outcome of an already applied record or a retained receipt of `database`.
 pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitResult {
     match recorded {
@@ -72,18 +30,19 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             head,
             branch,
             batch_digest,
-            saturating_adds,
+            adds,
             row_deadlines,
+            erasures,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
-            saturating_adds: saturating_adds.into_iter().map(|add| proto::SaturatingAddResult {
+            adds: adds.into_iter().map(|add| proto::AddResult {
                 mutation_ordinal: add.mutation_ordinal,
                 effective_delta: add.effective_delta,
-                crossed: add.crossed,
             }).collect(),
+            erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
             row_deadlines: row_deadlines.into_iter().map(|edit| proto::RowDeadlineEdited {
                 mutation_ordinal: edit.mutation_ordinal,
                 address: Some(proto::RowDeadlineAddress {
@@ -199,6 +158,11 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
                 Reason::CounterType(refusal::CounterType { mutation_index })
             }),
         tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Empty {}),
+        tx::Refusal::UnknownTable => Reason::UnknownTable(Empty {}),
+        tx::Refusal::InvalidMutation { mutation } => index(mutation)
+            .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
+                Reason::InvalidMutation(refusal::InvalidMutation { mutation_index })
+            }),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
                 position: position.0,
@@ -217,16 +181,16 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
     }
 }
 
-/// Lower a data-only program for the bound writer's log while retaining its Arrow byte buffers.
-/// A permit-backed operation in either branch requires the ordered control port.
+/// Lower a typed submission for the bound writer's log. Its rows are decoded by table; each put names one.
+/// A floor requires the ordered control port.
 pub fn lower_data_submit(
     writer: &WriterBinding,
     request: &proto::SubmitRequest,
-    rows: &Rows,
+    wire_bytes: usize,
 ) -> Result<tx::Submit, DataSubmitError> {
     use proto::alternative::Condition;
 
-    crate::protocol::validate::submit(request, rows, 0).map_err(|error| match error {
+    crate::protocol::validate::submit(request, wire_bytes).map_err(|error| match error {
         super::validate::SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
         super::validate::SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
     })?;
@@ -235,33 +199,24 @@ pub fn lower_data_submit(
         .admit(&request.database_id)
         .map_err(|_| invalid_request_status("adapter submission names another database"))?;
     let invalid = || invalid_request_status("invalid adapter submission");
+    let rows = typed_wire::submit_rows(&request.rows)?;
     let alternative = request
         .alternative
         .as_ref()
         .map(|alternative| {
             let condition = match alternative.condition.as_ref().ok_or_else(invalid)? {
-                Condition::Assert(guard) => tx::Condition::Assert(lower_guard(guard, rows)?),
-                Condition::Add(add) => tx::Condition::Add(lower_add(add, rows)?),
-                Condition::AddGroup(group) => {
-                    let adds = group
-                        .adds
-                        .iter()
-                        .map(|add| lower_add(add, rows))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    tx::Condition::AddGroup(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
+                Condition::Guards(group) => {
+                    let guards = group.guards.iter().map(lower_guard).collect::<Result<Vec<_>, _>>()?;
+                    tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
                 }
-                Condition::AssertAll(group) => {
-                    let guards = group
-                        .guards
-                        .iter()
-                        .map(|guard| lower_guard(guard, rows))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    tx::Condition::AssertAll(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
+                Condition::Adds(group) => {
+                    let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
+                    tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
                 }
             };
             Ok::<_, DataSubmitError>(tx::Alternative {
                 condition,
-                on_false: lower_mutations(&alternative.on_false, rows)?,
+                on_false: lower_mutations(&alternative.on_false, &rows)?,
             })
         })
         .transpose()?;
@@ -280,81 +235,86 @@ pub fn lower_data_submit(
     Ok(tx::Submit {
         database_id: writer.db_log.0,
         retry_key: request.retry_key.to_vec(),
-        guards: request
-            .guards
-            .iter()
-            .map(|guard| lower_guard(guard, rows))
-            .collect::<Result<_, _>>()?,
-        ops: lower_mutations(&request.mutations, rows)?,
+        guards: request.guards.iter().map(lower_guard).collect::<Result<_, _>>()?,
+        ops: lower_mutations(&request.mutations, &rows)?,
         alternative,
         within,
     })
 }
 
-fn lower_key(key: &proto::Key, rows: &Rows) -> Result<(tx::Key, Option<Bytes>), Status> {
-    let table = lower_table(key.table.as_ref())?;
-    let (key, value) = rows
-        .shared_bytes(key.row as usize)
-        .ok_or_else(|| invalid_request_status("missing adapter row"))?;
-    Ok((tx::Key { table, bytes: key }, value))
-}
+fn lower_guard(guard: &proto::Guard) -> Result<tx::Guard, Status> {
+    use proto::guard::Guard;
 
-fn lower_table(table: Option<&proto::Table>) -> Result<TableRef, Status> {
-    let table = table.ok_or_else(|| invalid_request_status("missing adapter table"))?;
-    Ok(TableRef::new(&table.schema, &table.name))
-}
-
-fn lower_guard(guard: &proto::Guard, rows: &Rows) -> Result<tx::Guard, Status> {
-    use proto::guard::Predicate;
-
-    match &guard.predicate {
-        Some(Predicate::Unchanged(unchanged)) => {
-            let invalid = || invalid_request_status("invalid adapter guard range");
-            let range = unchanged.range.as_ref().ok_or_else(invalid)?;
-            Ok(tx::Guard::Unchanged {
-                table: lower_table(range.table.as_ref())?,
-                range: tx::ByteRange::new(
-                    range.start.to_vec(),
-                    range.end.as_ref().map(|end| end.to_vec()),
-                )
-                .ok_or_else(invalid)?,
-                since: unchanged.since,
-            })
-        }
-        Some(Predicate::Absent(key)) => Ok(tx::Guard::Absent(lower_key(key, rows)?.0)),
+    match &guard.guard {
+        Some(Guard::Unchanged(unchanged)) => Ok(tx::Guard::Unchanged {
+            predicate: typed_wire::predicate(unchanged.predicate.as_ref())?,
+            since: unchanged.since,
+        }),
+        Some(Guard::Absent(predicate)) => Ok(tx::Guard::Absent { predicate: typed_wire::predicate(Some(predicate))? }),
         None => Err(invalid_request_status("missing adapter guard")),
     }
 }
 
-fn lower_add(add: &proto::BoundedAdd, rows: &Rows) -> Result<tx::BoundedAdd, Status> {
-    let key = add
-        .key
-        .as_ref()
-        .ok_or_else(|| invalid_request_status("missing adapter counter key"))?;
+fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
     Ok(tx::BoundedAdd {
-        key: lower_key(key, rows)?.0,
+        table: typed_wire::table(add.table.as_ref())?,
+        place: add.place.to_vec(),
+        id: add.id.to_vec(),
+        column: add.column.clone(),
         delta: add.delta,
         min: add.min,
         max: add.max,
+        overflow: match add.overflow() {
+            proto::Overflow::Refuse => tx::Overflow::Refuse,
+            proto::Overflow::Clamp => tx::Overflow::Clamp,
+        },
     })
 }
 
-fn lower_saturating_add(add: &proto::SaturatingBoundedAdd, rows: &Rows) -> Result<tx::SaturatingBoundedAdd, Status> {
-    let key = add.key.as_ref().ok_or_else(|| invalid_request_status("missing adapter counter key"))?;
-    let crossing = add.crossing.as_ref().map(|crossing| {
-        let put = crossing.put.as_ref().ok_or_else(|| invalid_request_status("missing adapter crossing key"))?;
-        let (put, value) = lower_key(put, rows)?;
-        let value = value.ok_or_else(|| invalid_request_status("missing adapter crossing value"))?;
-        Ok::<_, Status>(tx::CounterCrossing { at: crossing.at, put, value })
-    }).transpose()?;
-    Ok(tx::SaturatingBoundedAdd {
-        key: lower_key(key, rows)?.0,
-        requested_delta: add.requested_delta,
-        min: add.min,
-        max: add.max,
-        if_predecessor_at_least: add.if_predecessor_at_least,
-        crossing,
-    })
+fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
+    digest.try_into().map_err(|_| invalid_request_status("adapter permit digest must be 32 bytes"))
+}
+
+/// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
+fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<tx::Op, Status> {
+    use proto::commit_term::Term;
+    use rtdb_tx::typed::model::{EXPIRES, VALID_FROM, VALID_TO};
+
+    let table = typed_wire::table(put.table.as_ref())?;
+    let row = rows.get(&table).and_then(|rows| rows.get(put.row as usize))
+        .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
+    let bounded = row.valid != ValidTime::ALWAYS;
+    let mut put_row = tx::PutRow {
+        id: row.id.clone(),
+        place: row.place.clone(),
+        units: row.units.clone(),
+        valid_from: bounded.then_some(tx::Instant::At(row.valid.from)),
+        valid_to: row.valid.to.map(tx::Instant::At),
+        expires: row.expires.map(tx::Instant::At),
+        columns: row.columns.iter().map(|(name, value)| (name.clone(), tx::Term::Value(value.clone()))).collect(),
+    };
+    for term in &put.terms {
+        let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
+            Term::CommitTimePlusMicros(plus) => Some(*plus),
+            Term::CommitPosition(_) => None,
+        };
+        let instant = || plus.map(|plus_micros| tx::Instant::CommitTime { plus_micros })
+            .ok_or_else(|| invalid_request_status("a system time takes a commit time"));
+        match term.column.as_str() {
+            VALID_FROM => put_row.valid_from = Some(instant()?),
+            VALID_TO => put_row.valid_to = Some(instant()?),
+            EXPIRES => put_row.expires = Some(instant()?),
+            column if column.starts_with('_') => return Err(invalid_request_status("a commit term names a system column")),
+            column => {
+                let term = match plus {
+                    Some(plus_micros) => tx::Term::CommitTime { plus_micros },
+                    None => tx::Term::CommitPosition,
+                };
+                put_row.columns.insert(column.to_owned(), term);
+            }
+        }
+    }
+    Ok(tx::Op::Put { table, row: put_row })
 }
 
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
@@ -379,32 +339,30 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
 
 fn lower_mutations(
     mutations: &[proto::Mutation],
-    rows: &Rows,
+    rows: &BTreeMap<TableName, Vec<Row>>,
 ) -> Result<Vec<tx::Op>, DataSubmitError> {
     use proto::mutation::Op;
 
     mutations
         .iter()
         .map(|mutation| match &mutation.op {
-            Some(Op::Put(put)) => {
-                let (key, value) = lower_key(put, rows)?;
-                Ok(tx::Op::Put {
-                    key,
-                    value: value
-                        .ok_or_else(|| invalid_request_status("missing adapter value"))?,
-                })
-            }
-            Some(Op::Delete(delete)) => Ok(tx::Op::Delete(lower_key(delete, rows)?.0)),
-            Some(Op::Add(add)) => Ok(tx::Op::Add(lower_add(add, rows)?)),
-            Some(Op::SaturatingAdd(add)) => Ok(tx::Op::SaturatingAdd(lower_saturating_add(add, rows)?)),
+            Some(Op::Define(def)) => Ok(tx::Op::Define(typed_wire::definition(def)?)),
+            Some(Op::DropTable(drop)) => Ok(tx::Op::Drop {
+                table: typed_wire::table(drop.table.as_ref())?,
+                permit: permit(&drop.permit_digest)?,
+            }),
+            Some(Op::Put(put)) => Ok(lower_put(put, rows)?),
+            Some(Op::Delete(row)) => Ok(tx::Op::Delete { table: typed_wire::table(row.table.as_ref())?, id: row.id.to_vec() }),
+            Some(Op::Add(add)) => Ok(tx::Op::Add(lower_add(add)?)),
+            Some(Op::Erase(erase)) => Ok(tx::Op::Erase(tx::EraseUnits {
+                units: erase.units.iter().map(|unit| unit.to_vec()).collect(),
+                permit: permit(&erase.permit_digest)?,
+                hold: erase.hold.as_ref().map(|hold| tx::Hold { id: hold.id.to_vec(), place: hold.place.to_vec() }),
+            })),
             Some(Op::RowDeadline(edit)) => Ok(tx::Op::RowDeadline(lower_row_deadline(edit)?)),
-            Some(Op::Floor(_) | Op::DropTable(_)) => {
-                Err(DataSubmitError::RequiresOrderedControl)
-            }
+            Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
         .collect()
 }
 
-#[cfg(test)]
-mod tests;

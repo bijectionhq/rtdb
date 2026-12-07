@@ -13,6 +13,8 @@ mod feed;
 mod flight;
 mod native;
 mod retention;
+pub mod typed_rows;
+pub mod typed_wire;
 pub mod seal_evidence;
 pub mod status;
 mod validate;
@@ -41,9 +43,9 @@ pub use database::{DatabaseId, gone};
 pub use flight::{WatchRequest, WatchSubscription, read_refusal_frame, verb_from_frame, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal};
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
-    Backend, ChangePoll, ChangeResponse, ChangesBackend, ChangesManyBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
-    ReadStream, Row, Rows, SubmitBackend, SubmitResult, Subscription, Verb, WriterBinding, erase_exchange, exchange,
-    changes_exchange, changes_many_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
+    Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, EraseStatus, RowChangeResponse, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
+    ReadStream, Row, Rows, SubmitBackend, SubmitResult, Subscription, Verb, WriterBinding, erase_status_exchange, exchange,
+    changes_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
 };
 pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, receipt_submit,

@@ -1,0 +1,410 @@
+//! Typed rows on the `rtdb.data.v1` wire: one self-describing Arrow IPC stream per table (`TableRows.arrow_ipc`),
+//! read and written under the table's definition, as `rtdb.data.v1.proto` lays the columns out.
+
+use std::{collections::BTreeMap, io::Cursor, sync::Arc};
+
+use arrow_array::{
+    Array, ArrayRef, BinaryArray, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array,
+    Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt64Array,
+    builder::{BinaryBuilder, ListBuilder},
+};
+use arrow_buffer::{NullBuffer, OffsetBuffer};
+use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
+use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
+use bytes::Bytes;
+use rtdb_tx::typed::model::{
+    self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime,
+    Value,
+};
+use tonic::Status;
+
+use crate::protocol::status::invalid_request_status;
+
+/// The metadata key marking a column whose Arrow type alone does not name its typed type.
+pub const TYPED_KEY: &str = "rtdb.typed";
+pub const ORIGIN: &str = "_origin";
+pub const ORIGIN_DATABASE: &str = "_origin_database";
+pub const SCORE: &str = "_score";
+
+fn invalid(message: &'static str) -> Status {
+    invalid_request_status(message)
+}
+
+fn utc() -> Option<Arc<str>> {
+    Some(Arc::from("UTC"))
+}
+
+fn timestamp_type() -> DataType {
+    DataType::Timestamp(TimeUnit::Microsecond, utc())
+}
+
+fn point_fields() -> Fields {
+    Fields::from(vec![Field::new("lon", DataType::Float64, false), Field::new("lat", DataType::Float64, false)])
+}
+
+fn field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
+    let field = Field::new(name, data_type(ty), nullable);
+    match ty {
+        ColumnType::Id => field.with_metadata([(TYPED_KEY.to_owned(), "id".to_owned())].into()),
+        ColumnType::Point => field.with_metadata([(TYPED_KEY.to_owned(), "point".to_owned())].into()),
+        _ => field,
+    }
+}
+
+fn data_type(ty: &ColumnType) -> DataType {
+    match ty {
+        ColumnType::Bool => DataType::Boolean,
+        ColumnType::Int64 => DataType::Int64,
+        ColumnType::Float64 => DataType::Float64,
+        ColumnType::Utf8 => DataType::Utf8,
+        ColumnType::Binary | ColumnType::Id => DataType::Binary,
+        ColumnType::Timestamp => timestamp_type(),
+        ColumnType::Vector { dims } => {
+            DataType::FixedSizeList(Arc::new(Field::new("item", DataType::Float32, false)), i32::from(*dims))
+        }
+        ColumnType::Point => DataType::Struct(point_fields()),
+        ColumnType::List(element) => DataType::List(Arc::new(field("item", element, true))),
+        ColumnType::Struct(fields) => DataType::Struct(struct_fields(fields)),
+    }
+}
+
+fn struct_fields(fields: &[FieldType]) -> Fields {
+    Fields::from(fields.iter().map(|field_type| field(&field_type.name, &field_type.ty, field_type.nullable)).collect::<Vec<_>>())
+}
+
+fn system_fields() -> Vec<Field> {
+    vec![
+        Field::new(ID, DataType::Binary, false),
+        Field::new(PLACE, DataType::Binary, false),
+        Field::new(UNITS, DataType::List(Arc::new(Field::new("item", DataType::Binary, false))), false),
+        Field::new(VALID_FROM, timestamp_type(), true),
+        Field::new(VALID_TO, timestamp_type(), true),
+        Field::new(EXPIRES, timestamp_type(), true),
+    ]
+}
+
+/// What a read attaches to each answered row.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ReadExtra {
+    pub origin: u64,
+    /// The ancestor database that wrote the version; `None` for this database.
+    pub origin_database: Option<[u8; 16]>,
+    pub score: Option<f64>,
+}
+
+fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
+    let mismatch = || invalid("a typed value does not fit its column");
+    Ok(match ty {
+        ColumnType::Bool => Arc::new(values.iter().map(|value| match value {
+            Value::Bool(value) => Ok(Some(*value)),
+            Value::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<BooleanArray, _>>()?),
+        ColumnType::Int64 => Arc::new(values.iter().map(|value| match value {
+            Value::Int64(value) => Ok(Some(*value)),
+            Value::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<Int64Array, _>>()?),
+        ColumnType::Float64 => Arc::new(values.iter().map(|value| match value {
+            Value::Float64(F64(value)) => Ok(Some(*value)),
+            Value::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<Float64Array, _>>()?),
+        ColumnType::Utf8 => Arc::new(values.iter().map(|value| match value {
+            Value::Utf8(value) => Ok(Some(value.as_str())),
+            Value::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<StringArray, _>>()?),
+        ColumnType::Binary | ColumnType::Id => Arc::new(values.iter().map(|value| match value {
+            Value::Binary(value) | Value::Id(value) => Ok(Some(value.as_slice())),
+            Value::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<BinaryArray, _>>()?),
+        ColumnType::Timestamp => Arc::new(values.iter().map(|value| match value {
+            Value::Timestamp(value) => Ok(Some(*value)),
+            Value::Null => Ok(None),
+            _ => Err(mismatch()),
+        }).collect::<Result<TimestampMicrosecondArray, _>>()?.with_timezone("UTC")),
+        ColumnType::Vector { dims } => {
+            let width = usize::from(*dims);
+            let mut items = Vec::with_capacity(values.len() * width);
+            let mut valid = Vec::with_capacity(values.len());
+            for value in values {
+                match value {
+                    Value::Vector(vector) if vector.len() == width => {
+                        items.extend(vector.iter().map(|F32(item)| *item));
+                        valid.push(true);
+                    }
+                    Value::Null => {
+                        items.extend(std::iter::repeat_n(0.0, width));
+                        valid.push(false);
+                    }
+                    _ => return Err(mismatch()),
+                }
+            }
+            let item = Arc::new(Field::new("item", DataType::Float32, false));
+            Arc::new(FixedSizeListArray::try_new(item, i32::from(*dims), Arc::new(Float32Array::from(items)), Some(NullBuffer::from(valid)))
+                .map_err(|_| mismatch())?)
+        }
+        ColumnType::Point => {
+            let (mut lons, mut lats, mut valid) = (Vec::new(), Vec::new(), Vec::new());
+            for value in values {
+                match value {
+                    Value::Point { lon: F64(lon), lat: F64(lat) } => {
+                        lons.push(*lon);
+                        lats.push(*lat);
+                        valid.push(true);
+                    }
+                    Value::Null => {
+                        lons.push(0.0);
+                        lats.push(0.0);
+                        valid.push(false);
+                    }
+                    _ => return Err(mismatch()),
+                }
+            }
+            let columns: Vec<ArrayRef> = vec![Arc::new(Float64Array::from(lons)), Arc::new(Float64Array::from(lats))];
+            Arc::new(StructArray::try_new(point_fields(), columns, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?)
+        }
+        ColumnType::List(element) => {
+            let mut offsets = vec![0usize];
+            let mut items = Vec::new();
+            let mut valid = Vec::with_capacity(values.len());
+            for value in values {
+                match value {
+                    Value::List(list) => {
+                        items.extend(list.iter());
+                        valid.push(true);
+                    }
+                    Value::Null => valid.push(false),
+                    _ => return Err(mismatch()),
+                }
+                offsets.push(items.len());
+            }
+            let child = build(element, &items)?;
+            Arc::new(ListArray::try_new(
+                Arc::new(field("item", element, true)), OffsetBuffer::from_lengths(offsets.windows(2).map(|pair| pair[1] - pair[0])),
+                child, Some(NullBuffer::from(valid)),
+            ).map_err(|_| mismatch())?)
+        }
+        ColumnType::Struct(fields) => {
+            let null = Value::Null;
+            let mut valid = Vec::with_capacity(values.len());
+            for value in values {
+                match value {
+                    Value::Struct(_) => valid.push(true),
+                    Value::Null => valid.push(false),
+                    _ => return Err(mismatch()),
+                }
+            }
+            let columns = fields.iter().map(|field_type| {
+                let children: Vec<&Value> = values.iter().map(|value| match value {
+                    Value::Struct(members) => members.get(&field_type.name).unwrap_or(&null),
+                    _ => &null,
+                }).collect();
+                build(&field_type.ty, &children)
+            }).collect::<Result<Vec<_>, _>>()?;
+            Arc::new(StructArray::try_new(struct_fields(fields), columns, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?)
+        }
+    })
+}
+
+fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
+    Arc::new(TimestampMicrosecondArray::from_iter(values).with_timezone("UTC"))
+}
+
+/// Encode `rows` of the table `def` as one Arrow IPC stream, with `extras` when they answer a read.
+pub fn encode(def: &TableDef, rows: &[Row], extras: Option<&[ReadExtra]>) -> Result<Bytes, Status> {
+    let mut fields = system_fields();
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + def.columns.len() + 3);
+    columns.push(Arc::new(rows.iter().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
+    columns.push(Arc::new(rows.iter().map(|row| Some(row.place.as_slice())).collect::<BinaryArray>()));
+    let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
+    for row in rows {
+        for unit in &row.units { units.values().append_value(unit); }
+        units.append(true);
+    }
+    columns.push(Arc::new(units.finish()));
+    let bounded = |row: &Row| row.valid != ValidTime::ALWAYS;
+    columns.push(timestamps(rows.iter().map(|row| bounded(row).then_some(row.valid.from))));
+    columns.push(timestamps(rows.iter().map(|row| row.valid.to)));
+    columns.push(timestamps(rows.iter().map(|row| row.expires)));
+    let null = Value::Null;
+    for column in &def.columns {
+        let values: Vec<&Value> = rows.iter().map(|row| row.columns.get(&column.name).unwrap_or(&null)).collect();
+        fields.push(field(&column.name, &column.ty, true));
+        columns.push(build(&column.ty, &values)?);
+    }
+    if let Some(extras) = extras {
+        fields.push(Field::new(ORIGIN, DataType::UInt64, false));
+        columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
+        fields.push(Field::new(ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
+        columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+            extras.iter().map(|extra| extra.origin_database), 16,
+        ).map_err(|_| invalid("an origin database is not sixteen bytes"))?));
+        if extras.iter().any(|extra| extra.score.is_some()) {
+            fields.push(Field::new(SCORE, DataType::Float64, true));
+            columns.push(Arc::new(extras.iter().map(|extra| extra.score).collect::<Float64Array>()));
+        }
+    }
+    let schema = Arc::new(Schema::new(fields));
+    let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(|_| invalid("typed rows do not form a batch"))?;
+    let mut bytes = Vec::new();
+    {
+        let mut writer = StreamWriter::try_new(&mut bytes, &schema).map_err(|_| invalid("typed rows cannot be encoded"))?;
+        writer.write(&batch).map_err(|_| invalid("typed rows cannot be encoded"))?;
+        writer.finish().map_err(|_| invalid("typed rows cannot be encoded"))?;
+    }
+    Ok(Bytes::from(bytes))
+}
+
+fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
+    let mismatch = || invalid("a typed column does not have its declared Arrow type");
+    if array.is_null(index) {
+        return Ok(Value::Null);
+    }
+    macro_rules! downcast {
+        ($array:ty) => {
+            array.as_any().downcast_ref::<$array>().ok_or_else(mismatch)?
+        };
+    }
+    Ok(match ty {
+        ColumnType::Bool => Value::Bool(downcast!(BooleanArray).value(index)),
+        ColumnType::Int64 => Value::Int64(downcast!(Int64Array).value(index)),
+        ColumnType::Float64 => Value::Float64(F64(downcast!(Float64Array).value(index))),
+        ColumnType::Utf8 => Value::Utf8(downcast!(StringArray).value(index).to_owned()),
+        ColumnType::Binary => Value::Binary(downcast!(BinaryArray).value(index).to_vec()),
+        ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
+        ColumnType::Timestamp => Value::Timestamp(downcast!(TimestampMicrosecondArray).value(index)),
+        ColumnType::Vector { dims } => {
+            let list = downcast!(FixedSizeListArray);
+            if list.value_length() != i32::from(*dims) { return Err(mismatch()); }
+            let items = list.value(index);
+            let items = items.as_any().downcast_ref::<Float32Array>().ok_or_else(mismatch)?;
+            Value::Vector(items.values().iter().map(|item| F32(*item)).collect())
+        }
+        ColumnType::Point => {
+            let point = downcast!(StructArray);
+            let coordinate = |name| point.column_by_name(name)
+                .and_then(|column| column.as_any().downcast_ref::<Float64Array>().map(|column| column.value(index)))
+                .ok_or_else(mismatch);
+            Value::Point { lon: F64(coordinate("lon")?), lat: F64(coordinate("lat")?) }
+        }
+        ColumnType::List(element) => {
+            let items = downcast!(ListArray).value(index);
+            Value::List((0..items.len()).map(|item| value_at(element, items.as_ref(), item)).collect::<Result<_, _>>()?)
+        }
+        ColumnType::Struct(fields) => {
+            let members = downcast!(StructArray);
+            let mut values = BTreeMap::new();
+            for field_type in fields {
+                let column = members.column_by_name(&field_type.name).ok_or_else(mismatch)?;
+                let value = value_at(&field_type.ty, column.as_ref(), index)?;
+                if !value.is_null() { values.insert(field_type.name.clone(), value); }
+            }
+            Value::Struct(values)
+        }
+    })
+}
+
+fn micros(batch: &RecordBatch, name: &str, index: usize) -> Result<Option<i64>, Status> {
+    let Some(column) = batch.column_by_name(name) else { return Ok(None) };
+    let column = column.as_any().downcast_ref::<TimestampMicrosecondArray>()
+        .ok_or_else(|| invalid("a typed system time is not a microsecond timestamp"))?;
+    Ok((!column.is_null(index)).then(|| column.value(index)))
+}
+
+fn binary<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a BinaryArray, Status> {
+    batch.column_by_name(name)
+        .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
+        .ok_or_else(|| invalid("typed rows lack a binary system column"))
+}
+
+/// Decode one Arrow IPC stream of the table `def`'s rows. A row's columns are the declared columns it carries
+/// non-null; a column the table does not declare is refused.
+pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
+    let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+    let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
+    for field in reader.schema().fields() {
+        if !system.contains(&field.name().as_str()) && def.column(field.name()).is_none() {
+            return Err(invalid("typed rows carry a column their table does not declare"));
+        }
+    }
+    let mut rows = Vec::new();
+    for batch in reader {
+        let batch = batch.map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+        let (ids, places) = (binary(&batch, ID)?, binary(&batch, PLACE)?);
+        let units = batch.column_by_name(UNITS).and_then(|column| column.as_any().downcast_ref::<ListArray>())
+            .ok_or_else(|| invalid("typed rows lack their units"))?;
+        for index in 0..batch.num_rows() {
+            if ids.is_null(index) || places.is_null(index) {
+                return Err(invalid("a typed row lacks its id or place"));
+            }
+            let row_units = units.value(index);
+            let row_units = row_units.as_any().downcast_ref::<BinaryArray>().ok_or_else(|| invalid("typed units are not binary"))?;
+            let valid = match (micros(&batch, VALID_FROM, index)?, micros(&batch, VALID_TO, index)?) {
+                (None, None) => ValidTime::ALWAYS,
+                (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or_else(|| invalid("a typed row's valid time is empty"))?,
+            };
+            let mut columns = BTreeMap::new();
+            for column in &def.columns {
+                if let Some(array) = batch.column_by_name(&column.name) {
+                    let value = value_at(&column.ty, array.as_ref(), index)?;
+                    if !value.is_null() { columns.insert(column.name.clone(), value); }
+                }
+            }
+            rows.push(Row {
+                id: ids.value(index).to_vec(),
+                place: places.value(index).to_vec(),
+                units: row_units.iter().flatten().map(<[u8]>::to_vec).collect(),
+                valid,
+                expires: micros(&batch, EXPIRES, index)?,
+                columns,
+            });
+        }
+    }
+    Ok(rows)
+}
+
+/// The definition-free reading of a table's rows: the columns each row carries, typed from their Arrow types. A
+/// submit's rows are decoded so before the judge, which checks them against the definition at ordering.
+pub fn decode_untyped(bytes: &[u8]) -> Result<Vec<Row>, Status> {
+    let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+    let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
+    let columns = reader.schema().fields().iter()
+        .filter(|field| !system.contains(&field.name().as_str()))
+        .map(|field| Ok(typed::ColumnDef { name: field.name().clone(), ty: column_type(field)?, nullable: true }))
+        .collect::<Result<Vec<_>, Status>>()?;
+    let def = TableDef {
+        table: typed::TableName { schema: "app".to_owned(), name: "rows".to_owned() },
+        columns,
+        indexes: Vec::new(),
+        valid_time: true,
+        expires: true,
+    };
+    decode(&def, bytes)
+}
+
+fn column_type(field: &Field) -> Result<ColumnType, Status> {
+    let marked = field.metadata().get(TYPED_KEY).map(String::as_str);
+    Ok(match (field.data_type(), marked) {
+        (DataType::Boolean, _) => ColumnType::Bool,
+        (DataType::Int64, _) => ColumnType::Int64,
+        (DataType::Float64, _) => ColumnType::Float64,
+        (DataType::Utf8, _) => ColumnType::Utf8,
+        (DataType::Binary, Some("id")) => ColumnType::Id,
+        (DataType::Binary, _) => ColumnType::Binary,
+        (DataType::Timestamp(TimeUnit::Microsecond, _), _) => ColumnType::Timestamp,
+        (DataType::FixedSizeList(item, dims), _) if *item.data_type() == DataType::Float32 => {
+            ColumnType::Vector { dims: u16::try_from(*dims).map_err(|_| invalid("a vector column is too wide"))? }
+        }
+        (DataType::Struct(_), Some("point")) => ColumnType::Point,
+        (DataType::List(item), _) => ColumnType::List(Box::new(column_type(item)?)),
+        (DataType::Struct(fields), _) => ColumnType::Struct(fields.iter().map(|field| Ok(FieldType {
+            name: field.name().clone(),
+            ty: column_type(field)?,
+            nullable: field.is_nullable(),
+        })).collect::<Result<_, Status>>()?),
+        _ => return Err(invalid("a typed column has an Arrow type no typed type maps to")),
+    })
+}

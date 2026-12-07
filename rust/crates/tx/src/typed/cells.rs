@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
@@ -151,6 +152,56 @@ pub fn row(def: &TableDef, id: &[u8], valid: Interval, cells: &StructFields<Stor
         cells.get(&column.name).map(|cell| Ok((column.name.clone(), value(&column.ty, cell)?)))
     }).filter(|entry| !matches!(entry, Ok((_, Value::Null)))).collect::<Result<_>>()?;
     Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
+}
+
+/// The parts of `[lo, hi)` that `covered`, sorted and disjoint, leaves uncovered.
+pub fn uncovered(covered: &[(i64, i64)], lo: i64, hi: i64) -> Vec<(i64, i64)> {
+    let mut parts = Vec::new();
+    let mut from = lo;
+    for &(start, end) in covered {
+        if end <= from { continue; }
+        if start >= hi { break; }
+        if start > from { parts.push((from, start)); }
+        from = from.max(end);
+        if from >= hi { break; }
+    }
+    if from < hi { parts.push((from, hi)); }
+    parts
+}
+
+pub fn cover(covered: &mut Vec<(i64, i64)>, lo: i64, hi: i64) {
+    covered.push((lo, hi));
+    covered.sort_unstable();
+    let mut merged: Vec<(i64, i64)> = Vec::with_capacity(covered.len());
+    for &(start, end) in covered.iter() {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    *covered = merged;
+}
+
+/// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
+/// newer versions cover, a delete covering without showing, and nothing before the newest erase.
+pub fn visible_rows<'e>(def: &TableDef, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<Row>> {
+    let mut covered = Vec::new();
+    let mut rows = Vec::new();
+    for event in events {
+        let stored = match &event.operation {
+            StoredOperation::Put(stored) => Some(stored),
+            StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Erase => break,
+        };
+        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
+        if let Some(stored) = stored {
+            for (from, to) in uncovered(&covered, lo, hi) {
+                rows.push(row(def, id, Interval::from_micros(from, to)?, stored)?);
+            }
+        }
+        cover(&mut covered, lo, hi);
+    }
+    Ok(rows)
 }
 
 /// The canonical JSON of an erased row version that a held copy keeps: the shape Bijection's port gives a row, with

@@ -240,60 +240,10 @@ fn unmasked<'e>(view: &'e View<'_>, table: &'e TableRef, events: &'e [StoredEven
     })
 }
 
-/// The parts of `[lo, hi)` that `covered`, sorted and disjoint, leaves uncovered.
-fn uncovered(covered: &[(i64, i64)], lo: i64, hi: i64) -> Vec<(i64, i64)> {
-    let mut parts = Vec::new();
-    let mut from = lo;
-    for &(start, end) in covered {
-        if end <= from { continue; }
-        if start >= hi { break; }
-        if start > from { parts.push((from, start)); }
-        from = from.max(end);
-        if from >= hi { break; }
-    }
-    if from < hi { parts.push((from, hi)); }
-    parts
-}
-
-fn cover(covered: &mut Vec<(i64, i64)>, lo: i64, hi: i64) {
-    covered.push((lo, hi));
-    covered.sort_unstable();
-    let mut merged: Vec<(i64, i64)> = Vec::with_capacity(covered.len());
-    for &(start, end) in covered.iter() {
-        match merged.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
-    *covered = merged;
-}
-
-/// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
-/// newer versions cover, a delete covering without showing, and nothing before the newest erase.
-fn visible_rows<'e>(def: &TableDef, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<typed::Row>> {
-    let mut covered = Vec::new();
-    let mut rows = Vec::new();
-    for event in events {
-        let stored = match &event.operation {
-            StoredOperation::Put(stored) => Some(stored),
-            StoredOperation::Delete | StoredOperation::Redacted => None,
-            StoredOperation::Erase => break,
-        };
-        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        if let Some(stored) = stored {
-            for (from, to) in uncovered(&covered, lo, hi) {
-                rows.push(cells::row(def, id, rtdb_value::time::Interval::from_micros(from, to)?, stored)?);
-            }
-        }
-        cover(&mut covered, lo, hi);
-    }
-    Ok(rows)
-}
-
 fn entity_rows(view: &View<'_>, def: &TableDef, id: &[u8]) -> Result<Vec<typed::Row>> {
     let table = def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    visible_rows(def, id, unmasked(view, &table, view.reads.point(&table, iid)?))
+    cells::visible_rows(def, id, unmasked(view, &table, view.reads.point(&table, iid)?))
 }
 
 /// Every row of a table with its visible versions.
@@ -301,7 +251,7 @@ fn table_rows(view: &View<'_>, def: &TableDef) -> Result<Vec<(Vec<u8>, Vec<typed
     let table = def.table.table_ref();
     let mut rows = Vec::new();
     for (id, events) in view.reads.range(&table, &[], &[])? {
-        let visible = visible_rows(def, id, unmasked(view, &table, events))?;
+        let visible = cells::visible_rows(def, id, unmasked(view, &table, events))?;
         if !visible.is_empty() { rows.push((id.clone(), visible)); }
     }
     Ok(rows)
@@ -342,7 +292,7 @@ fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std:
                 changes.images.push((at(event), cells::row(def, id, event.valid_time, stored)?));
             }
         }
-        let before = visible_rows(def, id, events.iter().copied().filter(|event| event.system_from <= after))?;
+        let before = cells::visible_rows(def, id, events.iter().copied().filter(|event| event.system_from <= after))?;
         changes.images.extend(before.into_iter().map(|row| (first, row)));
     }
     let erased = view.head.snapshot.lineage_erasures().table(&table)

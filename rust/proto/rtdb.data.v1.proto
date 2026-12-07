@@ -2,21 +2,37 @@ syntax = "proto3";
 
 package rtdb.data.v1;
 
-// Flight DoExchange commands for the byte-table data seam are the UTF-8 bytes
-// "rtdb.data.v1." followed by submit, read, changes, changes_many,
-// sealed_changes, pending_row_dues, hold, unhold, handoff, erase,
-// retained_footprint, logical_census or capabilities.
+// Flight DoExchange commands for the typed-table data seam are the UTF-8 bytes
+// "rtdb.data.v1." followed by submit, read, changes, sealed_changes,
+// pending_row_dues, hold, unhold, handoff, erase_status, retained_footprint,
+// logical_census or capabilities.
 // Cell lifecycle, head inspection, watch_session and pool-feed commands live
 // in rtdb.cell.v1.
 //
 // The first request FlightData is the IPC schema and carries the command
 // descriptor. The response starts with its own IPC schema. In each direction
-// the schema is:
+// the frame schema is:
 //   key: Binary (non-null), value: Binary (nullable), counter: Int64 (nullable)
 // Each subsequent FlightData is one uncompressed IPC record batch, including
 // for zero rows. Its app_metadata encodes the request or reply message for
-// the command. Row indices are zero-based in the accompanying batch. Null
-// values and null counters denote missing data; empty Binary is a value.
+// the command. Typed verbs send an empty frame batch: their rows travel as
+// TableRows, one self-describing Arrow IPC stream per table, inside the
+// message. Only sealed_changes fills the frame batch.
+//
+// Typed rows (TableRows.arrow_ipc). Every typed row carries the system columns
+//   _id: Binary (non-null), _place: Binary (non-null),
+//   _units: List<Binary> (non-null), _valid_from, _valid_to, _expires:
+//   Timestamp(Microsecond, "UTC") (nullable)
+// then one nullable column per declared column it carries:
+//   Bool -> Boolean, Int64 -> Int64, Float64 -> Float64, Utf8 -> Utf8,
+//   Binary -> Binary, Timestamp -> Timestamp(Microsecond, "UTC"),
+//   Id -> Binary with field metadata rtdb.typed = "id",
+//   Vector{dims} -> FixedSizeList<Float32>(dims),
+//   Point -> Struct{lon: Float64, lat: Float64} with rtdb.typed = "point",
+//   List<T> -> List<T>, Struct -> Struct.
+// A read row adds _origin: UInt64 (the position that wrote the version),
+// _origin_database: FixedSizeBinary(16) (nullable: absent for this database)
+// and, in a ranked answer, _score: Float64.
 //
 // A client process multiplexes its requests over one HTTP/2 connection per
 // pool. The first SNI label names the pool. The edge splices the TLS stream to
@@ -72,51 +88,276 @@ message Cut {
   optional sint64 time_micros = 3;
 }
 
-message Unchanged {
-  KeyRange range = 1;
-  // Tests (since, decision position), including ERASE scopes.
-  uint64 since = 2;
-}
 
 message Key {
   Table table = 1;
   uint32 row = 2;
 }
 
-message Guard {
-  oneof predicate {
-    Unchanged unchanged = 1;
-    Key absent = 2;
+
+
+
+
+// One typed value. A value's type is its column's.
+message TypedValue {
+  message Point {
+    double lon = 1;
+    double lat = 2;
+  }
+  message Values { repeated TypedValue values = 1; }
+  message Field {
+    string name = 1;
+    TypedValue value = 2;
+  }
+  message Fields { repeated Field fields = 1; }
+  message Vector { repeated float values = 1; }
+  oneof value {
+    Empty null = 1;
+    bool bool = 2;
+    sint64 int64 = 3;
+    double float64 = 4;
+    string utf8 = 5;
+    bytes binary = 6;
+    sint64 timestamp_micros = 7;
+    bytes id = 8;
+    Vector vector = 9;
+    Point point = 10;
+    Values list = 11;
+    Fields struct = 12;
   }
 }
 
+message ColumnType {
+  message Vector { uint32 dims = 1; }
+  message Fields { repeated FieldType fields = 1; }
+  oneof type {
+    Empty bool = 1;
+    Empty int64 = 2;
+    Empty float64 = 3;
+    Empty utf8 = 4;
+    Empty binary = 5;
+    Empty timestamp = 6;
+    Empty id = 7;
+    Vector vector = 8;
+    Empty point = 9;
+    ColumnType list = 10;
+    Fields struct = 11;
+  }
+}
+
+message FieldType {
+  string name = 1;
+  ColumnType type = 2;
+  bool nullable = 3;
+}
+
+message ColumnDef {
+  string name = 1;
+  ColumnType type = 2;
+  bool nullable = 3;
+}
+
+// _place leads every index.
+message IndexDef {
+  message Ordered { repeated string columns = 1; }
+  string name = 1;
+  oneof kind {
+    Ordered ordered = 2;
+    // BM25 over one Utf8 column, scored over the filtered corpus.
+    string text = 3;
+    // Exact cosine over one Vector column.
+    string vector = 4;
+    // Distance and containment over one Point column.
+    string spatial = 5;
+  }
+}
+
+// A typed table's whole definition. Defining an identical definition again
+// changes nothing; any other definition replaces the table and drops its rows.
+// Only the app schema is defined by a submit; sys.held is built in.
+message TableDef {
+  Table table = 1;
+  repeated ColumnDef columns = 2;
+  repeated IndexDef indexes = 3;
+  bool valid_time = 4;
+  bool expires = 5;
+}
+
+message Column {
+  oneof column {
+    Empty id = 1;
+    Empty units = 2;
+    Empty valid_from = 3;
+    Empty valid_to = 4;
+    Empty expires = 5;
+    string field = 6;
+  }
+}
+
+enum CompareOp {
+  COMPARE_OP_EQ = 0;
+  COMPARE_OP_NE = 1;
+  COMPARE_OP_LT = 2;
+  COMPARE_OP_LE = 3;
+  COMPARE_OP_GT = 4;
+  COMPARE_OP_GE = 5;
+}
+
+// _id ascending always follows the last key, so every order is total.
+message OrderKey {
+  Column column = 1;
+  bool descending = 2;
+}
+
+enum KeysetSide {
+  // Strictly after the position, in the order's direction.
+  KEYSET_SIDE_AFTER = 0;
+  // At or before the position, in the order's direction.
+  KEYSET_SIDE_THROUGH = 1;
+}
+
+// One value per order key, then the row's _id.
+message Keyset { repeated TypedValue values = 1; }
+
+message Filter {
+  message Compare {
+    Column column = 1;
+    CompareOp op = 2;
+    TypedValue value = 3;
+  }
+  message In {
+    Column column = 1;
+    repeated TypedValue values = 2;
+  }
+  message Prefix {
+    Column column = 1;
+    TypedValue prefix = 2;
+  }
+  message Contains {
+    Column column = 1;
+    TypedValue value = 2;
+  }
+  message KeysetBound {
+    repeated OrderKey order = 1;
+    Keyset key = 2;
+    KeysetSide side = 3;
+  }
+  message Filters { repeated Filter filters = 1; }
+  oneof filter {
+    Compare compare = 1;
+    In in = 2;
+    Prefix prefix = 3;
+    Column is_null = 4;
+    Contains contains = 5;
+    KeysetBound keyset = 6;
+    Filters and = 7;
+    Filters or = 8;
+    Filter not = 9;
+  }
+}
+
+message ValidSelect {
+  message Range {
+    sint64 from_micros = 1;
+    optional sint64 to_micros = 2;
+  }
+  oneof select {
+    Empty all = 1;
+    sint64 at_micros = 2;
+    Range overlaps = 3;
+  }
+}
+
+// The rows of one table, at the named places (1 to 64), that satisfy an
+// optional filter.
+message Predicate {
+  Table table = 1;
+  repeated bytes places = 2;
+  ValidSelect valid = 3;
+  Filter filter = 4;
+}
+
+message Unchanged {
+  Predicate predicate = 1;
+  // No commit in (since, decision position] wrote, deleted or erased a
+  // version whose before- or after-image satisfies the predicate. An erase, a
+  // restore or a new definition of the table after since fails it.
+  uint64 since = 2;
+}
+
+message Guard {
+  oneof guard {
+    Unchanged unchanged = 1;
+    // No row version visible at the decision satisfies the predicate.
+    Predicate absent = 2;
+  }
+}
+
+// A commit term fills one column of a put at ordering: a declared column, or
+// _valid_from, _valid_to or _expires.
+message CommitTerm {
+  string column = 1;
+  oneof term {
+    // The batch's history time plus this, saturating, as a timestamp.
+    sint64 commit_time_plus_micros = 2;
+    // The batch's position, as an Int64.
+    Empty commit_position = 3;
+  }
+}
+
+// Put the row at `row` of this table's TableRows, whole.
+message Put {
+  Table table = 1;
+  uint32 row = 2;
+  repeated CommitTerm terms = 3;
+}
+
+message RowId {
+  Table table = 1;
+  bytes id = 2;
+}
+
+enum Overflow {
+  // Refuse the batch CounterBound.
+  OVERFLOW_REFUSE = 0;
+  // Apply the largest part of the delta inside the bounds.
+  OVERFLOW_CLAMP = 1;
+}
+
+// A store-applied add to an Int64 column of one row. A null column reads as
+// zero; an absent row is created at place with only this column set.
 message BoundedAdd {
-  Key key = 1;
-  // Applies to an RTDB-owned i64 counter, with an absent counter starting at
-  // zero. Overflow or a result outside the inclusive bounds refuses.
-  sint64 delta = 2;
-  sint64 min = 3;
-  sint64 max = 4;
+  Table table = 1;
+  bytes place = 2;
+  bytes id = 3;
+  string column = 4;
+  sint64 delta = 5;
+  sint64 min = 6;
+  sint64 max = 7;
+  Overflow overflow = 8;
 }
 
-message SaturatingBoundedAdd {
-  Key key = 1;
-  // An absent counter starts at zero. Apply up to the requested magnitude
-  // toward the relevant bound, using wide arithmetic to compute headroom.
-  sint64 requested_delta = 2;
-  sint64 min = 3;
-  sint64 max = 4;
-  // Compared with the counter before any mutation in this submit. Headroom
-  // and crossing use the counter after earlier mutations in the selected arm.
-  optional sint64 if_predecessor_at_least = 5;
-  CounterCrossing crossing = 6;
+// A standing legal hold an erase copies its versions into sys.held under.
+message Hold {
+  bytes id = 1;
+  bytes place = 2;
 }
 
-message CounterCrossing {
-  sint64 at = 1;
-  // Put this ordinary Arrow row when the counter goes from below at to at
-  // or above it. The row must have a different key from the counter.
-  Key put = 2;
+// Erase every row version carrying any of units, in every typed table, in all
+// history and in every database forked from this one. A reached row whose
+// versions do not all carry an erased unit keeps its visible versions that
+// carry none, put back at the batch.
+message EraseUnits {
+  repeated bytes units = 1;
+  // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
+  bytes permit_digest = 2;
+  Hold hold = 3;
+}
+
+message TableRows {
+  Table table = 1;
+  // One Arrow IPC stream: a schema message and record batches.
+  bytes arrow_ipc = 2;
 }
 
 message RowDeadlineAddress {
@@ -256,22 +497,20 @@ message DropTable {
 
 message Mutation {
   oneof op {
-    Key put = 1;
-    Key delete = 2;
-    BoundedAdd add = 3;
-    Floor floor = 5;
-    DropTable drop_table = 6;
-    SaturatingBoundedAdd saturating_add = 7;
+    TableDef define = 1;
+    DropTable drop_table = 2;
+    Put put = 3;
+    RowId delete = 4;
+    BoundedAdd add = 5;
+    EraseUnits erase = 6;
+    Floor floor = 7;
     RowDeadlineEdit row_deadline = 8;
   }
-  // Erase is its own action, rtdb.data.v1.erase (EraseRequest).
-  reserved 4;
-  reserved "erase";
 }
 
 message BoundedAddGroup {
-  // Nonempty, with distinct logical cells. Check every add at one
-  // predecessor. A false bound discards all the group's deltas.
+  // Nonempty, with distinct cells, each refusing overflow. Check every add at
+  // one predecessor. A false bound discards all the group's deltas.
   repeated BoundedAdd adds = 1;
 }
 
@@ -287,10 +526,8 @@ message Alternative {
   // A true add condition also applies its delta. Unavailable or retired
   // evidence is a refusal of the whole request.
   oneof condition {
-    Guard assert = 1;
-    BoundedAdd add = 2;
-    BoundedAddGroup add_group = 4;
-    AssertionGroup assert_all = 5;
+    AssertionGroup guards = 1;
+    BoundedAddGroup adds = 2;
   }
   repeated Mutation on_false = 3;
 }
@@ -313,6 +550,8 @@ message SubmitRequest {
   SealKind seal_evidence = 7;
   // Optional witnessed history-time window judged against the RTDB-assigned time.
   HistoryWindow within = 9;
+  // The rows puts name, one entry per table.
+  repeated TableRows rows = 10;
 }
 
 // rtdb.data.v1.capabilities takes Empty and returns Capabilities with no rows.
@@ -352,17 +591,20 @@ message Applied {
   // A covering reply may omit its seal when the writer cannot seal its tip.
   // An Exact seal always inlines the segment genesis.
   SealEvidence sealed = 4;
-  // One result per saturating add in the selected mutation arm, in ordinal
+  // One result per bounded add in the selected mutation arm, in ordinal
   // order, including zero deltas. A retained retry returns the original results.
-  repeated SaturatingAddResult saturating_adds = 5;
+  repeated AddResult adds = 5;
   repeated RowDeadlineEdited row_deadlines = 6;
+  // One 16-byte erasure id per erase in the selected arm, in ordinal order:
+  // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
+  // then four zero bytes. erase_status answers for it.
+  repeated bytes erasures = 7;
 }
 
-message SaturatingAddResult {
+message AddResult {
   // Zero-based index into mutations, or into on_false if took_alternative.
   uint32 mutation_ordinal = 1;
   sint64 effective_delta = 2;
-  bool crossed = 3;
 }
 
 // Which seal a reply's SealEvidence carries.
@@ -493,56 +735,101 @@ message SubmitReply {
   }
 }
 
-message ReadProjection {
-  message Slice {
-    uint32 offset = 1;
-    uint32 len = 2;
-  }
+
+
+// Which declared columns a row answer carries. System columns always come back.
+message Projection {
+  message Columns { repeated string names = 1; }
   oneof projection {
-    Empty whole = 1;
-    Empty nothing = 2;
-    Slice slice = 3;
+    Empty all = 1;
+    Columns columns = 2;
   }
 }
 
-message ReadRange {
-  KeyRange range = 1;
-  // Resumes strictly after this key in scan order.
-  optional bytes after = 2;
-  bool reverse = 3;
-  // Zero selects the server default, or reads the full range in stream_all.
-  uint32 limit = 4;
-  // Absent defaults to whole values (or nothing when ReadRequest.keys_only is set).
-  ReadProjection projection = 5;
+message Measure {
+  oneof measure {
+    Empty count = 1;
+    string sum = 2;
+    string min = 3;
+    string max = 4;
+  }
+}
+
+message Query {
+  message Rows {
+    Projection project = 1;
+    repeated OrderKey order = 2;
+    // Zero selects the server default; at most 4096.
+    uint32 limit = 3;
+    // Resume strictly after this position of order.
+    Keyset after = 4;
+  }
+  message Aggregate {
+    repeated string group_by = 1;
+    repeated Measure measures = 2;
+  }
+  message Text {
+    string index = 1;
+    string query = 2;
+    Projection project = 3;
+    uint32 limit = 4;
+  }
+  message Vector {
+    string index = 1;
+    repeated float vector = 2;
+    Projection project = 3;
+    uint32 limit = 4;
+  }
+  message Within {
+    double west = 1;
+    double south = 2;
+    double east = 3;
+    double north = 4;
+  }
+  message Near {
+    double lon = 1;
+    double lat = 2;
+    double radius_m = 3;
+  }
+  message Spatial {
+    string index = 1;
+    oneof area {
+      Within within = 2;
+      Near near = 3;
+    }
+    Projection project = 4;
+    uint32 limit = 5;
+  }
+  Predicate predicate = 1;
+  oneof shape {
+    Rows rows = 2;
+    Empty count = 3;
+    Aggregate aggregate = 4;
+    Text text = 5;
+    Vector vector = 6;
+    Spatial spatial = 7;
+  }
 }
 
 message ReadRequest {
-  // Omit both fields to bootstrap at the current cut. Naming a position
-  // requires a database id and returns Exact frame evidence while the cut
-  // is within the published history window or retained by a pin.
+  // Omit both fields to read at the current cut. Naming a position requires
+  // a database id and returns Exact frame evidence while the cut is within
+  // the published history window or retained by a pin.
   // Position zero is the empty prefix and uses the genesis anchor.
   optional bytes database_id = 1;
   optional uint64 at = 2;
-  repeated ReadRange ranges = 3;
-  bool keys_only = 4;
-  // Continue all requested ranges in this exchange using one admitted cut.
-  bool stream_all = 5;
+  // 1 to 64 queries, all answered at one cut.
+  repeated Query queries = 3;
   // For a head lookup, include the frame identity and requested seal kind.
   // A named position always includes cut evidence.
   bool require_cut_evidence = 6;
-  // Require an original write position for each returned row.
-  bool require_row_origins = 7;
-  // Require the physical work of the read, on its first chunk.
+  // Require the physical work of the read.
   bool preparation_estimate = 8;
   // The kind of seal a head lookup's cut evidence carries. EXACT requires
   // require_cut_evidence. A read of a named position always uses EXACT.
   SealKind seal_evidence = 9;
 }
 
-message RangePage {
-  uint32 rows = 1;
-  optional bytes resume = 2;
-}
 
 message ReadCutEvidence {
   message Record {
@@ -558,14 +845,6 @@ message ReadCutEvidence {
   // carries its Exact seal on a named-position read or an erase receipt.
   // Position zero uses the genesis anchor without a batch seal.
   SealEvidence sealed = 3;
-}
-
-message RowOrigin {
-  // Absent for the page's own database. A row a fork inherited carries the
-  // ancestor's database id from the fork edge of the admitted lineage, and
-  // its position in that ancestor's log.
-  optional bytes database_id = 1;
-  uint64 position = 2;
 }
 
 // One measure of physical work, with how far it is known.
@@ -622,24 +901,39 @@ message PhysicalReadEstimate {
   }
 }
 
+message Group {
+  repeated TypedValue key = 1;
+  repeated TypedValue measures = 2;
+}
+
+message Answer {
+  message Rows {
+    // The rows with _origin and, for a ranked answer, _score.
+    bytes arrow_ipc = 1;
+    // The last row's position when more rows follow.
+    Keyset resume = 2;
+  }
+  message Groups { repeated Group groups = 1; }
+  oneof answer {
+    Rows rows = 1;
+    uint64 count = 2;
+    Groups groups = 3;
+    // Rows best first, each with its _score.
+    Rows ranked = 4;
+  }
+}
+
 message ReadPage {
   Cut cut = 1;
-  // Pages correspond to the requested ranges, in order. Their row counts
-  // partition the accompanying batch into consecutive slices.
-  repeated RangePage pages = 2;
-  // True on the final successful chunk. A refusal or interruption before
-  // completion leaves the read incomplete.
+  // One answer per query, in request order.
+  repeated Answer answers = 2;
   bool complete = 3;
   // Exact authenticated frame identity of cut, including non-Batch
-  // entries at the position. It stays the same on every chunk.
+  // entries at the position.
   ReadCutEvidence evidence = 4;
-  // Origins follow the Arrow row order across all range slices.
-  repeated RowOrigin origins = 5;
-  // Present on the first chunk when the request asks for it; a later chunk
-  // either omits it or repeats it unchanged.
   PhysicalReadEstimate preparation = 6;
   // Census register identity in force at cut: version and canonical SHA-256
-  // digest of CensusRegister. Both stay the same on every chunk.
+  // digest of CensusRegister.
   uint32 register_version = 7;
   bytes register_digest = 8;
 }
@@ -660,25 +954,65 @@ enum ChangeProjection {
   CHANGE_PROJECTION_FIRST_TOUCH = 2;
 }
 
+// The rows of one table, at named places, a change feed selects.
+message Selection {
+  Table table = 1;
+  // Empty selects every place.
+  repeated bytes places = 2;
+  Filter filter = 3;
+  // Only Delete, Erased and Schema events, and Touched for each put.
+  bool ids_only = 4;
+}
+
 message ChangesRequest {
   bytes database_id = 1;
   // Exclusive starting cursor. Pages have inclusive through positions.
   uint64 after = 2;
   // Absent selects through the current head.
   optional uint64 through = 3;
-  // Half-open ranges in this table. Empty selects the whole table.
-  repeated ByteRange ranges = 4;
-  ChangeProjection projection = 5;
+  // 1 to 64 selections.
+  repeated Selection selections = 4;
   // Bounded wait inside this exchange when no newer position is applied.
   uint32 wait_millis = 6;
-  // Maximum selected batch groups. Zero selects the server default.
+  // Maximum batch groups. Zero selects the server default.
   uint32 limit_groups = 7;
-  Table table = 8;
-  // Require the writer's seal with each page (ChangePage.sealed).
+  // Require the writer's seal with each page (RowChangePage.sealed).
   bool require_seal_evidence = 9;
-  // The kind of that seal (SealKind). EXACT requires require_seal_evidence,
-  // and seals the batch at the page's through.
   SealKind seal_evidence = 10;
+}
+
+// One change to a selected row. A put's image matches its selection; an
+// erased version reads as Erased, and its units never reach a feed.
+message RowEvent {
+  // Zero-based index into ChangesRequest.selections.
+  uint32 selection = 1;
+  Table table = 2;
+  bytes place = 3;
+  bytes id = 4;
+  oneof event {
+    // The row's index in the group's rows.
+    uint32 put = 5;
+    Empty touched = 6;
+    Empty delete = 7;
+    Empty erased = 8;
+    // The table was defined, redefined or dropped.
+    Empty schema = 9;
+  }
+}
+
+message RowChangeGroup {
+  uint64 at = 1;
+  repeated RowEvent events = 2;
+  // The put rows, one stream per table in event order.
+  repeated TableRows rows = 3;
+}
+
+message RowChangePage {
+  uint64 after = 1;
+  // The page covers (after, through.position], even with no visible groups.
+  Cut through = 2;
+  repeated RowChangeGroup groups = 3;
+  SealEvidence sealed = 4;
 }
 
 message Touch {
@@ -719,60 +1053,15 @@ message ChangePage {
 message ChangesReply {
   bytes database_id = 100;
   oneof outcome {
-    ChangePage page = 1;
+    RowChangePage page = 1;
     Refusal refusal = 2;
     ChangesRestored restored = 3;
   }
 }
 
-// rtdb.data.v1.changes_many. Stateless bounded multi-database change wait,
-// served on a node without x-xtdb-database. Selects over resident entry
-// databases until any entry produces a visible matching change or
-// wait_until_micros arrives. Non-resident entries are refused NotResident at
-// once with a routing hint so the client groups entries by route.
 
-message ChangesManyEntry {
-  bytes database_id = 1;
-  Table table = 2;
-  // Half-open ranges in this table. Empty selects the whole table.
-  repeated ByteRange ranges = 3;
-  // Exclusive starting cursor.
-  uint64 after = 4;
-  // Defaults to CHANGE_PROJECTION_FULL when unspecified.
-  ChangeProjection projection = 5;
-}
 
-message ChangesManyRequest {
-  // At most 1024 entries. Exceeding 1024 is refused LimitExceeded{BATCH_SIZE}.
-  repeated ChangesManyEntry entries = 1;
-  // Maximum selected batch groups per entry. Zero selects the server default.
-  uint32 limit = 2;
-  // Optional witnessed wait deadline in microseconds since Unix epoch.
-  // Absent or at/before now performs one immediate poll without waiting.
-  optional sint64 wait_until_micros = 3;
-}
 
-message ChangesManyEntryReply {
-  // Zero-based index into ChangesManyRequest.entries.
-  uint32 entry_index = 1;
-  bytes database_id = 2;
-  oneof outcome {
-    ChangePage page = 3;
-    Refusal refusal = 4;
-  }
-  // Slice [row_offset, row_offset + row_count) in the reply's Arrow batch
-  // holding this entry's rows. Every Key.row inside page is already shifted
-  // by row_offset to index the reply's Arrow batch directly.
-  uint32 row_offset = 5;
-  uint32 row_count = 6;
-}
-
-message ChangesManyReply {
-  // Carries only entries that are non-empty or refused, in ascending
-  // entry_index order. Empty when wait_until_micros arrives with no matching
-  // changes and no refusals.
-  repeated ChangesManyEntryReply entries = 1;
-}
 
 // rtdb.data.v1.sealed_changes. Unary, served on a node of the database's pool
 // without a database route or writer epoch. Reads paged, Exact changes over
@@ -892,130 +1181,44 @@ message HandoffReply {
   }
 }
 
-// Which databases an erase reaches.
 
-enum EraseReach {
-  // The default: the issuing database and every database forked from it.
-  ERASE_REACH_ISSUER_AND_DESCENDANTS = 0;
-  // The issuer's whole lineage family. Only the lineage root, or the
-  // declared successor of a lost root, may issue it; another database is
-  // refused Forbidden.
-  ERASE_REACH_FAMILY = 1;
-}
 
-// An entity's id as it was written, for an entity a byte key cannot name.
 
-message EraseId {
-  oneof id {
-    sint64 integer = 1;
-    string string = 2;
-    // 16 bytes.
-    bytes uuid = 3;
-    string keyword = 4;
-    bytes binary = 5;
-  }
-}
 
-message EraseKeys {
-  // Entity keys in the request's table. A key names the entity whose binary
-  // or string id it spells. RTDB derives each entity's keyed iid; no iid
-  // crosses the wire. A table holding an integer, uuid or keyword id is
-  // refused Unsupported{feature: "rtdb/unordered-id"} for a key, since no key
-  // names such an id: name those by `ids`.
-  repeated bytes keys = 1;
-  // Entity ids in the request's table, each naming the entity written under
-  // that exact id. `keys` and `ids` together are nonempty.
-  repeated EraseId ids = 2;
-}
-
-message ErasePredicate {
-  // Nonempty half-open ranges of key bytes in the request's table, naming the
-  // string and binary ids whose bytes they hold. They resolve to every such
-  // entity in any version at or below the latest cut when the erase is
-  // admitted, deleted entities and every valid time included, in the issuer
-  // and in every database forked from it. Empty or reversed ranges are refused
-  // InvalidPredicate. Ranges that name no entity of the issuer still record an
-  // erase where it has a fork child, which each descendant resolves.
-  repeated ByteRange ranges = 1;
-}
-
-// A key or id of an EraseKeys selector that named no entity.
-
-message UnmatchedKey {
-  oneof key {
-    bytes bytes = 1;
-    EraseId id = 2;
-  }
-}
 
 // rtdb.data.v1.erase. Unary; the request carries no rows.
 // The erase covers every version with system time at or below its admission
 // time, in this database and, by its reach, the databases forked from it.
 // Data written after the admission time is not covered.
 
-message EraseRequest {
-  Table table = 1;
-  // 16 to 64 bytes, scoped to the authenticated principal. An identical retry
-  // under the same key returns the original recorded cut, erase_by, resolved
-  // count, unmatched keys and evidence. A retry that finds no receipt erases
-  // only where RTDB can tell that no earlier attempt under the key committed;
-  // otherwise it is refused KeyExpired and erases nothing, and the caller
-  // issues the same erase again under a new retry key. Erasing rows an earlier
-  // attempt already erased adds a ledger entry and changes nothing a read sees.
-  bytes retry_key = 2;
-  // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
-  bytes permit_digest = 3;
-  oneof selector {
-    EraseKeys keys = 4;
-    ErasePredicate predicate = 5;
-  }
-  EraseReach scope = 6;
-  bytes database_id = 7;
-  // Optional when awake; mandatory while a suspension holds. Compared under
-  // the held suspension before any wake or mask; a mismatch is refused
-  // HeadMoved carrying the current cut, version and suspension identity.
-  // Settled requests are recalled under exact retry comparison before the
-  // head check.
-  Cut expected_head = 8;
+
+
+// rtdb.data.v1.erase_status. Unary; no rows.
+message EraseStatusRequest {
+  bytes database_id = 1;
+  // The 16-byte erasure id an Applied reply returned.
+  bytes erasure = 2;
 }
 
-message EraseRecorded {
-  // The erase's own commit position and its admission time. A predicate
-  // erase that resolved no entity commits nothing: its cut is the one it
-  // resolved at.
-  Cut cut = 1;
-  // The legal deadline by which every covered version is unreadable; for an
-  // erase that resolved no entity, its cut's time.
-  sint64 erase_by_micros = 2;
-  // How many entities of the request's table the issuing database holds
-  // under the selector, at any time. An identical retry reports the first
-  // attempt's count.
-  uint64 resolved = 3;
-  // The selector's keys and ids under which the issuing database holds no
-  // entity, in request order. A keys erase erases them all the same, since a
-  // descendant may hold them. An identical retry reports the first attempt's
-  // list.
-  repeated UnmatchedKey unmatched = 4;
-  // The frame identity of cut, as a read at cut with require_cut_evidence
-  // reports it: genesis only for a predicate erase that resolved no entity
-  // at position 0. RTDB records it with the first answer, so an identical
-  // retry reports it after the log no longer holds the frame. An erase that
-  // committed carries its exact seal, taken and kept before the first answer.
-  ReadCutEvidence evidence = 5;
-  // T_INFLIGHT the erase recorded when it was admitted: delivery of a SQL query
-  // result opened before the erase is refused rtdb/erased-since-basis, and
-  // re-bases, once keeper-witnessed time passes the erase's admission time plus
-  // this, whatever the cell's bound is later. A change feed reads a fresh head
-  // each page, so it masks the erase and never sees this refusal. Positive for
-  // a recorded erase.
-  uint64 inflight_micros = 6;
+message PurgeReceipt {
+  bytes erasure = 1;
+  // The erase's commit position and time.
+  Cut erased = 2;
+  // When every file holding an erased version had been rewritten, every
+  // superseded object reaped and every log segment past it trimmed.
+  sint64 purged_micros = 3;
+  // Superseded objects reaped and log segments trimmed.
+  uint64 objects_reaped = 4;
+  uint64 segments_trimmed = 5;
 }
 
-message EraseReply {
+message EraseStatusReply {
   bytes database_id = 100;
   oneof outcome {
-    EraseRecorded recorded = 1;
-    Refusal refusal = 2;
+    // Masked at commit; physical purge still owed, due by erase_by_micros.
+    sint64 pending_erase_by_micros = 1;
+    PurgeReceipt purged = 2;
+    Refusal refusal = 3;
   }
 }
 
@@ -1206,6 +1409,7 @@ message Refusal {
   reserved 55;
   reserved "pool_head_replay_history_lost";
   message RetryUnverifiable { uint64 position = 1; }
+  message InvalidMutation { uint32 mutation_index = 1; }
   // A changes cursor below the retained history, whose oldest position is
   // floor. floor's time is absent once the batch at floor is no longer
   // readable. restores names the newest in-place restore whose record lies at
@@ -1524,6 +1728,8 @@ message Refusal {
     Undone undone = 62;
     OutsideWindow outside_window = 63;
     NotResident not_resident = 64;
+    // A put row, a definition or a guard's predicate does not fit its table.
+    InvalidMutation invalid_mutation = 65;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.
