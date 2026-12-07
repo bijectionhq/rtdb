@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
-use super::{member::MemberPresence, residency::{InUse, Residency, WakeKind, not_held}};
+use super::{NodePresence, residency::{InUse, Residency, WakeKind, not_held}};
 
 const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 
@@ -25,7 +25,7 @@ pub enum AdapterWriter {
 pub struct Mover {
     wall: Arc<dyn WallClock>,
     residency: Arc<Residency>,
-    presence: Arc<MemberPresence>,
+    presence: Arc<NodePresence>,
     dialer: Dialer,
     pace: Duration,
     exit: CancellationToken,
@@ -34,7 +34,7 @@ pub struct Mover {
 impl Mover {
     pub(super) fn new(
         identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<Residency>,
-        presence: Arc<MemberPresence>, drain_per_second: u32, exit: CancellationToken,
+        presence: Arc<NodePresence>, drain_per_second: u32, exit: CancellationToken,
     ) -> Result<Self> {
         Ok(Self {
             residency, presence, exit,

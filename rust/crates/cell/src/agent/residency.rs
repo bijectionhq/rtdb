@@ -25,7 +25,7 @@ use crate::{
 use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
-    member::MemberPresence,
+    NodePresence,
     node_ports::NodeWriter,
 };
 
@@ -274,7 +274,7 @@ pub struct Residency {
     me: Weak<Residency>,
     monotonic: Arc<dyn Monotonic>,
     cell: Arc<CellLifecycle>,
-    presence: Arc<MemberPresence>,
+    presence: Arc<NodePresence>,
     standing: Receiver<Standing>,
     databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
@@ -294,7 +294,7 @@ pub struct Residency {
 
 impl Residency {
     pub(super) fn new(
-        me: Weak<Self>, monotonic: Arc<dyn Monotonic>, cell: Arc<CellLifecycle>, presence: Arc<MemberPresence>,
+        me: Weak<Self>, monotonic: Arc<dyn Monotonic>, cell: Arc<CellLifecycle>, presence: Arc<NodePresence>,
         standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>, jobs: Arc<JobDispatcher>,
         sources: Arc<dyn SourceRuntime>, attachments: Arc<dyn LocalAttachments>, options: &AgentOptions,
     ) -> Self {

@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{lifecycle::DueTimers, registers::due::DueKind};
 
-use super::{AgentOptions, disposal::DisposalRunner, member::MemberPresence, residency::Residency};
+use super::{AgentOptions, NodePresence, disposal::DisposalRunner, residency::Residency};
 
 const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
 pub const TIMER_FAILURE_SERIES: usize = DueKind::ALL.len() * FAILURE_BUCKETS.len();
@@ -37,7 +37,7 @@ impl TimerFailureCounters {
 pub struct TimerHost {
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
-    presence: Arc<MemberPresence>,
+    presence: Arc<NodePresence>,
     residency: Arc<Residency>,
     disposal: Arc<DisposalRunner>,
     runner: DueTimers,
@@ -49,7 +49,7 @@ pub struct TimerHost {
 
 impl TimerHost {
     pub(super) fn new(
-        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, presence: Arc<MemberPresence>, residency: Arc<Residency>,
+        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, presence: Arc<NodePresence>, residency: Arc<Residency>,
         disposal: Arc<DisposalRunner>, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
         options: &AgentOptions, exit: CancellationToken, timer_dialer: crate::peer::Dialer,
     ) -> Self {

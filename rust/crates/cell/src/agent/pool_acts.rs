@@ -9,15 +9,15 @@ use crate::{
     decide::Outcome, lifecycle::CellLifecycle, peer::{Answer, Dialer, NodeRef, Request}, seam::Fut,
 };
 
-use super::member::MemberPresence;
+use super::NodePresence;
 
 struct LocalPool {
     lifecycle: Weak<CellLifecycle>,
-    presence: Weak<MemberPresence>,
+    presence: Weak<NodePresence>,
 }
 
 impl LocalPool {
-    fn open(&self, pool: &Pool) -> Result<(Arc<CellLifecycle>, Arc<MemberPresence>)> {
+    fn open(&self, pool: &Pool) -> Result<(Arc<CellLifecycle>, Arc<NodePresence>)> {
         let lifecycle = self.lifecycle.upgrade().ok_or_else(no_node)?;
         let presence = self.presence.upgrade().ok_or_else(no_node)?;
         if lifecycle.pool() != pool {
@@ -45,11 +45,11 @@ impl PoolActs {
         })
     }
 
-    pub(super) fn install(&self, lifecycle: &Arc<CellLifecycle>, presence: &Arc<MemberPresence>) {
+    pub(super) fn install(&self, lifecycle: &Arc<CellLifecycle>, presence: &Arc<NodePresence>) {
         let _ = self.local.set(LocalPool { lifecycle: Arc::downgrade(lifecycle), presence: Arc::downgrade(presence) });
     }
 
-    fn local(&self, pool: &Pool) -> Result<(Arc<CellLifecycle>, Arc<MemberPresence>)> {
+    fn local(&self, pool: &Pool) -> Result<(Arc<CellLifecycle>, Arc<NodePresence>)> {
         self.local.get().ok_or_else(no_node)?.open(pool)
     }
 }
@@ -95,7 +95,7 @@ fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
     let pool = pool("p");
     let storage = Arc::new(FakeStorage::default());
     let node = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "n", key(1));
-    let presence = Arc::new(MemberPresence::new(
+    let presence = Arc::new(NodePresence::new(
         rtdb_testkit::wall(), pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
         key(1), "localhost:1".into(), &super::AgentOptions::default(),
     ));

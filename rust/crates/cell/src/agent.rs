@@ -2,39 +2,288 @@
 
 pub mod admission;
 mod disposal;
-mod member;
 pub mod mover;
 mod node_ports;
 pub mod pool_acts;
 pub mod residency;
 pub mod timer_host;
 
-use std::{sync::Arc, time::Duration};
+use std::sync::{
+    Arc, OnceLock, Weak,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::Duration;
 
+use async_trait::async_trait;
 use logkeeper_contract::KeyDigest;
+use rtdb_effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::directory::{Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::ingest::SourceRuntime;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
     lifecycle::{CellLifecycle, Options as CellOptions, Timing},
-    registers::Registers,
+    membership::{
+        self, Membership, MembershipClient,
+        agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState},
+    },
+    peer::NodeRef,
+    rank::MemberKey,
+    records::MemberRole,
+    registers::{Registers, ring_position},
     seam::LifecycleStorage,
 };
 use rtdb_writer::JobDispatcher;
 
 use admission::AdmissionOptions;
 use disposal::DisposalRunner;
-use member::MemberPresence;
 use mover::Mover;
 use node_ports::{NodeSeat, NodeStorage};
 use pool_acts::PoolActs;
 use residency::{JOB_BACKSTOP, LocalAttachments, Residency};
 use timer_host::TimerHost;
+
+const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
+
+/// Hook handed to [`MembershipAgent`] so a foreign-tag `Displaced` transition immediately stops
+/// node admission and parks every held database within the bounded deadline (Pass C §3.3, T25a).
+struct NodeDisplacedDrain {
+    draining: Arc<AtomicBool>,
+    residency: OnceLock<Weak<Residency>>,
+}
+
+impl NodeDisplacedDrain {
+    fn new(draining: Arc<AtomicBool>) -> Self {
+        Self { draining, residency: OnceLock::new() }
+    }
+
+    fn bind_residency(&self, residency: Weak<Residency>) {
+        let _ = self.residency.set(residency);
+    }
+}
+
+#[async_trait]
+impl DisplacedDrain for NodeDisplacedDrain {
+    async fn stop_admitting_and_park_all(&self, _deadline: Duration) {
+        self.draining.store(true, Ordering::Release);
+        let Some(residency) = self.residency.get().and_then(Weak::upgrade) else { return };
+        const PAGE: usize = 32;
+        let mut cursor = None;
+        loop {
+            let page = residency.held_page(cursor, PAGE);
+            let Some(&(last, _)) = page.last() else { return };
+            cursor = Some(last);
+            for (db_id, _) in page {
+                if let Err(error) = residency.park(db_id).await {
+                    tracing::warn!(%db_id, code = %error.code, "Displaced park failed; successor seals will fence");
+                }
+            }
+        }
+    }
+}
+
+/// Thin node-side presence handle delegating advertisement to [`MembershipAgent`] and lookups to
+/// [`Membership`] / [`ControlRecords`].
+pub(super) struct NodePresence {
+    wall: Arc<dyn WallClock>,
+    pool: Pool,
+    node: MemberNode,
+    rank_id: String,
+    membership: Arc<Membership>,
+    registers: Registers,
+    domain: Domain,
+    agent: Arc<MembershipAgent>,
+    drain: Arc<NodeDisplacedDrain>,
+    ttl: Duration,
+    draining: Arc<AtomicBool>,
+}
+
+impl NodePresence {
+    pub(super) fn new(
+        wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
+        registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
+    ) -> Self {
+        let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
+        let ttl = options.member_ttl.max(Duration::from_millis(100));
+        let config = MembershipConfig::new(ttl, DISPLACED_PARK_DEADLINE).expect("non-zero membership config");
+        let role = MemberRole::Node {
+            writer_key: writer,
+            addr,
+            peer_cache: options.peer_cache.clone(),
+            cache: options.cache.clone(),
+            reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32,
+            draining: false,
+            utilization: 0.0,
+        };
+        let draining = Arc::new(AtomicBool::new(false));
+        let drain = Arc::new(NodeDisplacedDrain::new(Arc::clone(&draining)));
+        let agent = Arc::new(MembershipAgent::new(
+            Arc::clone(&wall),
+            pool.clone(),
+            node.clone(),
+            options.zone.clone(),
+            role,
+            config,
+            registers.control_records(),
+            Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
+        ));
+        Self { wall, pool, node, rank_id, membership, registers, domain, agent, drain, ttl, draining }
+    }
+
+    pub(super) fn bind_residency(&self, residency: Weak<Residency>) {
+        self.drain.bind_residency(residency);
+    }
+
+    pub(super) fn node(&self) -> &MemberNode { &self.node }
+    pub(super) fn membership(&self) -> &Arc<Membership> { &self.membership }
+    pub(super) fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
+
+    pub(super) fn key(&self) -> MemberKey {
+        MemberKey { ring: ring_position(&self.rank_id), node: self.node.clone() }
+    }
+
+    fn heartbeat(&self) -> Duration { (self.ttl / 3).max(Duration::from_millis(100)) }
+
+    fn sync_role(&self, utilization: f64) {
+        let draining = self.is_draining();
+        self.agent.update_role(|role| {
+            if let MemberRole::Node { draining: d, utilization: u, .. } = role {
+                *d = draining;
+                *u = utilization;
+            }
+        });
+    }
+
+    async fn publish(&self, utilization: f64) -> Result<PresenceState> {
+        self.sync_role(utilization);
+        let state = self.agent.renew_once().await;
+        if matches!(state, PresenceState::Displaced) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/member-displaced",
+                "Member key conflicted with a foreign tag",
+            ));
+        }
+        Ok(state)
+    }
+
+    pub(super) async fn begin_drain(&self, utilization: f64) {
+        self.draining.store(true, Ordering::Release);
+        if let Err(error) = self.publish(utilization).await {
+            tracing::warn!(code = %error.code, "Could not mark the member draining; moving anyway");
+        }
+    }
+
+    pub(super) async fn withdraw(&self) {
+        if let PresenceState::Active { tag, .. } = self.agent.state() {
+            let records = self.registers.control_records();
+            if let Ok(key) = records.member_key(&self.pool, &self.node)
+                && let Err(error) = records.members().delete_tagged(&key, &tag).await
+            {
+                tracing::warn!(code = %error.code, "Could not delete the member record; it expires on its own");
+            }
+        }
+    }
+
+    pub(super) async fn writer_advertised(&self, writer: KeyDigest) -> bool {
+        let now = crate::wall_millis(self.wall.as_ref());
+        if let Some(view) = self.membership.pool(&self.pool)
+            && view.by_writer(writer, now).is_some()
+        {
+            return true;
+        }
+        self.registers.control_records().member_by_writer(&self.pool, writer, now).await.ok().flatten().is_some()
+    }
+
+    /// The member advertising writer key `writer`, as a redirect names it.
+    pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
+        let now = crate::wall_millis(self.wall.as_ref());
+        if let Some(view) = self.membership.pool(&self.pool)
+            && let Some(candidate) = view.by_writer(writer, now)
+        {
+            return Some(NodeRef {
+                node: candidate.key.node.to_string(),
+                addr: Some(candidate.record.addr().to_owned()),
+            });
+        }
+        let record = self.registers.control_records().member_by_writer(&self.pool, writer, now).await.ok()??;
+        (record.is_node() && record.expires_at_millis > now)
+            .then(|| NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) })
+    }
+
+    /// The writer key and address of the member whose node id is `node`.
+    pub(super) async fn member_named(&self, node: &str) -> Option<(KeyDigest, String)> {
+        let record = self.registers.control_records().read_member(&self.pool, &MemberNode::new(node)).await.ok()??;
+        Some((record.writer_key()?, record.addr().to_owned()))
+    }
+
+    async fn run_agent(
+        &self,
+        utilization: impl Fn() -> f64,
+        exit: &CancellationToken,
+        cancellation: CancellationToken,
+    ) {
+        let refresh = self.heartbeat();
+        let records = self.registers.control_records();
+        loop {
+            if exit.is_cancelled() || cancellation.is_cancelled() || self.is_draining() { return; }
+            match records.bind_pool_domain(&self.pool, &self.domain).await {
+                Ok(()) => break,
+                Err(error) if error.category == AnomalyCategory::Incorrect => {
+                    tracing::error!(code = %error.code, message = ?error.message, "This node serves another storage domain than its pool; exiting");
+                    exit.cancel();
+                    return;
+                }
+                Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
+            }
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = exit.cancelled() => return,
+                _ = tokio::time::sleep(refresh) => {}
+            }
+        }
+        let stop = cancellation.child_token();
+        let stop_on_exit = stop.clone();
+        let exit_watcher = exit.clone();
+        let agent = Arc::clone(&self.agent);
+        let run_fut = agent.run(|| false, stop);
+        tokio::pin!(run_fut);
+        let outcome = loop {
+            self.sync_role(utilization());
+            tokio::select! {
+                outcome = &mut run_fut => break outcome,
+                _ = exit_watcher.cancelled() => {
+                    stop_on_exit.cancel();
+                    break run_fut.await;
+                }
+                _ = tokio::time::sleep(refresh) => {}
+            }
+        };
+        if matches!(outcome, MembershipExit::Displaced) {
+            tracing::error!("Node member advertisement displaced by foreign tag; exiting");
+            exit.cancel();
+        }
+    }
+
+    async fn run_membership(&self, client: &MembershipClient, cancellation: CancellationToken) {
+        let heartbeat = self.heartbeat();
+        let mut ticks = membership::interval(heartbeat.min(membership::POLL_EVERY));
+        cancellation.run_until_cancelled(async {
+            loop {
+                ticks.tick().await;
+                if let Err(error) = self.membership.refresh_node(
+                    &self.registers, client, &self.pool, &self.node, self.wall.as_ref(), heartbeat, self.is_draining(),
+                ).await {
+                    tracing::warn!(code = %error.code, pool = %self.pool, "Could not refresh pool membership");
+                }
+            }
+        }).await;
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct AgentOptions {
@@ -94,7 +343,7 @@ impl Default for AgentOptions {
 }
 
 pub struct Agent {
-    presence: Arc<MemberPresence>,
+    presence: Arc<NodePresence>,
     membership_client: crate::membership::MembershipClient,
     residency: Arc<Residency>,
     mover: Mover,
@@ -141,8 +390,9 @@ impl Agent {
             registers: registers.clone(), pool: pool.clone(), log: log.clone(), databases: databases.clone(),
         });
         let domain = Domain::new(databases.storage().domain().as_str());
-        let presence = Arc::new(MemberPresence::new(Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
+        let presence = Arc::new(NodePresence::new(Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
         let residency = Arc::new_cyclic(|me| {
+            presence.bind_residency(me.clone());
             let ports = LifecycleStorage {
                 birth: storage.clone(),
                 seat: Arc::new(NodeSeat { residency: me.clone(), storage: databases.storage().clone() }),
@@ -180,10 +430,49 @@ impl Agent {
 
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
-            member::run_heartbeat(&self.presence, || self.residency.utilization(), &self.exit, cancellation.clone()),
-            member::run_membership(&self.presence, &self.membership_client, cancellation.clone()),
+            self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
+            self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
             self.timers.run(cancellation),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_testkit::memory_store::MemoryStore;
+
+    #[tokio::test]
+    async fn member_identity_stays_on_its_cache_ring_and_publishes_conditionally() {
+        let mut options = AgentOptions::default();
+        options.cache = Some("cache-life".into());
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let presence = NodePresence::new(
+            rtdb_testkit::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
+            registers.clone(), Domain::new("d"),
+            [1; 32], "localhost:1".into(), &options,
+        );
+        assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
+        let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();
+        assert_eq!(before.utilization(), 0.5);
+        assert!(!before.draining());
+        presence.begin_drain(1.0).await;
+        let after = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();
+        assert_eq!(after.utilization(), 1.0);
+        assert!(after.draining());
+        assert_eq!(before.rank_id(), after.rank_id());
+        assert_eq!(presence.key().ring, ring_position("cache-life"));
+        presence.withdraw().await;
+        assert!(registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn displaced_drain_marks_node_draining() {
+        let draining = Arc::new(AtomicBool::new(false));
+        let drain = NodeDisplacedDrain::new(Arc::clone(&draining));
+        assert!(!draining.load(Ordering::Acquire));
+        drain.stop_admitting_and_park_all(Duration::from_secs(5)).await;
+        assert!(draining.load(Ordering::Acquire));
     }
 }
