@@ -3,7 +3,7 @@ use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 use arrow_array::{Array, FixedSizeListArray, ListArray, builder::Int32Builder};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_columnar::{BatchWork, Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, UnnestRows, expanded_column, expansion_source, pack_evaluated_column, readable_list_type, size_error, stable_read_layout, take_arrow_rows};
+use rtdb_columnar::{BatchWork, Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, UnnestRows, expanded_column, expansion_source, readable_list_type, size_error, stable_read_layout, take_arrow_rows};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::invalid;
@@ -81,7 +81,6 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
             Column::Selected(selected) => selected.source(row)?.map(|((array, field, logical, custody), offset)| {
                 (array, field, logical.as_ref(), offset, custody.as_ref().unwrap_or(list_owner))
             }),
-            Column::Values(_) => return Ok(None),
         };
         let (source, start, count) = match vector {
             None => (0, 0, 0),
@@ -184,7 +183,6 @@ pub fn compatible_unnest_argument(batch: &ColumnBatch, position: usize, expected
     match &batch.columns[position] {
         Column::Arrow { field, logical, .. } => admits(field, logical.as_ref()),
         Column::Selected(column) => column.sources.iter().flatten().all(|(_, field, logical, _)| admits(field, logical.as_ref())),
-        Column::Values(_) => false,
     }
 }
 
@@ -226,20 +224,7 @@ fn expand_unnest_parents(batch: &ColumnBatch, runs: &Arc<UnnestRows>, dependent_
     let parents = RowExpansion::UnnestParents(Arc::clone(runs));
     for (position, column) in batch.columns.iter().enumerate() {
         context.check_cancelled()?;
-        let (column, charge) = match column {
-            Column::Values(values) => {
-                let base = runs.group_count().checked_mul(size_of::<Value>()).ok_or_else(size_error)?;
-                let bytes = runs.runs().try_fold(base, |bytes, group| {
-                    bytes.checked_add(values[group.parent].retained_bytes()?).ok_or_else(size_error)
-                })?;
-                let scratch = memory.reserve(bytes)?;
-                let values = runs.runs().map(|group| values[group.parent].clone()).collect::<Vec<_>>();
-                let (packed, owner) = pack_evaluated_column(&values, memory)?;
-                drop((values, scratch));
-                expanded_column(&packed, &owner, &RowExpansion::UnnestGroups(Arc::clone(runs)), rows, memory)?
-            }
-            column => expanded_column(column, batch.column_reservation(position), &parents, rows, memory)?,
-        };
+        let (column, charge) = expanded_column(column, batch.column_reservation(position), &parents, rows, memory)?;
         output.append_column(column, charge, memory)?;
     }
     Ok(output)

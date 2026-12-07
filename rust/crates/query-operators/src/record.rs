@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::RecordBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{Column, ColumnBatch, pack_evaluated_column, size_error, stable_read_layout};
+use rtdb_columnar::{Column, ColumnBatch, size_error, stable_read_layout};
 use rtdb_value::{error::Result, logical::LogicalType};
 
 use crate::invalid;
@@ -38,11 +38,6 @@ fn physical_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc
                 Some((vector, scratch)) => (vector, Some(scratch)),
                 None => return Ok(None),
             },
-            Column::Values(values) => {
-                let (column, scratch) = pack_evaluated_column(values, memory)?;
-                let Column::Arrow { array, field, logical } = column else { return Ok(None); };
-                ((array, field, logical), Some(scratch))
-            }
         };
         let (array, field, logical) = vector;
         if !logical.as_ref().is_some_and(|logical| *logical != LogicalType::Nothing && stable_read_layout(logical, &field)) {

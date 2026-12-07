@@ -42,7 +42,10 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
             }
             if batch.len >= 100 && sources.is_empty() { return Ok(Some(batch)); }
             if batch.len == 0 { continue; }
-            let bytes = (sources.len() + 1).checked_mul(128).ok_or_else(size_error)?;
+            let entry_bytes = std::mem::size_of::<Arc<ColumnBatch>>()
+                + std::mem::size_of::<std::ops::Range<usize>>()
+                + std::mem::size_of::<ColumnBatch>();
+            let bytes = (sources.len() + 1).checked_mul(entry_bytes).ok_or_else(size_error)?;
             let lease = match &mut inventory {
                 Some(reservation) => reservation,
                 slot => slot.insert(memory.reserve(0)?),

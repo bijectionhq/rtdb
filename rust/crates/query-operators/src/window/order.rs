@@ -4,10 +4,7 @@ use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{Column, ColumnBatch, EXTENSION_NAME_KEY};
 use rtdb_plan::{WindowInputOrder, WindowKeyLayout};
-use rtdb_value::{
-    logical::{LogicalType, TimeUnit},
-    value::Value,
-};
+use rtdb_value::logical::{LogicalType, TimeUnit};
 
 pub struct InputOrder {
     keys: Vec<(usize, WindowKeyLayout)>,
@@ -49,7 +46,6 @@ impl InputOrder {
                             && admits_field(key, field, logical)
                     })
                 }
-                Column::Values(values) => values.iter().all(|value| admits_value(key, value)),
             })
     }
 }
@@ -83,23 +79,5 @@ fn admits_field(key: WindowKeyLayout, field: &Field, logical: Option<&LogicalTyp
             | (WindowKeyLayout::F64, DataType::Float64)
             | (WindowKeyLayout::Bool, DataType::Boolean)
             | (WindowKeyLayout::Utf8, DataType::Utf8)
-    )
-}
-
-fn admits_value(key: WindowKeyLayout, value: &Value) -> bool {
-    if let (WindowKeyLayout::Timestamp(unit, zoned), Value::Timestamp { unit: actual, timezone, .. }) = (key, value) {
-        return unit == *actual && zoned == timezone.is_some();
-    }
-    matches!(
-        (key, value),
-        (_, Value::Null)
-            | (WindowKeyLayout::I8, Value::I8(_))
-            | (WindowKeyLayout::I16, Value::I16(_))
-            | (WindowKeyLayout::I32, Value::I32(_))
-            | (WindowKeyLayout::I64, Value::I64(_))
-            | (WindowKeyLayout::F32, Value::F32(_))
-            | (WindowKeyLayout::F64, Value::F64(_))
-            | (WindowKeyLayout::Bool, Value::Bool(_))
-            | (WindowKeyLayout::Utf8, Value::Utf8(_))
     )
 }

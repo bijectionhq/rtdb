@@ -856,16 +856,8 @@ impl ApplyReuse {
 
     fn key(self, batch: &rtdb_columnar::ColumnBatch, row: usize) -> Option<Option<i64>> {
         use arrow_array::{Array, Int64Array};
-        use rtdb_columnar::Column;
         let Self::I64Column(position) = self else { return Some(None) };
         let column = batch.columns.get(position)?;
-        if let Column::Values(values) = column {
-            return match values.get(row)? {
-                Value::I64(value) => Some(Some(*value)),
-                Value::Null => Some(None),
-                _ => None,
-            };
-        }
         let Some((array, field, logical, offset)) = column.arrow_cell(row)? else { return Some(None) };
         if array.data_type() == &arrow_schema::DataType::Null { return Some(None); }
         let i64_type = LogicalType::Scalar(rtdb_value::logical::ScalarType::I64);
@@ -1079,7 +1071,8 @@ impl rtdb_columnar::BatchCursor for BatchApply {
                 if let Some(output) = plan.joined(&batch).await? { return Ok(Some(output)); }
                 continue;
             }
-            let bytes = batch.len.checked_mul(128).and_then(|bytes| bytes.checked_add(256))
+            let row_bytes = std::mem::size_of::<bool>() + std::mem::size_of::<Option<bool>>() + 1;
+            let bytes = batch.len.checked_mul(row_bytes).and_then(|bytes| bytes.checked_add(512))
                 .ok_or_else(|| invalid("row-size", "Apply output allocation overflow"))?;
             let reservation = memory.reserve(bytes)?;
             let mut selected = Vec::with_capacity(batch.len);

@@ -5,7 +5,7 @@ use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 use crate::{invalid, sort::{BatchSort, SortWork}};
 use crate::keys::{BatchKeyIndex, KeyColumns, KeyWork};
-use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, poll_nested_batch};
 use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use crate::ScalarKey;
 
@@ -165,11 +165,7 @@ impl BatchWindow {
                             for row in 0..batch.len {
                                 context.check_cancelled_at(row)?;
                             }
-                            let suffix = if let Column::Values(values) = &source.columns[position] {
-                                values.get(rows).map(|values| pack_evaluated_column(values, memory)).transpose()?
-                            } else {
-                                lend_column_span(source, position, rows, memory)?
-                            };
+                            let suffix = lend_column_span(source, position, rows, memory)?;
                             if let Some(suffix) = suffix {
                                 suffixes.push(suffix);
                                 continue;

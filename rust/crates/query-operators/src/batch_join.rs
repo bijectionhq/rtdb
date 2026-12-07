@@ -24,7 +24,7 @@ use crate::spill::{SpillFile, SpillReader, SpillWriter};
 use crate::EmittedRelation;
 use crate::{ScalarColumn, ScalarKey};
 use crate::theta::{ThetaTests, zoned_microsecond_arrow};
-use crate::keys::{JoinHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, borrowed_key_value, direct_key_equal};
+use crate::keys::{JoinHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
 pub fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
@@ -273,7 +273,6 @@ impl AntiKeyKind {
                 if sources.next().is_some() { return None; }
                 ScalarColumn::bind(array, field, logical)?
             }
-            Column::Values(_) => return None,
         };
         Some(match reader {
             ScalarColumn::Null => Self::Null,
@@ -792,9 +791,7 @@ impl Spec {
         drop(hashed);
         if span.is_empty() { return Ok(None); }
         let width = self.widths[1];
-        if span == (0..probe.len) && width == probe.columns.len()
-            && probe.columns.iter().all(|column| !matches!(column, Column::Values(_)))
-        {
+        if span == (0..probe.len) && width == probe.columns.len() {
             return Ok(Some(probe));
         }
         let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
@@ -888,18 +885,13 @@ impl Spec {
                 let left_bytes = left.bound(build_row)?;
                 let cached = probe_key.and_then(|key| key.cached(index));
                 let right_bytes = if cached.is_some() { 0 } else { right.bound(probe_row)? };
-                let build_value = borrowed_key_value(left, build_row, self.projected[0]);
-                let probe_value = cached.or_else(|| borrowed_key_value(right, probe_row, self.projected[1]));
                 let _scratch = memory.reserve(left_bytes.checked_add(right_bytes).ok_or_else(size_error)?)?;
-                let left = match build_value {
-                    Some(value) => Cow::Borrowed(value),
-                    None => Cow::Owned(self.cell(left, build_row, 0)?),
-                };
-                let right = match probe_value {
+                let left = self.cell(left, build_row, 0)?;
+                let right = match cached {
                     Some(value) => Cow::Borrowed(value),
                     None => Cow::Owned(self.cell(right, probe_row, 1)?),
                 };
-                let (left, right) = if build_first { (left.as_ref(), right.as_ref()) } else { (right.as_ref(), left.as_ref()) };
+                let (left, right) = if build_first { (&left, right.as_ref()) } else { (right.as_ref(), &left) };
                 let left_null = matches!(left, Value::Null | Value::Undefined);
                 let right_null = matches!(right, Value::Null | Value::Undefined);
                 if self.preserves_probe() && (left_null || right_null) {

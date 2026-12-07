@@ -2244,7 +2244,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow equijoin execution");
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
-            assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
             for row in 0..batch.len {
                 rows.push(batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>());
             }
@@ -2287,7 +2286,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
             let mut actual = Vec::new();
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
                 actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
             }
             assert_eq!(actual, expected);
@@ -2389,7 +2387,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let mut actual = Vec::new();
             while let Some(batch) = columns.next_batch().await.unwrap() {
                 assert!(execution.context.spill_bytes() > 0);
-                assert!(batch.columns.iter().any(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
                 actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
             }
             assert_eq!(actual, expected);
@@ -2518,7 +2515,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }
         while let Some(page) = columns.next_batch().await.unwrap() {
             assert_eq!(page.columns.len(), 2);
-            assert!(page.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
             actual.extend((0..page.len).map(|row| page.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
         }
         assert_eq!(actual, expected);
@@ -2577,7 +2573,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut rows = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
         let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow aggregate");
         let page = columns.next_batch().await.unwrap().unwrap();
-        assert!(page.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
         let actual = page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>();
         assert_eq!(actual, [Value::list(vec![Value::I64(3), Value::I64(2)]), Value::I64(2), Value::F64(2.25)]);
         assert_eq!(actual, rows.next_page().await.unwrap().unwrap().rows()[0].values);
@@ -2628,7 +2623,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut pages = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
         let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow grouping");
         let batch = columns.next_batch().await.unwrap().unwrap();
-        assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
         let actual = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
         assert_eq!(actual, [vec![two, Value::I64(2)], vec![one, Value::I64(1)]]);
         assert_eq!(actual, pages.next_page().await.unwrap().unwrap().rows().iter().map(|row| row.values.clone()).collect::<Vec<_>>());
@@ -2774,7 +2768,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let mut actual = Vec::new();
             let mut baseline = Vec::new();
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
                 actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
             }
             while let Some(page) = expected.next_page().await.unwrap() {

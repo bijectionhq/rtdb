@@ -15,13 +15,22 @@ use crate::{
     pack_float_vectors, readable_numeric_union, scalar_layout, size_error, spans,
 };
 
-/// One output field of a page.
+/// One output field of a page (Arrow-only; Pass J §3.4).
 pub enum Column {
     /// Cells read through the source field and the put child's logical type, exactly as a row read takes them.
     Arrow { array: ArrayRef, field: Arc<ArrowField>, logical: Option<LogicalType> },
     Selected(SelectedColumn),
-    /// Cells materialised by an operator.
-    Values(Vec<Value>),
+}
+
+impl Column {
+    /// A zero-row nullable Arrow column placeholder.
+    pub fn empty() -> Self {
+        Self::Arrow {
+            array: Arc::new(arrow_array::NullArray::new(0)),
+            field: Arc::new(ArrowField::new("null", DataType::Null, true)),
+            logical: Some(LogicalType::Null),
+        }
+    }
 }
 
 pub type ArrowVector = (ArrayRef, Arc<ArrowField>, Option<LogicalType>);
@@ -634,7 +643,6 @@ impl Column {
             Self::Selected(column) => Some(column.source(row).ok()?.map(|((array, field, logical, custody), row)| {
                 FundedArrowCell { array, field, logical: logical.as_ref(), owner: custody.as_ref().unwrap_or(owner), row }
             })),
-            Self::Values(_) => None,
         }
     }
 
@@ -644,7 +652,6 @@ impl Column {
             Self::Selected(column) => Some(column.source(row).ok()?.map(|((array, field, logical, _), offset)| {
                 (array.as_ref(), field.as_ref(), logical.as_ref(), offset)
             })),
-            Self::Values(_) => None,
         }
     }
 
@@ -656,13 +663,10 @@ impl Column {
     }
 
     pub fn null_at(&self, row: usize) -> Option<bool> {
-        match self {
-            Self::Values(values) => values.get(row).map(|value| matches!(value, Value::Null | Value::Undefined)),
-            column => match column.arrow_cell(row)? {
-                Some((array, field, Some(logical), offset)) if stable_read_layout(logical, field) => arrow_cell_is_null(field, array, offset),
-                None => Some(true),
-                _ => None,
-            },
+        match self.arrow_cell(row)? {
+            Some((array, field, Some(logical), offset)) if stable_read_layout(logical, field) => arrow_cell_is_null(field, array, offset),
+            None => Some(true),
+            _ => None,
         }
     }
 
@@ -678,7 +682,6 @@ impl Column {
             Self::Selected(column) => column.source(row)?.map_or(Ok(Value::Null), |((array, field, logical, _), offset)| {
                 arrow_value(array.as_ref(), field, logical.as_ref(), offset)
             }),
-            Self::Values(values) => values.get(row).cloned().ok_or_else(|| invalid("column-row", "Column row is outside its page")),
         }
     }
     pub fn bound(&self, row: usize) -> Result<usize> {
@@ -687,7 +690,6 @@ impl Column {
             Self::Selected(column) => column.source(row)?.map_or(Ok(std::mem::size_of::<Value>()), |((array, field, logical, _), offset)| {
                 arrow_value_bound(array.as_ref(), field, logical.as_ref(), offset)
             }),
-            Self::Values(values) => values.get(row).map_or(Ok(0), |value| value.retained_bytes().map(|bytes| bytes.saturating_add(std::mem::size_of::<Value>()))),
         }
     }
     pub fn retained_bytes(&self) -> Result<usize> {
@@ -707,7 +709,6 @@ impl Column {
                     bytes.checked_add(owned).and_then(|bytes| bytes.checked_add(metadata)).ok_or_else(size_error)
                 })
             }
-            Self::Values(values) => values.iter().try_fold(values.capacity().saturating_mul(std::mem::size_of::<Value>()), |bytes, value| bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)),
         }
     }
 }
@@ -797,11 +798,6 @@ impl ColumnBatch {
                     logical.retained_bytes()?.checked_sub(size_of::<LogicalType>()).ok_or_else(size_error)
                 })?,
                 Column::Selected(_) => 0,
-                Column::Values(values) => values.iter().try_fold(0usize, |bytes, value| {
-                    let shared = Self::cloned_value_backing(value)?;
-                    let owned = value.retained_bytes()?.checked_sub(shared).ok_or_else(size_error)?;
-                    bytes.checked_add(owned).ok_or_else(size_error)
-                })?,
             };
             bytes.checked_add(copied).ok_or_else(size_error)
         })?;
@@ -809,36 +805,10 @@ impl ColumnBatch {
         let mut columns = Vec::with_capacity(width);
         let mut appended = Vec::with_capacity(width);
         for (position, column) in self.columns.iter().enumerate() {
-            let shares_storage = match column {
-                Column::Arrow { .. } | Column::Selected(_) => true,
-                Column::Values(values) => values.iter().try_fold(false, |shared, value| {
-                    Ok::<_, rtdb_value::error::Anomaly>(shared || Self::cloned_value_backing(value)? != 0)
-                })?,
-            };
-            let owner = if shares_storage { self.column_reservation(position) } else { &reservation };
             columns.push(column.duplicate());
-            appended.push(Arc::clone(owner));
+            appended.push(Arc::clone(self.column_reservation(position)));
         }
         Ok(Self { columns, len: self.len, reservation, appended })
-    }
-
-    fn cloned_value_backing(value: &Value) -> Result<usize> {
-        fn sum<'a>(mut values: impl Iterator<Item = &'a Value>) -> Result<usize> {
-            values.try_fold(0usize, |bytes, value| {
-                bytes.checked_add(ColumnBatch::cloned_value_backing(value)?).ok_or_else(size_error)
-            })
-        }
-
-        match value {
-            Value::List(list) | Value::FixedSizeList(list) => match list.view() {
-                rtdb_value::list_value::ListView::Values(values) => sum(values.iter()),
-                _ => list.retained_payload_bytes(),
-            },
-            Value::Set(values) => sum(values.iter()),
-            Value::Map { entries, .. } => sum(entries.iter().flat_map(|(key, value)| [key, value])),
-            Value::Struct(fields) => sum(fields.values()),
-            _ => Ok(0),
-        }
     }
 
     pub fn page_charges(&self) -> impl Iterator<Item = &Arc<MemoryReservation>> {
@@ -867,7 +837,6 @@ impl ColumnBatch {
                     check.validate(0, context.memory())?;
                     check
                 }
-                Column::Values(_) => continue,
             };
             if scratch.is_none() {
                 let bytes = self.columns.len().checked_mul(size_of::<BatchReadCheck<'_>>()).ok_or_else(size_error)?;
@@ -907,53 +876,38 @@ impl ColumnBatch {
         Ok(Self { columns, len: batch.batch().num_rows(), reservation: Arc::clone(batch.reservation()), appended: Vec::new() })
     }
 
-    pub fn pack_evaluated(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bytes = self.columns.len().checked_mul(std::mem::size_of::<Column>() + std::mem::size_of::<Arc<MemoryReservation>>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-        let reservation = memory.reserve(bytes)?;
-        let mut columns = Vec::with_capacity(self.columns.len());
-        let mut appended = Vec::with_capacity(self.columns.len());
-        for (index, column) in self.columns.iter().enumerate() {
-            let (column, charge) = match column {
-                Column::Arrow { array, field, logical } => {
-                    (Column::Arrow { array: Arc::clone(array), field: Arc::clone(field), logical: logical.clone() },
-                     Arc::clone(self.column_reservation(index)))
-                }
-                Column::Selected(selected) => (Column::Selected(selected.clone()), Arc::clone(self.column_reservation(index))),
-                Column::Values(values) => pack_evaluated_column(values, memory)?,
-            };
+    /// Builds a batch from rows of values, packing each column into Arrow and charging it to `memory`.
+    pub fn from_rows(rows: &[Vec<Value>], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let width = rows.first().map_or(0, Vec::len);
+        let bound = width
+            .checked_mul(std::mem::size_of::<Column>() + std::mem::size_of::<Arc<MemoryReservation>>())
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(size_error)?;
+        let reservation = memory.reserve(bound)?;
+        let mut columns = Vec::with_capacity(width);
+        let mut appended = Vec::with_capacity(width);
+        for position in 0..width {
+            let cells = rows.len().checked_mul(std::mem::size_of::<&Value>()).ok_or_else(size_error)?;
+            let _scratch = memory.reserve(cells)?;
+            let mut values = Vec::with_capacity(rows.len());
+            for row in rows {
+                let value = row.get(position).ok_or_else(|| invalid("column-row", "A row is narrower than its page"))?;
+                values.push(value);
+            }
+            let (column, charge) = pack_evaluated_cells(&values, memory, crate::copy_array_refs)?;
             columns.push(column);
             appended.push(charge);
         }
-        Ok(Self { columns, len: self.len, reservation, appended })
-    }
-
-    /// Builds a batch from rows of values, charged as each column is constructed.
-    pub fn from_rows(rows: &[Vec<Value>], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let width = rows.first().map_or(0, Vec::len);
-        let bound = width.checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-        let mut reservation = memory.reserve(bound)?;
-        let mut columns = Vec::with_capacity(width);
-        for position in 0..width {
-            let cells = rows.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
-            let bytes = rows.iter().try_fold(cells, |bytes, row| {
-                let value = row.get(position).ok_or_else(|| invalid("column-row", "A row is narrower than its page"))?;
-                bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)
-            })?;
-            let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
-            lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-            let mut values = Vec::with_capacity(rows.len());
-            values.extend(rows.iter().map(|row| row[position].clone()));
-            columns.push(Column::Values(values));
-        }
-        let output = Self { columns, len: rows.len(), reservation, appended: Vec::new() };
-        output.pack_evaluated(memory)
+        Ok(Self { columns, len: rows.len(), reservation, appended })
     }
 
     pub fn empty_with_width(width: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bytes = width.checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        let bytes = width
+            .checked_mul(std::mem::size_of::<Column>() + 512)
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(size_error)?;
         let reservation = memory.reserve(bytes)?;
-        Self::settled((0..width).map(|_| Column::Values(Vec::new())).collect(), 0, reservation)
+        Self::settled((0..width).map(|_| Column::empty()).collect(), 0, reservation)
     }
 
     /// Materialises every row into `Vec<Vec<Value>>`, charging the scratch allocation to `memory`.
@@ -1084,7 +1038,6 @@ pub fn expanded_column(column: &Column, owner: &Arc<MemoryReservation>, expansio
             let input = Arc::new(ExpansionInput { rows: selected.cells.clone(), owner: Arc::clone(owner) });
             (sources, Some(input), charge)
         }
-        Column::Values(_) => unreachable!("Row expansion requires Arrow input"),
     };
     let cells = SelectedRows::Expanded { expansion: expansion.clone(), rows: 0..rows, input };
     Ok((Column::Selected(SelectedColumn { sources, cells }), charge))
@@ -1197,13 +1150,10 @@ pub fn gather_join_probe(
     let expansion = probe.as_ref().map(|(_, runs)| RowExpansion::JoinProbe(Arc::clone(runs)));
     for position in 0..width {
         let (column, mut charge) = match &probe {
-            Some((batch, runs)) => match &batch.columns[position] {
-                Column::Values(_) => gather_column_cells(|_| *batch, runs.picks(), count, position, true, &memory)?,
-                column => {
-                    let expansion = expansion.as_ref().expect("A present probe has an expansion");
-                    expanded_column(column, batch.column_reservation(position), expansion, count, &memory)?
-                }
-            },
+            Some((batch, _)) => {
+                let expansion = expansion.as_ref().expect("A present probe has an expansion");
+                expanded_column(&batch.columns[position], batch.column_reservation(position), expansion, count, &memory)?
+            }
             None => {
                 let charge = memory.reserve(512)?;
                 let cells = SelectedRows::Span(0..count);
@@ -1224,32 +1174,9 @@ pub fn gather_column_cells<'a>(
     source: impl Fn(usize) -> &'a ColumnBatch, rows: impl Iterator<Item = Option<(usize, usize)>> + Clone, count: usize,
     position: usize, retain_sources: bool, memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    let source = |index| {
-        let batch = source(index);
-        (&batch.columns[position], batch.column_reservation(position))
-    };
-    let evaluated = rows.clone().flatten().filter(|&(index, _)| matches!(source(index).0, Column::Values(_)));
-    let len = evaluated.clone().count();
-    let converted = if len != 0 {
-        let _scratch = memory.reserve(len.checked_mul(size_of::<&Value>()).ok_or_else(size_error)?)?;
-        let mut values = Vec::with_capacity(len);
-        for (index, row) in evaluated {
-            let Column::Values(column) = source(index).0 else { unreachable!("Only evaluated cells were selected") };
-            values.push(column.get(row).ok_or_else(|| invalid("column-row", "Column row is outside its page"))?);
-        }
-        Some(pack_evaluated_cells(&values, memory, crate::copy_array_refs)?)
-    } else { None };
-    let mut next_evaluated = 0;
     let picks = rows.map(|cell| cell.map(|(index, row)| {
-        let (column, charge) = source(index);
-        if matches!(column, Column::Values(_)) {
-            let (column, charge) = converted.as_ref().expect("Evaluated gather cells were packed");
-            let row = next_evaluated;
-            next_evaluated += 1;
-            (column, charge, row)
-        } else {
-            (column, charge, row)
-        }
+        let batch = source(index);
+        (&batch.columns[position], batch.column_reservation(position), row)
     }));
     take_arrow_rows(picks, count, retain_sources, memory, None)
 }
@@ -1299,7 +1226,6 @@ pub fn take_arrow_rows<'a>(
                 if let Some((_, field, _)) = vector { name = field.name(); }
                 (source, offset, vector, stored.map(|(_, _, _, owner)| owner.as_ref().unwrap_or(reservation)))
             }
-            Column::Values(_) => unreachable!("An Arrow gather reads only Arrow columns"),
         };
         let key = (std::ptr::from_ref(column), source);
         let input = if let Some(&input) = positions.get(&key) {
@@ -1952,7 +1878,6 @@ impl ColumnBatch {
             match column {
                 Column::Arrow { array, .. } => *array = array.slice(start, count),
                 Column::Selected(column) => column.cells = column.cells.slice(start..end),
-                Column::Values(values) => { values.truncate(end); values.drain(..start); }
             }
         }
         self.len = count;
@@ -1971,7 +1896,6 @@ impl ColumnBatch {
             Column::Arrow { array, field, .. } => array.len() < self.len || array.data_type() != field.data_type()
                 || !scalar_layout(array.data_type()) || array.data_type() == &DataType::Null || array.nulls().is_some(),
             Column::Selected(_) => false,
-            Column::Values(_) => true,
         }) {
             return false;
         }
@@ -2010,8 +1934,6 @@ impl ColumnBatch {
                 array: predicate.filter_pre_reserved(array.as_ref()).map_err(|error| invalid("column-filter", error))?, field, logical,
             },
             Column::Selected(column) => Column::Selected(column.select(selection, span.as_ref())),
-            Column::Values(values) => Column::Values(values.into_iter().zip(selection.mask().values().iter())
-                .filter_map(|(value, keep)| keep.then_some(value)).collect()),
         })).collect::<Result<Vec<_>>>()?;
         Self::settled(columns, selected, reservation)
     }
@@ -2038,7 +1960,6 @@ impl Column {
         match self {
             Self::Arrow { array, field, logical } => Self::Arrow { array: Arc::clone(array), field: Arc::clone(field), logical: logical.clone() },
             Self::Selected(column) => Self::Selected(column.clone()),
-            Self::Values(values) => Self::Values(values.clone()),
         }
     }
 
@@ -2053,15 +1974,6 @@ impl Column {
                 else { memory.reserve_with_backing(copied, std::iter::once(Arc::clone(owner)))? }
             }
             Self::Selected(_) => Arc::clone(owner),
-            Self::Values(values) => {
-                let (copied, shared) = values.iter().try_fold((0usize, false), |(bytes, shared), value| {
-                    let backing = ColumnBatch::cloned_value_backing(value)?;
-                    let copied = value.retained_bytes()?.checked_sub(backing).ok_or_else(size_error)?;
-                    Ok::<_, rtdb_value::error::Anomaly>((bytes.checked_add(copied).ok_or_else(size_error)?, shared || backing != 0))
-                })?;
-                if shared { memory.reserve_with_backing(copied, std::iter::once(Arc::clone(owner)))? }
-                else { memory.reserve(copied)? }
-            }
         };
         Ok((self.duplicate(), reservation))
     }
@@ -2079,13 +1991,12 @@ pub fn owned_projection_bytes(column: &Column) -> Result<usize> {
         Column::Selected(selected) => selected.sources.iter().flatten().try_fold(bytes, |bytes, (_, field, _, owner)| {
             bytes.checked_add(if owner.is_none() { field.size() } else { 0 }).ok_or_else(size_error)
         }),
-        Column::Values(_) => Ok(bytes),
     }
 }
 
 pub fn finish_expression_page(
-    mut columns: Vec<Column>, owners: Vec<Option<Arc<MemoryReservation>>>, len: usize, base: usize,
-    mut reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
+    columns: Vec<Column>, owners: Vec<Option<Arc<MemoryReservation>>>, len: usize, base: usize,
+    mut reservation: Arc<MemoryReservation>, _memory: &Arc<MemoryBudget>,
 ) -> Result<ColumnBatch> {
     let bytes = columns.iter().zip(&owners).filter(|(_, owner)| owner.is_none()).try_fold(base, |bytes, (column, _)| {
         bytes.checked_add(owned_projection_bytes(column)?).ok_or_else(size_error)
@@ -2093,21 +2004,12 @@ pub fn finish_expression_page(
     let lease = Arc::get_mut(&mut reservation).expect("Batch projection owns its reservation");
     if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
 
-    let pack = columns.iter().any(|column| matches!(column, Column::Values(values) if !values.is_empty()));
     let mut appended = Vec::with_capacity(columns.len());
-    for (column, owner) in columns.iter_mut().zip(owners) {
-        let mut owner = match owner {
+    for (column, owner) in columns.iter().zip(owners) {
+        let owner = match owner {
             Some(owner) => owner,
             None => lease.split_off(owned_projection_bytes(column)?)?,
         };
-        if pack && let Column::Values(values) = column {
-            let (packed, mut charge) = pack_evaluated_column(values, memory)?;
-            let bytes = owned_projection_bytes(&packed)?;
-            let lease = Arc::get_mut(&mut charge).expect("A packed projection owns its reservation");
-            if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
-            *column = packed;
-            owner = charge;
-        }
         appended.push(owner);
     }
     Ok(ColumnBatch { columns, len, reservation, appended })
@@ -2325,7 +2227,7 @@ impl ColumnBatch {
             let owner = batch.column_reservation(position);
             let (column, owner) = if uses[position] == 0 {
                 let owner = Arc::clone(owner);
-                let column = std::mem::replace(&mut batch.columns[position], Column::Values(Vec::new()));
+                let column = std::mem::replace(&mut batch.columns[position], Column::empty());
                 (column, owner)
             } else {
                 batch.columns[position].duplicate_for_projection(owner, memory)?

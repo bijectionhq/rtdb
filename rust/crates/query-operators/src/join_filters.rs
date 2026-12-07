@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -7,7 +7,7 @@ use rtdb_value::ordered::StructFields;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
 use {rtdb_value::{id::{Iid, StatsSeed}, logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_keys::lineage::TableIids};
-use {rtdb_columnar::{Column, ColumnBatch}, crate::{keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}}, crate::invalid};
+use {rtdb_columnar::{Column, ColumnBatch}, crate::{keys::{BloomKey, direct_bloom_hashes}}, crate::invalid};
 use rtdb_columnar::nonnull;
 use {rtdb_columnar::BatchWork, crate::ScalarKey};
 
@@ -447,15 +447,9 @@ impl PushdownBuilder {
                 key.filter.iids = key.filter.iids.take().filter(|iids| matches!(iids, IidCandidates::LimitExceeded(_)));
                 continue;
             }
-            let value = match borrowed_key_value(column, row, true) {
-                Some(value) => {
-                    scope.reserve(column.bound(row)?)?;
-                    Cow::Borrowed(value)
-                }
-                None => Cow::Owned(rtdb_columnar::expression_value(column, row, true, Some(&scope))?),
-            };
+            let value = rtdb_columnar::expression_value(column, row, true, Some(&scope))?;
             key.add(BloomFilter::value_positions(&value, seed)?);
-            if !matches!(value.as_ref(), Value::Null | Value::Undefined)
+            if !matches!(value, Value::Null | Value::Undefined)
                 && let Some(iids) = &mut key.filter.iids && !iids.insert(&value, &scope, memory)? {
                 key.filter.iids = None;
             }
@@ -593,7 +587,8 @@ mod tests {
             persisted.insert_value(&value, seed()).unwrap();
             assert_ne!(persisted.contains_positions(&positive), persisted.contains_positions(&negative));
 
-            let batch = ColumnBatch::settled(vec![rtdb_columnar::Column::Values(vec![value])], 1, memory.reserve(4096).unwrap()).unwrap();
+            let (col, col_charge) = rtdb_columnar::pack_evaluated_column(&[value], &memory).unwrap();
+            let batch = ColumnBatch::settled(vec![col], 1, col_charge).unwrap();
             builder.insert_arrow(&schema, &batch, 0, &memory).unwrap();
             let filters = builder.finish(&memory).unwrap().unwrap();
             let bloom = &filters.columns[0].1.bloom.as_ref().unwrap().filter;
@@ -823,8 +818,8 @@ mod tests {
             }],
             _reservation: memory.reserve(1024).unwrap(),
         };
-        let batch = ColumnBatch::settled(vec![rtdb_columnar::Column::Values(vec![Value::Utf8("kept".into())])], 1,
-            memory.reserve(4096).unwrap()).unwrap();
+        let (col, col_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Utf8("kept".into())], &memory).unwrap();
+        let batch = ColumnBatch::settled(vec![col], 1, col_charge).unwrap();
         builder.insert_arrow(&schema, &batch, 0, &memory).unwrap();
         let filters = builder.finish(&memory).unwrap().unwrap();
         let page = |seed, value: &str| {

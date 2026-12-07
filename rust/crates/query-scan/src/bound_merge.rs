@@ -202,12 +202,8 @@ mod tests {
             let batches = items
                 .into_iter()
                 .map(|(v, next_bound)| {
-                    let batch = ColumnBatch::settled(
-                        vec![Column::Values(vec![Value::I64(v)])],
-                        1,
-                        memory.reserve(64).unwrap(),
-                    )
-                    .unwrap();
+                    let (column, charge) = rtdb_columnar::pack_evaluated_column(&[Value::I64(v)], memory).unwrap();
+                    let batch = ColumnBatch::settled(vec![column], 1, charge).unwrap();
                     (batch, next_bound)
                 })
                 .collect();

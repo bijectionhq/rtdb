@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, StructArray};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{
-    Column, ColumnBatch, captured_list_child, copyable, pack_evaluated_column, plain_scalar,
+    Column, ColumnBatch, captured_list_child, copyable, plain_scalar,
     retain_array, size_error, stable_read_layout,
 };
 use rtdb_plan::Schema;
@@ -79,13 +79,6 @@ fn document_fields(
                         None => return Ok(None),
                     }
                 }
-            }
-            Column::Values(values) => {
-                let (column, charge) = pack_evaluated_column(values, memory)?;
-                let Column::Arrow { array, field, logical } = column else {
-                    return Ok(None);
-                };
-                (array, field, logical, charge)
             }
         };
         let compatible = match logical.as_ref() {

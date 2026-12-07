@@ -126,7 +126,6 @@ async fn membership_spill_keeps_probe_payloads_and_global_null_facts() {
     let mut actual = Vec::new();
     while let Some(batch) = columns.next_batch().await.unwrap() {
         assert!(execution.context.spill_bytes() > 0);
-        assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
         actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
     }
     assert_eq!(actual, expected);
@@ -186,7 +185,6 @@ async fn correlated_scalar_apply_keeps_computed_dependent_vectors() {
     let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow Apply");
     let batch = columns.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
-    assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
     let actual = (0..batch.len).map(|row| batch.columns[1].value(row).unwrap()).collect::<Vec<_>>();
     assert_eq!(actual, [Value::I64(11), Value::I64(12)]);
     assert!(columns.next_batch().await.unwrap().is_none());
@@ -403,7 +401,6 @@ async fn spilled_timestamp_membership_preserves_the_typed_multiset() {
         let mut cursor = open(Arc::clone(&relation), &execution).await;
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
-            assert!(page.columns.iter().all(|column| !matches!(column, rtdb_columnar::Column::Values(_))));
             rows.extend(page_rows(page));
         }
         assert_eq!(rows.len(), expected.len());
@@ -692,8 +689,13 @@ mod facts_tests {
 
         let small = batch(&left, Arc::new(StringArray::from(vec!["match"])));
         let probe = BatchRow { batch: &small, row: 0, admit_dates: true };
-        let missing = ColumnBatch::settled(vec![Column::Values(vec![Value::Binary(b"match".to_vec())])],
-            2, source.reserve(4096).unwrap()).unwrap();
+        let short_array: ArrayRef = Arc::new(BinaryArray::from(vec![b"match".as_slice()]));
+        let short_field = Arc::new(rtdb_columnar::to_field(&right.name, &right.data_type).unwrap());
+        let short_selected = rtdb_columnar::SelectedColumn::new(
+            vec![Some((short_array, short_field, Some(right.data_type.clone()), None))],
+            Arc::new(vec![(0, 0)]),
+        );
+        let missing = ColumnBatch::settled(vec![Column::Selected(short_selected)], 2, source.reserve(4096).unwrap()).unwrap();
         let mut mark = Some(false);
         compare_page(&probe, &missing, &invocation, &mut mark, true, keys, &expressions).await.unwrap();
         assert_eq!(mark, Some(true));

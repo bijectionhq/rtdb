@@ -3,7 +3,7 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, ArrayRef, ListArray};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{Column, ColumnBatch, can_interleave_layout, distinct_charges, gather_column_cells, pack_evaluated_column, scalar_layout, size_error, stable_read_layout};
+use rtdb_columnar::{Column, ColumnBatch, can_interleave_layout, distinct_charges, gather_column_cells, scalar_layout, size_error, stable_read_layout};
 use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::invalid;
@@ -16,7 +16,6 @@ pub fn retain_ordered_list_span(batch: &ColumnBatch, rows: Range<usize>, memory:
             let Some(((array, field, logical, custody), span)) = selected.contiguous_source(rows) else { return Ok(None); };
             (array, field, logical, custody.as_ref().unwrap_or(owner), span)
         }
-        Column::Values(_) => return Ok(None),
     };
     if rows.end > array.len() || array.data_type() != field.data_type() || !can_interleave_layout(array.as_ref(), true)
         || array.data_type() == &DataType::Null
@@ -91,14 +90,6 @@ pub fn collect_lists(
             Column::Arrow { array, field, .. } => {
                 let bytes = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
                 (Arc::clone(array), Arc::clone(field), memory.reserve(bytes)?)
-            }
-            Column::Values(values) => {
-                let (column, charge) = pack_evaluated_column(values, memory)?;
-                match column {
-                    Column::Arrow { array, field, .. } => (array, field, charge),
-                    Column::Selected(selected) => selected.list_values(item.name(), memory)?,
-                    Column::Values(_) => unreachable!("Evaluated cells are in Arrow"),
-                }
             }
         },
     };

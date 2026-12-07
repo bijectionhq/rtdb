@@ -1093,7 +1093,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         *bytes = bytes.saturating_add(buffer.len() as u64);
                     }),
                     Column::Selected(_) => retains_positions = true,
-                    Column::Values(_) => {}
                 }
             }
             for batch in batches {

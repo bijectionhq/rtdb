@@ -2,7 +2,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
-use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, RowExpansion, expanded_column, pack_evaluated_column, poll_nested_batch, size_error as column_size_error};
+use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, RowExpansion, expanded_column, poll_nested_batch, size_error as column_size_error};
 
 use crate::invalid;
 
@@ -73,13 +73,7 @@ pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, rows: usize, 
     for (batch, expansion) in [(left, RowExpansion::RepeatEach(right.len)), (right, RowExpansion::RepeatPage(right.len))] {
         for position in 0..batch.columns.len() {
             context.check_cancelled()?;
-            let (column, custody) = match &batch.columns[position] {
-                Column::Values(values) => {
-                    let (packed, owner) = pack_evaluated_column(values, memory)?;
-                    expanded_column(&packed, &owner, &expansion, rows, memory)?
-                }
-                column => expanded_column(column, batch.column_reservation(position), &expansion, rows, memory)?,
-            };
+            let (column, custody) = expanded_column(&batch.columns[position], batch.column_reservation(position), &expansion, rows, memory)?;
             output.append_column(column, custody, memory)?;
         }
     }

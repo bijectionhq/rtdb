@@ -86,13 +86,6 @@ impl Write for FragmentBytes {
 /// Appends length-prefixed Arrow IPC streams in scan order, splitting where selected vectors require different schemas
 /// and where a frame would outgrow the run ends of a run-end column it copies.
 pub fn encode_batch(batch: &ColumnBatch, memory: &Arc<MemoryBudget>, out: &mut FragmentBytes) -> Result<()> {
-    let packed;
-    let batch = if batch.columns.iter().any(|column| matches!(column, Column::Values(_))) {
-        packed = batch.pack_evaluated(memory)?;
-        &packed
-    } else {
-        batch
-    };
     let selected = batch.columns.iter().filter_map(|column| match column {
         Column::Selected(selected) => Some(selected),
         _ => None,
@@ -456,7 +449,8 @@ mod tests {
             Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f64(Float64Array::from(vec![Some(nan), Some(7.5)]))),
             Value::FixedSizeList(unpacked),
         ];
-        let batch = ColumnBatch::settled(vec![Column::Values(values.clone())], 4, memory.reserve(4096).unwrap()).unwrap();
+        let (column, charge) = rtdb_columnar::pack_evaluated_column(&values, &memory).unwrap();
+        let batch = ColumnBatch::settled(vec![column], 4, charge).unwrap();
         let mut bytes = FragmentBytes::new(&memory).unwrap();
         encode_batch(&batch, &memory, &mut bytes).unwrap();
         let batches = decode_batches(bytes.into_ipc_buffer(), &memory).unwrap();
@@ -757,8 +751,8 @@ mod tests {
         };
         let batch = ColumnBatch::settled(vec![column, flags], 2, source_memory.reserve(256).unwrap()).unwrap();
         let mut out = FragmentBytes::new(&memory).unwrap();
-        let first = ColumnBatch::settled(vec![Column::Values(vec![Value::I64(42)])], 1,
-            source_memory.reserve(256).unwrap()).unwrap();
+        let (first_col, first_charge) = rtdb_columnar::pack_evaluated_column(&[Value::I64(42)], &source_memory).unwrap();
+        let first = ColumnBatch::settled(vec![first_col], 1, first_charge).unwrap();
         encode_batch(&first, &memory, &mut out).unwrap();
         let prefix = out.as_slice().to_vec();
 
@@ -925,12 +919,15 @@ mod tests {
             Value::list(vec![Value::F64(f64::NAN), Value::Null]),
             Value::Timestamp { value: 7, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
         ];
-        let columns = vec![
-            Column::Arrow { array: ints, field: Arc::new(ArrowField::new("total", arrow_schema::DataType::Int64, true)), logical: None },
-            Column::Values(nested.clone()),
-            Column::Values(vec![Value::Null; 3]),
-        ];
-        let batch = ColumnBatch::settled(columns, 3, memory.reserve(256).unwrap()).unwrap();
+        let (nested_col, nested_charge) = rtdb_columnar::pack_evaluated_column(&nested, &memory).unwrap();
+        let (nulls_col, nulls_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Null; 3], &memory).unwrap();
+        let mut batch = ColumnBatch::settled(
+            vec![Column::Arrow { array: ints, field: Arc::new(ArrowField::new("total", arrow_schema::DataType::Int64, true)), logical: None }],
+            3,
+            memory.reserve(256).unwrap(),
+        ).unwrap();
+        batch.append_column(nested_col, nested_charge, &memory).unwrap();
+        batch.append_column(nulls_col, nulls_charge, &memory).unwrap();
         let mut bytes = FragmentBytes::new(&memory).unwrap();
         encode_batch(&batch, &memory, &mut bytes).unwrap();
         encode_batch(&ColumnBatch::settled(Vec::new(), 2, memory.reserve(256).unwrap()).unwrap(), &memory, &mut bytes).unwrap();

@@ -141,9 +141,10 @@ async fn grouping_materialized_keys_only_packs_representatives() {
     let mut keys = vec![key.clone(); 64];
     keys[0] = Value::Null;
     keys[63] = Value::Null;
-    let batch = ColumnBatch::settled(
-        vec![Column::Values((0..64).map(Value::I64).collect()), Column::Values(keys)], 64, memory.reserve(1 << 21).unwrap(),
-    ).unwrap();
+    let (c0, l0) = rtdb_columnar::pack_evaluated_column(&(0..64).map(Value::I64).collect::<Vec<_>>(), memory).unwrap();
+    let (c1, l1) = rtdb_columnar::pack_evaluated_column(&keys, memory).unwrap();
+    let mut batch = ColumnBatch::settled(vec![c0], 64, l0).unwrap();
+    batch.append_column(c1, l1, memory).unwrap();
     let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema,
         vec![group], vec![aggregate], runtime, execution.clone()).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (1 << 19)).unwrap();
@@ -274,10 +275,11 @@ async fn grouped_floating_reductions_keep_input_order_across_selected_and_value_
             field: Arc::new(rtdb_columnar::to_field("c0", &integer).unwrap()), logical: Some(integer) },
         Column::Selected(selected),
     ], 5, memory.reserve(0).unwrap()).unwrap();
-    let second = ColumnBatch::settled(vec![
-        Column::Values(vec![Value::I64(9), Value::I64(1), Value::I64(7)]),
-        Column::Values(vec![Value::F64(2.0), Value::F64(8.0), Value::Null]),
-    ], 3, memory.reserve(0).unwrap()).unwrap();
+    let second = ColumnBatch::from_rows(&[
+        vec![Value::I64(9), Value::F64(2.0)],
+        vec![Value::I64(1), Value::F64(8.0)],
+        vec![Value::I64(7), Value::Null],
+    ], memory).unwrap();
     let mut cursor = AggregateCursor::from_batches(Box::new(Pages([first, second].into())), false,
         schema, vec![group], aggregates, runtime, execution.clone()).unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
@@ -556,7 +558,6 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
         let mut sorted = AggregateCursor::from_batches(Box::new(Batches(Some(batch()))), false,
             schema, vec![], aggregates, runtime.clone(), execution.clone()).unwrap();
         let result = sorted.next_batch().await.unwrap().unwrap();
-        assert!(result.columns.iter().all(|column| !matches!(column, Column::Values(_))));
         assert_eq!(result.columns[0].value(0).unwrap(), Value::F64(25_600.0));
         assert_eq!(result.columns[1].value(0).unwrap(), Value::I64(76_800));
         assert!(sorted.next_batch().await.unwrap().is_none());
@@ -835,7 +836,8 @@ async fn discrete_percentile_borrows_dense_union_winners_like_the_scalar_path() 
     ], vec![0, 1, 0, 1, 0, 2], vec![0, 0, 1, 1, 2, 0]);
     let borrowed = grouped_discrete_percentile(&execution, &ty, keys.clone(), union, 0.5).await.unwrap();
     assert!(matches!(&borrowed.columns[1], Column::Selected(_)), "Union winners are gathered from the input page");
-    let evaluated = grouped_discrete_percentile(&execution, &ty, keys, Column::Values(values), 0.5).await.unwrap();
+    let (packed_values, _) = rtdb_columnar::pack_evaluated_column(&values, &execution.context.memory).unwrap();
+    let evaluated = grouped_discrete_percentile(&execution, &ty, keys, packed_values, 0.5).await.unwrap();
     let expected = vec![
         vec![Value::I64(1), Value::I64(4)],
         vec![Value::I64(2), Value::F64(7.25)],
@@ -858,7 +860,7 @@ async fn discrete_percentile_validates_only_the_selected_decimal_union_winner() 
         Arc::new(arrow_array::Decimal128Array::from(vec![100_i128]).with_precision_and_scale(2, 0).unwrap()),
         Arc::new(arrow_array::Int64Array::from(vec![1])),
     ], vec![0, 1], vec![0, 0]);
-    let values = || Column::Values(vec![Value::Decimal(decimal128_value(100, 2, 0).unwrap()), Value::I64(1)]);
+    let values = || rtdb_columnar::pack_evaluated_column(&[Value::Decimal(decimal128_value(100, 2, 0).unwrap()), Value::I64(1)], &execution.context.memory).unwrap().0;
     let low = grouped_discrete_percentile(&execution, &ty, vec![1, 1], union(), 0.0).await.unwrap();
     assert!(matches!(&low.columns[1], Column::Selected(_)));
     let evaluated = grouped_discrete_percentile(&execution, &ty, vec![1, 1], values(), 0.0).await.unwrap();
@@ -1750,7 +1752,7 @@ async fn aggregate_input_timestamp_extremum_keeps_units_and_casts_each_reached_v
                 field: Arc::new(rtdb_columnar::to_field("c0", &ty).unwrap()), logical: Some(ty),
             }
         } else {
-            Column::Values(vec![later])
+            rtdb_columnar::pack_evaluated_column(std::slice::from_ref(&later), memory).unwrap().0
         };
         let second = ColumnBatch::settled(vec![column], 1, memory.reserve(4096).unwrap()).unwrap();
         let mut cursor = primitive_cursor(&execution, AggregateFunction::Min, declared.clone(), declared.clone(), vec![], None);
@@ -1785,10 +1787,10 @@ async fn temporal_extrema_read_dense_union_ticks_like_the_scalar_path() {
         Arc::new(TimestampSecondArray::from(vec![-2, 5]).with_timezone("America/New_York")),
         Arc::new(NullArray::new(1)),
     ], vec![0, 1, 2, 1], vec![0, 0, 0, 1]);
-    let timestamp_values = || Column::Values(vec![
+    let timestamp_values = || rtdb_columnar::pack_evaluated_column(&[
         timestamp(10, TimeUnit::Microsecond, "Z"), timestamp(-2, TimeUnit::Second, "America/New_York"),
         Value::Null, timestamp(5, TimeUnit::Second, "America/New_York"),
-    ]);
+    ], &execution.context.memory).unwrap().0;
     let duration = |value, unit| Value::Duration { value, unit };
     let durations = [
         LogicalType::Scalar(ScalarType::Duration(TimeUnit::Second)),
@@ -1799,9 +1801,9 @@ async fn temporal_extrema_read_dense_union_ticks_like_the_scalar_path() {
         Arc::new(DurationMillisecondArray::from(vec![2500, -9])),
         Arc::new(NullArray::new(1)),
     ], vec![0, 2, 1, 1], vec![0, 0, 0, 1]);
-    let duration_values = || Column::Values(vec![
+    let duration_values = || rtdb_columnar::pack_evaluated_column(&[
         duration(2, TimeUnit::Second), Value::Null, duration(2500, TimeUnit::Millisecond), duration(-9, TimeUnit::Millisecond),
-    ]);
+    ], &execution.context.memory).unwrap().0;
     let cases: [(&[LogicalType], &dyn Fn() -> Column, &dyn Fn() -> Column, Value, Value); 2] = [
         (&timestamps, &timestamp_union, &timestamp_values,
             timestamp(-2_000_000, TimeUnit::Microsecond, "Z"), timestamp(5_000_000, TimeUnit::Microsecond, "Z")),
@@ -1832,10 +1834,10 @@ async fn temporal_union_extrema_raise_the_scalar_cast_overflow() {
         Arc::new(TimestampMicrosecondArray::from(vec![10]).with_timezone("Z")),
         Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("America/New_York")),
     ], vec![0, 1], vec![0, 0]);
-    let values = Column::Values(vec![
+    let (values, _) = rtdb_columnar::pack_evaluated_column(&[
         Value::Timestamp { value: 10, unit: TimeUnit::Microsecond, timezone: Some("Z".into()) },
         Value::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("America/New_York".into()) },
-    ]);
+    ], &execution.context.memory).unwrap();
     for column in [union, values] {
         let error = page_extremum(&execution, AggregateFunction::Min, &ty, column, 2).await.err().unwrap();
         assert_eq!(error.code, "xtdb.expression/overflow-error");
@@ -1850,8 +1852,8 @@ async fn aggregate_input_binary_extrema_compare_unsigned_bytes_across_pages() {
     let baseline = memory.used_bytes();
     let ty = LogicalType::Scalar(ScalarType::Binary).maybe();
     for (function, expected) in [(AggregateFunction::Min, vec![0x7f]), (AggregateFunction::Max, vec![0xff, 0x01])] {
-        let first = ColumnBatch::settled(vec![Column::Values(vec![Value::Binary(vec![0xff])])],
-            1, memory.reserve(4096).unwrap()).unwrap();
+        let (first_col, first_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Binary(vec![0xff])], memory).unwrap();
+        let first = ColumnBatch::settled(vec![first_col], 1, first_charge).unwrap();
         let values = [Value::Binary(vec![0x7f]), Value::Null, Value::Binary(vec![0xff, 0x01])];
         let second = ColumnBatch::settled(vec![Column::Arrow {
             array: rtdb_columnar::copy_array(&ty, &values).unwrap(),

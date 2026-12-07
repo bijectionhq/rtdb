@@ -23,7 +23,6 @@ fn numeric_item(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> bool {
                 Column::Arrow { field, logical, .. } => admitted(field, logical.as_ref()),
                 Column::Selected(selected) => selected.sources.iter().flatten()
                     .all(|(_, field, logical, _)| admitted(field, logical.as_ref())),
-                Column::Values(_) => false,
             }
         }),
         Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply |

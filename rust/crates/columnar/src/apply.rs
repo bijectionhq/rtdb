@@ -9,7 +9,7 @@ use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::batch::{
     Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, expanded_column, expansion_source,
-    copyable, gather_column_cells, pack_evaluated_column, plain_scalar, stable_read_layout,
+    copyable, plain_scalar, stable_read_layout,
 };
 use crate::{BatchWork, captured_list_child, invalid, size_error};
 
@@ -232,12 +232,6 @@ impl ApplyPages {
             };
             let (column, charge) = match view {
                 Some(view) => view,
-                None if matches!(outer.columns[position], Column::Values(_)) => {
-                    let rows = self.spans.spans.iter().enumerate().flat_map(|(index, span)| {
-                        std::iter::repeat_n(Some((0, span.outer)), span.end - self.spans.start(index))
-                    });
-                    gather_column_cells(|_| outer, rows, self.len(), position, false, memory)?
-                }
                 None => expanded_column(
                     &outer.columns[position],
                     outer.column_reservation(position),
@@ -281,14 +275,7 @@ impl ApplyPages {
         let mut vectors = Vec::with_capacity(self.pages.len());
         let mut sources = vec![None];
         for page in &self.pages {
-            let packed;
-            let (column, owner) = match &page.columns[position] {
-                Column::Values(values) => {
-                    packed = pack_evaluated_column(values, memory)?;
-                    (&packed.0, &packed.1)
-                }
-                column => (column, page.column_reservation(position)),
-            };
+            let (column, owner) = (&page.columns[position], page.column_reservation(position));
             let vector = match column {
                 Column::Arrow { array, field, logical } => {
                     admit_vector(&mut reservation, logical.as_ref())?;
@@ -322,7 +309,6 @@ impl ApplyPages {
                     owners.extend(selected.cells.expansion_owners().cloned());
                     ApplyVector::Selected { first_source, rows: selected.cells.clone(), owners }
                 }
-                Column::Values(_) => unreachable!("Evaluated Apply columns were packed"),
             };
             vectors.push(vector);
         }

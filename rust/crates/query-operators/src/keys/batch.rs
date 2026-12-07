@@ -78,7 +78,6 @@ impl<'a> TypedKeyColumn<'a> {
                 if layouts.next().is_some() { return None; }
                 Self::Selected { column, reader: ScalarColumn::bind(array, field, logical)? }
             }
-            Column::Values(_) => return None,
         })
     }
 
@@ -312,18 +311,6 @@ impl TimestampKey {
 
 impl<'a> DirectKey<'a> {
     fn read_with_temporals(column: &'a Column, row: usize, index_temporals: bool) -> Option<Self> {
-        if let Column::Values(values) = column {
-            let value = values.get(row)?;
-            if index_temporals {
-                if let Some(timestamp) = TimestampKey::from_value(value) {
-                    return Some(Self::Timestamp(timestamp));
-                }
-                if matches!(value, Value::DateDay(_) | Value::DateMilli(_)) {
-                    return value.date_days().map(Self::Date);
-                }
-            }
-            return Self::from_value(value);
-        }
         let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
             return Some(Self::Scalar(ScalarKey::Null));
         };
@@ -473,12 +460,6 @@ pub fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Opti
     Some(BloomKey { hashes, scalar, retain_iid_limit })
 }
 
-pub fn borrowed_key_value(column: &Column, row: usize, projected: bool) -> Option<&Value> {
-    let Column::Values(values) = column else { return None; };
-    let value = values.get(row)?;
-    (!projected || !value.has_calendar_object()).then_some(value)
-}
-
 impl<'a> Key<'a> {
     fn read(source: ArrowKey<'a>, positions: Option<&'a [usize]>, index_temporals: bool, context: &dyn KeyWork) -> Result<Self> {
         let mut key = Self { source, positions, typed: None, values: Vec::new(), has_uri: false, index_temporals, _reservation: None };
@@ -488,7 +469,6 @@ impl<'a> Key<'a> {
             if let Some(direct) = DirectKey::read_with_temporals(column, source.row, index_temporals) {
                 key.has_uri |= matches!(direct, DirectKey::Scalar(ScalarKey::Uri(_)));
             } else {
-                let borrowed = borrowed_key_value(column, source.row, source.projected);
                 bound = bound.checked_add(column.bound(source.row)?)
                     .and_then(|bound| bound.checked_add(4 * size_of::<(usize, Cow<'_, Value>)>()))
                     .ok_or_else(size_error)?;
@@ -496,10 +476,7 @@ impl<'a> Key<'a> {
                     Some(reservation) => Arc::get_mut(reservation).expect("A key owns its scratch").grow_to(bound)?,
                     None => key._reservation = Some(context.memory().reserve(bound)?),
                 }
-                let value = match borrowed {
-                    Some(value) => Cow::Borrowed(value),
-                    None => Cow::Owned(key.read_value(index)?),
-                };
+                let value = Cow::Owned(key.read_value(index)?);
                 key.has_uri |= has_uri(&value);
                 key.values.push((index, value));
             }
@@ -615,8 +592,8 @@ impl<'a> Key<'a> {
             _ => None,
         };
         if let Some(equal) = direct { return Ok(equal); }
-        let l = self.cached(index).or_else(|| borrowed_key_value(self.column(index), self.source.row, self.source.projected));
-        let r = right.cached(index).or_else(|| borrowed_key_value(right.column(index), right.source.row, right.source.projected));
+        let l = self.cached(index);
+        let r = right.cached(index);
         let left_bytes = if self.cached(index).is_some() { 0 } else { self.column(index).bound(self.source.row)? };
         let right_bytes = if right.cached(index).is_some() { 0 } else { right.column(index).bound(right.source.row)? };
         let _scratch = context.memory().reserve(left_bytes.checked_add(right_bytes).ok_or_else(size_error)?)?;
@@ -1293,10 +1270,8 @@ mod tests {
     #[test]
     fn only_fallback_keys_call_the_scalar_equality_port() {
         let context = context();
-        let lease = context.memory.reserve(4096).unwrap();
-        let batch = ColumnBatch::settled(vec![
-            Column::Values(vec![Value::I64(7), Value::IntervalYearMonth(3)]),
-        ], 2, lease).unwrap();
+        let (col, lease) = rtdb_columnar::pack_evaluated_column(&[Value::I64(7), Value::IntervalYearMonth(3)], &context.memory).unwrap();
+        let batch = ColumnBatch::settled(vec![col], 2, lease).unwrap();
         let direct = Key::for_columns(&batch, 0, false, &[0], &context).unwrap();
         assert_eq!(direct.equal_at(&direct, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
         assert_eq!(context.comparisons.load(Ordering::Relaxed), 0);
@@ -1695,17 +1670,17 @@ mod tests {
     }
 
     #[test]
-    fn generic_row_key_borrows_the_existing_value_and_releases_its_scratch() {
+    fn generic_row_key_releases_its_scratch() {
         let context = context();
         let mut fields = rtdb_value::ordered::StructFields::new();
         fields.insert("text".into(), Value::Utf8("payload".repeat(4096)));
-        let page = ColumnBatch::settled(vec![Column::Values(vec![Value::Struct(fields)])],
-            1, context.memory.reserve(1 << 16).unwrap()).unwrap();
-        let Column::Values(values) = &page.columns[0] else { unreachable!() };
+        let value = Value::Struct(fields);
+        let (col, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(&value), &context.memory).unwrap();
+        let page = ColumnBatch::settled(vec![col], 1, lease).unwrap();
         let before = context.memory.used_bytes();
         let (hash, key) = Key::bind(&page, 0, true, &context, KeyHash::Set, true).unwrap();
-        assert!(std::ptr::eq(key.cached(0).unwrap(), &values[0]));
-        assert_eq!(hash, super::super::equality::equality_hash(values, context.timezone));
+        assert_eq!(key.cached(0).unwrap(), &value);
+        assert_eq!(hash, super::super::equality::equality_hash(std::slice::from_ref(&value), context.timezone));
         assert!(context.memory.used_bytes() > before);
         drop(key);
         assert_eq!(context.memory.used_bytes(), before);
@@ -1719,12 +1694,11 @@ mod tests {
         let context = context();
         let mut fields = rtdb_value::ordered::StructFields::new();
         fields.insert("day".into(), Value::Date(CalendarDate::new(CivilDate::from_epoch_day(7).unwrap(), DateUnit::Day)));
-        let page = ColumnBatch::settled(vec![Column::Values(vec![Value::Struct(fields)])],
-            1, context.memory.reserve(4096).unwrap()).unwrap();
+        let (col, lease) = rtdb_columnar::pack_evaluated_column(&[Value::Struct(fields)], &context.memory).unwrap();
+        let page = ColumnBatch::settled(vec![col], 1, lease).unwrap();
         let key = Key::for_columns(&page, 0, true, &[0], &context).unwrap();
         let Some(Value::Struct(admitted)) = key.cached(0) else { panic!("Expected a struct key") };
         assert_eq!(admitted.get("day"), Some(&Value::DateDay(7)));
-        assert!(page.columns[0].value(0).unwrap().has_calendar_object());
     }
 
     #[test]
@@ -1759,10 +1733,18 @@ mod tests {
     fn timestamp_keys_with_different_units_keep_the_checked_comparator() {
         let context = context();
         let timestamp = |value, unit, timezone: Option<&str>| Value::Timestamp { value, unit, timezone: timezone.map(str::to_owned) };
-        let values = ColumnBatch::settled(vec![
-            Column::Values(vec![timestamp(1, TimeUnit::Second, Some("UTC")), timestamp(i64::MAX, TimeUnit::Second, None), timestamp(7, TimeUnit::Second, Some("Europe/Paris"))]),
-            Column::Values(vec![timestamp(1000, TimeUnit::Millisecond, Some("Europe/Paris")), timestamp(1, TimeUnit::Nanosecond, None), timestamp(7, TimeUnit::Second, None)]),
-        ], 3, context.memory.reserve(4096).unwrap()).unwrap();
+        let (c0, l0) = rtdb_columnar::pack_evaluated_column(&[
+            timestamp(1, TimeUnit::Second, Some("UTC")),
+            timestamp(i64::MAX, TimeUnit::Second, None),
+            timestamp(7, TimeUnit::Second, Some("Europe/Paris")),
+        ], &context.memory).unwrap();
+        let (c1, l1) = rtdb_columnar::pack_evaluated_column(&[
+            timestamp(1000, TimeUnit::Millisecond, Some("Europe/Paris")),
+            timestamp(1, TimeUnit::Nanosecond, None),
+            timestamp(7, TimeUnit::Second, None),
+        ], &context.memory).unwrap();
+        let mut values = ColumnBatch::settled(vec![c0], 3, l0).unwrap();
+        values.append_column(c1, l1, &context.memory).unwrap();
         let left = Key::for_columns(&values, 0, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 0, false, &[1], &context).unwrap();
         assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
@@ -1781,8 +1763,8 @@ mod tests {
         let context = context();
         let value = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let n = 1_i64 << 55;
-        let column = Column::Values(vec![value(n), value(n + 1)]);
-        let values = ColumnBatch::settled(vec![column], 2, context.memory.reserve(4096).unwrap()).unwrap();
+        let (column, lease) = rtdb_columnar::pack_evaluated_column(&[value(n), value(n + 1)], &context.memory).unwrap();
+        let values = ColumnBatch::settled(vec![column], 2, lease).unwrap();
         let mut decoded = DecodedKeys::default();
         let slot = 1 << 30;
         let before = context.memory.used_bytes();
@@ -1964,7 +1946,8 @@ mod tests {
         let context = context();
         let page = |values: Vec<Value>| {
             let len = values.len();
-            ColumnBatch::settled(vec![Column::Values(values)], len, context.memory.reserve(1024).unwrap()).unwrap()
+            let (col, lease) = rtdb_columnar::pack_evaluated_column(&values, &context.memory).unwrap();
+            ColumnBatch::settled(vec![col], len, lease).unwrap()
         };
         let probe = page(vec![Value::I64(1), Value::I64(2)]);
         for spare in [false, true] {
@@ -2017,16 +2000,10 @@ mod tests {
         .unwrap();
         let left =
             ColumnBatch::from_owned(OwnedBatch::new(left, &context.memory).unwrap()).unwrap();
-        let right = ColumnBatch::settled(
-            vec![
-                Column::Values(vec![Value::I64(n + 1)]),
-                Column::Values(vec![Value::Uri("https://a.example/".into())]),
-                Column::Values(vec![Value::F16(0)]),
-            ],
-            1,
-            context.memory.reserve(1024).unwrap(),
-        )
-        .unwrap();
+        let right = ColumnBatch::from_rows(
+            &[vec![Value::I64(n + 1), Value::Uri("https://a.example/".into()), Value::F16(0)]],
+            &context.memory,
+        ).unwrap();
         let (left_hash, _) = Key::bind(&left, 0, false, &context, KeyHash::Set, true).unwrap();
         let (right_hash, _) = Key::bind(&right, 0, false, &context, KeyHash::Set, true).unwrap();
         assert_eq!(left_hash, right_hash);

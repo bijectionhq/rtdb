@@ -53,7 +53,6 @@ fn select_key_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryB
                 };
                 (array, field, logical, custody.as_ref().unwrap_or(owner), span)
             }
-            Column::Values(_) => return Ok(None),
         };
         if span.end > array.len() || array.data_type() != field.data_type() {
             return Ok(None);

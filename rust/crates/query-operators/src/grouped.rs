@@ -107,9 +107,6 @@ impl<'a> Rows<'a> {
     pub fn value(&self, row: usize, position: Option<usize>) -> Result<AggregateCell<'a>> {
         let Some(position) = position else { return Ok(AggregateCell::Borrowed(&Value::Null)); };
         let column = &self.batch.columns[position];
-        if let Column::Values(values) = column && (!self.projected || !values[row].has_calendar_object()) {
-            return Ok(AggregateCell::Borrowed(&values[row]));
-        }
         let reservation = self.memory.reserve(column.bound(row)?)?;
         let mut value = column.value(row)?;
         if self.projected { value.admit_expression_dates()?; }

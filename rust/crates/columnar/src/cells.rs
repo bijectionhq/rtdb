@@ -40,22 +40,15 @@ impl<'a> TextTypes<'a> {
     }
 
     pub fn text(&mut self, column: &'a Column, row: usize) -> Result<TextCell<'a>> {
-        match column {
-            Column::Values(values) => match values.get(row) {
-                None | Some(Value::Null | Value::Undefined) => Ok(TextCell::Missing),
-                Some(Value::Utf8(text)) => Ok(TextCell::Utf8(text)),
-                Some(_) => Ok(TextCell::Other),
-            },
-            _ => match column.arrow_cell(row).flatten() {
-                None => Ok(TextCell::Missing),
-                Some((array, field, logical, index)) => {
-                    let logical = match logical {
-                        Some(logical) => logical,
-                        None => self.infer(field)?,
-                    };
-                    text_cell(logical, field, array, index)
-                }
-            },
+        match column.arrow_cell(row).flatten() {
+            None => Ok(TextCell::Missing),
+            Some((array, field, logical, index)) => {
+                let logical = match logical {
+                    Some(logical) => logical,
+                    None => self.infer(field)?,
+                };
+                text_cell(logical, field, array, index)
+            }
         }
     }
 }
@@ -85,17 +78,6 @@ pub mod periods {
     }
 
     pub fn timestamp_ticks(column: &Column, row: usize) -> Option<Option<i64>> {
-        if let Column::Values(values) = column {
-            return match values.get(row)? {
-                Value::Timestamp {
-                    unit: TimeUnit::Microsecond,
-                    timezone: Some(_),
-                    value,
-                } => Some(Some(*value)),
-                Value::Null | Value::Undefined => Some(None),
-                _ => None,
-            };
-        }
         let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
             return Some(None);
         };
@@ -120,13 +102,6 @@ pub mod periods {
     }
 
     pub fn bounds(column: &Column, row: usize) -> Option<Option<(i64, i64)>> {
-        if let Column::Values(values) = column {
-            return match values.get(row)? {
-                Value::TimestampTzRange { lower, upper } => Some(Some((*lower, *upper))),
-                Value::Null | Value::Undefined => Some(None),
-                _ => None,
-            };
-        }
         let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
             return Some(None);
         };

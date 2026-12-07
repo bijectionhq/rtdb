@@ -279,16 +279,6 @@ impl ThetaTests {
             ThetaOperand::Probe(position) => (&probe.0.columns[*position], probe.1, 1),
         };
         if let Some(value) = kind.arrow(column, row) { return Ok(value); }
-        if let Column::Values(values) = column && let Some(value) = values.get(row)
-            && !(projected[side] && value.has_calendar_object())
-        {
-            return match value {
-                Value::Null | Value::Undefined => Ok(None),
-                Value::Utf8(value) if kind == ThetaKind::Text => Ok(Some(ThetaValue::Text { value: Cow::Borrowed(value), _charge: None })),
-                _ => kind.fixed_value(value).map(Some)
-                    .ok_or_else(|| invalid("join-key", "Unexpected join predicate comparison operand")),
-            };
-        }
 
         let charge = memory.reserve(column.bound(row)?)?;
         let value = column.execution_value(row, projected[side])?;

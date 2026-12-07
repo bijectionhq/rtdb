@@ -195,9 +195,11 @@ async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
     let mut batch = ColumnBatch::settled(Vec::new(), 1, memory.reserve(256).unwrap()).unwrap();
     batch.append_column(selected, memory.reserve(0).unwrap(), memory).unwrap();
     let copied = "v".repeat(4096);
-    batch.append_column(Column::Values(vec![Value::Utf8(copied.clone())]), memory.reserve(0).unwrap(), memory).unwrap();
+    let (copied_col, copied_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Utf8(copied.clone())], memory).unwrap();
+    batch.append_column(copied_col, copied_charge, memory).unwrap();
     let kept = memory.used_bytes();
-    batch.append_column(Column::Values(vec![Value::Utf8("unused".repeat(1 << 14))]), memory.reserve(0).unwrap(), memory).unwrap();
+    let (unused_col, unused_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Utf8("unused".repeat(1 << 14))], memory).unwrap();
+    batch.append_column(unused_col, unused_charge, memory).unwrap();
 
     let pressure = memory.reserve(memory.available_bytes() - (16 << 10)).unwrap();
     let input = single_batch(Some(batch), Arc::clone(&execution.context));

@@ -173,7 +173,8 @@ async fn window_shift_packs_only_the_borrowed_evaluated_span() {
     shifts[0].field.data_type = function.result_type(&schema).unwrap();
     let batch = |values: Vec<Value>| {
         let len = values.len();
-        ColumnBatch::settled(vec![Column::Values(values)], len, memory.reserve(0).unwrap()).unwrap()
+        let (column, charge) = rtdb_columnar::pack_evaluated_column(&values, memory).unwrap();
+        ColumnBatch::settled(vec![column], len, charge).unwrap()
     };
     let text = Value::Utf8("borrowed".repeat(64));
     let first = batch(vec![Value::Null, Value::Null]);

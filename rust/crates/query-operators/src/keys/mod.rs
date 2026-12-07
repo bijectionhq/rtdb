@@ -11,7 +11,7 @@ mod selection;
 pub use selection::compact_group_key_columns;
 
 pub use batch::{
-    BatchKeyIndex, BloomKey, JoinHash, Key, KeyColumns, TypedKeys, borrowed_key_value,
+    BatchKeyIndex, BloomKey, JoinHash, Key, KeyColumns, TypedKeys,
     direct_bloom_hashes, direct_key_equal, validate_distinct_types,
 };
 

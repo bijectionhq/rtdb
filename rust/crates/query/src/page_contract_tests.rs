@@ -599,7 +599,6 @@ async fn numeric_list_batch_unnest_shares_one_child_array_across_parents() {
     assert!(batches.next_batch().await.unwrap().is_none());
     drop(batches);
     assert_eq!(batch.len, 6);
-    assert!(!matches!(batch.columns[0], rtdb_columnar::Column::Values(_)));
     let (child, ..) = batch.columns[1].arrow_cell(0).unwrap().unwrap();
     assert_eq!(child.len(), 6);
     let expected = [

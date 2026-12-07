@@ -583,7 +583,6 @@ fn covered_arrow_key(
                     .is_some_and(|cell| cell.is_none_or(|(array, _, _, row)| row < array.len()))
             }) && cells.next().is_none()
         }
-        Column::Values(_) => false,
     }
 }
 
@@ -726,7 +725,7 @@ impl MemoryRun {
         }
         let context = plan.work.as_ref();
         let count = self.order.len().min(maximum);
-        let _scratch = context.memory().reserve(256 + count.saturating_mul(128))?;
+        let _scratch = context.memory().reserve(256 + count.saturating_mul(std::mem::size_of::<(usize, usize)>()))?;
         let positions = self.order.as_slice()[..count]
             .iter()
             .map(|&index| self.positions[index]);
@@ -1136,14 +1135,9 @@ fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
     let mut key_types = KeyTypes::declared(&plan).unwrap();
     let mut block = Block::new(memory).unwrap();
     for key in [0, 2, 1] {
-        let reservation = memory.reserve(1 << 19).unwrap();
-        let batch = ColumnBatch::settled(
-            vec![
-                Column::Values(vec![Value::I64(key)]),
-                Column::Values(vec![Value::Utf8("p".repeat(1 << 18))]),
-            ],
-            1,
-            reservation,
+        let batch = ColumnBatch::from_rows(
+            &[vec![Value::I64(key), Value::Utf8("p".repeat(1 << 18))]],
+            memory,
         )
         .unwrap();
         let bytes = batch.working_set_bytes(memory).unwrap();
@@ -1215,12 +1209,8 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
     };
     // 2^53 + 1 vs 2^53 + 2 collide under f64 narrowing, but OrderKey compares them exactly.
     let base: i128 = (1i128 << 53) + 1;
-    let batch = ColumnBatch::settled(
-        vec![Column::Values(vec![dec(base + 1), dec(base)])],
-        2,
-        memory.reserve(4096).unwrap(),
-    )
-    .unwrap();
+    let (col, lease) = rtdb_columnar::pack_evaluated_column(&[dec(base + 1), dec(base)], memory).unwrap();
+    let batch = ColumnBatch::settled(vec![col], 2, lease).unwrap();
     let k0 = comparison_key(&batch, 0, &plan, &[0], false).unwrap();
     let k1 = comparison_key(&batch, 1, &plan, &[0], false).unwrap();
     assert_eq!(k1.compare(&k0, &plan), Ordering::Less);
@@ -1300,9 +1290,8 @@ mod bound_tests {
     }
 
     fn page(values: &[i64], memory: &Arc<MemoryBudget>) -> ColumnBatch {
-        let mut batch = ColumnBatch::with_column_capacity(values.len(), 1, memory).unwrap();
-        batch.columns.push(Column::Values(values.iter().copied().map(Value::I64).collect()));
-        batch
+        let rows: Vec<Vec<Value>> = values.iter().copied().map(|v| vec![Value::I64(v)]).collect();
+        ColumnBatch::from_rows(&rows, memory).unwrap()
     }
 
     #[tokio::test]
@@ -1348,10 +1337,11 @@ mod bound_tests {
             expr: field.expression(), descending: true, nulls_first: false,
         }).collect::<Vec<_>>();
         let page = |iids: &[u8]| {
-            let mut batch = ColumnBatch::with_column_capacity(iids.len(), 2, &memory).unwrap();
-            batch.columns.push(Column::Values(vec![Value::I64(10); iids.len()]));
-            batch.columns.push(Column::Values(iids.iter().map(|iid| Value::FixedSizeBinary(vec![*iid; 16])).collect()));
-            batch
+            let rows: Vec<Vec<Value>> = iids
+                .iter()
+                .map(|iid| vec![Value::I64(10), Value::FixedSizeBinary(vec![*iid; 16])])
+                .collect();
+            ColumnBatch::from_rows(&rows, &memory).unwrap()
         };
         for (bound_iid, expected_polls) in [(None, 3), (Some(Iid([1; 16])), 1)] {
             let polls = Arc::new(AtomicUsize::new(0));

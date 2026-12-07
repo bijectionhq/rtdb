@@ -73,10 +73,11 @@ fn mixed_gather_retains_arrow_payloads_alongside_evaluated_cells() {
     let field = Arc::new(crate::to_field("value", &logical).unwrap());
     let array = crate::copy_array(&logical, std::slice::from_ref(&embedding)).unwrap();
     let arrow = Column::Arrow { array: Arc::clone(&array), field, logical: Some(logical) };
-    let evaluated = Column::Values(vec![Value::I64(3)]);
-    let batches = [arrow, evaluated].map(|column| {
-        ColumnBatch::settled(vec![column], 1, memory.reserve(4096).unwrap()).unwrap()
-    });
+    let (evaluated, eval_charge) = crate::pack_evaluated_column(&[Value::I64(3)], &memory).unwrap();
+    let batches = [
+        ColumnBatch::settled(vec![arrow], 1, memory.reserve(4096).unwrap()).unwrap(),
+        ColumnBatch::settled(vec![evaluated], 1, eval_charge).unwrap(),
+    ];
     let picks = [Some((1, 0)), Some((0, 0)), None, Some((0, 0))];
     let (column, _charge) = gather_column_cells(|index| &batches[index], picks.into_iter(), picks.len(), 0, true, &memory).unwrap();
     drop(batches);
@@ -94,14 +95,14 @@ fn mixed_gather_retains_arrow_payloads_alongside_evaluated_cells() {
 fn mixed_gather_borrows_repeated_text_and_preserves_bottom_metadata() {
     let memory = MemoryBudget::new(1 << 20);
     let text = Value::Utf8("x".repeat(64 * 1024));
-    let evaluated = Column::Values(vec![text.clone(), Value::Undefined]);
+    let (evaluated, eval_charge) = crate::pack_evaluated_column(&[text.clone(), Value::Undefined], &memory).unwrap();
     let bottom = Column::Arrow {
         array: Arc::new(NullArray::new(1)),
         field: Arc::new(crate::to_field("value", &LogicalType::Nothing).unwrap()),
         logical: Some(LogicalType::Nothing),
     };
     let batches = [
-        ColumnBatch::settled(vec![evaluated], 2, memory.reserve(0).unwrap()).unwrap(),
+        ColumnBatch::settled(vec![evaluated], 2, eval_charge).unwrap(),
         ColumnBatch::settled(vec![bottom], 1, memory.reserve(0).unwrap()).unwrap(),
     ];
     let scratch = memory.scope_with_limit(160 * 1024);
@@ -130,7 +131,8 @@ fn mixed_gather_packs_borrowed_records_timestamps_and_lists_in_pick_order() {
         Value::List(ListValue::from_f32(arrow_array::Float32Array::from(vec![None, Some(-0.0)]))),
         Value::Struct(StructFields::from([("b".into(), Value::Null)])),
     ];
-    let batch = ColumnBatch::settled(vec![Column::Values(values.to_vec())], values.len(), memory.reserve(0).unwrap()).unwrap();
+    let (column, col_charge) = crate::pack_evaluated_column(&values, &memory).unwrap();
+    let batch = ColumnBatch::settled(vec![column], values.len(), col_charge).unwrap();
     let rows = [3, 1, 2, 0, 1];
     let picks = rows.into_iter().map(|row| Some((0, row)));
     let (column, charge) = gather_column_cells(|_| &batch, picks, rows.len(), 0, true, &memory).unwrap();

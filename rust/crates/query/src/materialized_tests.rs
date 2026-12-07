@@ -161,12 +161,12 @@ async fn a_materialized_empty_page_keeps_its_columns_under_a_tight_spill_limit()
     let definition = definition();
     let schema = definition.relation.schema().clone();
     let memory = &context.memory;
-    let batch = ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, memory.reserve(256).unwrap()).unwrap();
+    let batch = ColumnBatch::empty_with_width(1, memory).unwrap();
     let input = rtdb_query_operators::single_batch(Some(batch), Arc::clone(&context));
     let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
     let mut reader = scope.open_columns(&definition).await.unwrap();
     let page = reader.next_batch().await.unwrap().unwrap();
-    assert!(matches!(page.columns.as_slice(), [Column::Values(values)] if values.is_empty()));
+    assert_eq!(page.columns.len(), 1);
     assert_eq!(page.len, 0);
     assert!(reader.next_batch().await.unwrap().is_none());
 }
@@ -253,41 +253,6 @@ async fn replayed_arrow_pages_share_funding_after_both_readers_and_the_binding_c
         let expected = if selected { (rows - 1) as i64 } else { 0 };
         assert_eq!(last_page.columns[0].value(0).unwrap(), Value::I64(expected));
         drop(last_page);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-}
-
-#[test]
-fn replay_admits_value_copies_and_retains_packed_children() {
-    use arrow_array::Float32Array;
-    use rtdb_value::{list_value::ListValue, ordered::StructFields};
-
-    for packed in [false, true] {
-        let memory = MemoryBudget::new(1 << 20);
-        let source = memory.scope();
-        let mut fields = StructFields::from([("text".into(), Value::Utf8("x".repeat(2048)))]);
-        if packed {
-            let list = ListValue::from_f32(Float32Array::from(vec![1.0; 16384]));
-            fields.insert("list".into(), Value::List(list));
-        }
-        let value = Value::Struct(fields);
-        let batch = ColumnBatch::settled(
-            vec![Column::Values(vec![value.clone()])], 1, source.reserve(0).unwrap(),
-        ).unwrap();
-        let too_small = memory.scope_with_limit(1024);
-        let error = batch.try_clone(&too_small).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(too_small.used_bytes(), 0);
-
-        let copies = memory.scope_with_limit(8192);
-        let replayed = batch.try_clone(&copies).unwrap();
-        drop(batch);
-        assert_eq!(source.used_bytes() > 0, packed);
-        assert!(copies.used_bytes() >= 2048);
-        assert_eq!(replayed.working_set_bytes(&memory).unwrap(), memory.used_bytes());
-        assert_eq!(replayed.columns[0].value(0).unwrap(), value);
-        drop(value);
-        drop(replayed);
         assert_eq!(memory.used_bytes(), 0);
     }
 }

@@ -72,10 +72,9 @@ struct NumericKeyReader<'a> {
 
 impl NumericKeyReader<'_> {
     fn key(&self, row: usize) -> Option<NumericKey> {
-        let value = match (self.flat, self.column) {
-            (Some(flat), _) => flat.read(row),
-            (_, Column::Values(values)) => ScalarKey::from_value(&values[row])?,
-            (_, column) => column.arrow_cell(row).and_then(ScalarKey::read)?,
+        let value = match self.flat {
+            Some(flat) => flat.read(row),
+            None => self.column.arrow_cell(row).and_then(ScalarKey::read)?,
         };
         encode_numeric_key(self.order, value)
     }
@@ -178,7 +177,10 @@ impl TopKWindow {
         let selected = groups.iter().map(BinaryHeap::len).sum::<usize>();
         let mut rows = groups.into_iter().flat_map(|heap| heap.into_sorted_vec().into_iter().enumerate());
         let capacity = selected.min(page_rows);
-        let _scratch = context.memory().reserve(capacity.checked_mul(128).ok_or_else(window_size)?)?;
+        let row_bytes = size_of::<(usize, Candidate<N>)>()
+            + size_of::<&ColumnBatch>()
+            + size_of::<(usize, usize)>();
+        let _scratch = context.memory().reserve(capacity.checked_mul(row_bytes).ok_or_else(window_size)?)?;
         let mut page = Vec::with_capacity(capacity);
         let mut output = VecDeque::new();
         let mut output_inventory = context.memory().reserve(256)?;

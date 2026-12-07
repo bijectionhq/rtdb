@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{
     BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, compact_arrow_rows,
-    distinct_charges, gather::{SelectionCustody, project_columns}, pack_evaluated_column,
+    distinct_charges, gather::{SelectionCustody, project_columns},
     poll_nested_batch, size_error,
 };
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
@@ -38,10 +38,6 @@ fn membership_build_key(
                 return project_columns(batch, &[position], SelectionCustody::Detach, memory);
             };
             (array, field, logical, custody.as_ref().unwrap_or(owner), rows)
-        }
-        Column::Values(values) => {
-            let (column, reservation) = pack_evaluated_column(values, memory)?;
-            return ColumnBatch::settled(vec![column], batch.len, reservation);
         }
     };
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
@@ -631,7 +627,8 @@ mod membership_key_tests {
     #[test]
     fn membership_build_key_reuses_an_independently_funded_column() {
         let memory = MemoryBudget::new(1 << 20);
-        let mut source = ColumnBatch::settled(vec![Column::Values(vec![Value::I64(42); 2])], 2, memory.reserve(0).unwrap()).unwrap();
+        let (first, first_charge) = rtdb_columnar::pack_evaluated_column(&[Value::I64(42); 2], &memory).unwrap();
+        let mut source = ColumnBatch::settled(vec![first], 2, first_charge).unwrap();
         let array: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(10), None]));
         let field = Arc::new(ArrowField::new("key", DataType::Int64, true));
         let logical = LogicalType::Scalar(ScalarType::I64).maybe();

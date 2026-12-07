@@ -49,7 +49,6 @@ fn fragment_frames_keep_source_layouts_and_selection_order() {
         let field = match &frame.columns[1] {
             Column::Selected(column) => &column.source(0).unwrap().unwrap().0.1,
             Column::Arrow { field, .. } => field,
-            Column::Values(_) => panic!("A selected field must remain Arrow"),
         };
         assert_eq!(field.name(), "doc");
     }

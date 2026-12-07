@@ -69,10 +69,10 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
 
     let work = HashWork(MemoryBudget::new(1 << 27));
     let context = &work;
-    let batch = ColumnBatch::settled(
-        vec![Column::Values(vec![Value::F16(0)]), Column::Values(Vec::new())],
-        1, context.0.reserve(4096).unwrap(),
-    ).unwrap();
+    let (f16_col, f16_charge) = rtdb_columnar::pack_evaluated_column(&[Value::F16(0)], &context.0).unwrap();
+    let mut batch = ColumnBatch::settled(vec![f16_col], 1, f16_charge).unwrap();
+    let empty_selected = rtdb_columnar::SelectedColumn::new(vec![None], Arc::new(Vec::new()));
+    batch.append_column(Column::Selected(empty_selected), context.0.reserve(256).unwrap(), &context.0).unwrap();
     let hash = |positions: &[usize]| hash_join_row(&batch, 0, positions, false, JoinHash::Vector, context);
     assert_eq!(hash(&[0]).unwrap_err().code, "rtdb/jvm-half-float");
     assert_eq!(hash(&[0, 1]).unwrap_err().code, "rtdb.query/column-row");

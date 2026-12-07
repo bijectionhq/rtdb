@@ -99,8 +99,8 @@ mod tests {
     fn batch_with_i64(values: Vec<Value>, budget: &Arc<MemoryBudget>) -> ColumnBatch {
         let len = values.len();
         let mut batch = ColumnBatch::with_column_capacity(len, 1, budget).unwrap();
-        let res = budget.reserve(len * 32 + 256).unwrap();
-        batch.append_column(Column::Values(values), res, budget).unwrap();
+        let (column, res) = rtdb_columnar::pack_evaluated_column(&values, budget).unwrap();
+        batch.append_column(column, res, budget).unwrap();
         batch
     }
 

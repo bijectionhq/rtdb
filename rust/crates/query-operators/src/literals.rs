@@ -319,8 +319,7 @@ impl rtdb_columnar::BatchCursor for LiteralBatchCursor {
         self.next += 1;
         let batch = materialize_columns(rows, self.width, &self.execution).await?;
         if batch.is_some() { return Ok(batch); }
-        let columns = (0..self.width).map(|_| rtdb_columnar::Column::Values(Vec::new())).collect();
-        rtdb_columnar::ColumnBatch::settled(columns, 0, self.execution.context.memory().reserve(self.width.saturating_mul(256).saturating_add(256))?).map(Some)
+        rtdb_columnar::ColumnBatch::empty_with_width(self.width, self.execution.context.memory()).map(Some)
     }
 }
 
