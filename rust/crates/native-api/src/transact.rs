@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use {
-    rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_fold_persisted::{custody_release::CustodyGroupId, valid_time::{ValidTime, ValidTimeBound}},
     rtdb_keys::claims::Claim,
     rtdb_tx::transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Anchor, Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation, GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window}},

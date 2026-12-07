@@ -8,7 +8,7 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio::time::Instant;

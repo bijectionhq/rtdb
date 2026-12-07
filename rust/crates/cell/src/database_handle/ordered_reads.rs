@@ -4,7 +4,7 @@ use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_log::applied_cut::Cut,
 };
 

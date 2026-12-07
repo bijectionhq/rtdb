@@ -30,7 +30,7 @@ use rtdb_session::Adapter;
 use rtdb_store::scope::StoreScope;
 use rtdb_observe::storage_trace::{StoreAppendEvent, trace};
 use sha2::{Digest, Sha256};
-use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_log::selection::At};
+use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_log::selection::At};
 use tonic::Status;
 
 use crate::v1::MAX_WAIT;

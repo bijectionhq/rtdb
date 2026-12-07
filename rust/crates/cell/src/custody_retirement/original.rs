@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use rtdb_fold_persisted::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
 use {
-    rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_fold_persisted::dependent_custody::{DependentCustodyReceipt, NativeDependentRead, NativeDependentSourceGeneration},
 };
 use serde::{Deserialize, Serialize};

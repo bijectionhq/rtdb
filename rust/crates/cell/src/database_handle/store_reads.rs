@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::{meta::store_rows::{StoreReads, store_table}, persisted::{ReadKey, ReadSet}, store::{StoreView, store_watch_window, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::{StorageSizes, store_sizes_table}, watch::StoreWatchIndex}};
 use rtdb_format::data::StoredEvent;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
     rtdb_log::applied_cut::{Cut, RestoreMark},
     rtdb_store::read::{KeyRange, StorePage, StoreRead},

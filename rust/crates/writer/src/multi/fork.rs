@@ -151,7 +151,7 @@ impl Forks<'_> {
 
     pub async fn shared_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
-        use rtdb_value::position::WireBasis;
+        use rtdb_value::coord::Cut as Basis;
 
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let mut fork = origin.fork(origin.cut(), window);
@@ -167,7 +167,7 @@ impl Forks<'_> {
         let (position, time) = stage_cut.ok_or_else(|| {
             Anomaly::fault("rtdb/fork-position", "The shared fork cap has no retained cut")
         })?;
-        let cut = Cut { basis: WireBasis::new(*child.as_bytes(), position), system_time: time };
+        let cut = Cut { basis: Basis::new(*child.as_bytes(), position), system_time: time };
         let mut census = rtdb_fold_persisted::persisted::rebuild_census(
             &head, &self.database.buffers, &self.database.options.memory, cut, head.meta.census_register().clone(),
         ).await?;

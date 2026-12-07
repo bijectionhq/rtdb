@@ -15,7 +15,7 @@ use rtdb_log::SegmentLogError;
 use rtdb_log::segment_log::Epoch;
 use crate::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::{TransactionKey, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::TransactionKey},
     rtdb_budget::kernel::{RootPublish, Cut, ForkEdge, ObjectRef},
 };
 use sha2::{Digest, Sha256};

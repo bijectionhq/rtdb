@@ -19,7 +19,7 @@ use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_tx::adapter_request::Value as AdapterValue;
 use rtdb_format::census::COUNTER_FIELD;
 use rtdb_tx::adapter_request::VALUE_CELL;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value, coord::Cut as Basis};
 
 /// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
 /// with `reverse`, strictly past `after` in that direction, and at most `limit` rows, every row without one.

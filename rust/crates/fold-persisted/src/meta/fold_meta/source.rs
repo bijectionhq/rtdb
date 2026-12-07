@@ -146,7 +146,7 @@ fn not_owner() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
+    use rtdb_value::{timestamp::Timestamp, coord::Cut as Basis};
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;

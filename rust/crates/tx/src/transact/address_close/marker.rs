@@ -6,7 +6,7 @@ use rtdb_format::{protected_row::cells, protected_row::written_basis};
 use rtdb_format::custody_group;
 use rtdb_store::append::StoreWrite;
 use rtdb_fold_persisted::store::{StoreView, BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochOwner, StoreStamp, VALUE_COLUMN, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, compact_epoch_owner_key, epoch_claim::epoch_claim_value};
-use rtdb_value::{id::EntityId, error::Result, timestamp::Timestamp, value::Value, position::WireBasis as Basis};
+use rtdb_value::{id::EntityId, error::Result, timestamp::Timestamp, value::Value, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

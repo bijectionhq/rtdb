@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::meta::CustodyOccurrence;
 use rtdb_format::data::StoredOperation;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, time::Interval, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, time::Interval, coord::Cut as Basis},
     rtdb_store::writer::StoreWriterClaim,
 };
 use rtdb_fold_persisted::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponsePart};

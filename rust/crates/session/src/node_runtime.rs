@@ -217,7 +217,7 @@ impl Node {
         if fragment.origin.as_ref() != Some(database.fragment_origin()) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's attachment under this name is another database"));
         }
-        let basis = rtdb_value::position::WireBasis::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
+        let basis = rtdb_value::coord::Cut::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
             .map_err(|_| Anomaly::incorrect("rtdb.node/fragment-basis", "A fragment's basis has no log position"))?);
         let missed = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-basis", format!("{} did not reach the fragment's basis in time", database.name()));
         // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does

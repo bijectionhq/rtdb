@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::{id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{id::{EntityId, Iid, TableRef}, timestamp::Timestamp, coord::Cut as Basis};
 
 /// A projected hold on a publication row: as fold metadata holds it, the row's [`PublicationAddress`]; as a request
 /// names it, a [`PublicationRow`].

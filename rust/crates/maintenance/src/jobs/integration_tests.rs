@@ -135,7 +135,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
     use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
-    use rtdb_value::position::WireBasis as Basis;
+    use rtdb_value::coord::Cut as Basis;
     let group = [5; 16];
     let unprotected = publication::File {
         summary: Some(publication::Summary::default().with_custody(&rtdb_format::CustodyIndex::none())), ..file(2, 2, &[2])
@@ -196,7 +196,7 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 fn capped_fold(at: u64) -> rtdb_fold_persisted::meta::FoldMeta {
     use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaLimits};
-    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::kernel::{Cut as KernelCut, ForkEdge}};
+    use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::{Cut as KernelCut, ForkEdge}};
     const PARENT: [u8; 16] = [3; 16];
     let parent = FoldMeta::new(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };

@@ -2,7 +2,7 @@ pub mod request;
 pub mod settlement;
 pub mod submission;
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp, coord::Cut as Basis};
 
 pub const PHYSICAL_ERASURE: &str = "erasure";
 pub const ROW_CUSTODY: &str = "row-custody";

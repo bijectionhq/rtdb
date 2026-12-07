@@ -5,7 +5,7 @@ use rtdb_store::read::{KeyRange, Projection, StoreEntry, StoreRead};
 use rtdb_store::append::StoreWrite;
 use rtdb_fold_persisted::store::{StoreStamp, StoreView, closure_fence::{PRESENCE_FOLD_HEAD, PRESENCE_FOLD_MEMBER, PRESENCE_FOLD_REQUEST}};
 use rtdb_format::protected_row::written_basis;
-use rtdb_value::{error::{Anomaly, Result}, id::EntityId, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId, coord::Cut as Basis};
 use sha2::{Digest, Sha256};
 
 use crate::transact::StoreAppend;

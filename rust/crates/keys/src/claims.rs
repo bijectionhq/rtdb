@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use ring::{aead, digest, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, coord::Cut as Basis};
 use rtdb_budget::kernel::LabelScope;
 
 pub type Branch = String;

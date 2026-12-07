@@ -3,7 +3,7 @@ use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::{custody_reads::HeldOccurrence, read_capture::CapturedHead};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, coord::Cut as Basis};
 use tokio_util::sync::CancellationToken;
 
 use super::release::CustodyOrdering;

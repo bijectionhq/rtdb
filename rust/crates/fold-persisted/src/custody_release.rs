@@ -3,7 +3,7 @@ use std::num::NonZeroU64;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis};
 
 pub type CustodyGroupId = [u8; 16];
 

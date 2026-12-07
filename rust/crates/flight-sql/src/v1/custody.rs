@@ -13,7 +13,7 @@ use rtdb_session::node_runtime::Database;
 use rtdb_session::custody::release::{CustodyProviderInstallation, CustodyProviderMount, CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement};
 use rtdb_cell::custody_retirement::{ClosureSurvivorAttestation, EpochRetirementFrame, FactRetirementFrame, OriginalReceipt, request::{Request, ResponseRequest, ScopedResponseRequest}};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
-use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{timestamp::Timestamp, coord::Cut as Basis};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::{sync::Mutex, time::Instant};

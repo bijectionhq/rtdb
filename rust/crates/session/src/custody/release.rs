@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::custody_reads::settlement::SettlementRead;
 use rtdb_fold_persisted::custody_release::{CustodyGroupId, CustodyRelease};
 use rtdb_fold_persisted::custody_release::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_tx::transaction_api::settlement::Outcome;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 

@@ -222,7 +222,7 @@ mod tests {
 
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::{ObjectStore};
-    use {rtdb_value::{id::Iid, position::WireBasis as Basis}, rtdb_budget::kernel::DatabaseId};
+    use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_budget::kernel::DatabaseId};
 
     use super::*;
     use crate::pages::PageCache;

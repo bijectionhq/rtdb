@@ -1199,7 +1199,7 @@ mod erase {
         assert!(erase_strs_cut.position > erase_ints_cut.position);
 
         let check = async |when: &str| {
-            let basis = |position| rtdb_value::position::WireBasis::new(*DATABASE.as_bytes(), position);
+            let basis = |position| rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), position);
             for at in [
                 At::Exactly(written.basis),
                 At::Exactly(basis(erase_ints_cut.position)),

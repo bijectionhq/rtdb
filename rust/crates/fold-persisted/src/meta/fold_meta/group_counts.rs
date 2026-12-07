@@ -152,7 +152,7 @@ pub fn keeps_group_counts(previous: Option<&BranchTable>, next: &BranchTable, co
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_value::position::WireBasis as Basis;
+    use rtdb_value::coord::Cut as Basis;
 
     use super::*;
     use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect, GroupedCount};

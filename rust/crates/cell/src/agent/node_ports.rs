@@ -74,7 +74,7 @@ async fn prepared_filtered_fork(
 
 fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_log::applied_cut::Cut {
     rtdb_log::applied_cut::Cut {
-        basis: rtdb_value::position::WireBasis::new(*parent.0.as_bytes(), selection.position),
+        basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), selection.position),
         system_time: Timestamp(selection.time_micros),
     }
 }

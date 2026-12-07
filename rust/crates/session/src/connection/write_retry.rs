@@ -308,7 +308,7 @@ mod tests {
             let outcome = writer.decisions.pop_front().unwrap();
             let applies = outcome == Outcome::Then;
             let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
-                key: request.key.clone(), basis: rtdb_value::position::WireBasis::new([1; 16], writer.decided.len() as u64 + 1),
+                key: request.key.clone(), basis: rtdb_value::coord::Cut::new([1; 16], writer.decided.len() as u64 + 1),
                 system_time: Timestamp(1), outcome, replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: None,
             }.into();
             writer.decided.insert(request.key, (fingerprint, receipt.clone()));

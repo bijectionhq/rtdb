@@ -1,7 +1,7 @@
 use ::store::order::prefix_successor;
 use rtdb_store::read::{KeyRange, Projection, StoreEntry, StoreRead};
 use rtdb_fold_persisted::store::{StoreView};
-use rtdb_value::{error::Result, position::WireBasis as Basis};
+use rtdb_value::{error::Result, coord::Cut as Basis};
 
 use crate::transact::state::View;
 use serde::{Deserialize, Serialize};

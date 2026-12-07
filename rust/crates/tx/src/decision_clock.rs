@@ -1,6 +1,6 @@
 //! The live receiver's independently ordered clock, separate from history time and source append time.
 use rtdb_log::{SignedTime, WitnessSource};
-use rtdb_value::{error::{Anomaly, Result}, time::TimedLogCutoff, timestamp::Timestamp, position::{TxId, WireBasis as Basis}};
+use rtdb_value::{error::{Anomaly, Result}, time::TimedLogCutoff, timestamp::Timestamp, coord::Cut as Basis, position::TxId};
 use rtdb_format::decision_clock::{DecisionObservation, FundedClockSlot, invalid_observation};
 
 #[async_trait::async_trait]

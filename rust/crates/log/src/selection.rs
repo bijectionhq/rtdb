@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{timestamp::Timestamp, coord::Cut as Basis};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum At {

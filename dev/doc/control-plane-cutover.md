@@ -643,7 +643,7 @@ pub async fn fork(&mut self, child: rtdb_value::lineage::LineageDbId, at: u64) -
 pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: writer only; rtdb.multi/history-window past 35 d
 pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
 pub fn history_floor(&self) -> Timestamp;                                     // landed: the readable floor
-pub async fn basis_time(&self, basis: rtdb_value::position::WireBasis) -> Result<Timestamp>;   // landed: Restore{cut} maps its root's through to a time
+pub async fn basis_time(&self, basis: rtdb_value::coord::Cut) -> Result<Timestamp>;   // landed: Restore{cut} maps its root's through to a time
 pub async fn restore_to(&mut self, as_of: Timestamp, keep_undone: bool) -> Result<Restored>;   // new (seams round 32): in place, appends Restored with the masking bit
 pub fn last_restored(&self) -> Option<Restored>;                              // new (seams round 32): the head's last Restored, for idempotence
 pub struct Restored { pub cap: Timestamp, pub at: u64, pub root: rtdb_value::lineage::Digest, pub kept: Option<Uuid> }   // new: kept = the keep_undone fork

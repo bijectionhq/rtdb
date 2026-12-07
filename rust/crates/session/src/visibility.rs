@@ -9,7 +9,7 @@ use rtdb_cell::database_handle::visibility::{check_hold, event_visible, label_co
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::LabelFilter;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::{memory::MemoryBudget, kernel::LabelScope},
     rtdb_log::selection::At,
 };

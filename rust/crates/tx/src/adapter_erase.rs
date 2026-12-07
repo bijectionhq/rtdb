@@ -1,5 +1,5 @@
 use rtdb_log::writer_seal::WriterSeal;
-use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_fold_persisted::erase_predicate::ErasePredicate};
+use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis}, rtdb_fold_persisted::erase_predicate::ErasePredicate};
 
 /// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
 #[derive(Clone, Debug, PartialEq, Eq)]

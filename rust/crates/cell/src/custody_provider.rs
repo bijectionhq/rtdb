@@ -10,7 +10,7 @@ use crate::custody_retirement::{
     PredecessorEpochDerivativePageRequest, PredecessorEpochInventory, PredecessorEpochInventoryRequest,
     RegisteredCustodyResponse, RetiredEpochDerivativePageRequest, same_original_installation,
 };
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio_util::sync::CancellationToken;
 use url::Url;

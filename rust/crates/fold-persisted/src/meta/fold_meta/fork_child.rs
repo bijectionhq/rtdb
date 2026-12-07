@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_budget::kernel::ForkEdge};
+use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::kernel::ForkEdge};
 
 use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 

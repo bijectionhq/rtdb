@@ -111,7 +111,7 @@ impl SourceStart {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::meta::FoldMetaEffect;
-    use {rtdb_log::applied_cut::Cut, rtdb_format::source::CredentialRef, rtdb_value::position::WireBasis as Basis};
+    use {rtdb_log::applied_cut::Cut, rtdb_format::source::CredentialRef, rtdb_value::coord::Cut as Basis};
 
     use super::*;
 

@@ -1,4 +1,4 @@
-use rtdb_value::{error::Anomaly, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp, coord::Cut as Basis};
 use logkeeper_contract::{DurablePoint, Lsn, RootBasis};
 use serde::{Deserialize, Serialize};
 

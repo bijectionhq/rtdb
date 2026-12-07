@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_format::data::StoredEvent;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp, coord::Cut as Basis},
     crate::valid_time::{ValidTime, ValidTimeBound},
 };
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_fold_persisted::custody_release::CustodyGroupId,
     rtdb_log::selection::At,

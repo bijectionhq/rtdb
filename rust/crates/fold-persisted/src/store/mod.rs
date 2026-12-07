@@ -18,7 +18,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeBounds}};
 use ::store::{derive, persistence::derive_work};
 use rtdb_format::data::StoredEvent;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::lineage::{LineageKeys, TableIids},
 };
 

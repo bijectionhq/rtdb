@@ -6,7 +6,7 @@ use rtdb_fold_persisted::store::{StoreStamp, StoreView, closure_fence::{CLOSED, 
 use rtdb_fold_persisted::meta::store_rows::store_table;
 
 use super::{Effect, FoldMeta, FoldMetaEffect, HeadState, Lookup, ReadSet, receipts::lookup_view, state::View};
-use rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

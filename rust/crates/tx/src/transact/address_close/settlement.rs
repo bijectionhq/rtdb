@@ -2,7 +2,7 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_store::read::{Projection, StoreRead};
 use rtdb_store::append::StoreWrite;
 use rtdb_fold_persisted::store::{StoreView, closure_fence::{PendingClosure, SURVIVOR_REPORT, closure_ready_from_key, survivor_selection_key}};
-use rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use crate::transact::state::View;
 use serde::{Deserialize, Serialize};

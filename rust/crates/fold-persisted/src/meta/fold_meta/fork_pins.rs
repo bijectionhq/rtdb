@@ -44,7 +44,7 @@ impl Retention {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{error::{AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
+    use rtdb_value::{error::{AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
 
     use super::*;
     use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect};

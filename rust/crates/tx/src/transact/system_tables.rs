@@ -6,7 +6,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::live::TransactionBuffer;
-use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis};
+use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis};
 
 use super::db_writer::{Cut, FoldMeta, FoldMetaEffect};
 use super::{BranchTable, CountRange, CustodyGroupId, GroupedCount, RankedIndexKind};

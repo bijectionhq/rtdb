@@ -7,7 +7,7 @@ use rtdb_store::read::KeyRange;
 use rtdb_store::writer::StoreWriterClaim;
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
-use rtdb_value::{error::{Anomaly, AnomalyCategory}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory}, coord::Cut as Basis};
 use tonic::Status;
 
 use rtdb_store_api::{StoreRelease, database_id, fence, ordered_claim, ranges};

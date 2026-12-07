@@ -10,7 +10,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{meta::ShardPlacement, read::Read};
 use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_query_scan::PartitionShare;
-use {rtdb_value::{instant_text::Instant, error::Result, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_keys::claims::Claim};
+use {rtdb_value::{instant_text::Instant, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}, rtdb_keys::claims::Claim};
 
 use crate::{feeds::CustodyContributors, custody::CustodyScan, HeldQueryRead, ScopedLabels};
 

@@ -204,7 +204,7 @@ impl ErasureView<'_> {
         sink.arm(self.database.options.database, &set).await
     }
 
-    async fn owe_custody_destroys(&self, meta: &rtdb_fold_persisted::meta::FoldMeta, groups: &[([u8; 16], rtdb_value::position::WireBasis)]) -> Result<()> {
+    async fn owe_custody_destroys(&self, meta: &rtdb_fold_persisted::meta::FoldMeta, groups: &[([u8; 16], rtdb_value::coord::Cut)]) -> Result<()> {
         let own = self.database.options.database;
         let deadlines: std::collections::BTreeMap<_, _> = meta.custody_erase_by().collect();
         for (group, revoked) in groups {
@@ -243,7 +243,7 @@ impl ErasureView<'_> {
         false
     }
 
-    pub(super) fn settle_custody(&self, through: Option<rtdb_value::position::WireBasis>) {
+    pub(super) fn settle_custody(&self, through: Option<rtdb_value::coord::Cut>) {
         self.database.custody.settle(through);
     }
 
@@ -266,7 +266,7 @@ impl ErasureView<'_> {
 }
 
 /// Each custody group the database whose fold `meta` is created and has revoked, with the revocation's basis.
-fn own_revocations(meta: &rtdb_fold_persisted::meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_value::position::WireBasis)> + '_ {
+fn own_revocations(meta: &rtdb_fold_persisted::meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_value::coord::Cut)> + '_ {
     let own = meta.head().basis.database_id();
     meta.custody_revocations().filter(move |(group, _)| meta.custody_origin(*group) == Some(own))
 }

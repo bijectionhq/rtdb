@@ -1158,7 +1158,7 @@ fn placed_arm_accepts_only_the_pending_receipts_record() {
 #[test]
 fn placed_receipt_keeps_pending_until_its_own_record_is_armed() {
     use super::receipt::settle_pending;
-    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::kernel::EraseBy, crate::erase::settlement::Erasure};
+    use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::EraseBy, crate::erase::settlement::Erasure};
 
     let basis = Basis::new([1; 16], 9);
     assert_eq!(settle_pending(Some(Erasure::Pending), basis, Some(basis), |_| unreachable!()), Some(Erasure::Pending));

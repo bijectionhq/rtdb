@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use {
-    rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_fold_persisted::{custody_release::CustodyGroupId, valid_time::ValidTime},
     rtdb_keys::claims::Claim,
 };

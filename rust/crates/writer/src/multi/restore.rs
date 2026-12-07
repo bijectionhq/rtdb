@@ -421,7 +421,7 @@ impl Forks<'_> {
         };
         let head = self.database.state().transactions.head();
         let restored_cut = rtdb_log::applied_cut::Cut {
-            basis: rtdb_value::position::WireBasis::new(self.database.options.database.into_bytes(), position),
+            basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
             system_time: cap,
         };
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
@@ -449,7 +449,7 @@ impl Forks<'_> {
         let Some(registers) = self.database.options.domain_storage.directory_registers() else { return Ok(()); };
         let head = self.database.state().transactions.head();
         let restored_cut = rtdb_log::applied_cut::Cut {
-            basis: rtdb_value::position::WireBasis::new(self.database.options.database.into_bytes(), position),
+            basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
             system_time: cap,
         };
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(

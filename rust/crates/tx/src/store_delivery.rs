@@ -13,7 +13,7 @@ use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_store::read::KeyRange;
 use rtdb_fold_persisted::store::{StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};
 use rtdb_log::{SegmentLogError, segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, next}};
-use rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use crate::{log_entry::{AppliedLogHead, RecordLog}, transact::{Effect, TransactionRecord}};
 

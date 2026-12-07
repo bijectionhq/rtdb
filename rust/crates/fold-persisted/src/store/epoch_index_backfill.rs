@@ -70,7 +70,7 @@ impl<'a> Carrier<'a> {
             .and_then(|bytes| bytes.try_into().ok()).ok_or_else(invalid)?;
         let publication = u64::from_be_bytes(order[8..16].try_into().expect("fixed event stamp"));
         let cut = view.cut();
-        let expected = rtdb_value::position::WireBasis::new(cut.basis.database_id(), publication);
+        let expected = rtdb_value::coord::Cut::new(cut.basis.database_id(), publication);
         let witness_key = original_epoch_event_key(event_key);
         let witness = view.row(&witness_key)?.ok_or_else(invalid)?;
         let (original, rest) = value_of(witness)?.split_first_chunk::<16>().ok_or_else(invalid)?;

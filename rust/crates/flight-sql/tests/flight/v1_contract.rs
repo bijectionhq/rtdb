@@ -2976,7 +2976,7 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
     use rtdb_session::custody::release::{CustodyProviderInstallation, CustodyResponseOwner};
     use rtdb_cell::custody_retirement::{OriginalReceipt, OriginalWriterPoint, original_writer_commitment};
-    use rtdb_value::position::WireBasis as Basis;
+    use rtdb_value::coord::Cut as Basis;
 
     let database_id = support::database_id("xtdb");
     let key = vec![85; 16];

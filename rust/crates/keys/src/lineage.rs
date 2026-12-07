@@ -457,5 +457,5 @@ impl rtdb_budget::kernel::HandleIids for TableIids {
 pub struct OriginalFamilyClaimScope<'a> {
     pub binding: [u8; 32],
     pub branch: &'a str,
-    pub created: rtdb_value::position::WireBasis,
+    pub created: rtdb_value::coord::Cut,
 }

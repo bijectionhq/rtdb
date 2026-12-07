@@ -2,7 +2,7 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
 use super::read_capture::CapturedHead;
-use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_store::read::KeyRange};
+use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_store::read::KeyRange};
 
 use super::DatabaseHandle;
 use super::read_progress::{self, InflightBasis};

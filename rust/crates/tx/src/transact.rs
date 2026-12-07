@@ -13,7 +13,7 @@ use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use {rtdb_reclaim::erase::settlement::Erasure, crate::transaction_api::settlement::Outcome};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
     rtdb_format::protected_row::WRITTEN_BASIS_COLUMN,
     rtdb_budget::kernel::LabelScope,

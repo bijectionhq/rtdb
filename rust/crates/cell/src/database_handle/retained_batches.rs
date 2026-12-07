@@ -14,7 +14,7 @@ use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::DatabaseFiles};
 use rtdb_fold_core::temporal::time_map;
 use {
-    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, value::Value, coord::Version, position::WireBasis as Basis},
+    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio_util::sync::CancellationToken;

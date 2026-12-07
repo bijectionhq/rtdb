@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::{error::Anomaly, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp, coord::Cut as Basis};
 
 pub type AppendDecision = std::result::Result<AppendReceipt, AppendError>;
 

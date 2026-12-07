@@ -304,7 +304,7 @@ impl FoldMeta {
 mod tests {
     use super::*;
     use rtdb_log::applied_cut::Cut;
-    use rtdb_value::position::WireBasis as Basis;
+    use rtdb_value::coord::Cut as Basis;
 
     fn at(position: u64, time: i64) -> FoldMeta {
         FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }).unwrap()

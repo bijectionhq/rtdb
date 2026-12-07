@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

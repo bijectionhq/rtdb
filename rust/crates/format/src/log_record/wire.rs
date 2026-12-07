@@ -1,6 +1,6 @@
 use prost::{Message, Oneof};
 use crate::log_record::restore::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as Basis};
 use uuid::Uuid;
 
 use super::{ObjectKind, invalid, require_kind};

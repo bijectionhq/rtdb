@@ -1,4 +1,4 @@
-use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{timestamp::Timestamp, coord::Cut as Basis};
 use tonic::Status;
 use uuid::Uuid;
 

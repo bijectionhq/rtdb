@@ -35,7 +35,7 @@ pub enum SubmitSeal {
 
 /// The applied cut and adapter outcome from a submission.
 pub struct AdapterReceipt {
-    pub basis: rtdb_value::position::WireBasis,
+    pub basis: rtdb_value::coord::Cut,
     pub system_time: Timestamp,
     pub adapter: Option<Evidence>,
 }

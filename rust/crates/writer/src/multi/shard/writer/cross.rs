@@ -34,7 +34,7 @@ use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_log::applied_cut::Cut;
 use rtdb_tx::transact::{Decision, Effect, Receipt, Transact, TransactPipeline, TransactState, TransactionRecord, workload};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, position::WireBasis, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use super::super::super::pipeline::{FEATURES, resolve_rounds};
@@ -111,7 +111,7 @@ impl PeerContext<'_> {
                 cut
             } else {
                 let time = self.time.ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A decision reading a later head has its granted time"))?;
-                Cut { basis: WireBasis::new(cut.basis.database_id(), self.before.0), system_time: Timestamp(time.0.saturating_sub(1)) }
+                Cut { basis: Basis::new(cut.basis.database_id(), self.before.0), system_time: Timestamp(time.0.saturating_sub(1)) }
             };
             return Ok((state, at));
         }

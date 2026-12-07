@@ -1,7 +1,7 @@
 use rtdb_store::scope::StoreScope;
 use rtdb_native_api::{error, transact::check_key};
 use {
-    rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{timestamp::Timestamp, coord::Cut as Basis},
     rtdb_store::append::{AdmittedAppend, AppendClose, AppendDecision, AppendError, AppendOutcome, AppendRefusal, AppendRoute, AppendWindow, AppendWriter, EpochPart, EpochSeed, EpochSeeds, StoreAppendPort, StoreBound, StoreDenial, StoreDenialCheck, StoreWrite},
 };
 use tonic::Status;

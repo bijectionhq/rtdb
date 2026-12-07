@@ -232,7 +232,7 @@ pub fn erasure_progress(
     })
 }
 
-use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::kernel::EraseBy, crate::erase::settlement::Erasure};
+use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::EraseBy, crate::erase::settlement::Erasure};
 
 pub fn settle_pending(
     erasure: Option<Erasure>,

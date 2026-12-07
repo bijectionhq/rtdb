@@ -3,7 +3,7 @@
 use std::sync::{Arc, RwLock};
 
 use rtdb_log::FreshProbe;
-use rtdb_value::{error::Result, position::WireBasis as Basis};
+use rtdb_value::{error::Result, coord::Cut as Basis};
 
 use crate::head::HeadState;
 

@@ -762,7 +762,7 @@ pub(super) fn invalid_grant() -> Anomaly {
 mod tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use rtdb_tx::transaction_api::workload::{Applied, Fence, Writer, Placement};
-    use rtdb_value::position::WireBasis as Basis;
+    use rtdb_value::coord::Cut as Basis;
     use serde_json::json;
 
     use super::*;

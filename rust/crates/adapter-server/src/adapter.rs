@@ -1831,7 +1831,7 @@ mod tests {
         use rtdb_session::feeds::{
             AdapterChanges, AdapterChangesRequest, AdapterRange, AdapterReadEvidence, AdapterReader, AdapterRows,
         };
-        use rtdb_value::{position::WireBasis as Basis, timestamp::Timestamp};
+        use rtdb_value::{coord::Cut as Basis, timestamp::Timestamp};
 
         struct NoHttp;
         #[async_trait::async_trait]

@@ -9,7 +9,7 @@ use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STO
 use rtdb_tx::transaction_api::request::Anchor;
 use {rtdb_reclaim::erase::settlement::Erasure, rtdb_tx::transaction_api::settlement::Outcome};
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_tx::{adapter_request::Evidence, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}},
     rtdb_keys::claims::Claim,
@@ -210,7 +210,7 @@ impl ResolvedEffects {
 #[cfg(test)]
 #[test]
 fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
-    let basis = rtdb_value::position::WireBasis::new([2; 16], 9);
+    let basis = rtdb_value::coord::Cut::new([2; 16], 9);
     let time = rtdb_value::timestamp::Timestamp(50);
     let receipt = native_receipt(Receipt {
         key: vec![3; 16],

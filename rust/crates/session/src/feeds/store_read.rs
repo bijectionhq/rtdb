@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_cell::database_handle::{read_files::DatabaseFiles, store_reads::{read_store_changes, require_store_closure_ready}};
 use rtdb_cell::database_handle::read_capture::CapturedHead;
-use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, position::WireBasis as Basis}};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, coord::Cut as Basis}};
 
 use crate::{feeds::{StoreChangedKeys, StoreChanges}};
 

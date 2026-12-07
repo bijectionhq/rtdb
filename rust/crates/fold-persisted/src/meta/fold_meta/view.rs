@@ -5,7 +5,7 @@ use super::{
     FoldMeta, ForkCap, PinnedRoot, Restore, RestoreCoverage, SourcePhase,
 };
 use {
-    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version, position::WireBasis as Basis},
+    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_log::applied_cut::FeedBound,
     rtdb_budget::kernel::{ForkEdge, LineageId, EraseBy},
     rtdb_fold_core::ancestry::Ancestor,

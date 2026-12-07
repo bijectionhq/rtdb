@@ -9,7 +9,7 @@ use prost::Message;
 use crate::log_record::restore::RestoreScopeChange;
 use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::lineage::ForkFilter;
-use {rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, position::WireBasis as Basis}, rtdb_budget::kernel};
+use {rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as Basis}, rtdb_budget::kernel};
 use uuid::Uuid;
 
 use crate::PublishRecord;

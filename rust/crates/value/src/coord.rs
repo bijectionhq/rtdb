@@ -1,5 +1,6 @@
 //! Logical history versions and physical log positions.
 
+use crate::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -28,4 +29,91 @@ impl fmt::Display for Version {
 
 impl fmt::Display for Lsn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
+}
+
+/// The identity of a database on the history line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DatabaseId(pub [u8; 16]);
+
+impl From<uuid::Uuid> for DatabaseId {
+    fn from(id: uuid::Uuid) -> Self { Self(*id.as_bytes()) }
+}
+
+impl From<DatabaseId> for uuid::Uuid {
+    fn from(id: DatabaseId) -> Self { Self::from_bytes(id.0) }
+}
+
+/// The basis token names a history version on a database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename = "Basis")]
+pub struct Cut {
+    #[serde(rename = "database_id")]
+    pub database: DatabaseId,
+    #[serde(rename = "position")]
+    pub version: Version,
+}
+
+impl Cut {
+    pub const WIDTH: usize = 24;
+
+    pub fn new(database_id: [u8; 16], version: u64) -> Self {
+        Self {
+            database: DatabaseId(database_id),
+            version: Version(version),
+        }
+    }
+
+    pub fn database_id(self) -> [u8; 16] {
+        self.database.0
+    }
+
+    pub fn version(self) -> Version {
+        self.version
+    }
+
+    /// [`Self::version`] as a bare number, the form every basis took before versions were typed.
+    pub fn position(self) -> u64 {
+        self.version.0
+    }
+
+    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
+        let mut bytes = [0; Self::WIDTH];
+        bytes[..16].copy_from_slice(&self.database.0);
+        bytes[16..].copy_from_slice(&self.version.0.to_be_bytes());
+        bytes
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let (database_id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
+        let version = rest.try_into().map_err(|_| invalid_basis())?;
+        Ok(Self::new(*database_id, u64::from_be_bytes(version)))
+    }
+}
+
+fn invalid_basis() -> Anomaly {
+    Anomaly::incorrect("rtdb/invalid-basis", "Invalid basis encoding")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cut;
+
+    #[test]
+    fn cut_keeps_the_basis_token_encoding() {
+        let database_id = [42; 16];
+        let position = 0x0102_0304_0506_0708;
+        let token = Cut::new(database_id, position);
+        let expected = database_id.into_iter().chain(1..=8).collect::<Vec<_>>();
+        assert_eq!(token.to_bytes().as_slice(), expected);
+        assert_eq!(Cut::from_bytes(&expected).unwrap(), token);
+        assert_eq!(token.version(), super::Version(position));
+        assert_eq!(token.position(), position);
+        assert!(Cut::from_bytes(&expected[..23]).is_err());
+        assert!(Cut::from_bytes(&[0; 25]).is_err());
+        assert_eq!(
+            serde_json::to_value(token).unwrap(),
+            serde_json::json!({"database_id": database_id, "position": position}),
+        );
+    }
 }

@@ -5,7 +5,7 @@ use {
     rtdb_budget::memory::MemoryReservation,
     rtdb_log::selection::At,
     rtdb_store::{hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest}, read::KeyRange, writer::StoreWriterClaim},
-    rtdb_value::{error::Result, position::WireBasis as Basis},
+    rtdb_value::{error::Result, coord::Cut as Basis},
 };
 
 use super::DatabaseHandle;

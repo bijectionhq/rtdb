@@ -157,7 +157,7 @@ mod tests {
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;
     use {
-        rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value},
+        rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::{TransactionKey, TxId}, value::Value},
         rtdb_budget::kernel::DatabaseId,
     };
 

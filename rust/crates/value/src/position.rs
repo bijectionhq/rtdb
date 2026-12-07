@@ -15,58 +15,6 @@ macro_rules! position {
 
 position!(TxId: i64);
 
-use crate::coord::Version;
-
-/// A v1 basis token: a version on the line of a database id (SHARD-v1 §11 F4). Its encodings keep the v1 names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename = "Basis")]
-pub struct WireBasis {
-    database_id: [u8; 16],
-    #[serde(rename = "position")]
-    version: u64,
-}
-
-impl WireBasis {
-    pub const WIDTH: usize = 24;
-
-    pub fn new(database_id: [u8; 16], version: u64) -> Self {
-        Self {
-            database_id,
-            version,
-        }
-    }
-
-    pub fn database_id(self) -> [u8; 16] {
-        self.database_id
-    }
-
-    pub fn version(self) -> Version {
-        Version(self.version)
-    }
-
-    /// [`Self::version`] as a bare number, the form every basis took before versions were typed.
-    pub fn position(self) -> u64 {
-        self.version
-    }
-
-    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
-        let mut bytes = [0; Self::WIDTH];
-        bytes[..16].copy_from_slice(&self.database_id);
-        bytes[16..].copy_from_slice(&self.version.to_be_bytes());
-        bytes
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (database_id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
-        let version = rest.try_into().map_err(|_| invalid_basis())?;
-        Ok(Self::new(*database_id, u64::from_be_bytes(version)))
-    }
-}
-
-fn invalid_basis() -> Anomaly {
-    Anomaly::incorrect("rtdb/invalid-basis", "Invalid basis encoding")
-}
-
 /// Identifies the provider namespace within which object versions are meaningful.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct S3ObjectNamespace {
@@ -175,27 +123,5 @@ impl TimeBasis {
         Self { databases: self.databases.iter().map(|(name, times)| {
             (name.clone(), times.iter().map(|time| Some(time.map_or(upper, |time| time.min(upper)))).collect())
         }).collect() }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::WireBasis;
-
-    #[test]
-    fn kernel_wire_basis_keeps_v1_encoding() {
-        let database_id = [42; 16];
-        let position = 0x0102_0304_0506_0708;
-        let token = WireBasis::new(database_id, position);
-        let expected = database_id.into_iter().chain(1..=8).collect::<Vec<_>>();
-        assert_eq!(token.to_bytes().as_slice(), expected);
-        assert_eq!(WireBasis::from_bytes(&expected).unwrap(), token);
-        assert_eq!(token.version(), super::Version(position));
-        assert_eq!(token.position(), position);
-        assert!(WireBasis::from_bytes(&expected[..23]).is_err());
-        assert_eq!(
-            serde_json::to_value(token).unwrap(),
-            serde_json::json!({"database_id": database_id, "position": position}),
-        );
     }
 }

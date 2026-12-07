@@ -8,7 +8,7 @@ use rtdb_tx::transact::Lookup;
 use rtdb_log::SignedTime;
 use rtdb_fold_persisted::persisted::ReadKey;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::runtime::HostClock,
     rtdb_log::selection::At,
 };

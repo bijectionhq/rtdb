@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rtdb_store::read::{KeyRange, MAX_PAGE_ENTRIES};
 use rtdb_log::applied_cut::RestoreMark;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Cut as Basis};
 
 const MAX_RANGES: usize = 256;
 const MAX_GROUPS: usize = 128;

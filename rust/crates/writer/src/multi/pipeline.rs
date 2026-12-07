@@ -39,7 +39,7 @@ use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::{memory::MemoryReservation, kernel::LabelScope},
     rtdb_log::selection::At,
     rtdb_keys::claims::ClaimVerifier,
@@ -2767,7 +2767,7 @@ async fn project_scoped_receipt(
 ) -> Result<Receipt> {
     let cut = rtdb_log::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };
     let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;
-    receipt.basis = rtdb_value::position::WireBasis::new(receipt.basis.database_id(), position);
+    receipt.basis = rtdb_value::coord::Cut::new(receipt.basis.database_id(), position);
     Ok(receipt)
 }
 

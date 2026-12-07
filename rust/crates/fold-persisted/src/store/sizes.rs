@@ -3,7 +3,7 @@
 
 use ::store::derive;
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::meta::store_rows::STORE_SCHEMA;

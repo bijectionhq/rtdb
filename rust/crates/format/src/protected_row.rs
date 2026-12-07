@@ -1,4 +1,4 @@
-use rtdb_value::{ordered::StructFields, value::Value, position::WireBasis as Basis};
+use rtdb_value::{ordered::StructFields, value::Value, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{StoredEvent, StoredOperation};

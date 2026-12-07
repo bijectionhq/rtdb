@@ -2925,7 +2925,7 @@ fn projected_ranges_omit_unselected_buffers() {
 fn narrow_event_run_preserves_page_and_event_ordinals() {
     use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
     use {
-        rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+        rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
         crate::protected_row::WRITTEN_BASIS_COLUMN,
     };
 

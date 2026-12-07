@@ -11,7 +11,7 @@ use crate::meta::{FoldMeta};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_budget::kernel::{RootPublish, Cut as KernelCut, ForkEdge, ObjectRef},
 };
 use uuid::Uuid;
@@ -319,7 +319,7 @@ mod tests {
     use rtdb_log::applied_cut::Cut;
     use crate::meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits};
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, position::WireBasis as Basis}};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 
     use super::*;
 

@@ -721,7 +721,7 @@ struct Footprint(Option<Vec<rtdb_keys::claims::ClaimRegion>>);
 impl ClaimVerifier for Footprint {
     fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
         Ok(ClaimEvidence {
-            scope: rtdb_keys::claims::claim_scope(rtdb_value::position::WireBasis::new([1; 16], 0)),
+            scope: rtdb_keys::claims::claim_scope(rtdb_value::coord::Cut::new([1; 16], 0)),
             footprint: self.0.clone().map_or_else(rtdb_keys::claims::ClaimFootprint::default, rtdb_keys::claims::ClaimFootprint::from_regions),
         })
     }

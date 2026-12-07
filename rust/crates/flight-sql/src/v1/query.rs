@@ -19,7 +19,7 @@ use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restar
 #[cfg(test)]
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
-use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_log::selection::At, rtdb_keys::claims::ClaimEvidence, rtdb_budget::kernel::LabelScope};
+use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_log::selection::At, rtdb_keys::claims::ClaimEvidence, rtdb_budget::kernel::LabelScope};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
 

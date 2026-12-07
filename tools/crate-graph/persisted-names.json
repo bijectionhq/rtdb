@@ -1,5 +1,5 @@
 {
- "format_version": 224,
+ "format_version": 225,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -4333,6 +4333,8 @@
    "Block.Name",
    "Blocks.Block",
    "Confirmation.x5t#S256",
+   "Cut.database_id",
+   "Cut.position",
    "LinkedValue.@type",
    "LinkedValue.@value",
    "ReferenceResponse.ruleSet",
@@ -4342,13 +4344,12 @@
    "Rule.kind",
    "Rule.type",
    "SubjectMemberBody.key",
-   "Token.expiresOn",
-   "WireBasis.position"
+   "Token.expiresOn"
   ],
   "serde.rename": [
+   "Cut=Basis",
    "TaggedValidTime=ValidTime",
-   "Version=Pos",
-   "WireBasis=Basis"
+   "Version=Pos"
   ],
   "serde.rename_all": [
    "Act=snake_case",

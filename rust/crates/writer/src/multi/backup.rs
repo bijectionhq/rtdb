@@ -8,7 +8,7 @@
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::meta::{FoldMetaEffect, HeldPin};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 

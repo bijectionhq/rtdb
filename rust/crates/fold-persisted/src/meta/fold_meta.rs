@@ -5,7 +5,7 @@ use std::{any::Any, collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration
 type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
 use {rtdb_fold_core::ancestry::Ancestor, rtdb_format::source::{SourceBinding, SourceCursor}};

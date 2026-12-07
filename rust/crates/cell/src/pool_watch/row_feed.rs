@@ -15,7 +15,7 @@ use rtdb_tx::adapter_request::VALUE_CELL;
 use rtdb_value::{
     error::Result,
     id::TableRef,
-    position::WireBasis as Basis,
+    coord::Cut as Basis,
     timestamp::Timestamp,
     value::Value,
 };

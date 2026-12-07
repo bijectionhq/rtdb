@@ -56,7 +56,7 @@ impl StoreReadTurn {
         &self.0
     }
 
-    pub fn basis(&self) -> rtdb_value::position::WireBasis {
+    pub fn basis(&self) -> rtdb_value::coord::Cut {
         self.0.basis()
     }
 

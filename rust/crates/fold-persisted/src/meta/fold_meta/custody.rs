@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

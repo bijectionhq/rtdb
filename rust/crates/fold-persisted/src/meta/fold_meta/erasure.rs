@@ -104,7 +104,7 @@ impl Erasure {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::position::WireBasis as Basis;
+    use rtdb_value::coord::Cut as Basis;
 
     use super::*;
     use rtdb_log::applied_cut::Cut;

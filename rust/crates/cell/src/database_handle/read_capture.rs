@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
 use super::read_files::DatabaseFiles;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::Cut as Basis},
     rtdb_log::{applied_cut::Cut, selection::At},
 };
 

@@ -26,7 +26,7 @@ use rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_fold_persisted::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_log::selection::At,
     rtdb_keys::claims::ClaimEvidence,

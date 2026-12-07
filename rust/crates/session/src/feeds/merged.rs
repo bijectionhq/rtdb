@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, BinaryHeap};
 
 use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::WireBasis as Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Cut as Basis};
 
 use super::feed::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, change_page};
 
