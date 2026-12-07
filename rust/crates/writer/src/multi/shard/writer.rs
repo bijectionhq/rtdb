@@ -38,7 +38,7 @@ use rtdb_tx::transact::{
     workload,
 };
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, position::Version, timestamp::Timestamp};
 
 use super::super::pipeline::{FEATURES, log_record, resolve_rounds};
 use super::claims::{ClaimOpener, placed};
@@ -168,6 +168,38 @@ impl ShardWriter {
     /// The prefix ranges this shard owns, by the placement map it has applied; home also owns `Home` and every prefix
     /// no other shard's range covers.
     pub fn places(&self) -> Vec<PlacedRange> { self.head().meta.shard_placement().ranges_of(self.shard) }
+
+    /// The stored events of the row `id` of `table` at this shard's head, read at its placed iid (SHARD-v1 §7): the
+    /// place its table's class gives `locality`, its locality value, then `Iid::placed`; a table placed by `_id` places
+    /// by `id`, and a home table's row is read at its home iid. Refused `Moved` where another shard owns the row's place,
+    /// and [`PLACEMENT_LOCALITY`](rtdb_value::id::PLACEMENT_LOCALITY) where a table placed by a column is read without
+    /// its locality value. The prefetch charges `memory`.
+    pub async fn read_point(
+        &self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Vec<rtdb_format::data::StoredEvent>> {
+        use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
+
+        let head = self.head();
+        let rows = rtdb_keys::lineage::RowIids::new(head.snapshot.lineage_keys().table(table), head.snapshot.placement(table).clone());
+        let iid = rows.of(id, locality).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+            "A point read of a table placed by a column names the row's locality value"))?;
+        let place = if rows.class().is_home() {
+            Place::Home
+        } else {
+            let mut prefix = [0; 4];
+            prefix.copy_from_slice(&iid.0[..4]);
+            Place::At(prefix)
+        };
+        let placement = head.meta.shard_placement();
+        let owner = placement.owner(place);
+        if owner.shard != self.shard {
+            return Err(moved(placement.version(), owner.shard));
+        }
+        let mut admission = Admission::read(memory)?;
+        let point = BTreeSet::from([rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid }]);
+        let reads = rtdb_fold_persisted::persisted::prefetch(head, &self.buffers, &point, head.cut(), &mut admission).await?;
+        Ok(reads.point(table, iid)?.to_vec())
+    }
 
     /// The version and log position of the last frame of this shard's own stream it has applied or appended.
     pub fn last_frame(&self) -> Option<(Version, logkeeper_contract::Lsn)> { self.last_frame }

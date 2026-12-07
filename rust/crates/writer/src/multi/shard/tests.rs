@@ -691,6 +691,22 @@ async fn home_s_writer_appends_a_puncture_as_a_control_frame_of_its_own_stream()
 }
 
 #[tokio::test]
+async fn a_shard_writer_reads_a_row_at_its_iid_and_refuses_a_row_another_shard_owns() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    home.transact(&[delete(b"a", Place::Home)]).await.remove(0).unwrap();
+    let docs = TableRef::new("public", "docs");
+    let id = EntityId::Binary(b"a".to_vec());
+    let memory = MemoryBudget::new(1 << 20);
+    let events = home.read_point(&docs, &id, None, &memory).await.unwrap();
+    assert!(matches!(events.first().map(|event| &event.operation), Some(rtdb_format::data::StoredOperation::Delete)), "{events:?}");
+    let one = database.writer(ShardId(1), 1).await;
+    assert_eq!(one.read_point(&docs, &id, None, &memory).await.unwrap_err().code, SHARD_MOVED,
+        "a home table's row lies at Home, which home owns");
+}
+
+#[tokio::test]
 async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_ships_its_global_records() {
     let database = Database::new();
     let placed = database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

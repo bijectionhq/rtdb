@@ -25,7 +25,7 @@
 //!   holds no adopted rows, since this process has no `ShardFlush`. The recorder merges only such shards; a merge
 //!   that needs a flush is left to a seated database.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -37,11 +37,9 @@ use rtdb_format::data::StoredOperation;
 use rtdb_format::log_record::Record;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_fold_persisted::pages::PageCache;
-use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
-use rtdb_fold_persisted::table_catalog::{Admission, Limits, UnpublishedBudget};
+use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::transact::{
@@ -1001,18 +999,17 @@ impl Runtime {
         }
     }
 
-    /// The rows `writer` holds at the places of `units`, read through its head as a transaction's point reads are.
+    /// The rows `writer` holds at the places of `units`, read through its placed point reads
+    /// ([`ShardWriter::read_point`]): each row by its `_id` and locality value, as a transaction's point reads are.
     async fn applied(&self, shard: ShardId, writer: &ShardWriter, units: Vec<Unit>) -> Result<Applied> {
-        let keys: BTreeSet<Key> = self.txns.iter().flat_map(|txn| txn.ops.iter().map(|op| op.key()))
-            .filter(|key| units.iter().any(|unit| unit.holds(key.place))).collect();
-        let head = writer.head();
-        let points: BTreeSet<ReadKey> = keys.iter().map(|key| ReadKey::Point { table: table_of(key), iid: key.iid }).collect();
+        let rows: BTreeMap<Key, &Write> = self.writes.iter().map(|write| (write.key(), write))
+            .filter(|(key, _)| units.iter().any(|unit| unit.holds(key.place))).collect();
         let budget = MemoryBudget::new(1 << 22);
-        let mut admission = Admission::read(&budget)?;
-        let reads = prefetch(head, &self.buffers, &points, head.cut(), &mut admission).await?;
         let mut state = State::default();
-        for key in keys {
-            let events = reads.point(&table_of(&key), key.iid)?;
+        for (key, write) in rows {
+            let locality = write.placed.then_some(EntityId::Integer(write.locality));
+            let events = writer.read_point(&write.table().table, &EntityId::Integer(write.id), locality.as_ref(), &budget).await?;
+            debug_assert_eq!(table_of(&key), write.table().table);
             if let Some(StoredOperation::Put(fields)) = events.first().map(|event| &event.operation) {
                 // A row whose value does not read back differs from every value the workload writes.
                 let value = match fields.get("v") {
