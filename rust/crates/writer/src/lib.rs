@@ -3,7 +3,6 @@ pub mod due;
 pub mod flush_cut;
 pub mod domain;
 mod multi;
-pub mod parent_roots;
 mod source_ingest;
 pub(crate) mod speculation;
 pub use source_ingest::start_source_ingest;

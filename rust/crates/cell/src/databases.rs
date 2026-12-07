@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::placed_roots::{ColdImage};
-use rtdb_writer::parent_roots::ParentRoots;
+use rtdb_fold_persisted::placed_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, WriterHandle};
 use rtdb_store::directory::{Cell, Domain, Pool};
 use crate::registers::Registers;

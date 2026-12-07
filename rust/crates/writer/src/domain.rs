@@ -139,7 +139,7 @@ pub struct DomainStorage {
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
     lease_clock: Arc<dyn LeaseClock>,
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
-    parent_roots: Arc<crate::parent_roots::ParentRoots>,
+    parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
     incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
@@ -217,8 +217,8 @@ impl DomainStorage {
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes, Arc::clone(&options.monotonic)));
         let page_cache = crate::page_cache(options.cache_bytes, &options.memory);
-        let parent_roots = Arc::new(crate::parent_roots::ParentRoots::cached());
-        parent_roots.read_objects(Arc::clone(&store));
+        let parent_roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
+        attach_root_objects(&parent_roots, Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock,
             directory_registers: None, census_fence_reader: None, terminal_cell: None, parent_roots, collection,
@@ -308,14 +308,14 @@ impl DomainStorage {
 
     /// The same domain, remembering fork parents' roots in `roots`, which a node shares with the `RootFetch` it
     /// verifies history proofs with, and which reads root objects from this domain's store from now on.
-    pub fn with_parent_roots(self, roots: Arc<crate::parent_roots::ParentRoots>) -> Self {
-        roots.read_objects(Arc::clone(&self.store));
+    pub fn with_parent_roots(self, roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>) -> Self {
+        attach_root_objects(&roots, Arc::clone(&self.store));
         Self { parent_roots: roots, ..self }
     }
 
     /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's store, and those its databases
     /// remembered.
-    pub fn parent_roots(&self) -> Arc<crate::parent_roots::ParentRoots> {
+    pub fn parent_roots(&self) -> Arc<rtdb_fold_persisted::placed_roots::ParentRoots> {
         Arc::clone(&self.parent_roots)
     }
 
@@ -607,4 +607,20 @@ impl DomainStorage {
     pub(crate) fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.collection.followed_successors(store, units, database)
     }
+}
+
+fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, store: Arc<dyn ObjectStore>) {
+    roots.read_objects(Arc::clone(&store));
+    roots.set_sync_fallback_if_absent(Arc::new(move |parent, digest| {
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let (store, db, digest) = (Arc::clone(&store), parent.clone(), *digest);
+        let (sent, received) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new().name("rtdb-root-fetch".into()).spawn(move || {
+            let _ = sent.send(runtime.block_on(rtdb_fold_persisted::placed_roots::fetch_from_store(store.as_ref(), &db, &digest)));
+        }).ok()?;
+        match received.recv_timeout(rtdb_fold_persisted::placed_roots::STORE_BOUND) {
+            Ok(rtdb_fold_persisted::placed_roots::RootFetchOutcome::Found(root)) => Some(root),
+            _ => None,
+        }
+    }));
 }

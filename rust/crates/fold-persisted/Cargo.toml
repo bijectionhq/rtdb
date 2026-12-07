@@ -52,6 +52,7 @@ protoc-bin-vendored.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+logkeeper-testkit.workspace = true
 rtdb-testkit.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

@@ -137,7 +137,7 @@ struct Held {
 
 pub struct LifecycleLogs {
     pub pools: Arc<dyn PoolLogs>,
-    pub parent_roots: Option<Arc<rtdb_writer::parent_roots::ParentRoots>>,
+    pub parent_roots: Option<Arc<rtdb_fold_persisted::placed_roots::ParentRoots>>,
 }
 
 /// One pool node's timer runner.

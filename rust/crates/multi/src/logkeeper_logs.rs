@@ -14,7 +14,7 @@ use rtdb_cell::{
     },
 };
 use rtdb_fold_persisted::placed_roots::cold_root_time;
-use rtdb_writer::parent_roots::ParentRoots;
+use rtdb_fold_persisted::placed_roots::{ParentLogs, ParentRoots};
 use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};
 use logkeeper_contract::{
     AdvanceStream, AdvanceVector, CellId, DbRef, FeedKey, FeedKeyRange, HeadReads,
@@ -150,16 +150,51 @@ impl LogkeeperLogs {
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
         let parent_roots = Arc::new(match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => {
+            Ok(_) => {
                 let heads = Arc::clone(&built);
-                let logs: rtdb_writer::parent_roots::ParentLogs = Arc::new(move |db| {
+                let logs: ParentLogs = Arc::new(move |db| {
                     let log = heads.get()?.upgrade()?.log(&db.pool).ok()?;
                     Some(log as Arc<dyn HeadReads>)
                 });
-                ParentRoots::reading(runtime, logs, Arc::clone(&verifier), ROOT_HEAD_BOUND)
+                ParentRoots::reading(logs, Arc::clone(&verifier))
             }
             Err(_) => ParentRoots::cached(),
         });
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let roots_weak = Arc::downgrade(&parent_roots);
+            let heads = Arc::clone(&built);
+            let verifier = Arc::clone(&verifier);
+            parent_roots.set_sync_fallback(Arc::new(move |parent, digest| {
+                let roots = roots_weak.upgrade()?;
+                if let Some(store) = roots.object_store() {
+                    let (db, digest) = (parent.clone(), *digest);
+                    let rt = runtime.clone();
+                    let (sent, received) = std::sync::mpsc::sync_channel(1);
+                    if std::thread::Builder::new().name("rtdb-root-fetch".into()).spawn(move || {
+                        let _ = sent.send(rt.block_on(rtdb_fold_persisted::placed_roots::fetch_from_store(store.as_ref(), &db, &digest)));
+                    }).is_ok()
+                        && let Ok(rtdb_fold_persisted::placed_roots::RootFetchOutcome::Found(root)) =
+                            received.recv_timeout(rtdb_fold_persisted::placed_roots::STORE_BOUND)
+                    {
+                        return Some(root);
+                    }
+                }
+                if tokio::runtime::Handle::try_current().is_ok_and(|c| c.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread) {
+                    return None;
+                }
+                let log: Arc<dyn HeadReads> = heads.get()?.upgrade()?.log(&parent.pool).ok()?;
+                let verifier = Arc::clone(&verifier);
+                let parent = parent.clone();
+                let (sent, received) = std::sync::mpsc::sync_channel(1);
+                runtime.spawn(async move {
+                    let head = log.head(&parent).await.ok().flatten().map(|versioned| versioned.value);
+                    let root = head.and_then(|head| rtdb_fold_persisted::placed_roots::fetched_cold_head(&parent, &head, verifier.as_ref()));
+                    let _ = sent.send(root);
+                });
+                let (found, root) = received.recv_timeout(ROOT_HEAD_BOUND).ok()??;
+                (found == *digest).then_some(root)
+            }));
+        }
         let hint_registers = RegisterObjects::new(store);
         let heads = Arc::new(LogRegisters::new(hint_registers.clone(), Arc::clone(effects.monotonic())));
         let wall = Arc::clone(effects.wall());

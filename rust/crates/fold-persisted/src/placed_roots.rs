@@ -16,8 +16,10 @@
 //! A fork child's log starts a fresh chain at its cap, the position of the parent publication it inherits, so the
 //! child's positions are its parent's up to the cap and its own after it.
 
+pub mod fetch;
 pub mod publication;
 pub mod recovery;
+pub use fetch::{ParentLogs, ParentRoots, RootFetchOutcome, STORE_BOUND, SyncFetchFallback, fetch_from_store, fetched_cold_head};
 
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, time::Duration};
