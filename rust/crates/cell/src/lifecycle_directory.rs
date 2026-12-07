@@ -5,7 +5,7 @@ pub mod serve;
 
 pub use rtdb_store::directory::{Cell, Db, Pool};
 use crate::records::{DropOrigin, DropRecord, ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned, TenantAccess};
-use crate::registers::retry::{RetryId, RetryRecord};
+use crate::lifecycle_retries::{ForkReceipt, LifecycleRetries, RetryId, RetryRecord};
 pub use rtdb_store::directory::registers::suspension::ScopeRef;
 pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource};
 
@@ -17,7 +17,6 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallCl
 use crate::control::{Acts, RETRY_FOR, name_database};
 use crate::decide::{CLAIMED_ID_TAKEN, Outcome};
 use crate::head_evidence::{NameGone, name_gone};
-use crate::lifecycle_retries::{ForkReceipt, LifecycleRetries};
 use crate::peer::NodeRef;
 use crate::wire::{Act, Acted, SuspensionRefusal};
 

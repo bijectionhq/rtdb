@@ -2232,7 +2232,7 @@ class ShellTests(unittest.TestCase):
     def test_split_children_require_their_reserved_fork_at_the_exact_cut(self):
         for law, original, replacement in (
             ("each split child has an eligible completed fork reservation",
-             "retry(&reservation.pool, &reservation.owner)", "retry(self.pool(), &reservation.owner)"),
+             "retry_record(&self.registers, &reservation.pool, &reservation.owner)", "retry_record(&self.registers, self.pool(), &reservation.owner)"),
             ("each split child has an eligible completed fork reservation",
              "retry.value.request == reservation.request", "true"),
             ("each split child has an eligible completed fork reservation",

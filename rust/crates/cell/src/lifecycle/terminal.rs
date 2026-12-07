@@ -105,13 +105,13 @@ impl CellLifecycle {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     };
                     if reservation.access == crate::records::TenantAccess::Hidden {
-                        let retry = self.registers.retries().retry(&reservation.pool, &reservation.owner).await?;
+                        let retry = crate::lifecycle_retries::retry_record(&self.registers, &reservation.pool, &reservation.owner).await?;
                         let Some(retry) = retry.filter(|retry| retry.value.planned == Some(*child) && retry.value.request == reservation.request
                             && retry.value.outcome.is_some() && retry.value.fork.is_some())
                         else {
                             return Ok(refused(SplitChildRefusal::NotReserved));
                         };
-                        if self.registers.retries().fork_retired(&reservation.pool, &reservation.owner).await?
+                        if crate::lifecycle_retries::fork_retired(&self.registers, &reservation.pool, &reservation.owner).await?
                             || self.fork_time().await?.0.div_euclid(1_000) >= retry.value.expires_at
                         {
                             return Ok(refused(SplitChildRefusal::NotReserved));

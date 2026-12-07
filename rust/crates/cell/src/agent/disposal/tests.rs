@@ -12,7 +12,8 @@ use uuid::Uuid;
 
 use super::*;
 use crate::records::NameRecord;
-use crate::registers::{due::DueMarker, retry::{RetryId, RetryRecord, RetryTimer}};
+use crate::lifecycle_retries::{RetryId, RetryRecord, RetryTimer};
+use crate::registers::due::DueMarker;
 
 struct TestDatabases(DomainStorage);
 
@@ -80,7 +81,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let old_name = registers.control_records().name(&former, name).await.unwrap().unwrap();
     registers.control_records().put_name(&former, name, Some(&old_name), &NameRecord::Moved { db, pool: pool.clone() }).await.unwrap();
     registers.timers().arm(&retry.marker(), "node").await.unwrap();
-    registers.retries().put_retry(&pool, &retry.id, None, &RetryRecord {
+    crate::lifecycle_retries::put_retry_record(&registers, &pool, &retry.id, None, &RetryRecord {
         request: "create".into(), planned: Some(db), outcome: None, expires_at: retry.at, fork: None,
     }).await.unwrap();
 
@@ -98,8 +99,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert_eq!(before, keys(&store).await);
 
     lineage::close_edge(storage.store().as_ref(), db.0, child).await.unwrap();
-    let observed = registers.retries().retry(&pool, &retry.id).await.unwrap();
-    assert!(registers.retries().expire_retry(&retry, observed).await.unwrap());
+    let observed = crate::lifecycle_retries::retry_record(&registers, &pool, &retry.id).await.unwrap();
+    assert!(crate::lifecycle_retries::expire_retry_record(&registers, &retry, observed).await.unwrap());
     registers.timers().clear(&retry.marker()).await.unwrap();
     assert_eq!(runner.dispose_until(ended).await.unwrap(), None);
     before.extend(keys(&store).await);

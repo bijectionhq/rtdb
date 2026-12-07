@@ -16,7 +16,6 @@ use rtdb_store::directory::registers::{cas, cas_at, component, decode_at, encode
 use sha2::{Digest, Sha256};
 
 pub mod due;
-pub mod retry;
 pub(crate) mod timer_notices;
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
@@ -43,10 +42,6 @@ impl Registers {
 
     pub fn control_records(&self) -> crate::records::ControlRecords {
         crate::records::ControlRecords::new(Arc::clone(self.shared.objects().store()))
-    }
-
-    pub fn retries(&self) -> retry::RetryRegisters<'_> {
-        retry::RetryRegisters { store: self.shared.objects() }
     }
 
     pub fn timers(&self) -> due::DueRegisters<'_> {

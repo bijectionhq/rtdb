@@ -17,7 +17,7 @@ use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_testkit::wall_millis;
-use rtdb_cell::registers::retry::{RetryId, RetryRecord};
+use rtdb_cell::lifecycle_retries::{RetryId, RetryRecord};
 use rtdb_cell::records::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_cell::records::NameRecord;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
@@ -877,7 +877,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.drop_database(request.clone()).await, Err(Reason::Unavailable(Empty {})));
     let retry = RetryId::new("alice", &request.retry_key);
-    assert!(registers.retries().retry(api.cell.retry_pool(), &retry).await.unwrap().unwrap().value.outcome.is_none());
+    assert!(rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &retry).await.unwrap().unwrap().value.outcome.is_none());
     let pool = pool("p");
     let runner = local.node.lifecycle.due_timers(100);
     cell::fire_disposals(&registers, &runner, &pool, db).await;
@@ -894,7 +894,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
             request: Request::Drop(attempt.clone()).digest(), planned: None, outcome: None,
             expires_at: wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR), fork: None,
         };
-        registers.retries().put_retry(api.cell.retry_pool(), &id, None, &value).await.unwrap();
+        rtdb_cell::lifecycle_retries::put_retry_record(&registers, api.cell.retry_pool(), &id, None, &value).await.unwrap();
         assert!(matches!(api.bind(principal).drop_database(attempt).await, Err(Reason::Gone(_))));
     }
     let replayed = backend.drop_database(request.clone()).await.unwrap();
@@ -994,7 +994,7 @@ async fn discard_settles_one_born_and_one_unborn_reservation_and_excludes_attach
 
 #[tokio::test]
 async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() {
-    use rtdb_cell::registers::retry::ForkRetry;
+    use rtdb_cell::lifecycle_retries::ForkRetry;
     use rtdb_cell::records::{Provisioned, TenantAccess};
 
     let registers = registers();
@@ -1016,7 +1016,7 @@ async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() 
         request: request.clone(), planned: Some(child), outcome: None, expires_at: i64::MAX,
         fork: Some(ForkRetry { pool: pool.clone() }),
     };
-    assert!(matches!(registers.retries().put_retry(api.cell.retry_pool(), &id, None, &record).await.unwrap(),
+    assert!(matches!(rtdb_cell::lifecycle_retries::put_retry_record(&registers, api.cell.retry_pool(), &id, None, &record).await.unwrap(),
         PutOutcome::Applied(_)));
     let named = NamedRecord {
         feed_key: sibling.feed_key.to_vec(),
@@ -1142,13 +1142,13 @@ async fn a_fork_key_expires_by_store_time_and_cannot_be_readmitted() {
     let backend = api.bind("alice");
     let receipt = backend.fork(fork.clone()).await.unwrap();
     let id = RetryId::new("alice", &fork.retry_key);
-    let until = registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().unwrap().value.expires_at;
+    let until = rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &id).await.unwrap().unwrap().value.expires_at;
     expire_retry_timers(&api, &local, &registers, until).await;
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt));
 
     shared.set_time(until.saturating_add(1000).saturating_mul(1000));
     expire_retry_timers(&api, &local, &registers, until).await;
-    assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
+    assert!(rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &id).await.unwrap().is_none());
     assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.fork(fork.clone()).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.attach(attach(&fork, "copy")).await, Err(Reason::ForkNeverAdmitted(Empty {})));
@@ -1157,7 +1157,7 @@ async fn a_fork_key_expires_by_store_time_and_cannot_be_readmitted() {
     key[..8].copy_from_slice(&(until - rtdb_cell::lifecycle::millis(RETRY_FOR) - 1).to_be_bytes());
     older.retry_key = Bytes::copy_from_slice(&key);
     assert_eq!(backend.fork(older).await, Err(Reason::ForkNeverAdmitted(Empty {})));
-    let marker = rtdb_cell::registers::retry::RetryTimer { pool: api.cell.retry_pool().clone(), at: until, id }.marker();
+    let marker = rtdb_cell::lifecycle_retries::RetryTimer { pool: api.cell.retry_pool().clone(), at: until, id }.marker();
     assert!(registers.timers().markers_of(api.cell.retry_pool(), &marker.id).await.unwrap().is_empty());
 }
 
@@ -1166,12 +1166,12 @@ async fn replay_fork_with_no_record_settles_and_removes_its_due_marker() {
     let registers = registers();
     let (api, local) = local(&registers);
     let id = RetryId::new("alice", &retry_key(2));
-    let timer = rtdb_cell::registers::retry::RetryTimer { pool: api.cell.retry_pool().clone(), at: 50, id: id.clone() };
+    let timer = rtdb_cell::lifecycle_retries::RetryTimer { pool: api.cell.retry_pool().clone(), at: 50, id: id.clone() };
     let marker = timer.marker();
     registers.timers().arm(&marker, "control").await.unwrap();
     let runner = local.node.lifecycle.due_timers_with_retries(100, Arc::clone(&api.cell));
     assert_eq!(runner.pass_prefix(marker.prefix(), 50).await.unwrap(), 1);
-    assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
+    assert!(rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &id).await.unwrap().is_none());
     assert!(registers.timers().markers_of(api.cell.retry_pool(), &marker.id).await.unwrap().is_empty());
 }
 
@@ -1181,11 +1181,11 @@ async fn retry_records_expire_by_their_timer() {
     let (api, local) = local(&registers);
     api.bind("alice").create(create("orders", 1)).await.expect("create");
     let id = RetryId::new("alice", &retry_key(1));
-    assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_some());
+    assert!(rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &id).await.unwrap().is_some());
     assert_eq!(expire_retry_timers(&api, &local, &registers, wall_millis()).await, 0, "not due yet");
     let later = wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     assert_eq!(expire_retry_timers(&api, &local, &registers, later).await, 1);
-    assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
+    assert!(rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &id).await.unwrap().is_none());
     // The key is free again: another request under it acts.
     api.bind("alice").create(create("invoices", 1)).await.expect("a new request under an expired key");
 }
@@ -1527,7 +1527,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     assert_eq!((sealed.r#final, sealed.capture_digest.as_ref()), (order.expected_head.clone(), &[9; 32][..]), "the final cut is the expected head");
     assert_eq!(sealed.cause, order.cause.as_ref().map(proto::terminal_sealed::Cause::from));
     assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, replay: false, .. }] if *asked == decision));
-    assert!(registers.retries().retry(api.cell.retry_pool(), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
+    assert!(rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
         "the terminal register keeps the decision, not a retry record");
 
     let (api, acts) = api_answering(None);
@@ -1999,13 +1999,13 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     let original = api.delete_deployment(&Caller::Control, &request).await.expect("delete");
     let id = registers.control_records().dropped(&pool, db).await.unwrap().unwrap().origin.retry.unwrap();
-    let mut record = registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().unwrap().value;
+    let mut record = rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &id).await.unwrap().unwrap().value;
     registers.control_records().forget_drop(&pool, db).await.unwrap();
 
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Ok(original));
     expire_retry_timers(&api, &local, &registers, record.expires_at).await;
     record.outcome = None;
-    registers.retries().put_retry(api.cell.retry_pool(), &id, None, &record).await.unwrap();
+    rtdb_cell::lifecycle_retries::put_retry_record(&registers, api.cell.retry_pool(), &id, None, &record).await.unwrap();
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     local.node.lifecycle.end(db).await.unwrap();
     local.node.lifecycle.end_unbound(db, None).await.unwrap();
@@ -2019,7 +2019,7 @@ async fn a_timers_end_of_an_unbound_database_records_the_deadline_its_disposal_p
     let request = proto::CreateRequest { source: Some(spec(UNREGISTERED_SOURCE_KIND)), ..create("orders", 1) };
     api.bind("alice").create(request).await.expect_err("a refused source leaves an unbound head");
     let id = RetryId::new("alice", &retry_key(1));
-    let unbound = registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().unwrap().value.planned.expect("the planned head");
+    let unbound = rtdb_cell::lifecycle_retries::retry_record(&registers, api.cell.retry_pool(), &id).await.unwrap().unwrap().value.planned.expect("the planned head");
     local.node.lifecycle.end_unbound(unbound, Some("orders")).await.expect("the unbound timer ends it");
     assert!(registers.control_records().dropped(&pool("p"), unbound).await.unwrap().is_some(), "a timer's drop records its deadline");
 }
