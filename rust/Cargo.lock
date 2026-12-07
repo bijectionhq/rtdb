@@ -6285,6 +6285,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-crypto",
+ "rtdb-effects",
  "rtdb-history",
  "rtdb-keys",
  "rtdb-log",

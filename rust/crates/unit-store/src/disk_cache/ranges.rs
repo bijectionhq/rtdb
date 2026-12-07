@@ -315,7 +315,7 @@ impl DiskCache {
         let provider_admits = object.remote.admission == super::TransferAdmission::Provider;
         let queued = rtdb_observe::storage_trace::trace()
             .filter(|trace| !provider_admits && trace.authority_enabled())
-            .map(|trace| (trace, self.clock.steady_now()));
+            .map(|trace| (trace, self.monotonic.now()));
         let permit = if provider_admits {
             None
         } else {
@@ -324,13 +324,12 @@ impl DiskCache {
         };
         if fetch.idle.is_cancelled() { return Err(cache_closed()); }
         if let Some((trace, queued_at)) = queued {
-            let elapsed_ns = self.clock.steady_now().saturating_duration_since(queued_at).as_nanos() as u64;
-            let end_ns = self.clock.wall_now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
-            trace.provider_queue(object.remote_key.as_str(), length, elapsed_ns, end_ns);
+            let elapsed_ns = self.monotonic.now().saturating_duration_since(queued_at).as_nanos() as u64;
+            trace.provider_queue(object.remote_key.as_str(), length, elapsed_ns, 0);
         }
         let allowance = object.remote.store.scan_range_allocation(&object.remote_key, length)?;
         let reservation = crate::object_store::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
-        let started = self.clock.steady_now();
+        let started = self.monotonic.now();
         let request = ScanFetch {
             key: object.remote_key.clone(), length: object.length, version: object.version.clone(), range, ends, reservation,
         };
@@ -343,7 +342,7 @@ impl DiskCache {
                 self.cancelled(IoRegion::in_class(class, work)).await?;
             }
         }
-        self.fetch_cost.observe(length, self.clock.steady_now().saturating_duration_since(started));
+        self.fetch_cost.observe(length, self.monotonic.now().saturating_duration_since(started));
         self.fetched(length as u64);
         Ok(())
     }

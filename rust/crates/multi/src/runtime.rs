@@ -100,7 +100,7 @@ impl ServerDriver {
             config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.wall()), Duration::from_secs(30), 4 * 1024 * 1024,
         ).await?;
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
-        let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, clock)?;
+        let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let PlacedOptions {
             decision_clock, capabilities, flight_peer, exact_replicas,
             #[cfg(feature = "multi")]

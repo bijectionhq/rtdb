@@ -13,6 +13,7 @@ rtdb-read-tiers.workspace = true
 rtdb-history.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-trust.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true

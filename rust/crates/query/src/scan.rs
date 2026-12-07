@@ -2008,7 +2008,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
-            let cache = rtdb_unit_store::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_testkit::TestHostClock).unwrap();
+            let cache = rtdb_unit_store::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), rtdb_testkit::monotonic()).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20, &rtdb_testkit::TestHostClock));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);

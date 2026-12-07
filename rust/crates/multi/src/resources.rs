@@ -8,7 +8,7 @@ use crate::config::NodeConfiguration;
 
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
-    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, clock: &'static dyn rtdb_budget::runtime::HostClock,
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn rtdb_effects::Monotonic>,
 ) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_metrics::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
@@ -16,7 +16,7 @@ pub(crate) fn open_disk_cache(
         Some(bytes) => bytes,
         None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
     };
-    let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), clock)?;
+    let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), monotonic)?;
     let registration = crate::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
     Ok((Some(cache), vec![registration]))
 }
