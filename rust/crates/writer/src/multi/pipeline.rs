@@ -1801,7 +1801,7 @@ impl Writes<'_> {
                 let now = self.database.write_view().sample_ordering_clock(request).await;
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-                let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
+                let commit_ts = commit_ts.max(writer.pipeline.durable().head().meta.census_fold().moment_time());
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
                     pipeline.decide(frame.with_commit_ts(commit_ts), request, reads, now, features, claims);
                 let ask = GrantRequest::of(request, now, request.takes_terminal(None));

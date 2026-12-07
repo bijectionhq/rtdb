@@ -644,7 +644,8 @@ impl TransactPipeline {
             let receipt = refused_terminal(&original.receipt, position);
             let row = StoredReceipt::of(receipt.clone(), &original).row(original.receipt_namespace)?;
             let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-            let Staged { write, meta } = stage(self.durable.head(), cut, &[], Some(row), self.durable.memory(), false)?;
+            let commit_ts = cut.system_time.max(self.durable.head().meta.census_fold().moment_time());
+            let Staged { write, meta } = stage(self.durable.head(), cut, commit_ts, &[], Some(row), self.durable.memory(), false)?;
             self.staged.clear();
             self.push_staged(position, write, meta, cut);
             Vec::new()

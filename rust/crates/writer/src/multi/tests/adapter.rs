@@ -136,7 +136,8 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
 
     let snapshot_state = |writer: &MultiDatabase| {
-        let aggregate = writer.head().meta.census_aggregate();
+        let head = writer.head();
+        let aggregate = head.meta.census_aggregate();
         let rows = aggregate.groups().next().unwrap().1.values();
         let ungrouped = aggregate.ungrouped().values();
         let counter = aggregate.counters().next().unwrap().1.value;
@@ -205,9 +206,10 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     }
     brute_counter += i128::from(last.3) * i128::from(t_end - last.0);
 
-    writer.park().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     let reader = cell.reader(DATABASE).await;
-    let aggregate = reader.head().meta.census_aggregate();
+    let head = reader.head();
+    let aggregate = head.meta.census_aggregate();
     let rows_group = aggregate.group_moments().next().unwrap().1;
     let ungrouped = aggregate.ungrouped_moments();
     let counter = aggregate.counters().next().unwrap().1;
