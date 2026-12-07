@@ -1111,10 +1111,11 @@ No prover runs until the final pass: a written task names its checker command in
   Bind page rewrites to `authorizes_ledger_entry` over an authenticated ledger entry and bind each regular, parked and restore clip to `authorize_clip` and `Clip::permits_puncture` before the writer punctures a record.
   Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
   Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
-- status (proof rebindings and mutation runs): written 0cabf49b36 (loss disposal order: see question)
-- question: (RT-A) A loss's terminal disposal resolves predicates before `certify_loss_disposal`, and that call turns `rtdb.storage/reclaim-uncertified` into `Ok(())`, so `record_loss_release` writes the final retirement with no recorded placed disposal.
-  Deletion stays safe, since `collection_evidence` then sees no disposal and unknown coverage removes nothing, but the bound order "authorize_disposal before predicate resolution, final retirement and the tombstone" holds only for dropped databases (`Collector::dispose`).
-  Should the loss path authorize first and refuse to release while uncertified, or is the obligation meant only for drops?
+- status (proof rebindings and mutation runs, drop arm): written 0cabf49b36
+- status (loss-path disposal order): blocked: source (loss-path authorize-first fix routed)
+- ruling: (coordinator 2026-12-07, on RT-A's question) the obligation is universal, not only for drops.
+  A source fix is routed so the loss path records an uncertified, Unknown-coverage placed disposal before predicate resolution, final retirement and the tombstone.
+  The drop arm written in 0cabf49b36 stands; the loss arm waits for that source fix.
 
 ## Fork discard retirement fence
 
@@ -1128,15 +1129,17 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Bound the placed reclaim certification register
 
-- status: written 0f68c19d6b (fork-inherited positions: see question)
-- question: (RT-A) Which positions are "a fork's inherited positions" for the punctured-prefix proof?
-  `authorize_clip` starts at the segment's `genesis.base`, and `PlacedHistory` holds only frames this database read back; a fork child's positions at or below its birth edge's `predecessor.through` stay in the parent's register.
-  The written proof (`a_completed_clip_extends_a_punctured_prefix`) covers every position present in the child's own register; if inherited positions must be counted in the child's punctured prefix, name the source that records or clips them.
+- status: written 0f68c19d6b (except the fork-inherited positions sub-status below)
+- status (fork-inherited positions): todo
+- ruling: (coordinator 2026-12-07, on RT-A's question) a fork's inherited positions are those at or below the child's birth edge (its fork cut).
+  They are covered by the parent's register, because forks protect by reachability; the child register's bound covers only its own positions above the birth edge.
+  Prove the child bound over positions above the birth edge, and a lemma that inherited positions are outside the child register's domain and inside the parent's.
+  If `authorize_clip` starting at `genesis.base` contradicts that for a fork child, report it as a source finding.
 - files: `rust/crates/reclaim/src/collection/placed.rs`, `rust/crates/writer/src/multi/{cut_evidence,flush,reclaim}.rs`, and `rust/crates/erasure/src/passes/{collection,erasure}.rs`.
 - binding: Extend the authenticated reclaim range model with `PlacedHistory::fold` and bind publication to `PlacedReclaim::change`.
   Bind the floor input to the committed head annex and puncture progress to `complete_clip` after the final `puncture_frame` succeeds.
   Bind settlement to `certify_applied_cut` after apply and arm certification, with pending timed writes and erase receipts excluded from new checkpoint cuts.
-  Prove the existing order of regular, parked and restore clipping and the gap check in `authorize_clip` certify a punctured prefix, including a fork's inherited positions.
+  Prove the existing order of regular, parked and restore clipping and the gap check in `authorize_clip` certify a punctured prefix of the child's own positions above its birth edge; a fork's inherited positions (at or below the birth edge) lie outside the child register's domain and inside the parent's.
   Prove that every authenticated erase ledger entry at or below the folded erase position must already have been armed and that a crossing arm remains exact.
 - obligation: Show that the watermark W is monotone and strictly below a nonzero committed restorable floor.
   After a successful fold, W reaches the minimum of that floor minus one, the completed clip, the settled applied cut and the newest certified catalog.
@@ -1149,9 +1152,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 - status: partly written; see the sub-statuses
 - status (saturatingDelta binding, 64-bit fit and materialize shell): written 6aabf2752b
-- status (runProgram threading and replay outcomes): todo (see question)
-- question: (RT-A) Threading the original state and the saturating results through `runProgram` changes its result type from `List (Op V)`, and `runProgram` is stated over in 31 places across `Core/Resolve.lean`, `Core/Controls.lean` and `System/Default/Validation.lean`.
-  Should `runProgram` itself return the writes with their ordered results (restating every existing theorem over the writes projection), or should a `runProgramWithResults` refine it and leave `runProgram` as its writes projection?
+- status (runProgram threading and replay outcomes): todo
+- ruling: (coordinator 2026-12-07, on RT-A's question) do not change `runProgram`.
+  Add `runProgramWithResults`, which threads the original state and the saturating results, with a refinement theorem that its state projection equals `runProgram`; prove the remaining obligations over it.
   The delta, the 64-bit fit, the predecessor eligibility read, the forward-only crossing, zero-delta results and the replayed frame evidence are bound in `shells/saturating-adds.json` with their controls.
 - files: `rust/crates/tx/src/adapter.rs` (`effective_delta`, `materialize`), `rust/crates/tx/src/adapter/frame.rs` (`SubmitFrame`), and `verification/rtdb/RTDB/Core/Resolve.lean`.
 - binding: in `Resolve.lean`, replace `structure CounterCell where` with the following definition followed by the original `structure CounterCell where`.
@@ -1164,7 +1167,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 - obligation: bind `effective_delta` to `saturatingDelta` and show both the delta and the resulting counter fit signed 64 bits for all signed 64-bit inputs.
   At `inductive ProposedOp (V : Type) where`, add a saturating add operation with a counter cell, signed delta, inclusive bounds, optional predecessor floor and optional crossing threshold with a put.
-  At `def runProgram`, thread the original state alongside the evolving state and record each selected saturating result alongside its writes, including zero deltas.
+  Beside `def runProgram`, add `runProgramWithResults`, which threads the original state alongside the evolving state and records each selected saturating result alongside its writes, including zero deltas; prove its writes projection equals `runProgram`.
   Prove the eligibility read uses the original state, headroom and the forward crossing use the evolving state, and replay recovers the ordered outcomes of the original committed frame.
 - maps-to: `dev/doc/tx.allium` adapter submission and retry sentences.
 - mutation-controls: compute headroom in signed 64-bit arithmetic, check eligibility from the evolving state, omit zero results, make a downward crossing emit a put, or recompute results at the retry head.
@@ -1172,15 +1175,12 @@ No prover runs until the final pass: a written task names its checker command in
 ## Reserved shard records are refused before replay folds them
 
 - status: todo
-- question: (RT-A) The refusal obligation looks stale after SHARD-v1 was built.
-  `Committed` replay now folds `ShardRecord::Place` through `fold_place` and `Prepare`, `Stream` and `VersionLease` through `fold_control(stage_2_effect(..))` (`tx/src/replay.rs` `fold_global`), and `log_entry.rs` classifies `Apply`, `Settle`, `Slot` and `Void` for masking, so `apply` does not refuse every `Record::Shard`.
-  Only the append paths still refuse: `reserve_control` and `append_group` return `ShardRecord::unsupported()` before reserving a position for any shard record except `Place` and `Adopted`.
-  Should the obligation become "no append path reserves a position for a shard record other than `Place` or `Adopted`, and replay folds each shard kind only in its scope", or is an N = 1 replay refusal still wanted somewhere?
+- ruling: (coordinator 2026-12-07, on RT-A's question) the N = 1 replay refusal is out of date; the obligation is rewritten to SHARD-v1 semantics below.
 - files: `rust/crates/tx/src/replay.rs` (`Committed::apply`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`), `rust/crates/writer/src/multi/writer.rs` (`append_group`, `reserve_control`), and the `multi-replay` and `suspension` shells.
-- obligation: show that `apply` returns the `rtdb.format/shard-record-unsupported` refusal for every `Record::Shard` before it folds the entry's witnesses or changes any replay state, and that no append path reserves a position for one.
-  At N = 1 every other record folds exactly as before.
+- obligation: `reserve_control` and `append_group` return `ShardRecord::unsupported()` for every `Record::Shard` other than `Place` and `Adopted`, before reserving a position or changing any writer state.
+  Replay's `fold_global` folds exactly the allowed global shard set, `Place`, `Prepare`, `Stream` and `VersionLease`, and folds no other shard kind into global state.
 - maps-to: SHARD-v1 §11 F9 ("replay and fold refuse each reserved kind at N = 1").
-- mutation-controls: fold the header witness before the refusal, reserve the position before refusing in `append_group`, or classify a shard record as non-masking instead of refusing it.
+- mutation-controls: reserve the position before refusing in `append_group`, admit a third shard kind (for example `Prepare`) in `reserve_control`, or fold a shard kind outside the allowed set in `fold_global`.
 
 ## SHARD-v1 F1: `image_complete` against a root's frontier
 
