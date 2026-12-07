@@ -51,9 +51,9 @@ The filesystem uses an atomic no-clobber publication, compares bytes after a con
 It also owns sealed log wire records and verifies their evidence, using lineage values from `rtdb-history`.
 Its `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
-`rtdb-keys` owns lineage secret derivation, claims and protected-read tokens.
+`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `FaultyKeyService`, `KeyRetirement` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` under `RetirementGrant::condemned_series`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, claims and protected-read tokens.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
-`rtdb-unit-store` owns authenticated unit I/O, unit names and envelope codecs, keyring state, cache admission and storage custody ports.
+`rtdb-unit-store` owns `UnitStore` (`UnitStore::open` and `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, create-only `UploadIntent` / `settle_intent`, plaintext delivery, and unit names.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns certificate identity.
 `rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client.
@@ -68,13 +68,15 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 **Allowed dependencies.** Foundation plus these named edges within this layer.
 
-- `rtdb-unit-store -> rtdb-keys` for authenticated unit sealing and opening, and `rtdb-unit-store -> rtdb-scratch` for plaintext-tier spill.
+- `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
+- `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
+- `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
 - `rtdb-trust` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
 - `rtdb-log -> rtdb-identity` for the Logkeeper subject codec.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - The host assembles certificate identity with the keeper transport.
-- `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-store`, `rtdb-keys` and `rtdb-unit-store` to implement the object and versioned-storage ports.
+- `rtdb-azure`, `rtdb-gcs`, and `rtdb-s3` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store` (with no dependency on `rtdb-unit-store`); `rtdb-store-fs` may also use `rtdb-unit-store` while `LocalStore` still bridges legacy test callers.
 
 ## 3. Index
 

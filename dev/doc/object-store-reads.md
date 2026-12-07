@@ -51,6 +51,11 @@ A leaf with no cache (memory, the local disk, a provider, a pinned S3 version) s
 The trait went from 37 methods to 31, and its byte reads from 8 to 2.
 Each store's arm for a variant is the body of the method that variant replaces, and each default the old trait default, so no read changed what it serves or what it checks.
 
+## Pass L read boundary
+
+Provider leaves now implement `rtdb_blob::BlobStore` (required methods only: `read(key, Option<Range<u64>>)`, `head`, `get_tagged`, `create`, `replace`, `delete_tagged`, `list_page`, and revocable staging) and open into disjoint spaces (`UnitSpace`, `ImmutableSpace`, `RegisterSpace`, `RetirementHandle`).
+`OpenedProvider` keeps `UnitSpace` private and moves it exclusively into `UnitStore::open_provider`, while sealed-byte read caching (`DiskCache`, peer fetch, and concrete `ReadTiers::read_reserved_*`) lives in `rtdb-read-tiers` with no keys or plaintext.
+
 ## Not yet cut
 
 `ReservedReads` still carries seven read entry points (`get_reserved_range`, `get_reserved_object`, `get_reserved_scan_range`, `_with_length`, `get_reserved_versioned_scan_range`, `get_reserved_exact_scan_range`, `get_reserved_scan_chunks`, `get_reserved_scan_ranges`).
