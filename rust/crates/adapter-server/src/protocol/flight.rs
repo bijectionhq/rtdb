@@ -365,7 +365,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
     async fn retained_footprint(&self, _queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::RetainedFootprintEntry>> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
-    async fn logical_census(&self, _request: proto::LogicalCensusRequest) -> Outcome<proto::logical_census_reply::Outcome> {
+    async fn logical_census(&self, _queries: Vec<proto::LogicalCensusQuery>) -> Outcome<Vec<proto::LogicalCensusEntry>> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
@@ -401,8 +401,8 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn retained_footprint(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::RetainedFootprintEntry>> {
         (**self).retained_footprint(queries).await
     }
-    async fn logical_census(&self, request: proto::LogicalCensusRequest) -> Outcome<proto::logical_census_reply::Outcome> {
-        (**self).logical_census(request).await
+    async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Outcome<Vec<proto::LogicalCensusEntry>> {
+        (**self).logical_census(queries).await
     }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
     async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
@@ -1287,10 +1287,10 @@ async fn logical_census(
     use proto::logical_census_reply::Outcome;
     let request: proto::LogicalCensusRequest = decode_control(frame)?;
     validate::logical_census_request(&request)?;
-    let outcome = match backend.logical_census(request.clone()).await {
-        Ok(outcome) => {
-            validate::logical_census_reply(&request, &outcome)?;
-            outcome
+    let outcome = match backend.logical_census(request.databases.clone()).await {
+        Ok(databases) => {
+            validate::logical_census_batch_reply(&request, &databases)?;
+            Outcome::Read(proto::LogicalCensuses { databases })
         }
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };

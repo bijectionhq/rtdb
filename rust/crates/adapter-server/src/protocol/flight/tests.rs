@@ -2380,7 +2380,10 @@ async fn logical_census_uses_the_directory_exchange_without_rows() {
     assert_eq!(exchange(BOUND, TestBackend::new(), schema(command), stream::empty()).err().unwrap().code(),
         tonic::Code::Unimplemented);
 
-    let request = proto::LogicalCensusRequest { database_id: head_query(1).database_id, expected_head_version: 1 };
+    let request = proto::LogicalCensusRequest { databases: vec![
+        proto::LogicalCensusQuery { database_id: head_query(1).database_id, expected_head_version: 1 },
+        proto::LogicalCensusQuery { database_id: head_query(2).database_id, expected_head_version: 2 },
+    ] };
     let mut output = heads_exchange(ParkedHeads, schema(command), stream::iter([
         frame(request, Rows::empty()),
     ])).unwrap();
@@ -2391,39 +2394,59 @@ async fn logical_census_uses_the_directory_exchange_without_rows() {
     )));
     assert!(output.next().await.is_none());
 
-    use proto::logical_census_reply::{HeadChanged, Outcome, SuspensionIdentity};
+    use proto::logical_census_entry::{HeadChanged, Outcome, SuspensionIdentity};
     let database_id = head_query(1).database_id;
-    let request = proto::LogicalCensusRequest { database_id: database_id.clone(), expected_head_version: 2 };
+    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: 2 };
     let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
     let valid_held = SuspensionIdentity {
         retry_key: Bytes::from_static(&[5; 16]),
         scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 2 }, "p", "c")),
     };
     assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, current_cut: Some(valid_cut.clone()), held: Some(valid_held.clone()),
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), held: Some(valid_held.clone()),
     })).is_ok());
     assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, current_cut: Some(valid_cut.clone()), held: None,
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), held: None,
     })).is_ok());
     assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, current_cut: None, held: None,
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: None, held: None,
     })).is_err());
     assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3,
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(),
         current_cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: Some(1) }),
         held: None,
     })).is_err());
     assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, current_cut: Some(valid_cut.clone()),
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()),
         held: Some(SuspensionIdentity { retry_key: Bytes::from_static(&[5; 4]), ..valid_held.clone() }),
     })).is_err());
     assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, current_cut: Some(valid_cut),
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut),
         held: Some(SuspensionIdentity {
             scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 0 }, "p", "c")),
             ..valid_held
         }),
     })).is_err());
+}
+
+#[test]
+fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
+    let mut legacy = vec![0x0a, 16];
+    legacy.extend([4; 16]);
+    legacy.extend([0x10, 1]);
+    let retired = proto::LogicalCensusRequest::decode(legacy.as_slice()).unwrap();
+    assert!(validate::logical_census_request(&retired).is_err());
+    let mut batch = proto::LogicalCensusRequest { databases: (1u128..=1024).map(|id| proto::LogicalCensusQuery {
+        database_id: id.to_be_bytes().to_vec().into(), expected_head_version: 1,
+    }).collect() };
+    assert!(validate::logical_census_request(&batch).is_ok());
+    batch.databases.push(proto::LogicalCensusQuery {
+        database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: 1,
+    });
+    assert!(validate::logical_census_request(&batch).is_err());
+    batch.databases.pop();
+    batch.databases[1] = batch.databases[0].clone();
+    assert!(validate::logical_census_request(&batch).is_err());
 }
 
 #[test]

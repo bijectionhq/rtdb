@@ -469,8 +469,12 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
-    let allowed = fixture.create("orders", 1).await;
-    let denied = fixture.create("other", 2).await;
+    let allowed = fixture.bind("orders", 1).await;
+    let denied = fixture.bind("other", 2).await;
+    for db in [allowed, denied] {
+        let image = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
+    }
     let scoped = Scope::Footprint { scope: Box::new(Scope::DatabaseId { database_id: *allowed.0.as_bytes() }) };
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
@@ -544,28 +548,32 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     assert!(output.next().await.is_none());
     let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
-    for (db, admitted) in [(allowed, true), (denied, false)] {
-        let census = proto::LogicalCensusRequest { database_id: query(db).database_id, expected_head_version: current };
-        let request = footprint_exchange_request("rtdb.adapter.v1.logical_census", census.encode_to_vec());
-        let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
-        output.next().await.unwrap().unwrap();
-        let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
-        use proto::logical_census_reply::Outcome as CensusOutcome;
-        if admitted {
-            assert!(matches!(reply.outcome, Some(CensusOutcome::Census(census)) if census.head_version == current));
-        } else {
-            assert!(matches!(reply.outcome, Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
-        }
-        assert!(output.next().await.is_none());
-    }
-    let census = proto::LogicalCensusRequest { database_id: query(allowed).database_id, expected_head_version: current + 1 };
+    let lookup = |db, expected_head_version| proto::LogicalCensusQuery { database_id: query(db).database_id, expected_head_version };
+    let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current), lookup(denied, current)] };
     let request = footprint_exchange_request("rtdb.adapter.v1.logical_census", census.encode_to_vec());
     let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
     output.next().await.unwrap().unwrap();
     let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
-    assert!(matches!(reply.outcome, Some(proto::logical_census_reply::Outcome::HeadChanged(changed))
+    use proto::{logical_census_entry::Outcome as CensusOutcome, logical_census_reply::Outcome as BatchOutcome};
+    let Some(BatchOutcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
+    assert_eq!(read.databases.len(), 2);
+    assert_eq!(read.databases[0].database_id, query(allowed).database_id);
+    assert_eq!(read.databases[1].database_id, query(denied).database_id);
+    assert!(matches!(read.databases[0].outcome.as_ref(), Some(CensusOutcome::Census(census))
+        if census.head_version == current && census.register_version == 1 && census.register_digest.len() == 32));
+    assert!(matches!(read.databases[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(output.next().await.is_none());
+
+    let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current + 1)] };
+    let request = footprint_exchange_request("rtdb.adapter.v1.logical_census", census.encode_to_vec());
+    let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
+    output.next().await.unwrap().unwrap();
+    let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
+    let Some(BatchOutcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
+    assert!(matches!(read.databases[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
-            && changed.current_cut == Some(proto::Cut { database_id: census.database_id, position: 0, time_micros: None })));
+            && changed.register_version == 1 && changed.register_digest.len() == 32
+            && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
     assert!(output.next().await.is_none());
     let backend = route.bind(principal, None);
     assert!(backend.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.is_err());

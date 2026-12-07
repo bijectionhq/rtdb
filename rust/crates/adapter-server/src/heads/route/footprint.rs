@@ -1,6 +1,6 @@
 use rtdb_auth::{CapabilityAdmission, CapabilityRoots};
 use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
-    Census, CensusAt, CensusContents, CensusMetric, CensusUnknown, FootprintBound, FootprintInventory, FootprintUnknown,
+    Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
 }};
 use rtdb_identity::capability::{RootSet, Target};
 
@@ -116,48 +116,64 @@ impl BoundHeads {
         })
     }
 
-    pub(super) async fn census(&self, request: proto::LogicalCensusRequest) -> Reply<proto::logical_census_reply::Outcome> {
-        use proto::{logical_census::{Contents, Tables}, logical_census_reply::{HeadChanged, Outcome, SuspensionIdentity}};
+    pub(super) async fn censuses(&self, queries: Vec<proto::LogicalCensusQuery>) -> Vec<proto::LogicalCensusEntry> {
+        use proto::logical_census_entry::Outcome;
 
-        let grant = self.footprint_grant().await?;
-        let access = self.footprint_access(&request.database_id, grant.as_ref()).await?;
+        if queries.is_empty() { return Vec::new(); }
+        let grant = &self.footprint_grant().await;
+        stream::iter(queries).map(|query| async move {
+            let outcome = self.census(&query, grant).await.unwrap_or_else(|reason| {
+                Outcome::Refusal(proto::Refusal { reason: Some(reason), recorded_cut: None })
+            });
+            proto::LogicalCensusEntry { database_id: query.database_id, outcome: Some(outcome) }
+        }).buffered(IN_FLIGHT).collect().await
+    }
+
+    async fn census(
+        &self, query: &proto::LogicalCensusQuery, grant: &Reply<Option<FootprintGrant<'_>>>,
+    ) -> Reply<proto::logical_census_entry::Outcome> {
+        use proto::{logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome, SuspensionIdentity}};
+
+        let access = self.footprint_access(&query.database_id, grant.as_ref().map_err(Clone::clone)?.as_ref()).await?;
         let Binding { pool, database, .. } = &access.binding;
         let node = &self.heads;
-        let result = node.access.logical_census(pool, *database, request.expected_head_version, node.footprint_inventory.get()).await;
+        let result = node.access.logical_census(pool, *database, query.expected_head_version, node.footprint_inventory.get()).await;
         access.check()?;
         let cut_message = |cut: rtdb_store::directory::registers::terminal::TerminalCut| proto::Cut {
-            database_id: request.database_id.clone(), position: cut.position, time_micros: cut.time_micros,
+            database_id: query.database_id.clone(), position: cut.position, time_micros: cut.time_micros,
         };
         Ok(match result.map_err(|error| refusal(&error))? {
             Census::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
                 current_head_version: current.version,
                 current_cut: Some(cut_message(current.cut)),
+                register_version: current.register.version(),
+                register_digest: current.register.digest().to_vec().into(),
                 held: current.held.map(|held| SuspensionIdentity {
                     retry_key: held.retry_key.into(),
                     scope: Some(proto::ServingScope {
                         r#ref: Some(proto::ScopeRef {
-                            database_id: request.database_id.clone(), writer_epoch: held.scope.writer_epoch,
+                            database_id: query.database_id.clone(), writer_epoch: held.scope.writer_epoch,
                         }),
                         pool: pool.clone(),
                         cell: node.access.cell().to_owned(),
                     }),
                 }),
             }),
-            Census::At(CensusAt { version, cut, contents }) => {
+            Census::At(CensusAt { version, cut, register, contents }) => {
                 let contents = match contents {
-                    CensusContents::Unknown(reason) => Contents::Unknown(census_reason(reason) as i32),
-                    CensusContents::Tables(tables) => Contents::Tables(Tables { tables: tables.into_iter().map(|table| proto::TableCensus {
-                        schema: table.table.schema,
-                        table: table.table.table,
-                        live_keys: Some(census_metric(table.live_keys)),
-                        logical_key_bytes: Some(census_metric(table.key_bytes)),
-                        logical_value_bytes: Some(census_metric(table.value_bytes)),
-                        index_bytes: Some(census_metric(table.index_bytes)),
-                    }).collect() }),
+                    CensusContents::WriterQuarantined => Contents::Unknown(proto::CensusUnknown::WriterQuarantined.into()),
+                    CensusContents::Exact(aggregate) => Contents::Groups(Groups {
+                        groups: aggregate.groups().map(|(name, totals)| Group {
+                            name: name.to_owned(), totals: Some(census_totals(totals)),
+                        }).collect(),
+                        ungrouped: Some(census_totals(aggregate.ungrouped())),
+                    }),
                 };
                 Outcome::Census(proto::LogicalCensus {
                     head_version: version,
                     cut: Some(cut_message(cut)),
+                    register_version: register.version(),
+                    register_digest: register.digest().to_vec().into(),
                     contents: Some(contents),
                 })
             }
@@ -165,18 +181,11 @@ impl BoundHeads {
     }
 }
 
-fn census_reason(reason: CensusUnknown) -> proto::CensusUnknown {
-    match reason {
-        CensusUnknown::WriterQuarantined => proto::CensusUnknown::WriterQuarantined,
-        CensusUnknown::InventoryUnavailable => proto::CensusUnknown::InventoryUnavailable,
-        CensusUnknown::IncompleteCoverage => proto::CensusUnknown::IncompleteCoverage,
+fn census_totals(totals: rtdb_fold_persisted::census::Totals) -> proto::CensusTotals {
+    proto::CensusTotals {
+        live_keys: totals.live_keys,
+        logical_key_bytes: totals.logical_key_bytes,
+        logical_value_bytes: totals.logical_value_bytes,
+        index_bytes: totals.index_bytes,
     }
-}
-
-fn census_metric(metric: CensusMetric) -> proto::CensusMetric {
-    use proto::census_metric::Value;
-    proto::CensusMetric { value: Some(match metric {
-        CensusMetric::Exact(value) => Value::Exact(value),
-        CensusMetric::Unknown(reason) => Value::Unknown(census_reason(reason) as i32),
-    }) }
 }

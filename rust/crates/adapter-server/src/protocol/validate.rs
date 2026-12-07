@@ -983,19 +983,38 @@ pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
 }
 
 pub(super) fn logical_census_request(request: &proto::LogicalCensusRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(request.expected_head_version != 0, "a logical census names a positive head version")
+    require((1..=MAX_HEADS).contains(&request.databases.len()), "a logical census names 1 to 1024 databases")?;
+    let mut ids = BTreeSet::new();
+    for query in &request.databases {
+        database(&query.database_id)?;
+        require(query.expected_head_version != 0, "a logical census names a positive head version")?;
+        require(ids.insert(query.database_id.as_ref()), "a logical census names each database once")?;
+    }
+    Ok(())
+}
+
+pub(super) fn logical_census_batch_reply(
+    request: &proto::LogicalCensusRequest, entries: &[proto::LogicalCensusEntry],
+) -> Result<(), Status> {
+    let invalid = || Status::internal("invalid adapter logical census batch");
+    if entries.len() != request.databases.len() { return Err(invalid()); }
+    for (query, entry) in request.databases.iter().zip(entries) {
+        if entry.database_id != query.database_id { return Err(invalid()); }
+        logical_census_reply(query, entry.outcome.as_ref().ok_or_else(invalid)?)?;
+    }
+    Ok(())
 }
 
 pub(super) fn logical_census_reply(
-    request: &proto::LogicalCensusRequest, outcome: &proto::logical_census_reply::Outcome,
+    request: &proto::LogicalCensusQuery, outcome: &proto::logical_census_entry::Outcome,
 ) -> Result<(), Status> {
-    use proto::{census_metric::Value, logical_census::Contents, logical_census_reply::Outcome};
+    use proto::{logical_census::Contents, logical_census_entry::Outcome};
     let invalid = || Status::internal("invalid adapter logical census");
-    let known_reason = |reason| proto::CensusUnknown::try_from(reason).is_ok_and(|reason| reason != proto::CensusUnknown::Unspecified);
+    let identity = |version, digest: &[u8]| version != 0 && digest.len() == 32;
     match outcome {
         Outcome::HeadChanged(changed) if changed.current_head_version > 0
-            && changed.current_head_version != request.expected_head_version => {
+            && changed.current_head_version != request.expected_head_version
+            && identity(changed.register_version, &changed.register_digest) => {
             outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
             if !changed.current_cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
             if let Some(held) = &changed.held {
@@ -1004,32 +1023,19 @@ pub(super) fn logical_census_reply(
             }
             Ok(())
         }
-        Outcome::Census(census) if census.head_version == request.expected_head_version => {
+        Outcome::Census(census) if census.head_version == request.expected_head_version
+            && identity(census.register_version, &census.register_digest) => {
             outcome_cut(census.cut.as_ref(), &request.database_id)?;
+            if !census.cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
             match census.contents.as_ref() {
-                Some(Contents::Unknown(reason)) if known_reason(*reason) => Ok(()),
-                Some(Contents::Tables(tables)) => {
-                    let mut previous = None;
-                    for table in &tables.tables {
-                        let name = (table.schema.as_str(), table.table.as_str());
-                        if name.0.is_empty() || name.1.is_empty() || previous.is_some_and(|prior| prior >= name) {
-                            return Err(invalid());
-                        }
-                        previous = Some(name);
-                        for metric in [&table.live_keys, &table.logical_key_bytes, &table.logical_value_bytes, &table.index_bytes] {
-                            match metric.as_ref().and_then(|metric| metric.value.as_ref()) {
-                                Some(Value::Exact(_)) => {}
-                                Some(Value::Unknown(reason)) if known_reason(*reason) => {}
-                                _ => return Err(invalid()),
-                            }
-                        }
-                    }
-                    Ok(())
-                }
+                Some(Contents::Unknown(reason)) if *reason == i32::from(proto::CensusUnknown::WriterQuarantined) => Ok(()),
+                Some(Contents::Groups(groups)) if groups.ungrouped.is_some() && groups.groups.len() <= 64
+                    && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.is_some())
+                    && groups.groups.windows(2).all(|pair| pair[0].name < pair[1].name) => Ok(()),
                 _ => Err(invalid()),
             }
         }
-        Outcome::Refusal(refusal) if refusal.reason.is_some() => Ok(()),
+        Outcome::Refusal(refusal) if refusal.reason.is_some() && refusal.recorded_cut.is_none() => Ok(()),
         _ => Err(invalid()),
     }
 }

@@ -1025,53 +1025,62 @@ message RetainedFootprintReply {
   }
 }
 
-// rtdb.adapter.v1.logical_census. A unary footprint read with no row batch
-// payload or database route. The version addresses the head's recorded cut.
+// rtdb.adapter.v1.logical_census. A batched footprint read with no rows or
+// database route. An expected version addresses that head's recorded cut.
 message LogicalCensusRequest {
+  reserved 1, 2;
+  reserved "database_id", "expected_head_version";
+  // At most 1024 entries, with distinct database ids.
+  repeated LogicalCensusQuery databases = 3;
+}
+
+message LogicalCensusQuery {
   bytes database_id = 1;
   uint64 expected_head_version = 2;
 }
 
 enum CensusUnknown {
+  reserved 2, 3;
+  reserved "CENSUS_UNKNOWN_INVENTORY_UNAVAILABLE", "CENSUS_UNKNOWN_INCOMPLETE_COVERAGE";
   CENSUS_UNKNOWN_UNSPECIFIED = 0;
   CENSUS_UNKNOWN_WRITER_QUARANTINED = 1;
-  CENSUS_UNKNOWN_INVENTORY_UNAVAILABLE = 2;
-  CENSUS_UNKNOWN_INCOMPLETE_COVERAGE = 3;
 }
 
-message CensusMetric {
-  oneof value {
-    uint64 exact = 1;
-    CensusUnknown unknown = 2;
-  }
-}
-
-message TableCensus {
-  string schema = 1;
-  string table = 2;
-  CensusMetric live_keys = 3;
-  CensusMetric logical_key_bytes = 4;
-  CensusMetric logical_value_bytes = 5;
-  CensusMetric index_bytes = 6;
+message CensusTotals {
+  uint64 live_keys = 1;
+  uint64 logical_key_bytes = 2;
+  uint64 logical_value_bytes = 3;
+  uint64 index_bytes = 4;
 }
 
 message LogicalCensus {
-  message Tables {
-    repeated TableCensus tables = 1;
+  reserved 3;
+  reserved "tables";
+  message Group {
+    string name = 1;
+    CensusTotals totals = 2;
+  }
+  message Groups {
+    repeated Group groups = 1;
+    CensusTotals ungrouped = 2;
   }
   uint64 head_version = 1;
   Cut cut = 2;
+  uint32 register_version = 5;
+  bytes register_digest = 6;
   oneof contents {
-    Tables tables = 3;
     CensusUnknown unknown = 4;
+    Groups groups = 7;
   }
 }
 
-message LogicalCensusReply {
+message LogicalCensusEntry {
   message HeadChanged {
     uint64 current_head_version = 1;
     Cut current_cut = 2;
     SuspensionIdentity held = 3;
+    uint32 register_version = 4;
+    bytes register_digest = 5;
   }
   message SuspensionIdentity {
     bytes retry_key = 1;
@@ -1081,6 +1090,20 @@ message LogicalCensusReply {
     LogicalCensus census = 1;
     HeadChanged head_changed = 2;
     Refusal refusal = 3;
+  }
+  bytes database_id = 4;
+}
+
+message LogicalCensuses {
+  // One entry per query, in request order.
+  repeated LogicalCensusEntry databases = 1;
+}
+
+message LogicalCensusReply {
+  reserved 1, 2, 3;
+  oneof outcome {
+    LogicalCensuses read = 4;
+    Refusal refusal = 5;
   }
 }
 

@@ -149,8 +149,8 @@ impl HeadsBackend for BoundHeads {
         Ok(self.footprints(queries).await)
     }
 
-    async fn logical_census(&self, request: proto::LogicalCensusRequest) -> Reply<proto::logical_census_reply::Outcome> {
-        self.census(request).await
+    async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
+        Ok(self.censuses(queries).await)
     }
 
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {

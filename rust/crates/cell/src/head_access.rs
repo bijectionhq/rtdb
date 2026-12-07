@@ -22,7 +22,7 @@ mod row_deadlines;
 mod footprint;
 mod logical_census;
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
-pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, CensusMetric, CensusTable, CensusUnknown, HeldSuspension};
+pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
 pub use row_deadlines::{PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingRowSelection};
 
 pub struct HeadAccess {
