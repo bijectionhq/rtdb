@@ -1,5 +1,5 @@
 {
-  "summary": "Reclamation admission, fencing, reachability, S3 version identity, retirement decisions, and footprint ordering.",
+  "summary": "History-floor read refusal, S3 version identity, and footprint ordering.",
   "flags": [
     "--edition",
     "2024",
@@ -20,31 +20,8 @@
     "footprint_grant_laws"
   ],
   "required_functions": {
-    "proof::production::grantable": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::installed": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::may_install": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::interval_live": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::uncovered_beside": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::admit": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::classify_fault": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::clip_first": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::feed_hold_due": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::below_history_floor": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::source_trim_bound": "rust/crates/reclaim/src/decision.rs",
-    "proof::production::recovery_suffix": "rust/crates/reclaim/src/decision.rs",
-    "proof::laws::reachable_names_cannot_be_granted": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::uninstalled_epoch_cannot_admit": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::epoch_cannot_regress": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::retirement_cut_is_excluded": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::uncovered_frontier_partitions_the_range": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::admission_protects_both_proposals": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::missing_covered_name_is_fault": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::clip_excludes_all_older_cuts": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::a_feed_hold_expires_at_its_deadline": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::production::below_history_floor": "rust/crates/reclaim/src/history.rs",
     "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::the_first_source_coordinate_has_no_prior_trim": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::source_trim_keeps_the_first_required_coordinate": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::the_last_replica_position_has_no_suffix_anchor": "verification/verus/reclaim_kernel/laws.rs",
     "proof::provider_version::valid_object_version": "rust/crates/s3/src/version_step.rs",
     "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
@@ -64,113 +41,6 @@
     "proof::footprint_grant_laws::footprint_union_strict_expansion_bounded": "verification/verus/reclaim_kernel/footprint_grant_laws.rs"
   },
   "controls": {
-    "grant_skips_reach": {
-      "defect": "A live name is admitted to collection.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "    born && !reachable && !closed",
-          "replace": "    born && !closed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "grantable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "no_epoch_fence": {
-      "defect": "The installed epoch no longer fences grants and durable admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "        Some(epoch) => epoch == requested,",
-          "replace": "        Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "installed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "admit_stale": {
-      "defect": "A cut below the unacknowledged range can admit without an exact root.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "    (published <= cut || published_exact)\n        && match pending {\n            Some(first) => first <= cut || pending_exact,\n            None => true,\n        }",
-          "replace": "    published <= cut || published_exact"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "admit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "inclusive_retirement": {
-      "defect": "The retirement cut is counted inside the lifetime.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "            Some(end) => first < end,\n            None => true,\n        }",
-          "replace": "            Some(end) => first <= end,\n            None => true,\n        }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "interval_live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "revisit_covered_endpoint": {
-      "defect": "The remaining reachability interval visits its covered endpoint again.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "        Some(covered_last + 1)",
-          "replace": "        Some(covered_last)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "uncovered_beside",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "revisit_covered_endpoint_and_contract": {
-      "defect": "The remaining reachability interval visits its covered endpoint again and the contract permits it.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "        Some(covered_last + 1)",
-          "replace": "        Some(covered_last)"
-        },
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "if covered_last < last { Some((covered_last + 1) as u128) } else { None }",
-          "replace": "if covered_last < last { Some(covered_last) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/laws.rs",
-          "function": "uncovered_frontier_partitions_the_range",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "s3_allow_empty": {
       "defect": "An empty provider header is counted as evidence of an immutable version.",
       "mutate": [
@@ -249,70 +119,19 @@
         }
       ]
     },
-    "feed_hold_expires_strictly": {
-      "defect": "At equal applied history time, the feed hold is still live.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "fn feed_hold_due(deadline: i64, history_time: i64) -> bool {\n    deadline <= history_time",
-          "replace": "fn feed_hold_due(deadline: i64, history_time: i64) -> bool {\n    deadline < history_time"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "feed_hold_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "floor_ignores_cap": {
       "defect": "A system-time cap below a table floor is still admitted.",
       "mutate": [
         {
-          "file": "rust/crates/reclaim/src/decision.rs",
+          "file": "rust/crates/reclaim/src/history.rs",
           "find": "    cut < floor\n        || match cap {\n            Some(time) => time < floor_time,\n            None => false,\n        }",
           "replace": "    cut < floor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/reclaim/src/decision.rs",
+          "file": "rust/crates/reclaim/src/history.rs",
           "function": "below_history_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "source_trim_includes_genesis": {
-      "defect": "The first reachable source coordinate can be trimmed.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "        Some(0) => None,",
-          "replace": "        Some(0) => Some(resolved),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "source_trim_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "recovery_suffix_missing": {
-      "defect": "A checkpoint with no replay suffix anchor qualifies as a recovery root.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "find": "        Some(first) => through < first && first - through == 1,\n        None => false,\n    }\n}",
-          "replace": "        Some(first) => through < first && first - through == 1,\n        None => true,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/decision.rs",
-          "function": "recovery_suffix",
           "category": "postcondition not satisfied"
         }
       ]

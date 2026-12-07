@@ -1507,26 +1507,16 @@ fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_budget::ker
     rtdb_budget::kernel::KeyName { domain: rtdb_columnar::object_keys::legacy_database_id(database), generation }
 }
 
-fn condemn(generation: rtdb_budget::kernel::KeyName) -> rtdb_reclaim::erase::clip::CondemnedKey {
-    use {rtdb_reclaim::{EdgeSet, Edges, Position, SourcePosition, SourceWatermarks, State, grant, install, release_allocation}, rtdb_budget::kernel::{Name, Src}};
-    struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
-    impl SourceWatermarks for Empty {
-        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> { None }
+struct TestSeriesGrant(rtdb_budget::kernel::DatabaseId);
+
+impl rtdb_budget::kernel::RetirementGrant for TestSeriesGrant {
+    fn condemned_series(&self) -> rtdb_budget::kernel::DatabaseId {
+        self.0
     }
-    impl Edges for Empty {
-        fn catalog(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
-        fn replica(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
-        fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
-        fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
-    }
-    let producer = rtdb_budget::kernel::DatabaseId([99; 32]);
-    let name = Name::Key(generation);
-    let initial = install(&State::new(generation.domain), 1).unwrap();
-    let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
-        .unwrap();
-    let released = release_allocation(&allocated, producer, &name).unwrap();
-    let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
-    rtdb_reclaim::erase::clip::CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+}
+
+fn condemn(generation: rtdb_budget::kernel::KeyName) -> TestSeriesGrant {
+    TestSeriesGrant(generation.domain)
 }
 
 #[async_trait]

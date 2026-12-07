@@ -111,7 +111,7 @@ The [authority profile](tla/RTDBReclaim-authority.cfg) fences grants by both the
 The [composition profile](tla/RTDBReclaim-composition.cfg) checks live-reader, recovery and fork coverage under a common ledger.
 The former authenticated reclamation ledger bound the full 32-byte incarnation and exact revision (retired in Pass D).
 Ledger admission rejects cuts owned by a different incarnation.
-The [source interval encoding](../rust/crates/reclaim/src/name.rs) preserves the source time and ordinal when it reconstructs the shared coordinate.
+The former source interval encoding (retired in Pass D) preserved the source time and ordinal when reconstructing the shared coordinate.
 The [first activation audit](rtdb/evidence/W3-first-activation-audit.md) records the requirement for a fresh v2 ledger and a separately commissioned file key vault.
 The [deployment settlement law](rtdb/RTDB/System/Compose/Deployment.lean) requires confirmed absence of the exact provider object before a settlement advances its ledger.
 The [settlement audit](rtdb/evidence/W0-W10-settlement-consumers.md) covers the composed storage, isolation and session consumers.

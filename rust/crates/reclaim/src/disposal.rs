@@ -1,149 +1,240 @@
-use rtdb_store::DeleteOutcome;
-use {
-    crate::{AllocationRecord, Edges, Epoch, Explanation, Grant, Owner, Position, ReadOutcome, Reason, Refusal, RestoreError, Root, RootId, State, StateImage, erase::{disposal::{DisposalAuthorization, TerminalReadback}, state::{EraseRestoreError, ErasureState, ErasureStateImage}}},
-    rtdb_budget::kernel::{DatabaseId, Name},
-};
+//! Stateless disposal verdict recomputed from fresh evidence (Pass D §2, §3.5, N7, N7a, N7b, X13-g'').
 
+use rtdb_value::timestamp::Timestamp;
+use uuid::Uuid;
+
+use crate::evidence::{CheckedEnding, CondemnedSeries, EndingKind, LineageEvidence, TombstoneEvidence, Witness};
+
+/// Why an ended database's disposal cannot advance yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DisposalImage {
-    pub terminal: TerminalReadback,
-    pub deadline: i64,
+pub enum AwaitReason {
+    /// Scoped predicate erases on this database or its ancestors are not yet resolved.
+    PredicateResolutionPending,
+    /// A declared-loss database's successor has neither registered a root nor ended.
+    SuccessorUnrooted { successor: Uuid },
+    /// A dropped database's terminal retention hold has not expired on a keeper-witnessed lower bound.
+    RetentionHeld { until: Timestamp },
+    /// Fork staging writers are still active for this database.
+    ForkStagingActive,
+    /// Live fork children or open fork edges still reference this database.
+    LineageHoldsRemain,
+    /// Retired or swept objects remain reached by another database; retry by `until` if condemned.
+    ObjectsRemaining { until: Option<Timestamp> },
 }
 
+/// What the `Disposer`'s single `Retire` arm writes for any checked ending variant.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FinalRetirementPlan {
+    pub database: Uuid,
+    pub include_root_objects: bool,
+    pub parent_for_tombstone: Option<Option<Uuid>>,
+}
+
+/// Stateless verdict recomputed on every `Disposer::run(db)` pass (Pass D §3.5, N7b).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DisposalVerdict {
+    Await(AwaitReason),
+    Retire(FinalRetirementPlan),
+    Sweep,
+    Gone(CondemnedSeries),
+}
+
+/// Fresh evidence gathered by `Disposer` before asking [`disposal_verdict`].
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TerminalStateImage {
-    ledger: StateImage,
-    disposal: DisposalImage,
+pub struct DisposalEvidence {
+    pub ending: CheckedEnding,
+    pub witness: Option<Witness>,
+    pub lineage_destroyed: bool,
+    pub successor_rooted_or_ended: bool,
+    pub predicates_resolved: bool,
+    pub has_root_objects: bool,
+    pub has_root_register: bool,
+    pub has_final_retirement: bool,
+    pub tombstone: TombstoneEvidence,
+    pub has_fork_staging_writers: bool,
+    pub lineage: LineageEvidence,
+    pub remaining_objects: bool,
+    pub condemned_until: Option<Timestamp>,
+    pub progress_swept: bool,
+    pub ledger_swept: bool,
 }
 
-impl TerminalStateImage {
-    /// Assemble both parts after reading the authenticated terminal discriminator.
-    pub fn from_authenticated_parts(ledger: StateImage, disposal: DisposalImage) -> Self {
-        Self { ledger, disposal }
-    }
+/// Computes the next disposal step from fresh evidence alone.
+///
+/// Key destruction happens ONLY on [`DisposalVerdict::Gone`], which is the sole constructor of
+/// [`CondemnedSeries`] (Pass D §2, §3.5, X13-g'').
+pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
+    let db = evidence.ending.database;
 
-    /// Encode both parts under one authenticated terminal discriminator.
-    pub fn encode_with<T>(self, encode: impl FnOnce(StateImage, DisposalImage) -> T) -> T {
-        encode(self.ledger, self.disposal)
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TerminalState(State);
-
-impl TerminalState {
-    /// Restore the authenticated terminal ledger image.
-    /// Validate the erasure subrecord from the same revision with [`Self::restore_erasure`].
-    pub fn restore(database: DatabaseId, image: TerminalStateImage) -> Result<Self, RestoreError> {
-        State::restore_image(database, image.ledger, Some(image.disposal)).map(Self)
-    }
-
-    /// Restore the erasure subrecord paired with this authenticated terminal snapshot.
-    pub fn restore_erasure(
-        &self,
-        image: ErasureStateImage,
-    ) -> Result<ErasureState, EraseRestoreError> {
-        let marker = self.disposal();
-        if image.disposal.as_ref().is_none_or(|arm| {
-            arm.terminal != marker.terminal
-                || !arm.deadline.acknowledged
-                || arm.deadline.due_micros != marker.deadline
-        }) {
-            return Err(EraseRestoreError::InvalidDisposal);
-        }
-        ErasureState::restore_erasure(&self.0, marker.terminal.database_id, image)
-    }
-
-    pub fn to_image(&self) -> TerminalStateImage {
-        TerminalStateImage::from_authenticated_parts(self.0.to_image(), self.disposal())
-    }
-
-    pub fn disposal(&self) -> DisposalImage {
-        self.0
-            .disposal()
-            .expect("terminal ledger has a disposal marker")
-    }
-
-    /// The installed writer epoch of this terminal snapshot.
-    pub fn epoch(&self) -> Epoch {
-        self.0
-            .epoch()
-            .expect("terminal ledger has an installed epoch")
-    }
-
-    pub fn allocations(&self) -> impl Iterator<Item = (&Name, &AllocationRecord)> {
-        self.0.allocations()
-    }
-
-    pub fn roots(&self) -> impl Iterator<Item = (RootId, &Root)> {
-        self.0.roots()
-    }
-
-    pub fn classify(&self, root: RootId, cut: Position) -> ReadOutcome {
-        crate::classify(&self.0, root, cut)
-    }
-
-    pub fn classify_session(&self, session: DatabaseId, cut: Position) -> ReadOutcome {
-        crate::classify_session(&self.0, session, cut)
-    }
-
-    pub fn plan(&self, edges: &dyn Edges, candidates: &[Name]) -> Vec<Name> {
-        crate::plan(&self.0, edges, candidates)
-    }
-
-    pub fn why(&self, edges: &dyn Edges, name: &Name) -> Option<Explanation> {
-        crate::why(&self.0, edges, name)
-    }
-
-    pub fn grant(
-        &self,
-        epoch: Epoch,
-        edges: &dyn Edges,
-        candidates: &[Name],
-    ) -> Result<(Self, Vec<Grant>), Refusal> {
-        let (next, grants) = crate::grant(self.0.require_installed(epoch)?, edges, candidates);
-        Ok((Self(next), grants))
-    }
-
-    pub fn retry_grant(&self, name: &Name) -> Option<Grant> {
-        self.0.retry_grant(name)
-    }
-
-    pub fn install(&self, epoch: Epoch) -> Result<Self, Refusal> {
-        crate::install(&self.0, epoch).map(Self)
-    }
-
-    pub fn settle(&self, grant: &Grant, outcome: DeleteOutcome) -> Result<Self, Refusal> {
-        crate::settle(&self.0, grant, outcome).map(Self)
-    }
-
-    pub fn is_settled(&self, name: &Name) -> bool {
-        self.0.is_settled(name)
-    }
-
-    pub fn end_fork(&self, child: DatabaseId) -> Result<Self, Refusal> {
-        crate::end(&self.0, Owner::Fork(child), Reason::Released).map(Self)
-    }
-}
-
-/// Propose the terminal projection using authorization for this exact snapshot.
-/// The shell commits it against the same combined ledger and erasure revision.
-pub fn dispose(
-    state: &State,
-    authorization: DisposalAuthorization<'_>,
-) -> Result<TerminalState, Refusal> {
-    if !authorization.authorizes(state) {
-        return Err(Refusal::InvalidDisposal);
-    }
-    let mut next = state.clone();
-    next.disposal = Some(DisposalImage {
-        terminal: authorization.terminal(),
-        deadline: authorization.deadline(),
-    });
-    for root in next.roots.values_mut() {
-        if !matches!(root.owner, Owner::Fork(_)) {
-            root.released.get_or_insert(Reason::Disposed);
+    // Terminal retention hold: judged strictly on a keeper-witnessed lower bound, released early only if
+    // the database is already tombstoned or its whole lineage key has been destroyed.
+    if let EndingKind::Dropped { retain_until: Some(until) } = evidence.ending.kind {
+        let released = evidence.tombstone.present
+            || evidence.lineage_destroyed
+            || evidence.witness.is_some_and(|w| w.lower >= until);
+        if !released {
+            return DisposalVerdict::Await(AwaitReason::RetentionHeld { until });
         }
     }
-    Ok(TerminalState(next))
+
+    // Already completely absent on an ordinary drop: idempotently return Gone so a partial key-series
+    // destruction re-runs cleanly on retry.
+    if matches!(evidence.ending.kind, EndingKind::Dropped { .. })
+        && !evidence.tombstone.present
+        && !evidence.has_root_objects
+        && !evidence.has_final_retirement
+        && !evidence.has_root_register
+        && !evidence.remaining_objects
+        && evidence.progress_swept
+        && evidence.ledger_swept
+        && !evidence.lineage.has_lineage_holds()
+    {
+        return DisposalVerdict::Gone(CondemnedSeries::from_gone(db));
+    }
+
+    // One Retire arm serves every checked ending variant before any sweep begins.
+    if !evidence.has_final_retirement {
+        if let EndingKind::Lost { successor } = evidence.ending.kind
+            && !evidence.successor_rooted_or_ended
+        {
+            return DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor });
+        }
+        if !evidence.predicates_resolved {
+            return DisposalVerdict::Await(AwaitReason::PredicateResolutionPending);
+        }
+        let is_loss = matches!(evidence.ending.kind, EndingKind::Lost { .. });
+        let parent_for_tombstone = if is_loss && evidence.lineage.has_lineage_holds() {
+            None
+        } else {
+            Some(evidence.lineage.parent)
+        };
+        return DisposalVerdict::Retire(FinalRetirementPlan {
+            database: db,
+            include_root_objects: is_loss,
+            parent_for_tombstone,
+        });
+    }
+
+    if evidence.has_fork_staging_writers {
+        return DisposalVerdict::Await(AwaitReason::ForkStagingActive);
+    }
+
+    // A declared-loss database waits for its children and open fork edges to leave before sweeping its
+    // own prefixes under a tombstone.
+    if !evidence.tombstone.present && evidence.lineage.has_lineage_holds() {
+        return DisposalVerdict::Await(AwaitReason::LineageHoldsRemain);
+    }
+
+    // Sweep runs once final retirement exists (and tombstone exists or is writable) until every prefix,
+    // register, erase progress, erase ledger (including `punctured` records), and lineage hold is clear.
+    let swept = evidence.tombstone.present
+        && !evidence.has_root_register
+        && !evidence.remaining_objects
+        && !evidence.lineage.has_lineage_holds()
+        && evidence.progress_swept
+        && evidence.ledger_swept;
+
+    if !swept {
+        if evidence.tombstone.present
+            && evidence.remaining_objects
+            && evidence.condemned_until.is_some()
+        {
+            return DisposalVerdict::Sweep;
+        }
+        return DisposalVerdict::Sweep;
+    }
+
+    DisposalVerdict::Gone(CondemnedSeries::from_gone(db))
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_budget::kernel::RetirementGrant;
+
+    use super::*;
+
+    const DB: Uuid = Uuid::from_u128(11);
+    const SUCC: Uuid = Uuid::from_u128(22);
+
+    fn base(ending: CheckedEnding) -> DisposalEvidence {
+        DisposalEvidence {
+            ending,
+            witness: None,
+            lineage_destroyed: false,
+            successor_rooted_or_ended: false,
+            predicates_resolved: true,
+            has_root_objects: true,
+            has_root_register: true,
+            has_final_retirement: false,
+            tombstone: TombstoneEvidence::default(),
+            has_fork_staging_writers: false,
+            lineage: LineageEvidence::default(),
+            remaining_objects: true,
+            condemned_until: None,
+            progress_swept: false,
+            ledger_swept: false,
+        }
+    }
+
+    #[test]
+    fn loss_without_successor_constructs_no_checked_ending() {
+        assert!(CheckedEnding::lost(DB, 5, None).is_none());
+        assert!(CheckedEnding::lost(DB, 5, Some(SUCC)).is_some());
+    }
+
+    #[test]
+    fn drop_retention_hold_requires_witnessed_lower_bound() {
+        let mut ev = base(CheckedEnding::dropped(DB, 5, Some(Timestamp(100))));
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::RetentionHeld { until: Timestamp(100) }));
+
+        // Upper bound >= until is insufficient; lower bound must reach until.
+        ev.witness = Some(Witness { lower: Timestamp(99), upper: Timestamp(150) });
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::RetentionHeld { until: Timestamp(100) }));
+
+        ev.witness = Some(Witness { lower: Timestamp(100), upper: Timestamp(150) });
+        assert!(matches!(disposal_verdict(&ev), DisposalVerdict::Retire(_)));
+    }
+
+    #[test]
+    fn loss_awaits_rooted_successor_then_retires_then_sweeps_then_gone_with_grant() {
+        let ending = CheckedEnding::lost(DB, 5, Some(SUCC)).unwrap();
+        let mut ev = base(ending);
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: SUCC }));
+
+        ev.successor_rooted_or_ended = true;
+        ev.predicates_resolved = false;
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::PredicateResolutionPending));
+
+        ev.predicates_resolved = true;
+        assert_eq!(
+            disposal_verdict(&ev),
+            DisposalVerdict::Retire(FinalRetirementPlan {
+                database: DB,
+                include_root_objects: true,
+                parent_for_tombstone: Some(None),
+            }),
+        );
+
+        ev.has_final_retirement = true;
+        ev.tombstone.present = true;
+        ev.has_fork_staging_writers = true;
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::ForkStagingActive));
+
+        ev.has_fork_staging_writers = false;
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Sweep);
+
+        ev.has_root_register = false;
+        ev.remaining_objects = false;
+        ev.progress_swept = true;
+        // Ledger not yet swept -> still Sweep, NOT Gone.
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Sweep);
+
+        ev.ledger_swept = true;
+        match disposal_verdict(&ev) {
+            DisposalVerdict::Gone(grant) => {
+                assert_eq!(grant.condemned_series(), rtdb_budget::kernel::log_database_id(*DB.as_bytes()));
+            }
+            other => panic!("expected Gone, got {other:?}"),
+        }
+    }
 }

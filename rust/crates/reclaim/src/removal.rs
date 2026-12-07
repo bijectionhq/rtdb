@@ -1,0 +1,276 @@
+//! Pure removal decisions and root-object ranking with closed `KeepReason` (Pass D §2, §3.3, §3.5, N8, N16).
+
+use std::collections::BTreeSet;
+
+use rtdb_blob::key::ObjectKey;
+use rtdb_value::timestamp::Timestamp;
+use uuid::Uuid;
+
+use crate::{
+    evidence::{CheckedEnding, ClaimEvidence, ClaimantKind, Claims, RootObjectInfo, RootSet},
+    reach::{ReachEvidence, ReachReaders, reach},
+};
+
+/// Closed set of reasons a candidate object or root object must be kept.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeepReason {
+    NewestRoot,
+    PreviousRoot,
+    AboveNewestRoot,
+    RegisteredRoot,
+    Pinned,
+    ScopedHold,
+    ForkEdge,
+    BirthReference,
+    RestorableFloor,
+    LiveClaim,
+    ReachableBy(Uuid),
+    UnsettledRetirement,
+}
+
+/// Per-candidate removal verdict (Pass D N8: no `Unknown`; missing evidence aborts before calling the kernel).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RemovalDecision {
+    Keep(KeepReason),
+    Delete,
+}
+
+impl RemovalDecision {
+    pub fn may_delete(self) -> bool {
+        matches!(self, Self::Delete)
+    }
+}
+
+/// Decides whether one retired or orphaned candidate object of `database` may be deleted.
+pub fn decide_object_removal(
+    database: Uuid,
+    key: &ObjectKey,
+    retirement_at: Option<u64>,
+    roots: &RootSet,
+    reach_evidence: &ReachEvidence,
+    claims: &Claims,
+    ended: bool,
+    readers: ReachReaders,
+) -> RemovalDecision {
+    if let Some(at) = retirement_at
+        && roots.holds_before(database, at)
+    {
+        return RemovalDecision::Keep(KeepReason::UnsettledRetirement);
+    }
+    if let Some(reader) = reach(reach_evidence, database, key, readers) {
+        return RemovalDecision::Keep(KeepReason::ReachableBy(reader));
+    }
+    if claims.unrooted_tail.contains(key) {
+        return RemovalDecision::Keep(KeepReason::LiveClaim);
+    }
+    if let Some(object_claims) = claims.by_object.get(key)
+        && object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended))
+    {
+        return RemovalDecision::Keep(KeepReason::LiveClaim);
+    }
+    RemovalDecision::Delete
+}
+
+/// Whether one projected upload claim has ended and no longer protects its object.
+pub fn claim_collectable(
+    claim: &ClaimEvidence,
+    roots: &RootSet,
+    claims: &Claims,
+    ended: bool,
+) -> bool {
+    ended
+        || match claim.claimant {
+            ClaimantKind::WriterEpoch(0) => roots.has_live_roots && 0 < roots.registered_epoch,
+            ClaimantKind::WriterEpoch(epoch) => epoch < roots.registered_epoch,
+            ClaimantKind::EraseJob { issuer, position } => !claims.active_erases.contains(&(issuer, position)),
+            ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => false,
+        }
+}
+
+/// Evidence for ranking a database's listed root objects under `db/<db>/roots/`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RootRankingInput {
+    pub database: Uuid,
+    pub listed: Vec<RootObjectInfo>,
+    pub roots: RootSet,
+    pub claimed_keys: BTreeSet<ObjectKey>,
+    pub pinned_roots: BTreeSet<(u64, [u8; 32])>,
+    pub scoped_hold_floor: Option<Timestamp>,
+    pub pin_floor: Option<Timestamp>,
+    pub restorable_position: u64,
+    pub restorable_time: Option<Timestamp>,
+    pub fork_edge_roots: BTreeSet<(u64, [u8; 32])>,
+    pub birth_roots: BTreeSet<(u64, [u8; 32])>,
+    pub has_final_retirement: bool,
+    pub checked_ending: Option<CheckedEnding>,
+}
+
+/// Ranks `input.listed` ordered by `(through, epoch)` and returns a [`RemovalDecision`] for each root object.
+///
+/// Own-root keep reasons (`NewestRoot`, `PreviousRoot`, `AboveNewestRoot`) are computed over the listed root
+/// objects plus any checked head root, and are withheld ONLY when both `has_final_retirement` and
+/// `checked_ending.is_some()` hold (Pass D §3.5, N7a, N16).
+pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDecision)> {
+    let mut ordered = input.listed.clone();
+    ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));
+
+    let own_roots_withheld = input.has_final_retirement
+        && input.checked_ending.is_some_and(|ending| ending.database == input.database);
+
+    let is_published = |info: &RootObjectInfo| -> bool {
+        info.digest.is_some_and(|digest| {
+            input.roots.published.contains(&(info.through, digest))
+                || input.roots.checked_head_root == Some((input.database, info.through, digest))
+        })
+    };
+
+    let newest_index = ordered.iter().rposition(is_published);
+    let oldest_published_index = ordered.iter().position(is_published).unwrap_or(ordered.len());
+    let previous_index = newest_index.and_then(|newest| {
+        ordered[..newest].iter().rposition(|info| {
+            is_published(info) || info.is_birth_or_empty || !input.claimed_keys.contains(&info.key)
+        })
+    });
+
+    let effective_time_floor = [
+        input.restorable_time,
+        input.pin_floor,
+        input.scoped_hold_floor,
+    ]
+    .into_iter()
+    .flatten()
+    .min();
+
+    let below_restorable = |info: &RootObjectInfo| -> bool {
+        if info.is_birth_or_empty {
+            return true;
+        }
+        info.through <= input.restorable_position
+            && effective_time_floor.is_none_or(|floor| info.system_time_through.is_some_and(|t| t <= floor))
+    };
+
+    let restorable_anchor_index = newest_index.and_then(|newest| {
+        ordered[..=newest].iter().enumerate().rev().find_map(|(idx, info)| {
+            let valid_root = info.is_birth_or_empty
+                || is_published(info)
+                || (idx < oldest_published_index && !input.claimed_keys.contains(&info.key));
+            (valid_root && below_restorable(info)).then_some(idx)
+        })
+    });
+
+    let mut decisions = Vec::with_capacity(ordered.len());
+    for (idx, info) in ordered.iter().enumerate() {
+        let coord = info.digest.map(|digest| (info.through, digest));
+        let decision = if !own_roots_withheld && newest_index == Some(idx) {
+            RemovalDecision::Keep(KeepReason::NewestRoot)
+        } else if !own_roots_withheld && previous_index == Some(idx) {
+            RemovalDecision::Keep(KeepReason::PreviousRoot)
+        } else if !own_roots_withheld && newest_index.is_some_and(|newest| idx > newest) {
+            RemovalDecision::Keep(KeepReason::AboveNewestRoot)
+        } else if !own_roots_withheld && newest_index.is_none() {
+            RemovalDecision::Keep(KeepReason::AboveNewestRoot)
+        } else if coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))) {
+            RemovalDecision::Keep(KeepReason::RegisteredRoot)
+        } else if coord.is_some_and(|c| input.fork_edge_roots.contains(&c)) {
+            RemovalDecision::Keep(KeepReason::ForkEdge)
+        } else if coord.is_some_and(|c| input.birth_roots.contains(&c)) {
+            RemovalDecision::Keep(KeepReason::BirthReference)
+        } else if coord.is_some_and(|c| input.pinned_roots.contains(&c)) {
+            RemovalDecision::Keep(KeepReason::Pinned)
+        } else if input.claimed_keys.contains(&info.key) {
+            RemovalDecision::Keep(KeepReason::LiveClaim)
+        } else if !own_roots_withheld && restorable_anchor_index == Some(idx) {
+            RemovalDecision::Keep(KeepReason::RestorableFloor)
+        } else if !own_roots_withheld && !below_restorable(info) {
+            if input.scoped_hold_floor.is_some_and(|hold| info.system_time_through.is_some_and(|t| t > hold)) {
+                RemovalDecision::Keep(KeepReason::ScopedHold)
+            } else if input.pin_floor.is_some_and(|pin| info.system_time_through.is_some_and(|t| t > pin)) {
+                RemovalDecision::Keep(KeepReason::Pinned)
+            } else {
+                RemovalDecision::Keep(KeepReason::RestorableFloor)
+            }
+        } else {
+            RemovalDecision::Delete
+        };
+        decisions.push((info.key.clone(), decision));
+    }
+    decisions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DB: Uuid = Uuid::from_u128(7);
+
+    fn root(through: u64, epoch: u64, digest_byte: u8, time: i64) -> RootObjectInfo {
+        RootObjectInfo {
+            key: ObjectKey::new(format!("db/{DB}/roots/{through:016x}.{epoch}")).unwrap(),
+            through,
+            epoch,
+            digest: Some([digest_byte; 32]),
+            system_time_through: Some(Timestamp(time)),
+            is_birth_or_empty: false,
+        }
+    }
+
+    #[test]
+    fn root_ranking_keeps_newest_previous_and_restorable_floor_and_retires_older() {
+        let r1 = root(1, 1, 1, 10);
+        let r2 = root(2, 1, 2, 20);
+        let r3 = root(3, 1, 3, 30);
+        let r4 = root(4, 1, 4, 40);
+        let input = RootRankingInput {
+            database: DB,
+            listed: vec![r4.clone(), r1.clone(), r3.clone(), r2.clone()],
+            roots: RootSet {
+                published: BTreeSet::from([(1, [1; 32]), (2, [2; 32]), (3, [3; 32]), (4, [4; 32])]),
+                ..RootSet::default()
+            },
+            restorable_position: 2,
+            restorable_time: Some(Timestamp(25)),
+            ..RootRankingInput::default()
+        };
+        let ranked = rank_root_objects(&input);
+        assert_eq!(ranked[0], (r1.key, RemovalDecision::Delete));
+        assert_eq!(ranked[1], (r2.key, RemovalDecision::Keep(KeepReason::RestorableFloor)));
+        assert_eq!(ranked[2], (r3.key, RemovalDecision::Keep(KeepReason::PreviousRoot)));
+        assert_eq!(ranked[3], (r4.key, RemovalDecision::Keep(KeepReason::NewestRoot)));
+    }
+
+    #[test]
+    fn own_root_keep_reasons_are_withheld_only_with_both_final_retirement_and_checked_ending() {
+        let r1 = root(1, 1, 1, 10);
+        let base = RootRankingInput {
+            database: DB,
+            listed: vec![r1.clone()],
+            roots: RootSet { published: BTreeSet::from([(1, [1; 32])]), ..RootSet::default() },
+            restorable_position: 10,
+            ..RootRankingInput::default()
+        };
+        // Final retirement alone does NOT withhold own-root reasons.
+        let only_final = RootRankingInput { has_final_retirement: true, ..base.clone() };
+        assert_eq!(rank_root_objects(&only_final)[0].1, RemovalDecision::Keep(KeepReason::NewestRoot));
+
+        // Checked ending alone does NOT withhold own-root reasons.
+        let only_ending = RootRankingInput {
+            checked_ending: Some(CheckedEnding::dropped(DB, 1, None)),
+            ..base.clone()
+        };
+        assert_eq!(rank_root_objects(&only_ending)[0].1, RemovalDecision::Keep(KeepReason::NewestRoot));
+
+        // Both together withhold own-root reasons, while fork-edge/birth reasons still hold.
+        let both = RootRankingInput {
+            has_final_retirement: true,
+            checked_ending: Some(CheckedEnding::dropped(DB, 1, None)),
+            ..base.clone()
+        };
+        assert_eq!(rank_root_objects(&both)[0].1, RemovalDecision::Delete);
+
+        let with_birth = RootRankingInput {
+            birth_roots: BTreeSet::from([(1, [1; 32])]),
+            ..both
+        };
+        assert_eq!(rank_root_objects(&with_birth)[0].1, RemovalDecision::Keep(KeepReason::BirthReference));
+    }
+}

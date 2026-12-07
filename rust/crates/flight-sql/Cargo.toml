@@ -59,7 +59,6 @@ zeroize = "=1.9.1"
 [dev-dependencies]
 rcgen = "=0.14.10"
 rtdb-unit-store.workspace = true
-rtdb-reclaim = { path = "../reclaim" }
 rtdb-adapter-api.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-simulation.workspace = true

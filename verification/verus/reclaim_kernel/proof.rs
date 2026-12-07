@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/reclaim/src/decision.rs"]
+#[path = "../../../rust/crates/reclaim/src/history.rs"]
 mod production;
 
 #[path = "../../../rust/crates/s3/src/version_step.rs"]

@@ -23,16 +23,11 @@ fn deps_stay_within_the_kernel_dag() {
         .map(|package| (package["name"].as_str().unwrap(), package))
         .collect();
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
+        ("rtdb-blob", &["rtdb-value"][..]),
         ("rtdb-budget", &["rtdb-value"][..]),
-        ("rtdb-columnar", &["rtdb-budget", "rtdb-value"][..]),
-        ("rtdb-format", &["rtdb-budget", "rtdb-columnar", "rtdb-value"][..]),
-        ("rtdb-identity", &["rtdb-budget", "rtdb-log", "rtdb-value"][..]),
-        ("rtdb-keys", &["rtdb-budget", "rtdb-value"][..]),
-        ("rtdb-log", &["rtdb-value"][..]),
-        ("rtdb-observe", &["rtdb-budget", "rtdb-value"][..]),
-        ("rtdb-reclaim", &["rtdb-budget", "rtdb-columnar", "rtdb-format", "rtdb-observe", "rtdb-store", "rtdb-unit-store", "rtdb-value"][..]),
-        ("rtdb-store", &["rtdb-budget", "rtdb-log", "rtdb-value"][..]),
-        ("rtdb-unit-store", &["rtdb-budget", "rtdb-columnar", "rtdb-identity", "rtdb-keys", "rtdb-log", "rtdb-observe", "rtdb-store", "rtdb-value"][..]),
+        ("rtdb-log", &["rtdb-budget", "rtdb-crypto", "rtdb-effects", "rtdb-identity", "rtdb-value"][..]),
+        ("rtdb-reclaim", &["rtdb-blob", "rtdb-budget", "rtdb-store", "rtdb-value"][..]),
+        ("rtdb-store", &["rtdb-blob", "rtdb-budget", "rtdb-log", "rtdb-value"][..]),
         ("rtdb-value", &[][..]),
     ]);
     let mut pending = vec![env!("CARGO_PKG_NAME")];

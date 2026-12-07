@@ -969,17 +969,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
-    def test_authenticated_reclaim_coverage_is_exact(self):
-        shell = "reclaim-range-certification"
-        for law, original, replacement in (
-            ("intake is complete only when every inventoried source is resolved at the exact cut",
-             "edges.intake_at(source, through).is_some_and(|resolved| resolved >= *head)",
-             "edges.intake_at(source, through.saturating_sub(1)).is_some_and(|resolved| resolved >= *head)"),
-            ("disposal authorization needs complete intake at the ledger head",
-             "    if !intake_complete(edges, ledger.head()) {\n        return None;\n    }\n", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
     def test_an_unborn_discard_needs_its_own_retirement_receipt_and_resolution(self):
         shell = "fork-discard-fence"
         for law, original, replacement in (

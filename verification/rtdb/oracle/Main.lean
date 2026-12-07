@@ -52,7 +52,6 @@ def fixtures : List Fixture :=
    ⟨"compaction_step", "RTDB/Repr/fixtures/merge-stream.tsv", fun _ => .ok RTDB.Repr.Exec.MergeStream.fixture⟩,
    ⟨"erase", "link/areas/erase_kernel/fixtures.tsv", fun _ => .ok RTDB.Erase.Exec.emit⟩,
    ⟨"fold", "../../rust/crates/fold-core/tests/fixtures/fold.json", fun _ => .ok RTDB.Recovery.Oracle.fixture⟩,
-   ⟨"reclaim", "../../rust/crates/reclaim/tests/fixtures/reclaim.tsv", fun _ => .ok RTDB.Reclaim.Exec.fixtures⟩,
    ⟨"temporal", "../traces/temporal.tsv", fun _ => RTDB.Trace.Temporal.fixture⟩]
 
 def emit (path : System.FilePath) (contents : String) : IO Unit := do

@@ -1,23 +1,9 @@
 [
   {
-    "name": "grant-skips-reach",
-    "theorem": "link_grantable",
-    "file": "rust/crates/reclaim/src/decision.rs",
-    "find": "ensures out == (born && !reachable && !closed),",
-    "replace": "ensures out == (born && !closed),"
-  },
-  {
     "name": "floor-excludes-only-older-cuts",
     "theorem": "link_history_floor_refuses",
-    "file": "rust/crates/reclaim/src/decision.rs",
+    "file": "rust/crates/reclaim/src/history.rs",
     "find": "    cut < floor || (match cap {\n        Some(time) => time < floor_time,\n        None => false,\n    })",
     "replace": "    cut < floor"
-  },
-  {
-    "name": "uncovered-revisits-endpoint",
-    "theorem": "link_uncovered_beside",
-    "file": "rust/crates/reclaim/src/decision.rs",
-    "find": "if covered_last < last { Some((covered_last + 1) as u128) } else { None }",
-    "replace": "if covered_last < last { Some(covered_last) } else { None }"
   }
 ]

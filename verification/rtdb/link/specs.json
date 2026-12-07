@@ -49,30 +49,9 @@
       "changes_erasure_masks": "RTDB.Read.Changes.erasureMasks"
     }
   },
-  "erase_kernel": {
-    "rust/crates/reclaim/src/erase.rs": {
-      "arm_timely_spec": "RTDB.Erase.Timed.arm_timely",
-      "withheld_decision": "RTDB.Erase.Timed.withheld_decision",
-      "inherited_bound_spec": "RTDB.Erase.Forks.inherited_bound",
-      "rearm_due_spec": "RTDB.Erase.Timed.rearm_due",
-      "publication_tag_spec": "RTDB.Erase.Ledger.publication_tag",
-      "receipt_order_spec": "RTDB.Erase.Receipts.receipt_order"
-    }
-  },
   "reclaim_kernel": {
-    "rust/crates/reclaim/src/decision.rs": {
-      "grantable": "RTDB.Reclaim.LinkReference.mayGrant",
-      "installed": "RTDB.Reclaim.LinkReference.installed",
-      "may_install": "RTDB.Reclaim.LinkReference.mayInstall",
-      "interval_live": "RTDB.Reclaim.LinkReference.intervalLive",
-      "uncovered_beside": "RTDB.Reclaim.LinkReference.uncoveredBeside",
-      "admit": "RTDB.Reclaim.LinkReference.mayAdmit",
-      "classify_fault": "RTDB.Reclaim.LinkReference.missingIsFault",
-      "clip_first": "RTDB.Reclaim.LinkReference.clipFirst",
-      "history_hold_due": "RTDB.Reclaim.feedHoldDue",
-      "history_floor_refuses": "RTDB.Reclaim.belowHistoryFloor",
-      "source_trim_bound": "RTDB.Reclaim.resolvedSourceTrimBound",
-      "recovery_suffix": "RTDB.Reclaim.recoverySuffix"
+    "rust/crates/reclaim/src/history.rs": {
+      "history_floor_refuses": "RTDB.Reclaim.belowHistoryFloor"
     }
   },
   "envelope": {

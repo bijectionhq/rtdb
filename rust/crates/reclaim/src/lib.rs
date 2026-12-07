@@ -1,39 +1,31 @@
-//! Reachability and reclamation decisions for database resources.
+//! Pure reachability, removal, disposal, due-item, history-floor, and physical-erasure decisions (Pass D §2).
 
 #![forbid(unsafe_code)]
 
-mod classify;
 pub mod collection;
-mod decision;
-mod disposal;
-mod edges;
+pub mod disposal;
+pub mod due;
 pub mod erase;
-mod grant;
-mod graph;
-mod image;
-mod name;
-mod policy;
-mod process;
-mod state;
-mod step;
+pub mod evidence;
+pub mod history;
+pub mod physical;
+pub mod reach;
+pub mod removal;
 
-pub use classify::{ReadOutcome, classify, classify_session};
-pub use disposal::{DisposalImage, TerminalState, TerminalStateImage, dispose};
-pub use edges::{CutLife, EdgeSet, Edges, RecoveryEdges, Scope, SourceWatermarks};
-pub use grant::{
-    Grant, SourceTrimGrant, TrimGrant, grant, grant_trim, grant_trim_src, plan, settle,
-    trim_bound, trim_bound_src,
+pub use disposal::{AwaitReason, DisposalEvidence, DisposalVerdict, FinalRetirementPlan, disposal_verdict};
+pub use due::{DueEvidence, DueItem, due_items};
+pub use evidence::{
+    BirthReference, CatalogRoot, CheckedEnding, ClaimEvidence, ClaimantKind, Claims, CondemnedSeries,
+    EndingKind, LineageEvidence, RetirementEvidence, Retirements, RootObjectInfo, RootSet,
+    TombstoneEvidence, Witness,
 };
-pub use graph::{Explanation, Origin, PathStep, Reach, reach, why};
-pub use image::{RestoreError, StateImage};
-pub use name::{
-    Cuts, Epoch, Owner, Position, Reason, Refusal, RootId,
-    SourcePosition, Target,
+pub use history::{Refusal, check_history_floor};
+pub use physical::{
+    AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope,
+    classify_deadline_incident, judge_deadline, needs_masking,
 };
-pub use policy::{FeedHoldHistory, check_history_floor, expire_feed_holds};
-pub use process::{Age, Dropped, IoPermit, LocalId, Proposal, RootError, RootTable};
-pub use state::{AllocationRecord, AllocationStatus, Installed, Root, State, install};
-pub use step::{
-    advance_head, clip, create, end, release, release_allocation, retain, retain_recovery,
-    retain_session,
+pub use reach::{BirthReleaseCheck, ReachEvidence, ReachReaders, kept_covered_by_birth, reach};
+pub use removal::{
+    KeepReason, RemovalDecision, RootRankingInput, claim_collectable, decide_object_removal,
+    rank_root_objects,
 };
